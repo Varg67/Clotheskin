@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "kinId": "sample-kin",
+  "autoState": "running",
+  "intervalS": 1800,
+  "tz": "America/Sao_Paulo",
+  "theme": "warm",
+  "stoppedAt": null
+}

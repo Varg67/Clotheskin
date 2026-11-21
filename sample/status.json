@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "kins": {
+    "sample-kin": {
+      "name": "Clara",
+      "reading": {
+        "location": "In the living room.",
+        "doing": "Sitting on the sofa, drinking warm coffee.",
+        "outfit": "Wearing a leather jacket, a white cotton shirt, dark blue jeans and ankle boots, with soft eyeliner and berry lipstick.",
+        "at": "2026-11-20T14:20:00.000Z"
+      },
+      "lastRunAt": "2026-11-20T14:20:00.000Z",
+      "retryAt": null,
+      "failures": 0,
+      "serverFailures": 0,
+      "errorKind": null,
+      "error": null,
+      "sleep": null,
+      "sleptOn": null
+    }
+  }
+}

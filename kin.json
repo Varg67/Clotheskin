@@ -1,0 +1,53 @@
+{
+  "kin": 1,
+  "name": "Clotheskin",
+  "purpose": "Shows where your Kin is, its pose and action, and its outfit and makeup from recent chat, pausing updates while it sleeps in the scene.",
+  "triggers": [
+    {
+      "on": "schedule",
+      "cron": "*/15 * * * *",
+      "tz": "user"
+    }
+  ],
+  "run": {
+    "entry": "node main.js",
+    "timeout": "2m"
+  },
+  "screens": [
+    {
+      "slot": "panel",
+      "entry": "screen/index.html",
+      "title": "Clotheskin"
+    }
+  ],
+  "actions": [
+    {
+      "name": "update_status",
+      "description": "Read the Kin's current location, pose and action, and outfit and makeup from recent chat. Use when the person asks to update or check Clotheskin.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kin": {
+            "type": "string",
+            "description": "Selected Kin id (optional when only one Kin is attached)"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "read",
+              "wake"
+            ]
+          }
+        }
+      },
+      "by": [
+        "kin",
+        "user"
+      ]
+    }
+  ],
+  "grants": [
+    "kin:read",
+    "chat:read:2"
+  ]
+}

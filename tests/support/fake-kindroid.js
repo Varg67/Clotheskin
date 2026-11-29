@@ -25,11 +25,27 @@ export function fakeKindroid({ kins = [{ id: 'k1', name: 'Isa' }], settings = nu
       return typeof a === 'function' ? a(prompt) : a;
     },
     async tell(fact, opts) { calls.push(['tell', fact, opts]); if (fake.tellFails) throw new Error('kin tell failed: busy'); },
+    async picture(scene, opts) {
+      calls.push(['picture', scene, opts]);
+      if (fake.pictureFails) throw new Error('kin picture failed: 403 forbidden');
+      return fake.pictureStarts;
+    },
+    async media(job, opts = {}) {
+      calls.push(['media', job, opts]);
+      const r = typeof fake.mediaGives === 'function' ? fake.mediaGives(opts) : fake.mediaGives;
+      if (r instanceof Error) throw r;
+      if (r) files.set(r, '<picture>');
+      return r;
+    },
+    async rm(path) { calls.push(['rm', path]); files.delete(path); },
   };
   const fake = {
     kin, files, calls, answers, kins,
     unreadable: null,
     tellFails: false,
+    pictureFails: false,
+    pictureStarts: 'job1', // what kin picture --no-wait prints: a job (or a path, as KIN_MOCK does)
+    mediaGives: /** @type {any} */ ('media/pic1.jpg'), // what kin media gives: a path, null (not ready) or an Error
     clock: () => clock,
     at: (iso) => { clock = new Date(iso); },
     advance: (minutes) => { clock = new Date(clock.getTime() + minutes * 60000); },

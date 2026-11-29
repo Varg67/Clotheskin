@@ -365,11 +365,42 @@ const step = async (name, fn) => {
     const failedAt = '2026-11-20T21:50:00-03:00';
     const u = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }], files: {
       'settings.json': JSON.stringify({ kinId: 'kin-isa', tellLook: true, tz: 'America/Sao_Paulo' }),
-      'status.json': JSON.stringify({ kins: { 'kin-isa': { name: 'Isa', lastRunAt: failedAt, lookFailedAt: failedAt, lookError: 'kin tell failed: not allowed' } } }),
+      // as the run writes it since 0.6.1: a fixed category, in a file marked as such (diagnosticsVersion 1)
+      'status.json': JSON.stringify({ diagnosticsVersion: 1, kins: { 'kin-isa': { name: 'Isa', lastRunAt: failedAt, lookFailedAt: failedAt, lookError: 'access denied' } } }),
     } });
     await u.until(async () => /did not take the last note/.test(await u.text('look-problem')), 'the problem is shown');
-    assert.equal(await u.text('look-problem'), 'Kindroid did not take the last note (kin tell failed: not allowed). Clotheskin tries again after 10:50 PM.');
+    assert.equal(await u.text('look-problem'), 'Kindroid did not take the last note (access denied). Clotheskin tries again after 10:50 PM.');
     await u.ctx.close();
+  });
+
+  await step('Picture of this look: only after a reading; with me and another Kin; the picture shows, and Delete removes it', async () => {
+    const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }, { id: 'kin-bea', name: 'Bea' }, { id: 'kin-alex', name: 'Alex' }] });
+    await t.key('pick-kin-isa').click();
+    assert.equal(await t.key('make-picture').isDisabled(), true, 'no outfit on the card yet');
+    await t.key('update').click();
+    await t.idle();
+    await t.until(async () => /In the/.test(await t.text('location')), 'a reading');
+    await t.key('with-me').check();
+    await t.key('with-kin-bea').check();
+    assert.equal(await t.key('with-kin-alex').isDisabled(), true, 'three people in all at most');
+    await t.key('picture-name').fill('Sam');
+    await t.key('picture-name').press('Enter');
+    await t.until(async () => (await t.settings()).pictureName === 'Sam', 'the name is saved');
+    await t.key('make-picture').click();
+    await t.until(async () => (await t.fr.locator('[data-testid="picture"]').count()) === 1, 'the picture shows');
+    assert.match(await t.fr.locator('[data-testid="picture"]').getAttribute('src'), /^blob:/, 'read as a Blob, shown from an object URL');
+    const [[, scene, opts]] = await t.dev(() => window.dev.pictures());
+    assert.match(scene, /^Isa .+\. Sam and Bea are with Isa\.$/);
+    assert.deepEqual(opts.with, ['me', 'kin-bea']);
+    assert.equal(await t.text('picture-note'), 'Picture made.');
+    assert.equal(await t.key('make-picture').innerText(), 'Make a new picture');
+    await t.page.screenshot({ path: path.join(SHOTS, '20-picture.png') });
+    await t.key('forget-picture').click();
+    await t.until(async () => (await t.fr.locator('[data-testid="picture"]').count()) === 0, 'the picture is gone');
+    const files = await t.dev(() => window.dev.files());
+    assert.ok(!Object.keys(files).some((f) => f.startsWith('media/')), 'the file is removed too');
+    assert.equal((await t.status()).kins['kin-isa'].picture ?? null, null);
+    await t.ctx.close();
   });
 
   await step('a whole render of the card (a reading, three Kins, the list open and closed) takes well under a frame', async () => {

@@ -411,3 +411,27 @@ Depois de várias conversas e linhas paralelas, o projeto foi alinhado para cont
 | 5 — Clean Code / tipos | 3–4 | baixo |
 | 6 — Desempenho | 2–3 | baixo |
 | 7 — Fechamento | 1–2 | nenhum |
+
+## 8. Depois da refatoração: as novidades do Kindroid (novembro de 2026) — versão 0.7.0
+
+O Kindroid anunciou mudanças em Apps e no Workshop. O que cada uma muda no Clotheskin:
+
+| Novidade | O que mudou aqui |
+| --- | --- |
+| **Fotos com você dentro** (`kin picture --with me|<kin>`) | Novo cartão **Picture of this look**: uma foto do Kin com a roupa, o lugar e a pose do cartão, sozinho, com a pessoa e/ou com outro Kin do app (três pessoas no máximo). Grant novo `kin:picture`; a ação `update_status` ganhou `op: "picture"` e `"forget-picture"` e o campo `with`. Só quando a pessoa aperta (usa *selfie credits*). |
+| **Conversar com o build enquanto testa; perguntas têm resposta; parar guarda o trabalho** | `COMO-INSTALAR.md` ganhou "Conversar com o agente durante a instalação": corrigir o agente na hora, perguntar sem reconstruir, e como continuar depois de um Stop. |
+| **Aba App** (código legível e editável, Download, Undo) e **lista de Apps** (ícone de atualização esperando) | `COMO-INSTALAR.md`: baixar antes de atualizar, conferir `APP_VERSION` e a última linha de `screen/app.js` pela aba, desfazer com Undo em vez de consertar à mão. |
+| **Apps grandes na App Library** (acima de ~600.000 caracteres, revisão cobrada) | O guia mostra o tamanho dos arquivos do app (cerca de 270.000) e um teste mantém abaixo da metade do limite. |
+| **Mensagens de apps chegam mesmo com as mensagens proativas do Kin desligadas** | O cartão **Dreams** diz isso sob "Let my Kin bring the dream up by itself". |
+| **Menos créditos** (buscar o próprio código não conta como dados; resposta vazia não é cobrada) | Texto sob a régua e README. Nada muda no código: as respostas vazias já eram tratadas como erro do Kindroid. |
+| Respostas mais longas do Kin dentro dos apps, app sem Kin anexado, build local sem pedir de novo, ordenação "Top" | Nada a mudar: o Clotheskin pede respostas curtas de propósito e já mostra "No Kin is attached…" na tela. |
+
+Decisões:
+
+- **A foto nunca bloqueia o run.** `kin picture --no-wait` devolve um *job*, gravado na hora; o run espera com `kin media <job>` pelo tempo que sobra (orçamento de 100 s). Se não der, cada início seguinte olha uma vez (`kin media <job> --no-wait`, código 3 = ainda não), e **Check the picture** segue o mesmo *job* em vez de pagar outra foto. Desiste depois de 30 minutos.
+- **A foto não mexe na leitura**: grava só o campo `picture` da entrada (`savePicture`), sem tocar `lastRunAt`, erros ou o intervalo. `mergeConcurrent` guarda a foto mais nova, como a leitura e o sonho.
+- **A cena segue o guia:** lugar, pose e ação, roupa; nunca cabelo nem maquiagem (o app do Kindroid acrescenta rosto, cabelo, corpo e estilo). Cada pessoa é chamada pelo nome, o que define o lugar dela na foto; o nome da pessoa é opcional (`settings.pictureName`).
+- **Só a última foto fica** (arquivos guardados custam créditos): uma nova apaga a anterior com `kin files rm`; **Delete picture** apaga arquivo e registro. Stop não apaga a foto.
+- **O limite de 80.000 caracteres da tela:** a foto levou `screen/app.js` a 86.600. Em vez de subir o limite, a tela deixou de carregar o leitor de respostas do sono: o que ela usa do sonho foi para `src/core/dream.js`, e a cena da foto ficou em `src/core/picture-scene.js` (só do run). Resultado: cerca de 74.700 caracteres, menos que na 0.6.1.
+- **Teste de navegador desatualizado:** o passo "Current look" falhava desde a 0.6.1 (o arquivo de teste não tinha `diagnosticsVersion: 1`, então o texto do erro era trocado pela frase genérica). Corrigido junto.
+- **Ficou de fora, como sugestão:** o guia agora descreve `kin end --next <hora>` (o app acorda na hora em que sabe que precisa) e `kin send .` (enviar do computador com a chave de ferramentas de código, sem o agente copiar arquivo por arquivo). Os dois mudariam decisões do projeto (o agendamento a cada 15 minutos e o "jeito único" de instalar) e ficam para você decidir.

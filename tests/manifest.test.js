@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest } from '../scripts/build-manifest.mjs';
-import { installFiles } from '../scripts/build-install.mjs';
+import { installFiles, appCharacters, LIBRARY_REVIEW_LIMIT } from '../scripts/build-install.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -20,7 +20,11 @@ test('kin.json is the generated manifest, within the guide\'s rules', () => {
   assert.deepEqual(m.triggers, [{ on: 'schedule', cron: '*/15 * * * *', tz: 'user' }]);
   assert.deepEqual(m.screens, [{ slot: 'panel', entry: 'screen/index.html', title: 'Clotheskin' }]);
   assert.deepEqual(m.actions.map((a) => [a.name, a.by]), [['update_status', ['user']]], 'one action, used by the person only');
-  assert.deepEqual(m.grants, ['kin:read', 'chat:read:2'], 'nothing it does not use: no network, no voice, no pictures');
+  assert.deepEqual(m.grants, ['kin:read', 'chat:read:2', 'kin:picture'], 'nothing it does not use: no network, no voice; pictures only for the picture of the look');
+  const input = m.actions[0].input;
+  assert.deepEqual(input.properties.op.enum, ['read', 'wake', 'picture', 'forget-picture']);
+  assert.deepEqual(input.properties.with, { type: 'array', items: { type: 'string' }, maxItems: 2 }, 'three people in a picture at most');
+  assert.ok(!JSON.stringify(input).match(/"(pattern|format|\$ref)"/), 'the guide: no pattern, format or $ref in an input');
 });
 
 test('the repository is what a shared program may be: text files, no secrets, no node_modules, under 30 MB', () => {
@@ -51,6 +55,11 @@ test('COMO-INSTALAR.md lists exactly the files Kindroid runs: what the run and t
   assert.deepEqual(listed, runs);
   assert.deepEqual([...installFiles()].sort(), runs, 'the files followed from the imports are the files in the app\'s folders');
   assert.match(guide, new RegExp(`## Os ${runs.length} arquivos`));
+});
+
+test('the app stays well under the App Library\'s review size: past about 600,000 characters it is reviewed in parts, at a cost', () => {
+  const size = appCharacters(installFiles());
+  assert.ok(size < LIBRARY_REVIEW_LIMIT / 2, `the app's files hold ${size} characters`);
 });
 
 test('the run imports only files that Kindroid gets: nothing from tests/, dev/ or scripts/', () => {

@@ -362,6 +362,43 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 
 **Anote:** Se alguma leitura aconteceu durante Pause ou Stop (horário de "Last read").
 
+### P1. Foto do look (só o Kin)
+
+**Como provocar:** Depois de uma leitura com roupa no cartão, em **Picture of this look**, deixe tudo desmarcado e aperte **Make a picture**.
+
+**O que esperar:** O botão mostra "Making the picture…" e, em menos de um minuto, a foto aparece no cartão com "Made …". O Kin aparece com a roupa, o lugar e a pose do cartão, no visual e no estilo dele (o app do Kindroid acrescenta rosto e cabelo).
+
+**Confira:**
+- Gasta **selfie credits** (anote quantos), não os créditos comuns de leitura.
+- Nada aparece no chat do Kin.
+- Sem roupa no cartão, o botão fica desativado com "Press Update status first".
+
+**Anote:** O tempo até a foto aparecer, o custo, e se a roupa da foto bate com o cartão.
+
+### P2. Foto com você e com outro Kin
+
+**Como provocar:** Marque **With me**, escreva seu nome em **Your name in the picture** e, se o app tiver outro Kin, marque **With …**. Aperte **Make a new picture**.
+
+**O que esperar:** A foto mostra o Kin, você (o avatar da sua persona) e o outro Kin, da esquerda para a direita. A foto anterior é trocada pela nova (só a última fica guardada).
+
+**Confira:**
+- Com duas pessoas marcadas, as outras opções ficam desativadas (três pessoas no máximo).
+- Todos no mesmo estilo (todos anime ou todos realistas); se não, anote o erro.
+
+**Anote:** Quem apareceu e em que ordem, e o custo comparado com P1.
+
+### P3. Foto que demora, e apagar a foto
+
+**Como provocar:** Aperte **Make a new picture** e feche o painel logo em seguida. Reabra depois de 15 minutos. Depois aperte **Delete picture**.
+
+**O que esperar:** Ao reabrir, a foto nova está no cartão (o início seguinte do app foi buscá-la, mesmo com a automação parada). **Delete picture** tira a foto do cartão e do app.
+
+**Confira:**
+- Se aparecer "Kindroid is making the picture…", **Check the picture** busca a foto sem pagar outra.
+- Depois de **Delete picture**, o cartão volta a mostrar só **Make a picture**.
+
+**Anote:** Se a foto apareceu sozinha ao reabrir, e quanto tempo levou.
+
 ### F1. App enviado, mas ainda sem o Allow
 
 **Como provocar:** Envie o app e **não** clique em **Allow** em Apps → Waiting for you. Abra o app e aperte **Update status**.
@@ -484,6 +521,9 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 | N1 |  |  |  |  |
 | A1 |  |  |  |  |
 | A2 |  |  |  |  |
+| P1 |  |  |  |  |
+| P2 |  |  |  |  |
+| P3 |  |  |  |  |
 | F1 |  |  |  |  |
 | F2 |  |  |  |  |
 | F3 |  |  |  |  |

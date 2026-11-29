@@ -7,10 +7,12 @@
 // damaged or hand-edited file can never break the screen or the run, it only falls back to defaults.
 import { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, TICK_S } from './schedule.js';
 import { safeTimeZone } from './time.js';
-import { REMEMBERED, DREAM_TTL_HOURS, sentenceMark } from './sleep.js';
+import { REMEMBERED, DREAM_TTL_HOURS, sentenceMark } from './dream.js';
 import { oneLine, isPlainFact } from './text.js';
 import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './constants.js';
+import { normalizePicture } from './picture.js';
 /** @import { ErrorKind } from './schedule.js' */
+/** @import { Picture } from './picture.js' */
 
 /**
  * settings.json, as the screen writes it.
@@ -24,6 +26,7 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {boolean} tellDream tell the Kin its dream (kin tell), so it can remember it during the day
  * @property {boolean} reachOut and let it bring the dream up by itself (kin tell --reach-out)
  * @property {boolean} tellLook tell the Kin its outfit, hair and makeup when they change (kin tell)
+ * @property {string|null} pictureName the person's name in a picture with them (optional: "the person" without it)
  * @property {string|null} stoppedAt when Stop was last pressed (ISO time)
  *
  * The card's sentences of the last reading. Hair and makeup only when the Kin described them. A sentence the last
@@ -51,6 +54,7 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  *   fingerprint and when (never the sentence)
  * @property {string|null} lookFailedAt telling the look failed: not tried again for LOOK_RETRY_HOURS
  * @property {string|null} lookError why, shown on the Current look card
+ * @property {Picture|null} picture the last picture of the look (kin picture), or one still being made
  *
  * @typedef {{ v: 1, diagnosticsVersion: number, runVersion: string|null, kins: Object<string, Entry> }} Status
  *   runVersion: the version of the run
@@ -66,7 +70,7 @@ const SAVED_ERRORS = [ERROR.SERVER, ERROR.MAINTENANCE, ERROR.ANSWER, ERROR.INPUT
 export const THEMES = { warm: 'Warm (default)', sage: 'Sage green' };
 /** The program's one action (kin.json), used by the screen. One action, so one input rule. */
 export const ACTION = 'update_status';
-export const OPS = ['read', 'wake'];
+export const OPS = ['read', 'wake', 'picture', 'forget-picture'];
 
 export const DEFAULT_SETTINGS = Object.freeze({
   v: 1,
@@ -78,6 +82,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   tellDream: false, // tell the Kin its dream (kin tell), so it can remember it during the day: only if the person turns it on
   reachOut: false, // and let it bring the dream up by itself (kin tell --reach-out)
   tellLook: false, // tell the Kin its outfit, hair and makeup when they change (kin tell): only if the person turns it on
+  pictureName: null, // the person's name in a picture with them, so the picture puts them in their place (optional)
   stoppedAt: null, // when Stop was last pressed: any night, dream or slowing down from before it is forgotten
 });
 
@@ -104,6 +109,7 @@ export function normalizeSettings(raw) {
     tellDream: typeof o.tellDream === 'boolean' ? o.tellDream : DEFAULT_SETTINGS.tellDream,
     reachOut: typeof o.reachOut === 'boolean' ? o.reachOut : DEFAULT_SETTINGS.reachOut,
     tellLook: typeof o.tellLook === 'boolean' ? o.tellLook : DEFAULT_SETTINGS.tellLook,
+    pictureName: str(o.pictureName, 40),
     stoppedAt: iso(o.stoppedAt),
   };
 }
@@ -224,6 +230,7 @@ export function normalizeEntry(e = {}) {
     told: toldOf(e.told),
     lookFailedAt: iso(e.lookFailedAt),
     lookError: str(e.lookError, 300),
+    picture: normalizePicture(e.picture),
   };
 }
 
@@ -383,7 +390,7 @@ const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b)
  * What to save when another run saved the same Kin while this one ran (a scheduled start and Update status at the
  * same moment). `start` is the entry this run started from, `current` what is saved now, `next` what this run would
  * save. The night goes to the run that changed it (asked the dream question, started a night); if both did, to the
- * one that started later. The newest reading and dream are kept either way. Returns { entry, concurrent, theirs }:
+ * one that started later. The newest reading, dream and picture are kept either way. Returns { entry, concurrent, theirs }:
  * concurrent when another run did save in between, theirs when its night was kept.
  */
 /**
@@ -396,7 +403,8 @@ export function mergeConcurrent({ current, start, next }) {
   const weChanged = nightOf(next) !== nightOf(start);
   const theirs = theyChanged && (!weChanged || (current.lastRunAt || '') >= (next.lastRunAt || ''));
   const night = theirs ? { sleep: current.sleep, sleptOn: current.sleptOn } : {};
-  const entry = { ...next, ...night, dream: newer(next.dream, current.dream), reading: newer(next.reading, current.reading) };
+  const entry = { ...next, ...night, dream: newer(next.dream, current.dream), reading: newer(next.reading, current.reading),
+    picture: newer(next.picture, current.picture) };
   return { entry, concurrent: true, theirs };
 }
 

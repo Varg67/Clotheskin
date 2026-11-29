@@ -31,7 +31,7 @@ test('every scenario has a valid ideal answer and its checks; plans, finished ac
 });
 
 test('the steps cover the night, the automation with the panel closed, Pause/Stop and the failures', () => {
-  assert.deepEqual(STEPS.map((f) => f.id), ['N1', 'A1', 'A2', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']);
+  assert.deepEqual(STEPS.map((f) => f.id), ['N1', 'A1', 'A2', 'P1', 'P2', 'P3', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']);
   for (const f of STEPS) assert.ok(f.title && f.provoke && f.expectText && f.checks.length && f.record, f.id);
 });
 

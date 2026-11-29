@@ -3,7 +3,7 @@
 import { h } from '../dom.js';
 import { icon, spinner, poseIcon, hairIcon } from '../icons.js';
 import { warningOf, shownMakeup, AUTO } from '../../core/state.js';
-import { describeDream } from '../../core/sleep.js';
+import { describeDream } from '../../core/dream.js';
 import { formatClock, formatRelative } from '../../core/format.js';
 import { warningText, problemText, visibleDream, seenAt } from '../texts.js';
 import { avatar, renderKinList } from './kinList.js';
@@ -73,11 +73,13 @@ function renderFacts(r, dream, now) {
     dream ? fact({ iconName: 'moon', label: 'Last dream', testid: 'dream', value: describeDream(dream) }) : null);
 }
 
+const BUSY_WORDS = { wake: 'Asking about the dream…', picture: 'Making the picture…', 'forget-picture': 'Deleting the picture…' };
+
 /** Update status (busy while a run goes on) and when the last reading was. */
 function renderUpdate(v, r, busy) {
   return [
     h('button', { type: 'button', class: 'btn primary block', 'data-key': 'update', 'aria-busy': String(Boolean(busy)), onClick: () => v.store.update('read') },
-      busy ? [spinner(), busy === 'wake' ? 'Asking about the dream…' : 'Reading…'] : [icon('refresh', { size: 18 }), 'Update status']),
+      busy ? [spinner(), BUSY_WORDS[busy] || 'Reading…'] : [icon('refresh', { size: 18 }), 'Update status']),
     h('p', { class: 'meta', 'data-testid': 'last-checked' }, 'Last read: ',
       r && r.at ? [h('time', { datetime: r.at }, formatClock(r.at, { now: v.now })), ' · ', h('span', { class: 'rel', 'data-iso': r.at }, formatRelative(r.at, v.now))] : 'never'),
   ];

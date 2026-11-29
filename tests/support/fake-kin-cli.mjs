@@ -19,6 +19,14 @@ if (cmd === 'files' && args[0] === 'get') {
 } else if (cmd === 'files' && args[0] === 'put') {
   if (args.length !== 2) { process.stderr.write('usage: kin files put <path> (body on stdin)\n'); process.exit(8); }
   writeFileSync(join(files, args[1]), readFileSync(0));
+} else if (cmd === 'files' && args[0] === 'rm') {
+  const f = join(files, args[1]);
+  if (!existsSync(f)) { process.stderr.write(`kin: 404 ${args[1]} not found\n`); process.exit(4); }
+} else if (cmd === 'picture') {
+  process.stdout.write('job-1\n');
+} else if (cmd === 'media') {
+  if (opt.mediaNotReady && args.includes('--no-wait')) { process.stderr.write(`not ready yet; follow it later with: kin media ${args[0]}\n`); process.exit(3); }
+  process.stdout.write('media/pic-1.jpg\n');
 } else if (cmd === 'kins') {
   process.stdout.write('k1\tIsa\nk2\tBea Maria\n');
 } else if (cmd === 'ask') {

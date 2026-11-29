@@ -7,7 +7,7 @@ A Kindroid app that follows your Kin in the current roleplay. It asks the Kin wh
 > **Outfit** Wearing a leather jacket, a perfumed white shirt and blue jeans.
 > **Hair** Up in a messy bun. *(and **Makeup**, when the Kin says)*
 
-It can do this by itself every 15 minutes to 4 hours, and it follows the Kin's nights. When the Kin falls asleep it asks when it will wake up and leaves it alone until then. In the morning it asks what it dreamt and how much it still remembers. With your permission, it also tells the Kin its dream, so the Kin can remember it during the day.
+It can do this by itself every 15 minutes to 4 hours, and it follows the Kin's nights. When you ask, it also makes a **picture of the look**: the Kin in the outfit on the card, alone, with you or with another of the app's Kins. When the Kin falls asleep it asks when it will wake up and leaves it alone until then. In the morning it asks what it dreamt and how much it still remembers. With your permission, it also tells the Kin its dream, so the Kin can remember it during the day.
 
 The card keeps tracking when sharing is off. Clotheskin checks saved sharing preferences before each memory note and before returning a reading or dream through an action. Current look covers outfit, hair and makeup. Location, pose, activity and night times stay on the card. With both options off, a successful reading returns “Status updated.”
 
@@ -40,6 +40,12 @@ Built from Kindroid's guide for coding tools ("Making things for a Kin with your
   - **Nothing lost:** a file that exists but cannot be read is never written over (only kin's own "404" means "no file yet"). A save that fails ends the run with `--failed`.
 - **Time.** A run has 2 minutes (`kin.json`). The program keeps to 100 s: each question gets only the time left, and a retry or sleep question that would not fit waits for the next start. The reading is saved before the sleep question, so it is never lost. If anything still hangs, `main.js` ends the run itself at 110 s with `kin end --failed`.
 - **Two runs at once** (a scheduled start and Update status): each save re-reads `status.json`. The night goes to the run that changed it (one that asked the dream question beats one that only read "still asleep"). The newest reading and dream are kept.
+- **The picture of the look** (the **Picture of this look** card, grant `kin:picture`). Only when the person presses **Make a picture**, never by itself: it is paid from their selfie allowance, and a picture with others may cost more.
+  - **The scene** is built from the card's sentences (`src/core/picture-scene.js`): the place, the pose and action and the outfit, never the hair or makeup (the guide: the app adds the Kin's face, hair, body and style, and words can fight them). Each person is called by name, which places them (left to right: the Kin, then each companion); the person's name is optional ("the person" without it).
+  - **Who is in it:** "With me" (`--with me`, the person's persona avatar) and the app's other attached Kins, three people in all at most. A Kin that is not attached is left out.
+  - **Made without blocking the run:** `kin picture --no-wait` returns a job, saved at once in `status.json`; the run then waits with `kin media <job>` for the time it has left. If the picture is not ready, every later start (even while stopped) looks once with `kin media <job> --no-wait` (exit 3: not ready), and **Check the picture** follows the same job instead of paying for another. One not made after 30 minutes is given up.
+  - **Kept:** only the last picture, in the program's folder; a new one replaces it (`kin files rm` of the old file: files kept cost credits). **Delete picture** removes the file and its record. Stop does not erase it. The screen reads it with `files.read` `as: "blob"` and shows it from an object URL.
+  - A picture never touches the reading, its errors or its schedule, and it puts nothing in the Kin's chat.
 - **Start / Pause / Stop.**
   - **Pause:** nothing is asked; the night and its times are kept.
   - **Stop:** nothing is asked, and the night, the dream and any slowing down are forgotten at once (Stop saves `stoppedAt`; the run and the screen both set aside what is older). The last reading stays.
@@ -47,11 +53,11 @@ Built from Kindroid's guide for coding tools ("Making things for a Kin with your
 
 ### What is stored, and what it costs
 
-- **Stored**, in the program's folder in Kindroid: `settings.json` (your choices) and `status.json`.
+- **Stored**, in the program's folder in Kindroid: `settings.json` (your choices, and your name for pictures if you give it) and `status.json`, plus the last picture of the look if you made one.
   - `status.json` holds, per Kin: the last reading (the card's sentences, each with when it was last said), when it last ran, errors, the night's times, and the last dream summary. The dream is erased from the file after 24 hours (as long as the screen shows it), and Stop erases the night and the dream: every start does this, even while stopped, so within 15 minutes.
   - Never the chat. For the night, only a fingerprint (hash) of the "asleep" sentence, never the sentence.
   - The screen keeps nothing in the browser.
-- **Credits.** Kindroid starts the program every 15 minutes, **even while it is stopped**, and running time uses the person's credits. Each start that has nothing due is a short run: it reads two files and ends. The Kin is asked only when an update is due: once per interval, plus the sleep and dream questions. The screen says this under the ruler.
+- **Credits.** Kindroid starts the program every 15 minutes, **even while it is stopped**, and running time uses the person's credits. Each start that has nothing due is a short run: it reads two files and ends. The Kin is asked only when an update is due: once per interval, plus the sleep and dream questions. The screen says this under the ruler. Since November 2026, fetching the app's own code at each start is not counted as data, and an empty answer from the Kin is not charged. A picture is paid from the selfie allowance, only when asked for.
 
 ## Develop
 
@@ -65,8 +71,8 @@ npm run build        # rebuilds screen/app.js and kin.json (tests fail if either
 ```
 
 **Checks before a commit.** The lint and type tools live in `tools/`, with their own lockfile, never in the root
-`package.json`: Kindroid installs the root lockfile at every start of a run, so anything there would be installed, and
-paid for, every 15 minutes.
+`package.json`: Kindroid installs the root lockfile at every start of a run, so anything there would be installed every
+15 minutes (the install's data is not counted, but its running time is).
 
 ```bash
 npm run tools        # once: installs ESLint and TypeScript into tools/ (development only)
@@ -97,11 +103,11 @@ npm run try -- action    # the screen's Update status
 
 | Path | What |
 | --- | --- |
-| `kin.json` | the manifest (generated by `scripts/build-manifest.mjs`): schedule trigger, run, screen, one action, `kin:read` + `chat:read:2` |
+| `kin.json` | the manifest (generated by `scripts/build-manifest.mjs`): schedule trigger, run, screen, one action, `kin:read` + `chat:read:2` + `kin:picture` |
 | `main.js` | the run's entry: stdin → program → always exactly one `kin end` |
 | `run/kin.js` | the `kin` command as functions: UTF-8 output read whole, stdin closed, timeouts, a missing file (404) told apart from a failure |
 | `run/program.js` | the engine: schedule and action, reading, sleep, dream, errors (no Node imports: it also runs in the harness); what each step does to a Kin's entry is in `src/core/state.js` |
-| `src/core/` | shared logic: reading the Kin's answers (`json.js`, `outfit.js`, `phrases.js`, with every key it understands in `vocabulary.js`), prompts, sleep, schedule, time zones, the two files and what a run does to an entry (`state.js`), text helpers (`text.js`) |
+| `src/core/` | shared logic: reading the Kin's answers (`json.js`, `outfit.js`, `phrases.js`, with every key it understands in `vocabulary.js`), prompts, sleep (`sleep.js`, the run's; `dream.js`, shared with the screen), the picture (`picture.js`, its record; `picture-scene.js`, the run's scene), schedule, time zones, the two files and what a run does to an entry (`state.js`), text helpers (`text.js`) |
 | `src/screen/` | the screen's sources: channel to the page; `store.js` (state and actions) and `texts.js` (what it says), tested in Node; `views/` (the page); `announcer.js` (screen reader); `app.js` joins them |
 | `screen/` | what Kindroid serves: `index.html`, `app.js` (**generated**: one classic script from `src/`, no modules, checked for features newer than Safari 14.1), `styles.css`, `theme.css` |
 | `sample/` | sample `settings.json` and `status.json` for the App Library card's picture |
@@ -119,7 +125,7 @@ npm run try -- action    # the screen's Update status
 
 One way, the one that worked: the Workshop agent opens each file from GitHub's raw address, **pinned to a commit**, step by step in the same Workshop chat (check that it reads the manifest, follow the imports, copy, reread the copy, test). `COMO-INSTALAR.md` (in Portuguese, generated by `npm run build`) has the messages and the right answers; after a push, `npm run install-prompt` prints them with the commit filled in, plus each file's size and SHA-256. The file list is computed from the imports, so a new module is never left out, and a test keeps it equal to the files in the app's folders.
 
-Then, in Kindroid: Apps → **Waiting for you** → Allow. It reads your Kin's chat, so it always waits for you. To have it follow a Kin, open the app's settings → **Kins** and tick the Kin. Open the screen, pick the Kin of your roleplay, and press **Start**. **Settings** shows the version; a yellow warning says when some files are from another update.
+Then, in Kindroid: Apps → **Waiting for you** → Allow. It reads your Kin's chat (and, since 0.7.0, makes pictures of it), so it always waits for you. The Workshop chat now takes messages while the agent is building or testing, answers questions without rebuilding, and keeps what it had checked when stopped; the app's **App** tab shows its code, a download and an undo. `COMO-INSTALAR.md` says how to use each during an install. To have it follow a Kin, open the app's settings → **Kins** and tick the Kin. Open the screen, pick the Kin of your roleplay, and press **Start**. **Settings** shows the version; a yellow warning says when some files are from another update.
 
 ## Confirmed in Kindroid (November 2026)
 
@@ -133,11 +139,14 @@ Then, in Kindroid: Apps → **Waiting for you** → Allow. It reads your Kin's c
 
 8. **Telling the Kin its look** (off by default, on the screen's **Current look** card): after a reading, the run tells the Kin its outfit, hair and makeup with `kin tell --key look-outfit|look-hair|look-makeup --ttl 12`, so it stays consistent in the roleplay. Only what the Kin said just now (never a sentence kept from an earlier reading), only when it changed, and again before the 12 hours run out. A refused or failed note waits an hour and is shown on the card. `status.json` keeps only a fingerprint and the time of what was told. Scenarios: `tests/look.test.js`.
 
-Still to watch: whether `kin tell` needs a grant of its own, and whether a note under the same `--key` replaces the last one; the night and the dream with a real Kin over a whole night, and several Kins in one account.
+9. **Messages from apps** (the dream's `--reach-out soon`) arrive even when the Kin's own proactive messages are off (Kindroid, November 2026); the **Dreams** card says so.
+
+Still to watch: the picture of the look with a real Kin (how long it takes, what it costs, whether the outfit in the picture follows the scene); whether `kin tell` needs a grant of its own, and whether a note under the same `--key` replaces the last one; the night and the dream with a real Kin over a whole night, and several Kins in one account.
 
 ## Limits
 
 - **What it reads.** Location, pose and action, clothing and accessories, hair and makeup (the last two shown only when the Kin describes them).
 - **English answers.** The chat may be in any language the Kin understands (the demo scene is Portuguese); the question asks for English, and keys or values that come back in Portuguese are still read.
 - **Reading a roleplay model's answer.** A long-memory model (Kindroid's Polaris) often wraps the JSON in narration, echoes the example first, writes "almost JSON" (Python quotes, bare keys, comments), groups slots under "outfit", translates keys, or writes values in the first person ("I'm in the kitchen"). All of that is read (`src/core/json.js`, `outfit.js`, `phrases.js`; tests in `polaris-what-if.test.js` and `what-if.test.js`, with fuzzing). An answer that copies the format example is rejected.
-- **One Kin at a time.** Only the selected Kin is read; the others cost nothing.
+- **One Kin at a time.** Only the selected Kin is read; the others cost nothing. Another Kin in a picture is placed by name only: its outfit is its own look, not read from the chat.
+- **Size.** The app's files hold about 270,000 characters, well under the ~600,000 past which the App Library's review is done in parts at its maker's cost (a test keeps it under half of that).

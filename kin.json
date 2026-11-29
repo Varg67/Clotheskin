@@ -1,7 +1,7 @@
 {
   "kin": 1,
   "name": "Clotheskin",
-  "purpose": "Shows where your Kin is, what it is doing and what it is wearing, from its recent chat. Follows its nights and, if you allow it, tells it the dream it remembers and its current look.",
+  "purpose": "Shows where your Kin is, what it is doing and what it is wearing, from its recent chat. Follows its nights, can tell it its dream and look, and makes a picture of the look when you ask.",
   "triggers": [
     {
       "on": "schedule",
@@ -23,7 +23,7 @@
   "actions": [
     {
       "name": "update_status",
-      "description": "Reads the selected Kin now (where it is, its pose and action, its outfit), or asks about its dream when it is asleep.",
+      "description": "Reads the selected Kin now (where it is, its pose and action, its outfit), asks about its dream when it is asleep, or makes a picture of its current look.",
       "input": {
         "type": "object",
         "properties": {
@@ -34,8 +34,17 @@
             "type": "string",
             "enum": [
               "read",
-              "wake"
+              "wake",
+              "picture",
+              "forget-picture"
             ]
+          },
+          "with": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2
           }
         },
         "required": [
@@ -49,6 +58,7 @@
   ],
   "grants": [
     "kin:read",
-    "chat:read:2"
+    "chat:read:2",
+    "kin:picture"
   ]
 }

@@ -8,7 +8,7 @@
 
 const TIMERS = { setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly' };
 const NODE = { ...TIMERS, process: 'readonly', console: 'readonly', Buffer: 'readonly', URL: 'readonly', performance: 'readonly' };
-const BROWSER = { ...TIMERS, window: 'readonly', document: 'readonly', Node: 'readonly', CSS: 'readonly', URL: 'readonly', performance: 'readonly', console: 'readonly' };
+const BROWSER = { ...TIMERS, window: 'readonly', document: 'readonly', Node: 'readonly', CSS: 'readonly', URL: 'readonly', Blob: 'readonly', performance: 'readonly', console: 'readonly' };
 const COMMONJS = { require: 'readonly', module: 'writable', __dirname: 'readonly', __filename: 'readonly' };
 
 // Node-only globals switched off where the code also runs in the browser (globals of config blocks are merged).

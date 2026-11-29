@@ -3,6 +3,7 @@
 import { normalizeSettings, normalizeStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } from '../core/state.js';
 import { deviceTimeZone } from '../core/time.js';
 import { changesToTell } from './texts.js';
+import { PICTURE_MAX_WITH } from '../core/picture.js';
 /** @import { Settings, Status } from '../core/state.js' */
 /** @typedef {{ id: string, name: string }} Who */
 
@@ -18,7 +19,7 @@ export function initialState(kins) {
   /**
    * @type {{ kins: Who[], kinsKnown: boolean, settings: Settings, status: Status, statusText: string|null, loaded: boolean,
    *   busy: Object<string, string>, error: { kinId?: string, save?: boolean, text: string }|null,
-   *   picking: boolean, settingsOpen: boolean }}
+   *   picking: boolean, settingsOpen: boolean, pictureWith: string[], pictureNote: { kinId: string, text: string }|null }}
    */
   const S = {
     kins: kins || [],
@@ -31,6 +32,8 @@ export function initialState(kins) {
     error: null, // { kinId, text } (the action did not answer) or { save: true, text } (a setting was not saved)
     picking: false, // the Kin list is open on the card
     settingsOpen: false,
+    pictureWith: [], // who else goes in the next picture: "me" and other Kins' ids (not saved: chosen each time)
+    pictureNote: null, // what the last picture action said, on the picture's card
   };
   return S;
 }
@@ -124,16 +127,41 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
   return { loadStatus };
 }
 
+/** The picture of the look: made, followed or deleted by the program's action; its words go on the picture's card. */
+function pictureActions(S, { channel, onChange, announcer, loadStatus }) {
+  async function pictureAction(kin, op) {
+    S.busy[kin.id] = op;
+    S.pictureNote = null;
+    announcer.forget();
+    onChange();
+    let text;
+    try {
+      const reply = await channel.action(ACTION, op === 'picture' ? { kin: kin.id, op, with: S.pictureWith.slice(0, PICTURE_MAX_WITH) } : { kin: kin.id, op });
+      text = reply.summary || (reply.ok ? '' : 'The picture could not be made. Try again in a moment.');
+    } catch {
+      text = 'Kindroid did not answer. Try again in a moment.';
+    }
+    delete S.busy[kin.id];
+    S.pictureNote = text ? { kinId: kin.id, text } : null;
+    await loadStatus();
+    onChange();
+    if (text) announcer.announce(text);
+  }
+  return { pictureAction };
+}
+
 /** The store: the state, the two files, and the program's action (Update status, Wake now). */
 export function createStore(deps) {
   const { channel, clock, onChange, announcer } = deps;
   const S = initialState(deps.kins);
   const { saveSettings, loadSettings, syncSettings } = settingsActions(S, deps);
   const { loadStatus } = statusActions(S, deps);
+  const { pictureAction } = pictureActions(S, { ...deps, loadStatus });
 
   async function update(op = 'read') {
     const kin = selectedKin(S);
     if (!kin || S.busy[kin.id]) return; // repeated clicks join the run in progress
+    if (op === 'picture' || op === 'forget-picture') { await pictureAction(kin, op); return; }
     S.busy[kin.id] = op;
     S.error = null;
     announcer.forget(); // the same error after a new try is told again
@@ -154,9 +182,17 @@ export function createStore(deps) {
 
   return {
     S, saveSettings, loadSettings, syncSettings, loadStatus, update,
+    /** Who else goes in the next picture: at most PICTURE_MAX_WITH, the first chosen first. */
+    togglePictureWith(id, on) {
+      const rest = S.pictureWith.filter((x) => x !== id);
+      S.pictureWith = on ? [...rest, id].slice(0, PICTURE_MAX_WITH) : rest;
+      onChange();
+    },
     pick(kin) {
       S.picking = false;
       S.error = null;
+      S.pictureWith = S.pictureWith.filter((x) => x !== kin.id);
+      S.pictureNote = null;
       saveSettings({ kinId: kin.id });
       announcer.announce(`Selected ${kin.name}.`);
     },

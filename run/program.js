@@ -10,7 +10,8 @@
 // only its Kin's entry, re-reads status.json just before writing, and never writes over a file it could not read.
 import { buildOutfitPrompt, buildFollowUpPrompt, buildCorrectionPrompt, SLEEP_PROMPT, DREAM_PROMPT, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 import { parseReading, describeReading, updateWardrobe } from '../src/core/outfit.js';
-import { looksAsleep, sleepCompatiblePosture, confirmedAwake, sentenceMark, planSleep, parseSleepAnswer, parseDreamAnswer, describeDream, dreamFact, DREAM_TTL_HOURS } from '../src/core/sleep.js';
+import { looksAsleep, sleepCompatiblePosture, confirmedAwake, planSleep, parseSleepAnswer, parseDreamAnswer, dreamFact } from '../src/core/sleep.js';
+import { sentenceMark, describeDream, DREAM_TTL_HOURS } from '../src/core/dream.js';
 import { errorKind, serviceProblem, isDue, ERROR } from '../src/core/schedule.js';
 import {
   normalizeSettings, normalizeStatus, normalizeEntry, plannedAt, forgetOld, carryOver, lookFacts, lookSummary,
@@ -21,6 +22,8 @@ import { NOT_DESCRIBED, APP_VERSION } from '../src/core/constants.js';
 import { formatWhen } from '../src/core/format.js';
 import { describeNow } from '../src/core/time.js';
 import { oneLine, isPlainFact } from '../src/core/text.js';
+import { pendingJob, isPicturePath, isPictureJob } from '../src/core/picture.js';
+import { pictureScene, pictureCompanions, PICTURE_ASPECT } from '../src/core/picture-scene.js';
 
 const RETRY_AFTER_MS = 3000; // a fast Kindroid failure (a 502, a dropped connection) is tried once more
 const ASK_TIMEOUT_MS = 90000; // one question to the Kin never waits longer than this
@@ -28,6 +31,8 @@ const RUN_BUDGET_MS = 100000; // the whole run fits well inside kin.json's 2 min
 const RESERVE_MS = 10000; // kept at the end of the budget for saving status.json and kin end
 const MIN_ASK_MS = 15000; // a question with less time than this left waits for the next start
 const TELL_TIMEOUT_MS = 15000; // telling the Kin its look waits no longer than this, and only with this much time left
+const PICTURE_START_MS = 30000; // starting a picture (kin picture --no-wait) waits no longer than this
+const PICTURE_LOOK_MS = 15000; // looking once whether a picture is made (kin media --no-wait)
 
 /**
  * The `kin` command as functions: run/kin.js inside Kindroid, a stand-in in the dev harness and the tests.
@@ -37,6 +42,11 @@ const TELL_TIMEOUT_MS = 15000; // telling the Kin its look waits no longer than 
  * @property {(path: string) => Promise<string|null>} get a file of the program's folder, or null when there is none yet
  * @property {(path: string, text: string) => Promise<void>} put
  * @property {() => Promise<Who[]>} kins the Kins attached to the program
+ * @property {(scene: string, options: { kin?: string, with?: string[], aspect?: string, timeoutMs?: number }) => Promise<string>} picture
+ *   starts a picture: the job, or the path when it was made at once
+ * @property {(job: string, options?: { wait?: boolean, timeoutMs?: number }) => Promise<string|null>} media
+ *   the path of a picture once made, null while it is being made
+ * @property {(path: string) => Promise<void>} rm
  *
  * What every step gets: the kin functions, the clock, the log, the settings and the run's deadline (ms).
  * @typedef {{ kin: KinApi, clock: () => Date, log: (line: string) => void, settings: Settings,
@@ -45,7 +55,8 @@ const TELL_TIMEOUT_MS = 15000; // telling the Kin its look waits no longer than 
  * @typedef {{ ok: true, text: string } | { ok: false, kind: ErrorKind, error: string }} AskResult
  * @typedef {{ kind?: ErrorKind, error: string, length?: number }} Outcome  what went wrong in a step
  * @typedef {{ ok: boolean, message: string }} Result  what the run ends with (kin end [--failed] message)
- * @typedef {{ kind: 'look', fresh: Sentences } | { kind: 'dream', dream: import('../src/core/sleep.js').Dream }} SharedDetail
+ * @typedef {import('../src/core/picture.js').Picture} Picture
+ * @typedef {{ kind: 'look', fresh: Sentences } | { kind: 'dream', dream: import('../src/core/dream.js').Dream }} SharedDetail
  * @typedef {{ ok: boolean, notice: keyof typeof NOTICES, nextAt?: string|null, detail?: SharedDetail }} Step
  * @typedef {{ location: string, doing: string, outfit: string, hair: string|null, makeup: string|null,
  *   endedAction?: string, excludedLocation?: string }} Sentences  of one answer
@@ -72,13 +83,20 @@ const NOTICES = Object.freeze({
   badAnswer: 'Clotheskin could not read the answer.',
   maintenance: 'Kindroid is under maintenance.',
   failed: 'Clotheskin could not complete the update.',
+  pictureMade: 'Picture made.',
+  pictureWaiting: 'The picture is still being made: it shows on the screen when it is ready.',
+  pictureNoLook: 'There is no outfit on the card yet: press Update status first.',
+  pictureFailed: 'Kindroid could not make the picture.',
+  pictureDeferred: 'Not enough time left in this run to make the picture. Try again in a moment.',
+  pictureDeleted: 'Picture deleted.',
 });
 /** @param {keyof typeof NOTICES} notice @returns {Step} */
 const stepNotice = (notice, success = true) => ({ ok: success, notice });
 
 /**
  * One run. `event` is the JSON Kindroid sends on stdin: {"trigger":"schedule"} or
- * {"trigger":"action","action":"update_status","input":{"kin":"<id>","op":"read"|"wake"}}.
+ * {"trigger":"action","action":"update_status","input":{"kin":"<id>","op":"read"|"wake"|"picture"|"forget-picture",
+ * "with":["me","<kin id>"]}} ("with": who else is in a picture).
  * Returns { ok, message }: the caller ends the run with `kin end [--failed] message`. Throws only when status.json
  * could not be saved (the caller then ends with --failed).
  */
@@ -99,9 +117,10 @@ export async function runProgram({ event, kin, ...options }) {
   const ctx = context(kin, settings.value, options);
   const status = await eraseOld(ctx, statusFile.value);
   if (!status.ok) return failed(`Could not erase an old dream from the app's files: ${status.error}`);
+  const current = await followPicturesUnlessAsked(ctx, status.value, event);
   const idle = trigger === 'schedule' && idleReason(settings.value);
   if (idle) return ok(idle);
-  const step = trigger === 'action' ? await onAction(ctx, status.value, event) : await scheduled(ctx, status.value);
+  const step = trigger === 'action' ? await onAction(ctx, current, event) : await scheduled(ctx, current);
   return outgoingResult(ctx, step);
 }
 
@@ -215,16 +234,30 @@ async function scheduled(ctx, status) {
   return entry.sleep ? wake(ctx, who.kin, entry) : read(ctx, who.kin, entry);
 }
 
-async function onAction(ctx, status, event) {
+/** What an action asks for: the Kin (the one that used it, else the screen's input), the op and its input. */
+function actionRequest(event) {
   const input = event.input && typeof event.input === 'object' ? event.input : {};
   const id = typeof event.kin === 'string' && event.kin ? event.kin : (typeof input.kin === 'string' ? input.kin : '');
+  return { id, input, op: OPS.includes(input.op) ? input.op : 'read' };
+}
+
+async function onAction(ctx, status, event) {
+  const { id, input, op } = actionRequest(event);
   if (!id) return stepNotice('missingKin', false);
-  const op = OPS.includes(input.op) ? input.op : 'read';
   const entry = status.kins[id] || normalizeEntry();
+  if (op === 'picture' || op === 'forget-picture') return onPicture(ctx, { id, op, entry, asked: input.with });
   const who = await attachedKin(ctx, id, entry);
   if (!who.ok) return who.result;
   // Wake now asks about the dream at once; Update status reads, and if the Kin turns out awake its night ends.
   return op === 'wake' && entry.sleep ? wake(ctx, who.kin, entry) : read(ctx, who.kin, entry);
+}
+
+/** The picture's two buttons: Make a picture (an attached Kin only) and Delete picture (any Kin with one). */
+async function onPicture(ctx, { id, op, entry, asked }) {
+  if (op === 'forget-picture') return forgetPicture(ctx, id, entry);
+  const who = await attachedKin(ctx, id, entry);
+  if (!who.ok) return who.result;
+  return makePicture(ctx, { who: who.kin, attached: who.all, entry, asked });
 }
 
 /**
@@ -233,7 +266,7 @@ async function onAction(ctx, status, event) {
  * @param {Ctx} ctx
  * @param {string} id
  * @param {Entry} entry
- * @returns {Promise<{ ok: true, kin: Who } | { ok: false, result: Step }>}
+ * @returns {Promise<{ ok: true, kin: Who, all: Who[] } | { ok: false, result: Step }>}
  */
 async function attachedKin(ctx, id, entry) {
   let kins;
@@ -246,7 +279,7 @@ async function attachedKin(ctx, id, entry) {
   }
   const kin = kins.find((k) => k.id === id);
   if (!kin) return { ok: false, result: stepNotice('detached', false) };
-  return { ok: true, kin };
+  return { ok: true, kin, all: kins };
 }
 
 // ---------------------------------------------------------------- steps
@@ -410,6 +443,153 @@ async function tellLook(ctx, { who, entry, fresh, now }) {
     }
   }
   return { told, lookFailedAt: null, lookError: null };
+}
+
+// ---------------------------------------------------------------- the picture of the look
+
+/**
+ * A picture of the Kin in the look on its card, alone or with the person and its other Kins (only when the person
+ * presses the button: it uses their selfie allowance). One still being made is followed instead of asking again.
+ * The picture is started without waiting (kin picture --no-wait), its job saved at once, then waited for with the
+ * time the run has left; if that is not enough, a later run follows it.
+ * @param {Ctx} ctx
+ * @param {{ who: Who, attached: Who[], entry: Entry, asked: unknown }} request
+ * @returns {Promise<Step>}
+ */
+async function makePicture(ctx, { who, attached, entry, asked }) {
+  const now = ctx.clock();
+  const pending = pendingJob(entry.picture, now);
+  if (pending) return waitForPicture(ctx, who.id, /** @type {Picture} */ (entry.picture)); // pending: it has a job
+  const companions = pictureCompanions(asked, attached, who.id);
+  const scene = pictureScene({ name: who.name, reading: entry.reading, companions, myName: ctx.settings.pictureName });
+  if (!scene) return stepNotice('pictureNoLook', false);
+  if (ctx.deadline - Date.now() < RESERVE_MS + PICTURE_START_MS) return stepNotice('pictureDeferred', false);
+  const last = entry.picture;
+  const kept = last && last.path ? { path: last.path, madeAt: last.madeAt } : { path: null, madeAt: null };
+  const options = { kin: who.id, with: companions.map((c) => c.id), aspect: PICTURE_ASPECT, timeoutMs: PICTURE_START_MS };
+  let started;
+  try {
+    started = await ctx.kin.picture(scene, options);
+  } catch (e) {
+    ctx.log(`kin picture failed: ${serviceProblem(e)}`);
+    await savePicture(ctx, who.id, { ...kept, job: null, at: now.toISOString(), people: companions.length, error: `Kindroid could not make the picture (${serviceProblem(e)}).` });
+    return stepNotice('pictureFailed', false);
+  }
+  const picture = { ...kept, job: null, at: now.toISOString(), people: companions.length, error: null };
+  if (isPicturePath(started)) return pictureMade(ctx, who.id, picture, started); // made at once (KIN_MOCK)
+  if (!isPictureJob(started)) {
+    await savePicture(ctx, who.id, { ...picture, error: 'Kindroid did not say which picture it is making.' });
+    return stepNotice('pictureFailed', false);
+  }
+  const waiting = { ...picture, job: started };
+  await savePicture(ctx, who.id, waiting); // kept before waiting: a run cut short does not lose the picture
+  return waitForPicture(ctx, who.id, waiting);
+}
+
+/** Waits for a picture being made with the time the run has left. @param {Ctx} ctx @param {string} id @param {Picture} picture */
+async function waitForPicture(ctx, id, picture) {
+  const left = ctx.deadline - Date.now() - RESERVE_MS;
+  if (left < PICTURE_LOOK_MS || !picture.job) return stepNotice('pictureWaiting');
+  try {
+    const path = await ctx.kin.media(picture.job, { wait: true, timeoutMs: left });
+    if (!path) return stepNotice('pictureWaiting');
+    return await pictureMade(ctx, id, picture, path);
+  } catch (e) {
+    ctx.log(`kin media failed: ${serviceProblem(e)}`);
+    await savePicture(ctx, id, { ...picture, job: null, error: `Kindroid could not make the picture (${serviceProblem(e)}).` });
+    return stepNotice('pictureFailed', false);
+  }
+}
+
+/**
+ * A picture is made: it replaces the last one, which is removed from the program's folder (files kept cost credits).
+ * A path that is not a picture in the program's folder is not kept.
+ * @param {Ctx} ctx @param {string} id @param {Picture} picture @param {string} path
+ * @returns {Promise<Step>}
+ */
+async function pictureMade(ctx, id, picture, path) {
+  if (!isPicturePath(path)) {
+    await savePicture(ctx, id, { ...picture, job: null, error: 'Kindroid did not say where the picture is.' });
+    return stepNotice('pictureFailed', false);
+  }
+  await savePicture(ctx, id, { ...picture, path, job: null, madeAt: ctx.clock().toISOString(), error: null });
+  if (picture.path && picture.path !== path) await removeQuietly(ctx, picture.path);
+  return stepNotice('pictureMade');
+}
+
+/** Deletes the Kin's picture (the screen's Delete picture): the file and its record. @returns {Promise<Step>} */
+async function forgetPicture(ctx, id, entry) {
+  if (entry.picture && entry.picture.path) await removeQuietly(ctx, entry.picture.path);
+  if (entry.picture) await savePicture(ctx, id, null);
+  return stepNotice('pictureDeleted');
+}
+
+/** @param {Ctx} ctx @param {string} path */
+async function removeQuietly(ctx, path) {
+  try { await ctx.kin.rm(path); } catch (e) { ctx.log(`kin files rm failed: ${serviceProblem(e)}`); }
+}
+
+/**
+ * Every start (even while stopped) looks once at a picture still being made, so it shows on the screen within one
+ * start of being ready. Costs a call only while one is being made; one not made after PICTURE_GIVE_UP_MINUTES is
+ * given up. Returns status.json as it is now, so the steps after this never save an older picture record.
+ * @param {Ctx} ctx
+ * @param {Status} status
+ * @returns {Promise<Status>}
+ */
+async function followPictures(ctx, status) {
+  let current = status;
+  for (const [id, entry] of Object.entries(status.kins)) {
+    const picture = entry.picture;
+    if (!picture || !picture.job) continue;
+    const next = await lookAtPicture(ctx, picture);
+    if (!next) continue;
+    try {
+      current = await savePicture(ctx, id, next);
+      if (next.path && picture.path && next.path !== picture.path) await removeQuietly(ctx, picture.path);
+    } catch (e) {
+      ctx.log(`the picture could not be saved: ${serviceProblem(e)}`); // the next start follows it again
+    }
+  }
+  return current;
+}
+
+/** The Make a picture button follows a picture being made itself (and waits): it must not find it made, then start another. */
+function followPicturesUnlessAsked(ctx, status, event) {
+  const button = event.trigger === 'action' && event.input && event.input.op === 'picture';
+  return button ? status : followPictures(ctx, status);
+}
+
+/**
+ * One look at a picture being made: its new record (made, failed, or given up), or null while it is still being made.
+ * @param {Ctx} ctx @param {Picture} picture
+ * @returns {Promise<Picture|null>}
+ */
+async function lookAtPicture(ctx, picture) {
+  if (!picture.job || !pendingJob(picture, ctx.clock())) return { ...picture, job: null, error: 'The picture took too long and was given up.' };
+  try {
+    const path = await ctx.kin.media(picture.job, { timeoutMs: PICTURE_LOOK_MS });
+    return path && isPicturePath(path) ? { ...picture, path, job: null, madeAt: ctx.clock().toISOString(), error: null } : null;
+  } catch (e) {
+    ctx.log(`kin media failed: ${serviceProblem(e)}`);
+    return { ...picture, job: null, error: `Kindroid could not make the picture (${serviceProblem(e)}).` };
+  }
+}
+
+/**
+ * Saves only a Kin's picture record, on top of a fresh copy of status.json (nothing else of the entry changes).
+ * Returns the saved status.
+ * @param {Ctx} ctx @param {string} id @param {Picture|null} picture
+ * @returns {Promise<Status>}
+ */
+async function savePicture(ctx, id, picture) {
+  let fresh;
+  try { fresh = normalizeStatus(await ctx.kin.get(STATUS_FILE)); } catch (e) { throw new Error(`status.json could not be read before saving, so nothing was saved: ${serviceProblem(e)}`); }
+  fresh.kins[id] = normalizeEntry({ ...(fresh.kins[id] || normalizeEntry()), picture });
+  fresh.diagnosticsVersion = 1;
+  fresh.runVersion = APP_VERSION;
+  try { await ctx.kin.put(STATUS_FILE, JSON.stringify(fresh)); } catch (e) { throw new Error(`status.json could not be saved: ${serviceProblem(e)}`); }
+  return fresh;
 }
 
 // ---------------------------------------------------------------- helpers

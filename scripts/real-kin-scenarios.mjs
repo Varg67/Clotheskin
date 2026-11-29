@@ -170,6 +170,27 @@ export const STEPS = [
     record: 'Se alguma leitura aconteceu durante Pause ou Stop (horário de "Last read").',
   },
   {
+    id: 'P1', title: 'Foto do look (só o Kin)',
+    provoke: 'Depois de uma leitura com roupa no cartão, em **Picture of this look**, deixe tudo desmarcado e aperte **Make a picture**.',
+    expectText: 'O botão mostra "Making the picture…" e, em menos de um minuto, a foto aparece no cartão com "Made …". O Kin aparece com a roupa, o lugar e a pose do cartão, no visual e no estilo dele (o app do Kindroid acrescenta rosto e cabelo).',
+    checks: ['Gasta **selfie credits** (anote quantos), não os créditos comuns de leitura.', 'Nada aparece no chat do Kin.', 'Sem roupa no cartão, o botão fica desativado com "Press Update status first".'],
+    record: 'O tempo até a foto aparecer, o custo, e se a roupa da foto bate com o cartão.',
+  },
+  {
+    id: 'P2', title: 'Foto com você e com outro Kin',
+    provoke: 'Marque **With me**, escreva seu nome em **Your name in the picture** e, se o app tiver outro Kin, marque **With …**. Aperte **Make a new picture**.',
+    expectText: 'A foto mostra o Kin, você (o avatar da sua persona) e o outro Kin, da esquerda para a direita. A foto anterior é trocada pela nova (só a última fica guardada).',
+    checks: ['Com duas pessoas marcadas, as outras opções ficam desativadas (três pessoas no máximo).', 'Todos no mesmo estilo (todos anime ou todos realistas); se não, anote o erro.'],
+    record: 'Quem apareceu e em que ordem, e o custo comparado com P1.',
+  },
+  {
+    id: 'P3', title: 'Foto que demora, e apagar a foto',
+    provoke: 'Aperte **Make a new picture** e feche o painel logo em seguida. Reabra depois de 15 minutos. Depois aperte **Delete picture**.',
+    expectText: 'Ao reabrir, a foto nova está no cartão (o início seguinte do app foi buscá-la, mesmo com a automação parada). **Delete picture** tira a foto do cartão e do app.',
+    checks: ['Se aparecer "Kindroid is making the picture…", **Check the picture** busca a foto sem pagar outra.', 'Depois de **Delete picture**, o cartão volta a mostrar só **Make a picture**.'],
+    record: 'Se a foto apareceu sozinha ao reabrir, e quanto tempo levou.',
+  },
+  {
     id: 'F1', title: 'App enviado, mas ainda sem o Allow',
     provoke: 'Envie o app e **não** clique em **Allow** em Apps → Waiting for you. Abra o app e aperte **Update status**.',
     expectText: 'Não se sabe se o Kindroid chega a executar um app sem o Allow. Se executar, o cartão mostra um erro com uma categoria de diagnóstico.',

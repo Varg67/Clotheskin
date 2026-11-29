@@ -1,7 +1,7 @@
 // The dev harness: a stand-in for Kindroid around the real screen, running the real program (run/program.js).
 //   - the page side of the screen protocol (kins, files.read, files.write, action), as in the Kindroid guide;
-//   - the run side: the `kin` functions program.js expects (files, kins, ask, tell), with a stand-in Kin whose answers
-//     come from a scene and can be edited;
+//   - the run side: the `kin` functions program.js expects (files, kins, ask, tell, picture, media, rm), with a
+//     stand-in Kin whose answers come from a scene and can be edited, and pictures drawn as SVG;
 //   - the schedule: "Run the 15-minute start now", or at each quarter hour.
 // Browser tests drive it through window.dev (tests/e2e/screen.cjs).
 import { runProgram } from '/run/program.js';
@@ -19,6 +19,9 @@ const state = {
   silent: false, // the page does not answer at all (to see the "Could not reach Kindroid" screen)
   noKins: false, // the page answers files but not the Kin list (as when the App Library takes the card's picture)
   actionDelayMs: 600,
+  pictureDelayMs: 300, // how long a picture takes to be made
+  pictures: 0,
+  jobs: {},
   calls: [],
 };
 const persist = () => localStorage.setItem(STORE, JSON.stringify({ files: Object.fromEntries(state.files), kins: state.kins }));
@@ -46,7 +49,36 @@ const kin = {
     return $(`a-${kind}`).value;
   },
   async tell(fact, opts) { log('kin tell', fact, opts); },
+  // A picture is an SVG with the scene written on it, "made" after pictureDelayMs (kin media waits for it).
+  async picture(scene, opts) {
+    log('kin picture', scene, opts);
+    if ($('kindroid').value !== 'up') throw new Error('kin picture failed: 503 Service Unavailable');
+    const job = `job${++state.pictures}`;
+    state.jobs[job] = { at: Date.now(), path: `media/${job}.svg`, svg: pictureSvg(scene, opts.with || []) };
+    return job;
+  },
+  async media(job, { wait = false } = {}) {
+    log('kin media', job, { wait });
+    const j = state.jobs[job];
+    if (!j) throw new Error('kin media failed: 404');
+    const left = j.at + state.pictureDelayMs - Date.now();
+    if (left > 0 && !wait) return null;
+    if (left > 0) await new Promise((r) => setTimeout(r, left));
+    state.files.set(j.path, j.svg);
+    persist();
+    return j.path;
+  },
+  async rm(path) { log('kin files rm', path); state.files.delete(path); persist(); },
 };
+
+function pictureSvg(scene, others) {
+  const esc = (s) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+  const words = scene.split(' ');
+  const lines = [];
+  for (const w of words) { if (!lines.length || (lines[lines.length - 1] + ' ' + w).length > 34) lines.push(w); else lines[lines.length - 1] += ` ${w}`; }
+  const figures = [0, ...others].map((_, i, all) => `<circle cx="${(i + 1) * (300 / (all.length + 1))}" cy="140" r="34" fill="#d9a"/><rect x="${(i + 1) * (300 / (all.length + 1)) - 30}" y="180" width="60" height="120" rx="24" fill="#b78"/>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" viewBox="0 0 300 400"><rect width="300" height="400" fill="#f3e6dc"/>${figures}${lines.slice(0, 5).map((l, i) => `<text x="12" y="${325 + i * 15}" font-size="12" font-family="sans-serif" fill="#533">${esc(l)}</text>`).join('')}</svg>`;
+}
 
 async function run(event) {
   log('run', event);
@@ -62,7 +94,7 @@ window.addEventListener('message', async (e) => {
   const m = e.data;
   if (!m || typeof m.kin !== 'string') return;
   if (m.kin === 'kins') { if (!state.noKins) reply({ kin: 'kins', ok: true, kins: attached() }); }
-  else if (m.kin === 'files.read') reply({ kin: 'files.read', path: m.path, body: state.files.has(m.path) ? state.files.get(m.path) : null });
+  else if (m.kin === 'files.read') reply({ kin: 'files.read', path: m.path, body: fileBody(m) });
   else if (m.kin === 'files.write') { state.files.set(m.path, m.body); persist(); log('screen files.write', m.path); reply({ kin: 'files.write', path: m.path, ok: true }); }
   else if (m.kin === 'action') {
     log('screen action', m.name, m.input);
@@ -71,6 +103,12 @@ window.addEventListener('message', async (e) => {
     reply({ kin: 'action', name: m.name, ok: r.ok, summary: r.message });
   }
 });
+/** A file for the screen: text, or a Blob when it asks for one (a picture the program made). */
+function fileBody({ path, as }) {
+  if (!state.files.has(path)) return null;
+  const body = state.files.get(path);
+  return as === 'blob' ? new Blob([body], { type: path.endsWith('.svg') ? 'image/svg+xml' : 'application/octet-stream' }) : body;
+}
 const pushKins = () => reply({ kin: 'kins', ok: true, kins: attached() });
 
 // ---------------------------------------------------------------- controls
@@ -125,6 +163,8 @@ window.dev = {
   tick: () => run({ trigger: 'schedule' }),
   asks: () => state.calls.filter((c) => c[0] === 'kin ask').map((c) => c[1]),
   tells: () => state.calls.filter((c) => c[0] === 'kin tell'),
+  pictures: () => state.calls.filter((c) => c[0] === 'kin picture'),
+  pictureDelay(ms) { state.pictureDelayMs = ms; },
   silent(on) { state.silent = on; },
   noKins(on) { state.noKins = on; },
   reloadScreen() { frame.contentWindow.location.reload(); },

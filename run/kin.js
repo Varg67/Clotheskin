@@ -18,9 +18,11 @@ import { oneLine } from '../src/core/text.js';
 const END_LIMIT = 500;
 
 class KinError extends Error {
-  constructor(message, missingFile) {
+  constructor(message, missingFile, { notReady = false, timedOut = false } = {}) {
     super(message);
     this.missingFile = missingFile;
+    this.notReady = notReady; // kin media <job> --no-wait: still being made (exit code 3)
+    this.timedOut = timedOut; // this side stopped waiting
   }
 }
 
@@ -46,9 +48,10 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
     return new Promise((resolve, reject) => {
       const child = execFile(cmd, argv, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
         if (!err) { resolve(stdout); return; }
-        const missingFile = typeof err.code === 'number' && args[0] === 'files' && args[1] === 'get' && NOT_FOUND.test(stderr);
+        const missingFile = typeof err.code === 'number' && args[0] === 'files' && ['get', 'rm'].includes(args[1]) && NOT_FOUND.test(stderr);
+        const notReady = err.code === 3 && args[0] === 'media' && args.includes('--no-wait');
         const reason = err.code === 'ENOENT' ? 'the kin command was not found' : serviceProblem(err.killed ? 'timeout' : stderr);
-        reject(new KinError(reason, missingFile));
+        reject(new KinError(reason, missingFile, { notReady, timedOut: Boolean(err.killed) }));
       });
       child.stdin?.on('error', () => {}); // kin may exit before reading stdin
       child.stdin?.end(input == null ? undefined : input); // `kin files put <path>` reads the body here
@@ -56,6 +59,7 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
   }
 
   return {
+    ...mediaCommands(call),
     /**
      * Asks the Kin (grant kin:read; with chat:read:<days> it sees its recent chat). Returns the answer text.
      * @param {string} prompt
@@ -87,6 +91,12 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
     async put(path, text) {
       await call(['files', 'put', path], { input: String(text) });
     },
+    /** Removes a file of the program's folder; one that is not there is not an error. */
+    async rm(path) {
+      try { await call(['files', 'rm', path]); } catch (e) {
+        if (!(e instanceof KinError && e.missingFile)) throw e;
+      }
+    },
     /** The Kins attached to the program: [{ id, name }] (kin kins prints one per line: id, a tab, the name). */
     async kins() {
       const out = await call(['kins']);
@@ -100,6 +110,39 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
       let line = oneLine(message, END_LIMIT);
       if (line.startsWith('-')) line = oneLine(`Clotheskin: ${line}`, END_LIMIT); // never read as an option
       await call(['end', ...(failed ? ['--failed'] : []), line], { timeoutMs: 15000 });
+    },
+  };
+}
+
+/**
+ * The picture commands (grant kin:picture): kin picture, and kin media to follow one being made.
+ * @param {(args: string[], options?: { timeoutMs?: number, input?: string|null }) => Promise<string>} call
+ */
+function mediaCommands(call) {
+  return {
+    /**
+     * Starts a picture of the Kin (grant kin:picture) and returns at once what kin prints: the job to follow with
+     * media(), or, when it was made at once (KIN_MOCK), its path.
+     * @param {string} scene
+     * @param {{ kin?: string, with?: string[], aspect?: string, timeoutMs?: number }} [options]
+     */
+    async picture(scene, { kin, with: others = [], aspect, timeoutMs = 30000 } = {}) {
+      const args = ['picture', ...(kin ? ['--kin', kin] : []), ...others.flatMap((w) => ['--with', w]), ...(aspect ? ['--aspect', aspect] : []), '--no-wait', scene];
+      return (await call(args, { timeoutMs })).trim();
+    },
+    /**
+     * Follows a picture being made: its path in the program's folder once made, or null while it is still being made
+     * (wait: false looks once; wait: true waits up to timeoutMs). A picture that failed throws.
+     * @param {string} job
+     * @param {{ wait?: boolean, timeoutMs?: number }} [options]
+     */
+    async media(job, { wait = false, timeoutMs = 30000 } = {}) {
+      try {
+        return (await call(['media', job, ...(wait ? [] : ['--no-wait'])], { timeoutMs })).trim() || null;
+      } catch (e) {
+        if (e instanceof KinError && (e.notReady || (wait && e.timedOut))) return null;
+        throw e;
+      }
     },
   };
 }

@@ -50,5 +50,5 @@ export function renderAutomation(v, entry, busy) {
     ruler(v, value, label),
     h('div', { class: 'ruler-ends muted', 'aria-hidden': 'true' }, h('span', {}, '15 min'), h('span', {}, '4 h')),
     statusLine(v, entry, busy),
-    h('p', { class: 'help cost' }, 'Kindroid starts Clotheskin every 15 minutes, even while it is stopped. Each start is a short run that uses a little of your credits; your Kin is asked only when an update is due.'));
+    h('p', { class: 'help cost' }, 'Kindroid starts Clotheskin every 15 minutes, even while it is stopped. Each start is a short run that uses a little of your credits (fetching the app’s own code is not counted as data); your Kin is asked only when an update is due.'));
 }

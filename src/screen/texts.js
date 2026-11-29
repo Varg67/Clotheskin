@@ -3,9 +3,10 @@
 // `at` is { settings, now }: the person's settings and the moment of the render.
 import { plannedAt, warningOf, readingText, versionMismatch, LOOK_RETRY_HOURS, AUTO } from '../core/state.js';
 import { startDueFor, ERROR } from '../core/schedule.js';
-import { describeDream, DREAM_TTL_HOURS } from '../core/sleep.js';
+import { describeDream, DREAM_TTL_HOURS } from '../core/dream.js';
 import { formatClock, formatRelative, formatWhen } from '../core/format.js';
 import { APP_VERSION } from '../core/constants.js';
+import { PICTURE_GIVE_UP_MINUTES } from '../core/picture.js';
 
 /** A time as the screen says it: "10:05 PM", "7:30 AM tomorrow", "Nov 20, 10:05 PM". */
 const when = (iso, now) => formatWhen(iso, { now });
@@ -100,4 +101,18 @@ export function lookProblemText(entry, at) {
 export function versionMismatchText(status) {
   const run = versionMismatch(status);
   return run ? `Some of Clotheskin’s files are from another update: the screen is ${APP_VERSION}, the automatic part is ${run}. Update all the files together.` : null;
+}
+
+/**
+ * The line about the picture of the look: being made, could not be made, or when it was made. Null with no picture.
+ * @param {import('../core/picture.js').Picture|null} picture
+ */
+export function pictureStatusText(picture, now) {
+  if (!picture) return null;
+  if (picture.job && now.getTime() - Date.parse(picture.at) < PICTURE_GIVE_UP_MINUTES * 60000) {
+    return `Kindroid is making the picture (asked at ${formatClock(picture.at, { now })}). It shows here when it is ready, usually within a minute; press Check the picture, or it is looked for at the next start.`;
+  }
+  if (picture.error) return picture.error;
+  if (!picture.path || !picture.madeAt) return null;
+  return `Made ${formatClock(picture.madeAt, { now })}.`;
 }

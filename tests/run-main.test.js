@@ -152,3 +152,25 @@ for (const origin of ['screen', 'Kin']) {
     });
   }
 }
+
+test('the picture button: kin picture --no-wait with the people in it, then kin media waits; "not ready" (exit 3) is kept for later', () => {
+  const reading = { location: 'In the café.', doing: 'Sitting at a table.', outfit: 'Wearing a white shirt.', at: '2026-11-20T10:00:00.000Z', seen: {} };
+  const initialStatus = { v: 1, diagnosticsVersion: 1, kins: { k1: { name: 'Isa', reading } } };
+  const event = { trigger: 'action', action: 'update_status', input: { kin: 'k1', op: 'picture', with: ['me', 'k2'] } };
+  const r = run(event, { initialStatus, settings: { autoState: 'stopped', tz: 'America/Sao_Paulo' } });
+  assert.equal(r.code, 0, r.stderr);
+  const pic = r.calls.find((c) => c[0] === 'picture');
+  assert.deepEqual(pic.slice(0, 10), ['picture', '--kin', 'k1', '--with', 'me', '--with', 'k2', '--aspect', 'portrait', '--no-wait']);
+  assert.equal(pic[10], 'Isa in the café, sitting at a table, wearing a white shirt. The person and Bea Maria are with Isa.');
+  assert.deepEqual(r.calls.find((c) => c[0] === 'media'), ['media', 'job-1'], 'waited for, not looked at once');
+  assert.deepEqual(r.ends, [['end', 'Picture made.']]);
+  assert.equal(r.status.kins.k1.picture.path, 'media/pic-1.jpg');
+  assert.ok(!r.stderr.includes('café'), 'never the scene in the logs');
+
+  const pending = { ...initialStatus, kins: { k1: { name: 'Isa', reading, picture: { job: 'job-1', at: new Date().toISOString() } } } };
+  const later = run({ trigger: 'schedule' }, { initialStatus: pending, options: { mediaNotReady: true }, settings: { autoState: 'stopped' } });
+  assert.equal(later.code, 0, later.stderr);
+  assert.deepEqual(later.calls.find((c) => c[0] === 'media'), ['media', 'job-1', '--no-wait']);
+  assert.equal(later.status.kins.k1.picture.job, 'job-1', 'still being made: followed again at the next start');
+  assert.deepEqual(later.ends, [['end', 'Automatic update is stopped.']]);
+});

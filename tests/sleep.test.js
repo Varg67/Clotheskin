@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { looksAsleep, parseClockTime, planSleep, parseSleepAnswer, parseDreamAnswer, describeDream } from '../src/core/sleep.js';
+import { looksAsleep, parseClockTime, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
+import { describeDream } from '../src/core/dream.js';
 import { SLEEP_PROMPT, DREAM_PROMPT, buildFollowUpPrompt, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 
 test('asleep is read from the pose and action sentence; awake, trying to sleep and half asleep are not', () => {

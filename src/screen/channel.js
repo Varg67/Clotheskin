@@ -2,6 +2,7 @@
 // postMessage. The guide's messages:
 //   { kin: "kins" }                       -> { kin: "kins", ok, kins: [{ id, name }] }   (also pushed on change)
 //   { kin: "files.read", path }           -> { kin: "files.read", path, body }           (body null: no file yet)
+//   { kin: "files.read", path, as: "blob" } -> the same, body a Blob                    (a picture the program made)
 //   { kin: "files.write", path, body }    -> { kin: "files.write", path, ok }
 //   { kin: "action", name, input }        -> { kin: "action", name, ok, summary }        (a few seconds later)
 // What published programs taught (Aurora Alert): the page around the frame may not be listening yet when the frame
@@ -85,6 +86,21 @@ export class Channel {
         .finally(() => { delete this.reads[path]; });
     }
     return this.reads[path];
+  }
+
+  /**
+   * A picture the program made, as a Blob (null when it is not there). Not shared with read(): a text read and a
+   * picture read of one path never happen together (pictures and text files have different paths).
+   */
+  readBlob(path) {
+    return this.wait(`files.read:${path}`, { timeout: this.t.read, resend: this.t.readResend, message: { kin: 'files.read', path, as: 'blob' } })
+      .then((r) => {
+        const b = r.body;
+        if (b == null) return null;
+        if (typeof Blob !== 'undefined' && b instanceof Blob) return b;
+        if (b instanceof ArrayBuffer || ArrayBuffer.isView(b)) return new Blob([/** @type {any} */ (b)]);
+        return null;
+      });
   }
 
   /** Saves a text file. Writes of one path are sent one after the other, so the last one written is the last one sent. */

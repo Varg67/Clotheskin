@@ -8,6 +8,7 @@ import { createAnnouncer } from './announcer.js';
 import { renderCard } from './views/card.js';
 import { renderSettings } from './views/settings.js';
 import { renderLook, renderDreams } from './views/choices.js';
+import { renderPicture } from './views/picture.js';
 import { icon } from './icons.js';
 import { versionMismatchText } from './texts.js';
 import { formatRelative } from '../core/format.js';
@@ -35,7 +36,26 @@ export async function startApp({ root, channel, kins, clock = () => new Date() }
   window.addEventListener('pointerup', endDrag);
   window.addEventListener('pointercancel', endDrag);
 
+  // The picture of the look, read once per path as a Blob (the guide: files.read with as: "blob") and shown from an
+  // object URL; the last one is let go when another replaces it.
+  /** @type {{ path: string|null, url: string|null, loading: string|null }} */
+  const picture = { path: null, url: null, loading: null };
+  function pictureUrl(path) {
+    if (picture.path === path || picture.loading === path) return picture.path === path ? picture.url : null;
+    picture.loading = path;
+    channel.readBlob(path).then((blob) => {
+      if (picture.loading !== path) return;
+      if (picture.url) URL.revokeObjectURL(picture.url);
+      picture.path = path;
+      picture.url = blob ? URL.createObjectURL(blob) : null;
+      picture.loading = null;
+      render();
+    }, () => { if (picture.loading === path) picture.loading = null; }); // the next render tries again
+    return null;
+  }
+
   const ui = {
+    pictureUrl,
     renderAndFocus(key) { render(); const el = root.querySelector(`[data-key="${key}"]`); if (el) el.focus(); },
     startDrag() { dragging = true; },
     stopDrag() { dragging = false; },
@@ -55,7 +75,7 @@ export async function startApp({ root, channel, kins, clock = () => new Date() }
         ...(mismatch ? [h('div', { class: 'banner warn', role: 'alert', 'data-testid': 'version-mismatch' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, mismatch))] : []),
         renderCard(v),
         // replaceChildren would show a null as the text "null"
-        ...(store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
+        ...(store.selectedKin() ? [renderPicture(v), renderLook(v), renderDreams(v), renderSettings(v)] : []),
       );
     });
     // The focused control is gone (a banner closed, Wake now done, the Kin detached): the keyboard stays in the app.

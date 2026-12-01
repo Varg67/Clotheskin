@@ -3,7 +3,7 @@
 // `at` is { settings, now }: the person's settings and the moment of the render.
 import { plannedAt, warningOf, readingText, versionMismatch, LOOK_RETRY_HOURS, AUTO } from '../core/state.js';
 import { startDueFor, ERROR } from '../core/schedule.js';
-import { describeDream, DREAM_TTL_HOURS } from '../core/sleep.js';
+import { describeDream, DREAM_TTL_HOURS } from '../core/dream.js';
 import { formatClock, formatRelative, formatWhen } from '../core/format.js';
 import { APP_VERSION } from '../core/constants.js';
 

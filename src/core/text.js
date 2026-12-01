@@ -1,3 +1,5 @@
+import { NOT_DESCRIBED } from './constants.js';
+
 // Invisible characters a model may leak (zero-width space, word joiner, byte-order mark, soft hyphen). The zero-width
 // joiner is kept: emoji sequences need it.
 const INVISIBLE = /[\u200B\u2060\uFEFF\u00AD]/g;
@@ -30,6 +32,17 @@ export function isPlainFact(value) {
 export function toSentence(s) {
   const str = String(s ?? '');
   return capitalizeFirst(/[.!?…]$/.test(str) ? str : `${str}.`);
+}
+
+/** Present posture and activity together, dropping the shorter phrase when it repeats part of the other. */
+/** @param {{ pose?: string|null, action?: string|null }} [motion] */
+export function describeDoing({ pose, action } = {}) {
+  const p = pose ? pose.toLowerCase() : '';
+  const a = action ? action.toLowerCase() : '';
+  const parts = [];
+  if (pose && !(a && a !== p && a.includes(p))) parts.push(pose);
+  if (action && !(p && p.includes(a))) parts.push(action);
+  return parts.length ? toSentence(parts.join(', ')) : NOT_DESCRIBED.doing;
 }
 
 /** Cuts at a word boundary and marks the cut with "…". */
@@ -65,4 +78,17 @@ export function nothingSaid({ extra = [], notWords = NOT_STATED } = {}) {
 
 /** Also "not sure" and "not clear": a value that hesitates says nothing either. */
 export const NOT_STATED_OR_UNSURE = [...NOT_STATED, 'sure', 'clear'];
+
+/**
+ * Stable FNV-1a fingerprint used to deduplicate sleep observations and look notes.
+ * The persisted marks depend on this algorithm and its eight-character hex output.
+ */
+export function sentenceMark(text) {
+  let hash = 0x811c9dc5;
+  for (const character of String(text ?? '')) {
+    hash ^= character.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
 

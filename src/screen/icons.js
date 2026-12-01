@@ -18,9 +18,9 @@ const P = {
   alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/>',
 };
 
-export function icon(name, { size = 22, cls = '' } = {}) {
+export function icon(name, { size = 22 } = {}) {
   const span = document.createElement('span');
-  span.className = `icon ${cls}`.trim();
+  span.className = 'icon';
   span.setAttribute('aria-hidden', 'true');
   span.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">${P[name] || P.person}</svg>`;
   return span;

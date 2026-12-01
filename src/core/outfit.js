@@ -1,10 +1,9 @@
-// A reading of the Kin: its JSON answer to the reading question, read into the outfit's slots and the short phrases
-// (phrases.js), and turned into the card's five sentences: location, pose and action, outfit, hair, makeup.
-// Nothing here is saved: every reading stands on its own.
+// Interpret a Kin's reading and format its card. The wardrobe can carry prior observations onto the card.
+// Sharing uses a separate projection of what the current answer actually confirms.
 import { ACCESSORY_SLOTS, BAG_SLOT, CLOTHING_SLOTS, NOT_DESCRIBED } from './constants.js';
 import { readingFieldOf, normalizeSlot, looseGroupOf, isPortugueseKey } from './vocabulary.js';
-import { cleanString, capitalizeFirst, joinNatural, nothingSaid } from './text.js';
-import { cleanLocation, describeLocation, cleanPose, cleanAction, describeDoing, isPlaceNotPose, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
+import { cleanString, capitalizeFirst, describeDoing, joinNatural, nothingSaid, stripWrapping, trimEndPunctuation } from './text.js';
+import { cleanLocation, describeLocation, cleanPose, cleanAction, isPlaceNotPose, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
 import { currentObservation } from './scene.js';
 import { parseJsonObject } from './json.js';
 import { looksCopiedFromExample } from './prompt.js';
@@ -20,6 +19,7 @@ const NAKED_KEY = '_naked';
 const PLACEHOLDER = nothingSaid({ extra: ['no\\s.*'] }); // "no shoes" is not a piece either
 // "unknown top", "none mentioned", "not specified in the chat": no piece.
 const PLACEHOLDER_START = /^(unknown|unspecified|none (mentioned|specified|described|stated)|not (mentioned|specified|stated|known|visible|described|given))\b/i;
+const UNCHANGED = /^(?:unchanged|no change(?:s)?|as (?:before|earlier)|(?:still )?(?:the )?same(?: (?:outfit|clothes|clothing|accessories))?(?: as (?:before|earlier))?)$/i;
 // Wearing nothing at all (a real roleplay answer): not "no outfit described", which would keep the last clothes.
 const NAKED = /^(naked|nude|completely naked|stark naked|undressed|nothing( at all| on)|wearing nothing( at all)?|no clothes( at all)?|not wearing anything)$/i;
 // Not a piece but how the Kin is: "Wearing a dress, barefoot."
@@ -56,6 +56,7 @@ function pieceText(raw) {
 
 /** What a written piece is: { piece }, { state } ("barefoot"), { naked }, { nothing } (a bare "none"), or {} (no piece). */
 function kindOfPiece(s) {
+  if (UNCHANGED.test(trimEndPunctuation(stripWrapping(s)))) return {};
   if (NAKED.test(s)) return { naked: true };
   const state = BARE_STATES.find(([, re]) => re.test(s));
   if (state) return { state: state[0], shoesOff: /^no (shoes|footwear)$/i.test(s) };
@@ -159,14 +160,71 @@ function mergeFound(found, inner) {
   found.errors.push(...inner.errors);
 }
 
-/** @returns {{ ok: true, doc: Object<string, any> } | Failure} */
+/** @returns {{ ok: true, doc: Object<string, any>, locations: any[] } | Failure} */
 function parseObject(text, name) {
-  const parsed = parseJsonObject(text);
+  const parsed = parseJsonObject(text, { includeSource: true });
   if (!parsed.ok) return parsed;
   // A Kin that wraps its one object in a list ([{...}]) is understood.
   const value = Array.isArray(parsed.value) && parsed.value.length === 1 && isPlainObject(parsed.value[0]) ? parsed.value[0] : parsed.value;
   if (!isPlainObject(value)) return { ok: false, error: 'The answer must be a JSON object.' };
-  return { ok: true, doc: openWrapper(value, name) };
+  const doc = openWrapper(value, name);
+  const depth = 1 + Number(Array.isArray(parsed.value)) + Number(doc !== value);
+  const locations = Object.keys(doc).some(isLocationKey) ? locationValues(parsed.source || '', depth) : [];
+  return { ok: true, doc, locations };
+}
+
+const isLocationKey = (key) => readingFieldOf(key) === 'location';
+const locationKeyEnds = (token, key) => token === ':' && key !== null && isLocationKey(JSON.parse(key));
+
+/** Recover all location values in the selected JSON object. JSON.parse validates the source but keeps only the last
+ * occurrence of a key. Walk its tokens so quoted braces, nested values and escaped key names stay scoped correctly.
+ */
+function locationValues(source, targetDepth) {
+  const values = [];
+  let depth = 0;
+  let key = null;
+  let valueStart = null;
+  for (const match of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\],:]/gs)) {
+    const [token] = match;
+    if (depth === targetDepth) {
+      if (valueStart !== null && /^[,}]$/.test(token)) {
+        values.push(JSON.parse(source.slice(valueStart, match.index)));
+        valueStart = null;
+      } else if (locationKeyEnds(token, key)) {
+        valueStart = match.index + 1;
+      }
+      key = token.startsWith('"') ? token : null;
+    }
+    if (token === '{' || token === '[') depth += 1;
+    if (token === '}' || token === ']') depth -= 1;
+  }
+  return values;
+}
+
+/** Read location statements again after JSON validation so key order cannot settle a conflict. */
+function readLocation(values, name, errors) {
+  const locations = new Map();
+  const exclusions = new Map();
+  for (const claim of values.filter((value) => value !== false).flatMap((value) => currentObservation(value, name) ?? [])) {
+    if (typeof claim !== 'string') { errors.push('"location" must be a text.'); continue; }
+    const absent = claim.match(/^(?:(?:I am|I'm|I’m)\s+)?(?:not|no longer)\s+((?:at|in|on|inside|outside)\s+.+)$/i);
+    const place = cleanLocation(absent ? absent[1] : claim);
+    if (!place) continue;
+    const description = describeLocation(place);
+    (absent ? exclusions : locations).set(description.toLowerCase(), absent ? description : place);
+  }
+  return resolveLocation(locations, exclusions);
+}
+
+/** A location is singular. Equivalent claims agree, while conflicting places leave the previous location intact. */
+function resolveLocation(locations, exclusions) {
+  const [place] = locations.values();
+  const conflicting = locations.size > 1 || Boolean(place && exclusions.has(describeLocation(place).toLowerCase()));
+  return {
+    location: conflicting ? null : place ?? null,
+    excludedLocation: !conflicting && exclusions.size === 1 ? exclusions.values().next().value : null,
+    conflicting,
+  };
 }
 
 /** {"Isa":{…}} or {"status":{…}}: one key holding the real answer is opened, if the answer is inside it. */
@@ -222,16 +280,12 @@ export function parseReading(text, name = '') {
   const parsed = parseObject(text, name);
   if (!parsed.ok) return parsed;
   const { outfit, warnings, errors } = outfitFromObject(parsed.doc, name);
+  const place = readLocation(parsed.locations, name, errors);
   let endedAction = null;
-  let excludedLocation = null;
   const read = (field, clean) => {
     const key = Object.keys(parsed.doc).find((k) => readingFieldOf(k) === field);
     if (!key || parsed.doc[key] === false) return null;
     const value = currentObservation(parsed.doc[key], name);
-    if (field === 'location' && typeof value === 'string') {
-      const absent = value.match(/^(?:(?:I am|I'm|I’m)\s+)?(?:not|no longer)\s+((?:at|in|on|inside|outside)\s+.+)$/i);
-      if (absent) { excludedLocation = describeLocation(cleanLocation(absent[1])); return null; }
-    }
     if (field === 'action' && typeof value === 'string') {
       const end = value.replace(/^[*\s]+|[*.!\s]+$/g, '').match(/^(?:(?:I|she|he|they)\s+)?(?:just\s+)?(?:stopped|finished|no longer)\s+(.+)$/i);
       if (end) { endedAction = cleanAction(end[1]); return null; }
@@ -240,33 +294,35 @@ export function parseReading(text, name = '') {
     if (v === undefined) errors.push(`"${field}" must be a text.`);
     return v ?? null;
   };
-  let location = read('location', cleanLocation);
+  let { location } = place;
   let pose = read('pose', cleanPose);
   const action = read('action', cleanAction);
   const hair = read('hair', cleanHair);
   const makeup = read('makeup', cleanMakeup);
   // A pose that is really a place ("in the kitchen") is not a pose. It becomes the location if there is none.
   if (pose && isPlaceNotPose(pose)) {
-    if (!location) location = cleanLocation(pose);
+    if (!location && !place.conflicting) location = cleanLocation(pose);
     pose = null;
   }
   if (errors.length) return { ok: false, error: errors.join(' ') };
   // A model may copy the format example instead of describing itself. That is not a reading.
   if (looksCopiedFromExample(parsed.doc)) return { ok: false, error: 'The Kin copied the example from the question instead of describing itself.' };
   return { ok: true, outfit, location, pose, action, hair, makeup, ...(endedAction ? { endedAction } : {}),
-    ...(excludedLocation ? { excludedLocation } : {}), warnings, notEnglish: notEnglishKeys(parsed.doc) };
+    ...(place.excludedLocation ? { excludedLocation: place.excludedLocation } : {}), warnings, notEnglish: notEnglishKeys(parsed.doc) };
 }
 
 /**
  * The sentences shown on the card. A partial result (nothing read) gives the "nothing described" sentences.
  * @param {Partial<Reading>} [reading]
+ * @param {string} [outfitSentence] An already-rendered projection from updateWardrobe.
  * @returns {{ location: string, doing: string, outfit: string, hair: string, makeup: string }}
  */
-export function describeReading({ outfit = {}, location = null, pose = null, action = null, hair = null, makeup = null } = {}) {
+export function describeReading({ outfit = {}, location = null, pose = null, action = null, hair = null, makeup = null } = {},
+  outfitSentence = describeOutfit(outfit)) {
   return {
     location: describeLocation(location),
     doing: describeDoing({ pose, action }),
-    outfit: describeOutfit(outfit),
+    outfit: outfitSentence,
     hair: describeHair(hair),
     makeup: describeMakeup(makeup),
   };
@@ -353,9 +409,14 @@ function applyPieces(wardrobe, observation) {
   else delete wardrobe._states;
 }
 
-/** Apply only the slots observed this turn. An omitted slot is still the last known one. */
+const EMPTY_OUTFIT = { outfit: NOT_DESCRIBED.outfit, freshOutfit: NOT_DESCRIBED.outfit, partialOutfit: false };
+
+/**
+ * Apply an observation and return separate card and sharing projections.
+ * `partialOutfit` means the visible card contains detail the current answer did not confirm.
+ */
 export function updateWardrobe(observation, previous) {
-  if (!Object.keys(observation).length) return {};
+  if (!Object.keys(observation).length) return EMPTY_OUTFIT;
   const wardrobe = { ...(previous?.wardrobe || legacyWardrobe(previous?.outfit)) };
   // One empty slot doesn't contradict a known garment elsewhere. An explicit "naked" still clears all garments.
   const inferred = observation._inferredNaked && !observation._empty.includes('clothing');
@@ -364,14 +425,31 @@ export function updateWardrobe(observation, previous) {
   replaceGroups(wardrobe, observation);
   applyBareStates(wardrobe, observation, observation._naked && !otherClothes);
   applyPieces(wardrobe, observation);
-  const outfit = describeOutfit(wardrobe);
-  // Removing the last known piece doesn't establish nudity. The negative fact also replaces its old memory.
-  return { wardrobe, outfit: outfit === NOT_DESCRIBED.outfit && removed.length ? `No longer wearing ${joinNatural(removed)}.` : outfit };
+  const outfit = withRemovals(describeOutfit(wardrobe), removed);
+  // An empty slot may retire stored items on the card. Only an explicitly named removal can repeat its name.
+  const namedRemovals = Object.values(observation._removed || {}).flat();
+  const freshOutfit = withRemovals(describeOutfit(wardrobe, observation), namedRemovals);
+  return { wardrobe, outfit, freshOutfit, partialOutfit: outfit !== freshOutfit };
+}
+
+/** Removing the last known piece does not establish that the Kin has no other clothes. */
+function withRemovals(outfit, removed) {
+  return outfit === NOT_DESCRIBED.outfit && removed.length ? `No longer wearing ${joinNatural(removed)}.` : outfit;
 }
 
 // A top that also covers the legs: underpants under it are not mentioned.
 const ONE_PIECE = /\b(dress|gown|jumpsuit|romper|playsuit|overalls|robe|bathrobe|kimono|onesie|nightgown|nightie|nightdress|sundress|towel|pyjamas|pajamas|pjs)\b/i;
-const once = (list) => list.filter((p, i) => list.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === i);
+
+/** Keep the first occurrence across slots after applying their display order. */
+function uniquePieces(pieces) {
+  const seen = new Set();
+  return pieces.filter((piece) => {
+    const name = piece.toLowerCase();
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+}
 
 /** The clothing slots in reading order; underwear only where nothing covers it (a bra with no top, underpants with no bottom). */
 function clothingOrder(outfit) {
@@ -392,15 +470,22 @@ function statesOf(outfit) {
  * Underwear is mentioned where nothing covers it (real test: "a purple shirt" alone hid that the Kin wore no
  * trousers). A piece in two slots is said once. "Not wearing anything" for a Kin that says it is naked; "barefoot"
  * or "shirtless" after the pieces.
+ * When an observation is supplied, include only its confirmed pieces and states. Coverage is still determined by
+ * the effective wardrobe, so observing a covered garment alone does not make it visible.
  */
-export function describeOutfit(given) {
+export function describeOutfit(given, observation = null) {
   const outfit = isPlainObject(given) ? given : {};
-  const clothing = once(inOrder(outfit, clothingOrder(outfit)));
-  const accessories = once(inOrder(outfit, ACCESSORY_ORDER));
-  const states = statesOf(outfit);
+  const observed = observation || outfit;
+  const clothing = uniquePieces(inOrder(outfit, clothingOrder(outfit).filter((slot) => observed[slot])));
+  const accessories = uniquePieces(inOrder(outfit, ACCESSORY_ORDER.filter((slot) => observed[slot])));
+  const states = statesOf(outfit).filter((state) => observed[STATES]?.includes(state));
+  return renderOutfit(clothing, accessories, states, outfit[NAKED_KEY] && observed[NAKED_KEY]);
+}
+
+function renderOutfit(clothing, accessories, states, naked) {
   const extra = (s) => `${s}${states.length ? `, ${joinNatural(states)}` : ''}.`;
   const withAcc = accessories.length ? `, with ${joinNatural(accessories)}` : '';
-  if (!clothing.length && outfit[NAKED_KEY]) return extra(`Not wearing anything${withAcc}`);
+  if (!clothing.length && naked) return extra(`Not wearing anything${withAcc}`);
   if (!clothing.length && !accessories.length && !states.length) return NOT_DESCRIBED.outfit;
   if (!clothing.length && !accessories.length) return capitalizeFirst(`${joinNatural(states)}.`);
   if (!clothing.length) return extra(`Accessories: ${joinNatural(accessories)}`);

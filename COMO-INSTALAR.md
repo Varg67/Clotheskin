@@ -1,6 +1,6 @@
 # Clotheskin: como instalar e atualizar no Kindroid
 
-Este arquivo é gerado por `npm run build` (`scripts/build-install.mjs`): não edite à mão. Versão do app: **0.6.1**.
+Este arquivo é gerado por `npm run build` (`scripts/build-install.mjs`): não edite à mão. Versão do app: **0.6.2**.
 
 ## O jeito que funciona
 
@@ -11,20 +11,25 @@ O endereço aponta para um **commit**, não para um branch: assim o agente pega 
 - **Mensagens prontas, com o commit preenchido:** depois do push, rode `npm run install-prompt` (ou peça ao Claude para rodar). Ele imprime as mensagens abaixo com o commit, as respostas esperadas e o tamanho e o SHA-256 de cada arquivo.
 - **À mão:** troque `<commit>` pelo hash completo do commit em cada mensagem.
 
-## Os 25 arquivos que o Kindroid usa
+## Os 30 arquivos que o Kindroid usa
 
 ```
 kin.json
 package.json
+package-lock.json
 main.js
+run/disclosure.js
 run/kin.js
 run/program.js
+run/storage.js
 src/core/constants.js
+src/core/dream.js
 src/core/format.js
 src/core/json.js
 src/core/outfit.js
 src/core/phrases.js
 src/core/prompt.js
+src/core/reading.js
 src/core/scene.js
 src/core/schedule.js
 src/core/sleep.js
@@ -41,14 +46,14 @@ sample/settings.json
 sample/status.json
 ```
 
-O resto do repositório (`tests/`, `dev/`, `scripts/`, `docs/`, `tools/`, `prints/`) é só para desenvolver e testar: o Kindroid não precisa. **Para atualizar, mande sempre os 25 juntos**: eles dependem uns dos outros, e uma mistura de arquivos novos e velhos pode quebrar o app.
+O resto do repositório (`tests/`, `dev/`, `scripts/`, `docs/`, `tools/`, `prints/`) é só para desenvolver e testar: o Kindroid não precisa. **Para atualizar, mande sempre os 30 juntos**: eles dependem uns dos outros, e uma mistura de arquivos novos e velhos pode quebrar o app.
 
 ## As mensagens para o agente, em ordem
 
 ### 1. Conferir que ele lê o manifesto (sem dar a resposta no prompt)
 
 ```
-Open this raw GitHub file: https://raw.githubusercontent.com/Varg67/Clotheskin/<commit>/kin.json. What are the exact values of run.timeout and triggers[0].cron? Only inspect the file for now.
+Open this raw GitHub file: https://raw.githubusercontent.com/Varg67/Clotheskin/<commit>/kin.json. What are the exact values of run.timeout and the schedule trigger's cron? Only inspect the file for now.
 ```
 
 **Resposta certa:** `2m` e `*/15 * * * *` (e o run entry `node main.js`). Outra resposta: ele está lendo outra coisa, talvez uma cópia antiga que já está no Workshop.
@@ -59,7 +64,7 @@ Open this raw GitHub file: https://raw.githubusercontent.com/Varg67/Clotheskin/<
 Starting from the same raw GitHub revision, open main.js and follow its local imports. Which file and function handle a manual status update? List the files you successfully opened.
 ```
 
-**Resposta certa:** a função `onAction` em `run/program.js`, e os 16 arquivos: `main.js`, `run/kin.js`, `run/program.js`, `src/core/constants.js`, `src/core/format.js`, `src/core/json.js`, `src/core/outfit.js`, `src/core/phrases.js`, `src/core/prompt.js`, `src/core/scene.js`, `src/core/schedule.js`, `src/core/sleep.js`, `src/core/state.js`, `src/core/text.js`, `src/core/time.js`, `src/core/vocabulary.js`.
+**Resposta certa:** a função `onAction` em `run/program.js`, e os 20 arquivos: `main.js`, `run/disclosure.js`, `run/kin.js`, `run/program.js`, `run/storage.js`, `src/core/constants.js`, `src/core/dream.js`, `src/core/format.js`, `src/core/json.js`, `src/core/outfit.js`, `src/core/phrases.js`, `src/core/prompt.js`, `src/core/reading.js`, `src/core/scene.js`, `src/core/schedule.js`, `src/core/sleep.js`, `src/core/state.js`, `src/core/text.js`, `src/core/time.js`, `src/core/vocabulary.js`.
 
 ### 3. Seguir a tela
 
@@ -72,19 +77,24 @@ Open screen/index.html from the same revision and follow its local scripts, styl
 ### 4. Copiar para o projeto do Workshop
 
 ```
-Copy the existing Clotheskin app from the verified raw GitHub revision into the current Workshop project. Copy exactly these 25 files, each from https://raw.githubusercontent.com/Varg67/Clotheskin/<commit>/<path>, saved at the same path, exactly as downloaded: do not rewrite, shorten or "improve" anything. Keep kin.json at the project root.
+Copy the existing Clotheskin app from the verified raw GitHub revision into the current Workshop project. Copy exactly these 30 files, each from https://raw.githubusercontent.com/Varg67/Clotheskin/<commit>/<path>, saved at the same path, exactly as downloaded: do not rewrite, shorten or "improve" anything. Keep kin.json at the project root.
 
 kin.json
 package.json
+package-lock.json
 main.js
+run/disclosure.js
 run/kin.js
 run/program.js
+run/storage.js
 src/core/constants.js
+src/core/dream.js
 src/core/format.js
 src/core/json.js
 src/core/outfit.js
 src/core/phrases.js
 src/core/prompt.js
+src/core/reading.js
 src/core/scene.js
 src/core/schedule.js
 src/core/sleep.js
@@ -111,13 +121,13 @@ Apply the files now. If a file fails to copy, report its path and the exact erro
 Now reopen these files from the Workshop project, not from GitHub, and report: the run entry, screen entry and schedule in kin.json; the value of APP_VERSION in src/core/constants.js; and the exact last line of screen/app.js. Then open the screen in Workshop preview.
 ```
 
-**Resposta certa:** `node main.js`, `screen/index.html`, `*/15 * * * *`; `APP_VERSION` = `0.6.1`; última linha `// end of Clotheskin screen 0.6.1`. Outra última linha: o `screen/app.js` foi cortado na cópia (repita o passo 4 só com ele).
+**Resposta certa:** `node main.js`, `screen/index.html`, `*/15 * * * *`; `APP_VERSION` = `0.6.2`; última linha `// end of Clotheskin screen 0.6.2`. Outra última linha: o `screen/app.js` foi cortado na cópia (repita o passo 4 só com ele).
 
 ### 6. Testar dentro do Kindroid
 
 1. Apps → **Waiting for you** → **Allow** (o app lê o chat, por isso espera a sua permissão).
 2. Configurações do app → **Kins** → marque os Kins.
-3. Abra a tela, escolha o Kin do roleplay e aperte **Update status**. Em **Settings**, no fim, aparece "Clotheskin 0.6.1". Se só uma parte foi atualizada, a tela mostra um aviso amarelo no topo: *"Some of Clotheskin's files are from another update… Update all the files together."*
+3. Abra a tela, escolha o Kin do roleplay e aperte **Update status**. Em **Settings**, no fim, aparece "Clotheskin 0.6.2". Se só uma parte foi atualizada, a tela mostra um aviso amarelo no topo: *"Some of Clotheskin's files are from another update… Update all the files together."*
 4. A automação merece um teste próprio: aperte **Start** e deixe chegar uma leitura programada, sem apertar o botão.
 
 ## O log do Workshop

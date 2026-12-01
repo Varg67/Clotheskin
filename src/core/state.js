@@ -7,8 +7,8 @@
 // The screen can keep showing its last status if stored status is malformed, and the run cannot overwrite it.
 import { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, TICK_S } from './schedule.js';
 import { safeTimeZone } from './time.js';
-import { REMEMBERED, DREAM_TTL_HOURS, sentenceMark } from './sleep.js';
-import { oneLine, isPlainFact } from './text.js';
+import { REMEMBERED, DREAM_TTL_HOURS } from './dream.js';
+import { describeDoing, oneLine, isPlainFact, sentenceMark } from './text.js';
 import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './constants.js';
 /** @import { ErrorKind } from './schedule.js' */
 
@@ -26,10 +26,11 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {boolean} tellLook tell the Kin its outfit, hair and makeup when they change (kin tell)
  * @property {string|null} stoppedAt when Stop was last pressed (ISO time)
  *
- * The card's sentences of the last reading. Hair and makeup only when the Kin described them. A sentence the last
- * answer said nothing about is the last known one, and `seen` says when it was last said (see carryOver).
+ * A structured observation has separate evidence for posture and activity. Legacy readings have only `doing`.
+ * @typedef {{ pose: string|null, action: string|null, poseAt: string|null, actionAt: string|null }} ReadingMotion
+ * The card's sentences of the last reading. `seen` records when each piece of displayed evidence was last observed.
  * @typedef {{ location: string, doing: string, outfit: string, hair: string|null, makeup: string|null, at: string|null,
- *   seen: Object<string, string>, wardrobe?: Object<string, any> }} StoredReading
+ *   seen: Object<string, string>, wardrobe?: Object<string, any>, motion?: ReadingMotion }} StoredReading
  * @typedef {{ wakeAt: string, until: string }} Night  when the Kin wakes up, and from when the dream question is due
  * @typedef {{ dream: string|null, remembered: string, at: string }} StoredDream
  *
@@ -113,51 +114,11 @@ export function normalizeSettings(raw) {
 }
 
 /** The sentences of a reading, each kept until the Kin says something new about it. */
-const READING_FIELDS = ['location', 'doing', 'outfit', 'hair', 'makeup'];
+export const READING_FIELDS = ['location', 'doing', 'outfit', 'hair', 'makeup'];
 /** @returns {Object<string, string>} */
 const seenOf = (o) => Object.fromEntries(READING_FIELDS.filter((k) => o && iso(o[k])).map((k) => [k, String(iso(o[k]))]));
 /** Whether a sentence says something (not empty, not the "nothing described" sentence). */
-const said = (k, v) => typeof v === 'string' && v.trim() !== '' && v !== NOT_DESCRIBED[k];
-
-function sameLocation(place, excluded) {
-  return typeof place === 'string' && typeof excluded === 'string' && place.toLowerCase() === excluded.toLowerCase();
-}
-
-function retireActivity(r, endedAction, hasFreshDoing) {
-  if (!endedAction || hasFreshDoing || !said('doing', r.doing)) return;
-  // A stop names its activity. Keep the preceding pose and its original observation time.
-  const parts = r.doing.replace(/[.!?]$/, '').split(', ');
-  const last = parts[parts.length - 1].toLowerCase();
-  const ended = endedAction.toLowerCase();
-  if (last === ended || last.startsWith(ended + ' ') || ended.startsWith(last + ' ')) {
-    parts.pop();
-    r.doing = parts.length ? parts.join(', ') + '.' : NOT_DESCRIBED.doing;
-    if (!parts.length) delete r.seen.doing;
-  }
-}
-
-/**
- * The new reading on top of the last one: what the Kin's answer said nothing about (no outfit in the recent chat,
- * say) keeps the last known sentence, with the time it was last seen (`seen`), instead of an empty card. Only the
- * Kin saying something new about it replaces it.
- */
-export function carryOver(fresh, prev, now) {
-  const at = now.toISOString();
-  const { endedAction, excludedLocation, ...fields } = fresh;
-  const r = { ...fields, at, seen: {} };
-  if (prev?.wardrobe && !fresh.wardrobe) r.wardrobe = prev.wardrobe;
-  for (const k of READING_FIELDS) {
-    if (said(k, fresh[k])) r.seen[k] = at;
-    else if (prev && said(k, prev[k])) { r[k] = prev[k]; r.seen[k] = (prev.seen && prev.seen[k]) || prev.at || at; }
-  }
-  if (sameLocation(r.location, excludedLocation)) {
-    r.location = NOT_DESCRIBED.location;
-    delete r.seen.location;
-  }
-  retireActivity(r, endedAction, said('doing', fresh.doing));
-  return r;
-}
-
+export const said = (k, v) => typeof v === 'string' && v.trim() !== '' && v !== NOT_DESCRIBED[k];
 const objectOr = (v) => (v && typeof v === 'object' ? v : null);
 
 // Read only canonical slots from disk. A missing snapshot identifies a legacy, sentence-only reading.
@@ -175,15 +136,26 @@ function storedWardrobe(raw) {
   return { wardrobe };
 }
 
-/** The last reading (the card's sentences): kept only with an outfit sentence. */
+/** Old files keep their displayed sentence until a new pose or action supplies structured evidence. */
+/** @returns {ReadingMotion|undefined} */
+function storedMotion(raw) {
+  if (!record(raw)) return undefined;
+  const pose = sentence(raw.pose, 300);
+  const action = sentence(raw.action, 300);
+  return { pose, action, poseAt: pose ? iso(raw.poseAt) : null, actionAt: action ? iso(raw.actionAt) : null };
+}
+
+/** The last reading (the card's sentences) is kept only with an outfit sentence. */
 /** @returns {StoredReading|null} */
 function normalizeReading(given) {
   const r = objectOr(given);
   const outfit = r && sentence(r.outfit, 600);
   if (!r || !outfit) return null;
+  const motion = storedMotion(r.motion);
   return {
     ...storedWardrobe(r.wardrobe),
-    location: sentence(r.location, 300) || '', doing: sentence(r.doing, 300) || '', outfit,
+    ...(motion ? { motion } : {}),
+    location: sentence(r.location, 300) || '', doing: motion ? describeDoing(motion) : sentence(r.doing, 300) || '', outfit,
     hair: sentence(r.hair, 200), makeup: sentence(r.makeup, 200), at: iso(r.at), seen: seenOf(r.seen),
   };
 }
@@ -252,14 +224,16 @@ const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && o[k] && 
  * (`fresh`, never a sentence kept from an earlier reading: an old or wrong sentence must not become the Kin's truth),
  * and only when it changed since it was last told, or that telling is about to expire. `when` is the person's clock.
  */
-export function lookFacts({ fresh, told, now, when }) {
+export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
   const out = [];
   for (const field of LOOK_FIELDS) {
     const v = fresh && fresh[field];
     if (!said(field, v) || !isPlainFact(v)) continue;
     const mark = sentenceMark(v);
     const last = told && told[field];
-    if (last && last.mark === mark && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3) continue;
+    // A partial answer should not replace a recent complete note if the consolidated outfit is unchanged.
+    const marks = field === 'outfit' && outfitSnapshot ? [mark, sentenceMark(outfitSnapshot)] : [mark];
+    if (last && marks.includes(last.mark) && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3) continue;
     out.push({ field, key: `look-${field}`, fact: oneLine(`Your ${field} right now (${when}): ${v[0].toLowerCase()}${v.slice(1)}`, LOOK_FACT_MAX), mark });
   }
   return out;
@@ -325,7 +299,8 @@ export function forgetOld(status, settings, now) {
   for (const [id, entry] of Object.entries(status.kins)) {
     let e = afterStop(entry, settings);
     if (e.dream && (!e.dream.at || now.getTime() - Date.parse(e.dream.at) >= DREAM_TTL_HOURS * 3600e3)) e = { ...e, dream: null };
-    if (JSON.stringify(e) !== JSON.stringify(entry)) changed = true;
+    // Most entries need no cleanup. Comparing identical objects would serialize every stored reading twice per run.
+    if (e !== entry && JSON.stringify(e) !== JSON.stringify(entry)) changed = true;
     kins[id] = e;
   }
   return { status: { ...status, diagnosticsVersion: 1, kins }, changed };
@@ -389,6 +364,7 @@ export function postponedEntry(entry, { now, note }) {
 
 const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn]);
 const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b);
+const runTime = (entry) => entry.lastRunAt || '';
 
 /**
  * What to save when another run saved the same Kin while this one ran (a scheduled start and Update status at the
@@ -402,12 +378,20 @@ const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b)
  * @returns {{ entry: Entry, concurrent: boolean, theirs: boolean }}
  */
 export function mergeConcurrent({ current, start, next }) {
-  if (!current || !start || current.lastRunAt === start.lastRunAt) return { entry: next, concurrent: false, theirs: false };
+  if (!current) return { entry: next, concurrent: false, theirs: false };
+  const older = runTime(next) < runTime(current);
+  if (!start || current.lastRunAt === start.lastRunAt) {
+    // A wall-clock rollback can also make an otherwise uncontested observation stale.
+    return { entry: older ? current : next, concurrent: false, theirs: false };
+  }
   const theyChanged = nightOf(current) !== nightOf(start);
   const weChanged = nightOf(next) !== nightOf(start);
-  const theirs = theyChanged && (!weChanged || (current.lastRunAt || '') >= (next.lastRunAt || ''));
+  const theirs = theyChanged && (!weChanged || runTime(current) >= runTime(next));
   const night = theirs ? { sleep: current.sleep, sleptOn: current.sleptOn } : {};
-  const entry = { ...next, ...night, dream: newer(next.dream, current.dream), reading: newer(next.reading, current.reading) };
+  const latest = older ? current : next;
+  const earlier = older ? next : current;
+  const entry = { ...latest, sleep: next.sleep, sleptOn: next.sleptOn, ...night,
+    dream: newer(latest.dream, earlier.dream), reading: newer(latest.reading, earlier.reading) };
   return { entry, concurrent: true, theirs };
 }
 

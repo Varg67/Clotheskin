@@ -16,6 +16,18 @@ const looks = (k) => k.tells().filter(([, , o]) => o.key.startsWith('look-'));
 const keys = (k) => looks(k).map(([, , o]) => o.key);
 const LOOK = { location: 'in the kitchen', action: 'cooking', topwear: ['a purple shirt'], bottomwear: ['jeans'], hair: 'long dark hair in a ponytail', makeup: 'red lipstick' };
 
+test('confirming one part of a recently shared outfit does not replace its note', async () => {
+  const k = fakeKindroid({ settings: ON });
+  answer(k, { topwear: ['a purple shirt'], bottomwear: ['jeans'] });
+  await press(k);
+  k.advance(20);
+  answer(k, { topwear: ['a purple shirt'] });
+  const result = await press(k);
+  assert.equal(result.message, 'Wearing a purple shirt.');
+  assert.equal(looks(k).length, 1);
+  assert.equal(k.entry().reading.outfit, 'Wearing a purple shirt and jeans.');
+});
+
 test('1. off (the default): the Kin is never told its look', async () => {
   assert.equal(normalizeSettings({}).tellLook, false);
   const k = fakeKindroid({ settings: { ...ON, tellLook: undefined } });
@@ -71,6 +83,84 @@ test('5. a look kept from an earlier reading (the Kin said nothing about it) is 
   await tick(k);
   assert.equal(k.entry().reading.outfit, 'Wearing a purple shirt.');
   assert.deepEqual(keys(k), ['look-outfit'], 'only the first reading told it');
+});
+
+test('a partial outfit displays retained pieces without dating or sharing them as current', async () => {
+  const k = fakeKindroid({ settings: { ...ON, tellLook: false } });
+  answer(k, { topwear: ['a gray sweater'], bottomwear: ['blue jeans'] });
+  await press(k);
+  const previous = k.entry().reading;
+  k.settings({ tellLook: true });
+  k.advance(120);
+  answer(k, { topwear: ['a blue sweater'] });
+  const result = await press(k);
+  const current = k.entry().reading;
+  assert.equal(current.outfit, 'Wearing a blue sweater and blue jeans.');
+  assert.equal(current.seen.outfit, previous.seen.outfit);
+  assert.equal(result.message, 'Wearing a blue sweater.');
+  assert.match(looks(k)[0][1], /: wearing a blue sweater\.$/);
+
+  k.advance(15);
+  await press(k);
+  assert.equal(looks(k).length, 1, 'repeating the same partial observation is deduplicated');
+
+  answer(k, { topwear: ['a blue sweater'], bottomwear: ['blue jeans'] });
+  await press(k);
+  assert.equal(k.entry().reading.seen.outfit, k.clock().toISOString());
+});
+
+test('unchanged outfit markers preserve previous wardrobe, time and sharing state', async () => {
+  const k = fakeKindroid({ settings: ON });
+  answer(k, { topwear: ['a gray sweater'], bottomwear: ['blue jeans'] });
+  await press(k);
+  const previous = k.entry().reading;
+  k.advance(15);
+  answer(k, { topwear: ['unchanged'], bottomwear: ['same as before'], accessories: ['the same accessories as earlier'] });
+  const result = await press(k);
+  assert.deepEqual(k.entry().reading.wardrobe, previous.wardrobe);
+  assert.equal(k.entry().reading.outfit, previous.outfit);
+  assert.equal(k.entry().reading.seen.outfit, previous.seen.outfit);
+  assert.equal(result.message, 'Status updated.');
+  assert.equal(looks(k).length, 1);
+});
+
+test('a named removal may be shared without carrying forward the other pieces', async () => {
+  const k = fakeKindroid({ settings: { ...ON, tellLook: false } });
+  answer(k, { topwear: ['a gray sweater'], bottomwear: ['blue jeans'], 'ears-accessory': ['silver earrings'] });
+  await press(k);
+  k.settings({ tellLook: true });
+  k.advance(15);
+  answer(k, { 'ears-accessory': ['silver earrings (removed)'] });
+  const result = await press(k);
+  assert.equal(k.entry().reading.outfit, 'Wearing a gray sweater and blue jeans.');
+  assert.equal(result.message, 'No longer wearing silver earrings.');
+  assert.match(looks(k)[0][1], /: no longer wearing silver earrings\.$/);
+});
+
+test('an unnamed removal does not disclose what the previous answer named', async () => {
+  const k = fakeKindroid({ settings: { ...ON, tellLook: false } });
+  answer(k, { 'ears-accessory': ['silver earrings'] });
+  await press(k);
+  k.settings({ tellLook: true });
+  k.advance(15);
+  answer(k, { 'ears-accessory': ['no earrings'] });
+  const result = await press(k);
+  assert.equal(k.entry().reading.outfit, 'No longer wearing silver earrings.');
+  assert.equal(result.message, 'Status updated.');
+  assert.equal(looks(k).length, 0);
+});
+
+test('a fresh detail remains hidden when the stored wardrobe covers it', async () => {
+  const k = fakeKindroid({ settings: { ...ON, tellLook: false } });
+  answer(k, { topwear: ['a gray sweater'] });
+  await press(k);
+  k.settings({ tellLook: true });
+  k.advance(15);
+  answer(k, { topunderwear: ['a blue undershirt'] });
+  const result = await press(k);
+  assert.equal(k.entry().reading.outfit, 'Wearing a gray sweater.');
+  assert.equal(result.message, 'Status updated.');
+  assert.equal(looks(k).length, 0);
 });
 
 test('6. "no outfit described", or nothing about hair or makeup: nothing to tell', async () => {

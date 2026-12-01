@@ -1,0 +1,116 @@
+// Merge fresh scene evidence with the last reading. Sleep decisions consume the fresh answer separately.
+import { NOT_DESCRIBED } from './constants.js';
+import { confirmedAwake, looksAsleep, sleepCompatiblePosture } from './sleep.js';
+import { READING_FIELDS, said } from './state.js';
+import { describeDoing, trimEndPunctuation } from './text.js';
+/** @import { ReadingMotion, StoredReading } from './state.js' */
+
+const sameLocation = (place, other) => place?.toLowerCase() === other?.toLowerCase();
+
+function activityMatches(action, ended) {
+  if (!action || !ended) return false;
+  const a = action.toLowerCase();
+  const b = ended.toLowerCase();
+  return a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ');
+}
+
+/** Apply an explicit end to a legacy sentence without assigning old prose to either structured field. */
+function retireLegacyActivity(reading, ended, hasFreshDoing) {
+  if (!ended || hasFreshDoing || !said('doing', reading.doing)) return;
+  const parts = trimEndPunctuation(reading.doing).split(', ');
+  if (!activityMatches(parts[parts.length - 1], ended)) return;
+  parts.pop();
+  reading.doing = parts.length ? parts.join(', ') + '.' : NOT_DESCRIBED.doing;
+  if (!parts.length) delete reading.seen.doing;
+}
+
+/** @returns {ReadingMotion|null} */
+function carryMotion(fresh, previous, at) {
+  if (!previous && !fresh.pose && !fresh.action) return null;
+  const old = previous || { pose: null, action: null, poseAt: null, actionAt: null };
+  const action = fresh.action || carryAction(fresh, old.action);
+  return {
+    pose: fresh.pose || old.pose,
+    action,
+    poseAt: fresh.pose ? at : old.poseAt,
+    actionAt: action && (fresh.action ? at : old.actionAt),
+  };
+}
+
+function carryAction(fresh, action) {
+  if (!action || activityMatches(action, fresh.endedAction)) return null;
+  if (!fresh.pose) return action;
+  // A fresh posture that indicates sleep or is incompatible with it supersedes an older sleep or wake claim.
+  const freshSleeping = looksAsleep(fresh.pose);
+  const awakePosture = !freshSleeping && !sleepCompatiblePosture(fresh.pose);
+  if ((freshSleeping && !looksAsleep(action)) || (awakePosture && looksAsleep(action))) return null;
+  return action;
+}
+
+function applyMotion(reading, motion) {
+  reading.motion = motion;
+  reading.doing = describeDoing(motion);
+  const seen = [motion.poseAt, motion.actionAt].filter(Boolean).sort()[0];
+  // The card renders a combined sentence, so its marker cannot imply that both parts were seen just now.
+  if (seen) reading.seen.doing = seen;
+  else delete reading.seen.doing;
+}
+
+function carryField(reading, field, previous, keepOlderTime) {
+  const observed = said(field, reading[field]);
+  if (observed) reading.seen[field] = reading.at;
+  if (!previous || !said(field, previous[field])) return;
+  if (!observed) reading[field] = previous[field];
+  if (!observed || keepOlderTime) reading.seen[field] = previous.seen[field] || previous.at || reading.at;
+}
+
+function changedLocation(reading, previous, fresh) {
+  if (fresh.excludedLocation && sameLocation(reading.location, fresh.excludedLocation)) {
+    reading.location = NOT_DESCRIBED.location;
+    delete reading.seen.location;
+    return true;
+  }
+  return previous && said('location', previous.location) && said('location', fresh.location) && !sameLocation(previous.location, fresh.location);
+}
+
+/** Preserve omitted observations with their original timestamps. Structured motion is only carried within a scene.
+ * @param {any} fresh
+ * @param {StoredReading|null} prev
+ * @param {Date} now
+ * @returns {StoredReading}
+ */
+export function carryOver(fresh, prev, now) {
+  const at = now.toISOString();
+  const { endedAction, excludedLocation, partialOutfit, pose, action, ...fields } = fresh;
+  const reading = { ...fields, at, seen: {} };
+  if (prev?.wardrobe && !fields.wardrobe) reading.wardrobe = prev.wardrobe;
+  for (const field of READING_FIELDS) carryField(reading, field, prev, field === 'outfit' && partialOutfit);
+  // A place-only update can still display the last motion as historical text. Its fields are no longer merged
+  // into the next motion at the new place.
+  const moved = changedLocation(reading, prev, { location: fields.location, excludedLocation });
+  const motion = carryMotion({ pose, action, endedAction }, moved ? null : prev?.motion, at);
+  if (motion) applyMotion(reading, motion);
+  else retireLegacyActivity(reading, endedAction, said('doing', fresh.doing));
+  return reading;
+}
+
+/** A denied sleep claim preserves independent movement evidence and records the confirmed state. */
+/** @param {StoredReading|null} reading @returns {StoredReading|null} */
+export function retractSleepReading(reading) {
+  if (!reading) return null;
+  const awake = confirmedAwake(reading.doing);
+  const { motion } = reading;
+  if (!motion) return { ...reading, doing: awake };
+  const withoutSleep = (part) => part && (looksAsleep(part) ? confirmedAwake(part).replace(/(?:, )?awake\.$/i, '') || null : part);
+  const pose = withoutSleep(motion.pose);
+  const action = withoutSleep(motion.action);
+  const fresh = {
+    pose,
+    action: action ? `${trimEndPunctuation(action)}, awake` : 'awake',
+    poseAt: pose ? motion.poseAt : null,
+    actionAt: reading.at,
+  };
+  const adjusted = { ...reading, seen: { ...reading.seen } };
+  applyMotion(adjusted, fresh);
+  return adjusted;
+}

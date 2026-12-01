@@ -27,7 +27,11 @@ test('running: reads at once, then only when the interval has passed; moving the
   const first = await tick(k);
   assert.equal(first.message, 'Status updated.');
   const t0 = k.clock().toISOString();
-  assert.deepEqual(k.entry().reading, { location: 'In the bedroom.', doing: 'Sitting on the bed, reading a book.', outfit: 'Wearing pyjamas.', wardrobe: { topwear: ['pyjamas'] }, hair: null, makeup: null, at: t0, seen: { location: t0, doing: t0, outfit: t0 } });
+  assert.deepEqual(k.entry().reading, {
+    location: 'In the bedroom.', doing: 'Sitting on the bed, reading a book.', outfit: 'Wearing pyjamas.',
+    wardrobe: { topwear: ['pyjamas'] }, motion: { pose: 'sitting on the bed', action: 'reading a book', poseAt: t0, actionAt: t0 },
+    hair: null, makeup: null, at: t0, seen: { location: t0, doing: t0, outfit: t0 },
+  });
   assert.equal(k.entry().name, 'Isa');
   for (const m of [15, 15, 15]) { k.advance(m); await tick(k); }
   assert.deepEqual(k.asks(), ['reading'], '45 minutes with a 1-hour interval: nothing more');
@@ -264,6 +268,42 @@ test('a malformed status reread prevents both an update and expiry cleanup from 
     assert.equal(k.puts(), 0);
     assert.equal(k.files.get('status.json'), good);
   }
+});
+
+test('a rejected second write retries against the latest document without losing the reading or night', async () => {
+  const k = fakeKindroid({ settings: { autoState: 'running', kinId: 'k1', ...SAO_PAULO }, now: '2026-11-20T23:10:00-03:00' });
+  k.answers.reading.push(ASLEEP);
+  k.answers.sleep.push('{"sleeping":true,"wake_at":"07:30"}');
+  const put = k.kin.put;
+  let attempts = 0;
+  k.kin.put = async (path, value) => {
+    if (++attempts === 2) {
+      const latest = k.status();
+      latest.kins.k2 = { name: 'Bea' };
+      k.files.set(path, JSON.stringify(latest));
+      throw new Error('kin: 429 Too Many Requests');
+    }
+    return put(path, value);
+  };
+  assert.equal((await tick(k)).ok, true);
+  assert.equal(attempts, 3);
+  assert.deepEqual(k.asks(), ['reading', 'sleep']);
+  assert.match(k.entry().reading.doing, /sleeping/i);
+  assert.equal(k.entry().sleep.wakeAt, '2026-11-21T10:30:00.000Z');
+  assert.equal(k.entry('k2').name, 'Bea');
+});
+
+test('a manual reading after clock rollback preserves the newer reading and its schedule', async () => {
+  const k = fakeKindroid({ settings: { kinId: 'k1', tellLook: true }, now: '2026-11-20T22:00:00Z' });
+  k.answers.reading.push(AWAKE);
+  await press(k);
+  const expected = k.files.get('status.json');
+  k.at('2026-11-20T21:00:00Z');
+  k.answers.reading.push('{"topwear":["a different shirt"]}');
+  assert.equal((await press(k)).message, 'Update deferred until the next start.');
+  assert.equal(k.asks().length, 1);
+  assert.equal(k.tells().length, 1);
+  assert.equal(k.files.get('status.json'), expected);
 });
 
 test('another run writing meanwhile: only this Kin\'s entry changes', async () => {

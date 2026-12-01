@@ -315,20 +315,6 @@ export function cleanAction(v) {
   return clipWords(s, MAX_DOING);
 }
 
-/**
- * "Sitting on the sofa, drinking coffee." Pose first, then the action; one inside the other ("sitting" and "sitting
- * on the sofa") is said once, the longer one.
- * @param {{ pose?: string|null, action?: string|null }} [doing]
- */
-export function describeDoing({ pose, action } = {}) {
-  const p = pose ? pose.toLowerCase() : '';
-  const a = action ? action.toLowerCase() : '';
-  const parts = [];
-  if (pose && !(a && a !== p && a.includes(p))) parts.push(pose);
-  if (action && !(p && p.includes(a))) parts.push(action);
-  return parts.length ? toSentence(parts.join(', ')) : NOT_DESCRIBED.doing;
-}
-
 // ---- hair and makeup: one short phrase each ("long black hair in a ponytail", "red lipstick and eyeliner")
 const NO_HAIR = 'No hair described in the recent chat.';
 const NO_MAKEUP = 'No makeup described in the recent chat.';

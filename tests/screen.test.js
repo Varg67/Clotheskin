@@ -93,9 +93,11 @@ test('the screen is one classic script that older Safari can run, and keeps no d
   assert.match(css, /min-height: 100vh; min-height: 100dvh/, 'dvh has a fallback');
 });
 
-test('the screen carries none of the answer reader (outfit.js, prompt.js): only the run reads the Kin\'s answers', () => {
+test('the screen renders saved state without bundling the runtime answer readers', () => {
   const app = readFileSync(new URL('../screen/app.js', import.meta.url), 'utf8');
-  for (const f of ['src/core/outfit.js', 'src/core/prompt.js']) assert.ok(!app.includes(`__def("${f}"`), `${f} is in the screen`);
+  for (const f of ['json.js', 'outfit.js', 'prompt.js', 'sleep.js']) {
+    assert.ok(!app.includes(`__def("src/core/${f}"`), `${f} is in the screen`);
+  }
   assert.ok(app.length < 80000, `screen/app.js is ${app.length} characters`);
 });
 

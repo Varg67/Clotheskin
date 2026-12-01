@@ -7,7 +7,7 @@ import { fakeKindroid } from './support/fake-kindroid.js';
 function session(name) {
   const k = fakeKindroid({kins: [{id:'k1', name}], settings: {kinId:'k1', tellLook:true}});
   async function read(fields) {
-    k.answers.reading.splice(0, Infinity, JSON.stringify(fields));
+    k.answers.reading.splice(0, Infinity, typeof fields === 'string' ? fields : JSON.stringify(fields));
     const result = await runProgram({event:{trigger:'action',action:'update_status',input:{kin:'k1',op:'read'}},kin:k.kin,clock:k.clock,retryAfterMs:0});
     assert.ok(result.ok,result.message);
     k.advance(15);
@@ -24,7 +24,37 @@ test('another speaker never becomes a current observation or sends a look fact',
   assert.equal(next.doing,first.doing);
   assert.deepEqual(next.seen,first.seen);
   assert.equal(k.tells().length,count);
-  assert.equal((await read({action:'Élodie is talking with Marina while she is reading'})).doing,'Talking with Marina.');
+  assert.equal((await read({action:'Élodie is talking with Marina while she is reading'})).doing,'Standing, talking with Marina.');
+});
+
+test('partial motion preserves compatible observations and their separate timestamps', async () => {
+  const {read} = session('Isa');
+  const first = await read({ location: 'in the library', pose: 'sitting on a bench', action: 'reading a novel' });
+  const pose = await read({ pose: 'standing by the window' });
+  assert.equal(pose.doing, 'Standing by the window, reading a novel.');
+  assert.equal(pose.motion.actionAt, first.at);
+  assert.equal(pose.seen.doing, first.at);
+  const action = await read({ action: 'writing a letter' });
+  assert.equal(action.doing, 'Standing by the window, writing a letter.');
+  assert.equal(action.motion.poseAt, pose.at);
+  const moved = await read({ location: 'in the kitchen' });
+  assert.equal(moved.doing, action.doing);
+  assert.equal(moved.motion, undefined);
+  assert.equal((await read({ action: 'making coffee' })).doing, 'Making coffee.');
+});
+
+test('conflicting location claims preserve the old location and accept independent observations', async () => {
+  const {read} = session('Isa');
+  const stable = await read({ location: 'in the library' });
+  const array = await read({ location: ['in the kitchen', 'at the station'], hair: 'in a bun' });
+  assert.equal(array.location, stable.location);
+  assert.equal(array.seen.location, stable.at);
+  assert.equal(array.hair, 'In a bun.');
+  const duplicate = await read('{"location":"in the kitchen","location":"at the station","hair":"loose"}');
+  assert.equal(duplicate.location, stable.location);
+  assert.equal(duplicate.hair, 'Loose.');
+  const equal = await read('{"location":"at the station","location":"at the station"}');
+  assert.equal(equal.location, 'At the station.');
 });
 
 test('explicit stop retires only the named activity and keeps the old posture time', async () => {
@@ -54,7 +84,7 @@ test('partial wardrobe updates preserve other slots; an explicit removal survive
   await read({topwear:['a blue shirt'],bottomwear:['black jeans']});
   const earrings=await read({'ears-accessory':['silver earrings']});
   assert.match(earrings.outfit,/blue shirt and black jeans, with silver earrings/);
-  assert.match(k.tells().at(-1)[1],/blue shirt and black jeans, with silver earrings/);
+  assert.match(k.tells().at(-1)[1],/accessories: silver earrings\.$/);
   const change=await read({topwear:['a red blouse']});
   assert.doesNotMatch(change.outfit,/blue shirt/);
   assert.match(change.outfit,/black jeans/);

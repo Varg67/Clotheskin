@@ -3,7 +3,7 @@
 import { h } from '../dom.js';
 import { icon, spinner, poseIcon, hairIcon } from '../icons.js';
 import { warningOf, shownMakeup, AUTO } from '../../core/state.js';
-import { describeDream } from '../../core/sleep.js';
+import { describeDream } from '../../core/dream.js';
 import { formatClock, formatRelative } from '../../core/format.js';
 import { warningText, problemText, visibleDream, seenAt } from '../texts.js';
 import { avatar, renderKinList } from './kinList.js';

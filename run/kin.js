@@ -18,9 +18,10 @@ import { oneLine } from '../src/core/text.js';
 const END_LIMIT = 500;
 
 class KinError extends Error {
-  constructor(message, missingFile) {
+  constructor(message, missingFile, rateLimited) {
     super(message);
     this.missingFile = missingFile;
+    this.rateLimited = rateLimited;
   }
 }
 
@@ -47,8 +48,9 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
       const child = execFile(cmd, argv, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
         if (!err) { resolve(stdout); return; }
         const missingFile = typeof err.code === 'number' && args[0] === 'files' && args[1] === 'get' && NOT_FOUND.test(stderr);
+        const rateLimited = err.code === 75 && /^kin:\s*429\b/im.test(stderr);
         const reason = err.code === 'ENOENT' ? 'the kin command was not found' : serviceProblem(err.killed ? 'timeout' : stderr);
-        reject(new KinError(reason, missingFile));
+        reject(new KinError(reason, missingFile, rateLimited));
       });
       child.stdin?.on('error', () => {}); // kin may exit before reading stdin
       child.stdin?.end(input == null ? undefined : input); // `kin files put <path>` reads the body here

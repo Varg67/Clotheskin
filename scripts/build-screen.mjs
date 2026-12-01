@@ -86,7 +86,7 @@ function transform(rel, code) {
  * The file's last line, the same for every build of a version: a copy that lost its end (the Kindroid agent copying
  * a long file) is told apart by asking for its last line (COMO-INSTALAR.md, step 5).
  */
-export const SCREEN_END = `// end of Clotheskin screen ${APP_VERSION}`;
+const SCREEN_END = `// end of Clotheskin screen ${APP_VERSION}`;
 
 export function buildScreen() {
   const seen = new Map();

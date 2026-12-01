@@ -1,27 +1,17 @@
-// The sleep cycle: is the Kin asleep, when does it wake up, what did it dream. Pure functions shared by the run (which
-// asks) and the screen (which shows).
+// Runtime-only sleep decisions and parsing of follow-up answers. The panel reads the resulting state.
+import { REMEMBERED } from './dream.js';
 import { cleanString, toSentence } from './text.js';
 import { parseJsonObject } from './json.js';
 import { nextWallTime, clockText } from './time.js';
+/** @import { Dream } from './dream.js' */
 /** @import { Failure } from './json.js' */
 
 export const WAKE_LEAD_S = 600; // the dream question is due this long before the wake-up time
 const MIN_SLEEP_S = 15 * 60; // waking up sooner than this: no hibernation, the readings just go on
 const MAX_SLEEP_S = 14 * 3600; // a wake-up time further away than this is not believed (an old chat, a typo)
-export const DREAM_TTL_HOURS = 24; // the Kin is told its dream for a day (kin tell --ttl), and the screen shows it as long
 
 const ASLEEP = /^(?:(?:fast|sound|soundly|deeply|peacefully|still|already)\s+)*(?:sleeping|asleep|napping|dozing|slumbering|snoozing)\b(?!\s+(bag|pill|pills|mask|pad|pod|car|quarters|area|beauty)\b)/i;
 const NOT_ASLEEP = /\b(not|never|no longer|unable to|can['’]?t|cannot|trying to|about to|going to|half)\s+(quite\s+|yet\s+|really\s+)?(be\s+|fall\s+|get\s+)?(sleeping|asleep|napping|dozing)\b|\bawake\b/i;
-/**
- * A short fingerprint of a sentence (FNV-1a, hex). The sleep cycle remembers which "asleep" sentence it already asked
- * about without writing the sentence itself (nothing about the scene is stored).
- */
-export function sentenceMark(text) {
-  let h = 0x811c9dc5;
-  for (const ch of String(text ?? '')) { h ^= ch.codePointAt(0) ?? 0; h = Math.imul(h, 0x01000193) >>> 0; }
-  return h.toString(16).padStart(8, '0');
-}
-
 /** Whether the pose and action sentence says the Kin is asleep ("Lying in bed, sleeping."). */
 export function looksAsleep(doing) {
   const s = String(doing ?? '');
@@ -104,11 +94,7 @@ export function parseSleepAnswer(text) {
   return { ok: true, sleeping: true, wakeAt: clockText(t.h, t.m) };
 }
 
-export const REMEMBERED = ['all', 'most', 'some', 'little', 'nothing'];
-const REMEMBERED_TEXT = { all: 'Remembers all of it.', most: 'Remembers most of it.', some: 'Remembers some of it.', little: 'Remembers little of it.', nothing: 'Remembers nothing of it.' };
 const NO_DREAM = /^(none|nothing|no dream|n\/?a|unknown|-+)?$/i;
-
-/** @typedef {{ ok?: true, dream: string|null, remembered: string }} Dream */
 
 /**
  * The answer to the dream question: {"dream":"…","remembered":"all|most|some|little|nothing"}.
@@ -142,15 +128,6 @@ function parseAnswerObject(text) {
   const o = p.value;
   if (!o || typeof o !== 'object' || Array.isArray(o)) return { ok: false, error: 'The answer must be a JSON object.' };
   return { ok: true, value: o };
-}
-
-/**
- * The dream as shown on the card: "Flying over the sea with my sister. Remembers most of it."
- * @param {Partial<Dream>} [d]
- */
-export function describeDream({ dream, remembered } = {}) {
-  if (!dream) return 'No dream remembered.';
-  return `${toSentence(dream)} ${REMEMBERED_TEXT[remembered] || ''}`.trim();
 }
 
 /**

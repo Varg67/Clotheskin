@@ -10,33 +10,35 @@
 // only its Kin's entry, re-reads status.json just before writing, and never writes over a file it could not read.
 import { buildOutfitPrompt, buildFollowUpPrompt, buildCorrectionPrompt, SLEEP_PROMPT, DREAM_PROMPT, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 import { parseReading, describeReading, updateWardrobe } from '../src/core/outfit.js';
-import { looksAsleep, sleepCompatiblePosture, confirmedAwake, sentenceMark, planSleep, parseSleepAnswer, parseDreamAnswer, describeDream, dreamFact, DREAM_TTL_HOURS } from '../src/core/sleep.js';
+import { looksAsleep, sleepCompatiblePosture, confirmedAwake, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, ERROR } from '../src/core/schedule.js';
 import {
-  normalizeSettings, readStatus, normalizeEntry, plannedAt, forgetOld, carryOver, lookFacts, lookSummary,
-  succeeded, failedEntry, postponedEntry, mergeConcurrent, LOOK_TTL_HOURS, LOOK_RETRY_HOURS,
+  normalizeSettings, readStatus, normalizeEntry, plannedAt,
+  succeeded, failedEntry, postponedEntry,
   SETTINGS_FILE, STATUS_FILE, ACTION, OPS, AUTO,
 } from '../src/core/state.js';
-import { NOT_DESCRIBED, APP_VERSION } from '../src/core/constants.js';
+import { NOT_DESCRIBED } from '../src/core/constants.js';
 import { formatWhen } from '../src/core/format.js';
 import { describeNow } from '../src/core/time.js';
-import { oneLine, isPlainFact } from '../src/core/text.js';
+import { oneLine, sentenceMark } from '../src/core/text.js';
+import { carryOver, retractSleepReading } from '../src/core/reading.js';
+import { readFile, eraseOld, saveEntry, RESERVE_MS } from './storage.js';
+import { authorizedDetail, tellDream, tellLook } from './disclosure.js';
 
 const RETRY_AFTER_MS = 3000; // a fast Kindroid failure (a 502, a dropped connection) is tried once more
 const ASK_TIMEOUT_MS = 90000; // one question to the Kin never waits longer than this
 const RUN_BUDGET_MS = 100000; // the whole run fits well inside kin.json's 2 minutes (main.js stops it at 110 s)
-const RESERVE_MS = 10000; // kept at the end of the budget for saving status.json and kin end
 const MIN_ASK_MS = 15000; // a question with less time than this left waits for the next start
-const TELL_TIMEOUT_MS = 15000; // telling the Kin its look waits no longer than this, and only with this much time left
 
 /**
  * The `kin` command as functions: run/kin.js inside Kindroid, a stand-in in the dev harness and the tests.
  * @typedef {object} KinApi
  * @property {(prompt: string, options: { kin?: string, timeoutMs?: number }) => Promise<string>} ask
- * @property {(fact: string, options: { kin?: string, key?: string, ttl?: number, reachOut?: boolean }) => Promise<void>} tell
+ * @property {(fact: string, options: TellOptions) => Promise<void>} tell
  * @property {(path: string) => Promise<string|null>} get a file of the program's folder, or null when there is none yet
  * @property {(path: string, text: string) => Promise<void>} put
  * @property {() => Promise<Who[]>} kins the Kins attached to the program
+ * @typedef {{ kin?: string, key?: string, ttl?: number, reachOut?: boolean, timeoutMs?: number }} TellOptions
  *
  * What every step gets: the kin functions, the clock, the log, the settings and the run's deadline (ms).
  * @typedef {{ kin: KinApi, clock: () => Date, log: (line: string) => void, settings: Settings,
@@ -45,15 +47,15 @@ const TELL_TIMEOUT_MS = 15000; // telling the Kin its look waits no longer than 
  * @typedef {{ ok: true, text: string } | { ok: false, kind: ErrorKind, error: string }} AskResult
  * @typedef {{ kind?: ErrorKind, error: string, length?: number }} Outcome  what went wrong in a step
  * @typedef {{ ok: boolean, message: string }} Result  what the run ends with (kin end [--failed] message)
- * @typedef {{ kind: 'look', fresh: Sentences } | { kind: 'dream', dream: import('../src/core/sleep.js').Dream }} SharedDetail
+ * @typedef {{ kind: 'look', fresh: Sentences } | { kind: 'dream', dream: import('../src/core/dream.js').Dream }} SharedDetail
  * @typedef {{ ok: boolean, notice: keyof typeof NOTICES, nextAt?: string|null, detail?: SharedDetail }} Step
  * @typedef {{ location: string, doing: string, outfit: string, hair: string|null, makeup: string|null,
- *   endedAction?: string, excludedLocation?: string }} Sentences  of one answer
+ *   pose?: string|null, action?: string|null, endedAction?: string, excludedLocation?: string }} Sentences of one answer
+ * @typedef {Omit<ReturnType<typeof updateWardrobe>, 'freshOutfit'>} WardrobeProjection
  * @typedef {{ clock?: () => Date, log?: (line: string) => void, retryAfterMs?: number, budgetMs?: number }} Options
  */
 /** @import { Settings, Status, Entry } from '../src/core/state.js' */
 /** @import { ErrorKind } from '../src/core/schedule.js' */
-/** @import { Reading } from '../src/core/outfit.js' */
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 /** @returns {Result} */
@@ -105,12 +107,6 @@ export async function runProgram({ event, kin, ...options }) {
   return outgoingResult(ctx, step);
 }
 
-/** A settings read failure at a disclosure boundary grants no permission. */
-async function currentSharing(kin) {
-  const settings = await readFile(kin, SETTINGS_FILE, normalizeSettings);
-  return settings.ok ? settings.value : null;
-}
-
 /** Build the public contract after the last save, using only details from this operation.
  * @param {Ctx} ctx
  * @param {Step} step
@@ -123,37 +119,6 @@ async function outgoingResult(ctx, { ok: success, notice, detail, nextAt }) {
   if (!detail) return ok(message);
   const text = await authorizedDetail(ctx.kin, detail);
   return ok(text || message);
-}
-
-/** @param {KinApi} kin @param {SharedDetail} detail */
-async function authorizedDetail(kin, detail) {
-  const settings = await currentSharing(kin);
-  if (detail.kind === 'look' && settings?.tellLook) return lookSummary(detail.fresh);
-  if (detail.kind === 'dream' && settings?.tellDream && safeDream(detail.dream)) return describeDream(detail.dream);
-  return '';
-}
-
-/**
- * Erases what status.json may no longer hold (a dream older than a day; the night, dream and slowing down from before
- * Stop), as the screen says (App Library review). Every start does this, even while stopped, so the run reads both
- * files at every start; it writes only when something was removed. Every step then starts from an entry that Stop has
- * already been applied to.
- * @param {Ctx} ctx
- * @param {Status} status
- * @returns {Promise<{ ok: true, value: Status } | { ok: false, error: string }>}
- */
-async function eraseOld(ctx, status) {
-  if (!forgetOld(status, ctx.settings, ctx.clock()).changed) return { ok: true, value: status };
-  try {
-    const fresh = forgetOld(readStatus(await ctx.kin.get(STATUS_FILE)), ctx.settings, ctx.clock());
-    if (fresh.changed) {
-      await ctx.kin.put(STATUS_FILE, JSON.stringify({ ...fresh.status, runVersion: APP_VERSION }));
-      ctx.log('old dream or night erased');
-    }
-    return { ok: true, value: fresh.status };
-  } catch (e) {
-    return { ok: false, error: serviceProblem(e) };
-  }
 }
 
 /** Why the automatic update does nothing at all now (stopped, paused, no Kin), or null when it runs. */
@@ -176,23 +141,6 @@ const cannotRead = (error) => failed(`Could not read the app's files, so nothing
  */
 function context(kin, settings, { clock = () => new Date(), log = () => {}, retryAfterMs = RETRY_AFTER_MS, budgetMs = RUN_BUDGET_MS }) {
   return { kin, clock, log, settings, retryAfterMs, deadline: Date.now() + budgetMs };
-}
-
-/**
- * One of the program's files, normalised; { ok: false, error } when it exists but could not be read (never thrown:
- * the two reads of an action go at once).
- * @template T
- * @param {KinApi} kin
- * @param {string} path
- * @param {(raw: string|null) => T} normalize
- * @returns {Promise<{ ok: true, value: T } | { ok: false, error: string }>}
- */
-async function readFile(kin, path, normalize) {
-  try {
-    return { ok: true, value: normalize(await kin.get(path)) };
-  } catch (e) {
-    return { ok: false, error: serviceProblem(e) };
-  }
 }
 
 // ---------------------------------------------------------------- triggers
@@ -254,12 +202,14 @@ async function attachedKin(ctx, id, entry) {
 /** Reads the card and checks the night. @returns {Promise<Step>} */
 async function read(ctx, who, entry) {
   const now = ctx.clock();
+  if (entry.lastRunAt && now.toISOString() < entry.lastRunAt) return stepNotice('deferred');
   const updated = { ...entry, name: who.name, lastRunAt: now.toISOString() };
   const answer = await readAnswer(ctx, { who, entry: updated, base: entry, now });
   if (!answer.ok) return answer.result;
-  const { fresh } = answer;
-  // What the answer said nothing about keeps the last known sentence (real test: "No outfit described" lost it).
-  const withReading = { ...updated, reading: carryOver(fresh, entry.reading, now), serverFailures: 0 }; // Kindroid answered
+  const { fresh, wardrobe } = answer;
+  // The card keeps historical details, while sharing and sleep decisions use the current answer.
+  const reading = carryOver({ ...fresh, ...wardrobe }, entry.reading, now);
+  const withReading = { ...updated, reading, serverFailures: 0 };
   const look = await tellLook(ctx, { who, entry: withReading, fresh, now });
   const result = await afterReading(ctx, { who, entry: { ...withReading, ...look }, base: entry, now,
     doing: fresh.doing, endedAction: fresh.endedAction });
@@ -269,7 +219,7 @@ async function read(ctx, who, entry) {
 /**
  * Asks the reading question and reads the answer: { ok: true, fresh } (the card's sentences of this answer alone; hair
  * and makeup only when the Kin described them), or { ok: false, result } once the failure or the wait is saved.
- * @returns {Promise<{ ok: true, fresh: Sentences } | { ok: false, result: Step }>}
+ * @returns {Promise<{ ok: true, fresh: Sentences, wardrobe: WardrobeProjection } | { ok: false, result: Step }>}
  */
 async function readAnswer(ctx, { who, entry, base, now }) {
   const { reply, parsed } = await askAndParse(ctx, who, buildOutfitPrompt({ name: who.name }), (text) => parseReading(text, who.name));
@@ -281,9 +231,12 @@ async function readAnswer(ctx, { who, entry, base, now }) {
     const outcome = { kind: ERROR.ANSWER, error: `${parsed ? parsed.error : ''} Nothing was changed.`, length: reply.text.length };
     return { ok: false, result: await fail(ctx, { who, entry, outcome, now, base }) };
   }
-  const fresh = { ...describeReading(parsed), ...updateWardrobe(parsed.outfit, entry.reading) };
-  return { ok: true, fresh: { ...fresh, endedAction: parsed.endedAction, excludedLocation: parsed.excludedLocation,
-    hair: parsed.hair ? fresh.hair : null, makeup: parsed.makeup ? fresh.makeup : null } };
+  const { freshOutfit, ...wardrobe } = updateWardrobe(parsed.outfit, entry.reading);
+  const sentences = describeReading(parsed, freshOutfit);
+  const fresh = { ...sentences, pose: parsed.pose, action: parsed.action,
+    endedAction: parsed.endedAction, excludedLocation: parsed.excludedLocation,
+    hair: parsed.hair ? sentences.hair : null, makeup: parsed.makeup ? sentences.makeup : null };
+  return { ok: true, fresh, wardrobe };
 }
 
 /**
@@ -293,34 +246,34 @@ async function readAnswer(ctx, { who, entry, base, now }) {
  */
 async function afterReading(ctx, { who, entry, base, now, doing, endedAction }) {
   if (looksAsleep(endedAction) && !looksAsleep(doing)) {
-    await save(ctx, who.id, succeeded({ ...entry, sleep: null, sleptOn: null }), base);
+    await saveEntry(ctx, who.id, succeeded({ ...entry, sleep: null, sleptOn: null }), base);
     return stepNotice('updated');
   }
-  if (doing === NOT_DESCRIBED.doing) { await save(ctx, who.id, succeeded(entry), base); return stepNotice('updated'); }
+  if (doing === NOT_DESCRIBED.doing) { await saveEntry(ctx, who.id, succeeded(entry), base); return stepNotice('updated'); }
   if (entry.sleep && sleepCompatiblePosture(doing)) {
-    await save(ctx, who.id, succeeded(entry), base);
+    await saveEntry(ctx, who.id, succeeded(entry), base);
     return stepNotice('updated');
   }
   if (!looksAsleep(doing)) {
-    await save(ctx, who.id, succeeded({ ...entry, sleep: null, sleptOn: null }), base); // awake: any night is over
+    await saveEntry(ctx, who.id, succeeded({ ...entry, sleep: null, sleptOn: null }), base); // awake: any night is over
     return stepNotice('updated');
   }
-  if (entry.sleep) { await save(ctx, who.id, succeeded(entry), base); return stepNotice('updated'); } // read by hand during the night
+  if (entry.sleep) { await saveEntry(ctx, who.id, succeeded(entry), base); return stepNotice('updated'); } // read by hand during the night
   const mark = sentenceMark(doing); // a fingerprint, never the sentence: nothing about the scene in the night's data
   if (entry.sleptOn === mark) {
     // A repeated claim cannot undo a newer explicit denial. A previously confirmed night keeps its own mark.
     if (base.reading?.doing === confirmedAwake(doing)) entry = retractSleep(entry);
-    await save(ctx, who.id, succeeded(entry), base);
+    await saveEntry(ctx, who.id, succeeded(entry), base);
     return stepNotice('updated');
   }
   // The reading is kept before the sleep question: if the run is cut short, it is not lost.
-  await save(ctx, who.id, entry, base);
+  await saveEntry(ctx, who.id, entry, base);
   return askSleep(ctx, { who, entry, now, mark });
 }
 
 /** Keep any independently described posture when the Kin denies sleeping. */
 function retractSleep(entry) {
-  return { ...entry, reading: { ...entry.reading, doing: confirmedAwake(entry.reading.doing) } };
+  return { ...entry, reading: retractSleepReading(entry.reading) };
 }
 
 /** Asks whether the Kin is asleep and until when; a believable wake-up time starts the night. */
@@ -344,13 +297,14 @@ async function askSleep(ctx, { who, entry, now, mark }) {
   const sleep = plan ? { wakeAt: plan.wakeAt.toISOString(), until: plan.until.toISOString() } : null;
   const beforeConfirmation = entry;
   if (!answer.sleeping) entry = retractSleep(entry);
-  await save(ctx, who.id, succeeded({ ...entry, sleptOn: mark, sleep }), beforeConfirmation);
+  await saveEntry(ctx, who.id, succeeded({ ...entry, sleptOn: mark, sleep }), beforeConfirmation);
   return stepNotice('updated');
 }
 
 /** The night is over: asks what the Kin dreamt and optionally shares it. @returns {Promise<Step>} */
 async function wake(ctx, who, entry) {
   const now = ctx.clock();
+  if (entry.lastRunAt && now.toISOString() < entry.lastRunAt) return stepNotice('deferred');
   const updated = { ...entry, name: who.name, lastRunAt: now.toISOString() };
   const prompt = buildFollowUpPrompt(DREAM_PROMPT, { name: who.name, now: describeNow(now, ctx.settings.tz) });
   const { reply, parsed: dream } = await askAndParse(ctx, who, prompt, parseDreamAnswer);
@@ -362,54 +316,13 @@ async function wake(ctx, who, entry) {
   }
   if (!dream || !dream.ok) {
     ctx.log('the dream answer was not usable'); // a Kin that cannot answer is let go: awake, without a dream
-    await save(ctx, who.id, succeeded({ ...updated, sleep: null }), entry);
+    await saveEntry(ctx, who.id, succeeded({ ...updated, sleep: null }), entry);
     return stepNotice('updated');
   }
   updated.dream = { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() };
   await tellDream(ctx, who, dream);
-  await save(ctx, who.id, succeeded({ ...updated, sleep: null }), entry); // sleptOn stays: the still chat does not start a new night
+  await saveEntry(ctx, who.id, succeeded({ ...updated, sleep: null }), entry); // sleptOn stays: the still chat does not start a new night
   return { ...stepNotice('updated'), detail: { kind: 'dream', dream } };
-}
-
-// A null dream is a valid answer. Structured data inside a dream string stays on the card.
-const safeDream = (dream) => dream.dream === null || isPlainFact(dream.dream);
-
-/** Check both dream permissions immediately before the memory note. */
-async function tellDream(ctx, who, dream) {
-  if (!safeDream(dream)) return;
-  const fact = dreamFact(dream);
-  if (!fact) return;
-  const settings = await currentSharing(ctx.kin);
-  if (!settings?.tellDream) return;
-  try {
-    await ctx.kin.tell(fact, { kin: who.id, key: 'dream', ttl: DREAM_TTL_HOURS, reachOut: settings.reachOut });
-  } catch (err) {
-    ctx.log(`kin tell (dream) failed: ${serviceProblem(err)}`);
-  }
-}
-
-/**
- * Tells the Kin what it is wearing now (settings.tellLook), so it stays consistent in the roleplay: one fact per field
- * (look-outfit, look-hair, look-makeup), each replacing the last and lasting LOOK_TTL_HOURS. Only what changed, only
- * from what the Kin said just now (lookFacts). A failure or a lack of time is not an error: the reading is kept, and
- * what was not told is told at the next reading. Returns the changes to the local delivery record.
- */
-async function tellLook(ctx, { who, entry, fresh, now }) {
-  // A failure waits an hour: a Kindroid that refuses the note is not asked three times every 15 minutes.
-  if (entry.lookFailedAt && now.getTime() - Date.parse(entry.lookFailedAt) < LOOK_RETRY_HOURS * 3600e3) return {};
-  const told = { ...(entry.told || {}) };
-  for (const f of lookFacts({ fresh, told: entry.told, now, when: describeNow(now, ctx.settings.tz) })) {
-    if (ctx.deadline - Date.now() < RESERVE_MS + TELL_TIMEOUT_MS) { ctx.log('not enough time left to tell the look: at the next reading'); break; }
-    if (!(await currentSharing(ctx.kin))?.tellLook) return { told };
-    try {
-      await ctx.kin.tell(f.fact, { kin: who.id, key: f.key, ttl: LOOK_TTL_HOURS, timeoutMs: TELL_TIMEOUT_MS });
-      told[f.field] = { mark: f.mark, at: now.toISOString() };
-    } catch (err) {
-      ctx.log(`kin tell (${f.key}) failed: ${serviceProblem(err)}`);
-      return { told, lookFailedAt: now.toISOString(), lookError: serviceProblem(err) }; // the rest waits too
-    }
-  }
-  return { told, lookFailedAt: null, lookError: null };
 }
 
 // ---------------------------------------------------------------- helpers
@@ -445,10 +358,6 @@ async function ask(ctx, who, prompt) {
 }
 
 /**
- * Records a failure: errors in a row slow the next try down; only Kindroid errors count towards the server warning.
- * `entry` is what this run would save, `base` the entry it started from (see save), `note` the words for the person.
- */
-/**
  * Asks, then reads the answer with `parse`. An answer that cannot be read (roleplay, narration, another language) is
  * asked once more in the same run, after a short out-of-character correction, if there is time; a roleplay model
  * often gets it right the second time (real test, Nov 2026). Returns { reply, parsed }: parsed is undefined only when
@@ -478,6 +387,7 @@ function canRetry(ctx, attempt, kind) {
 }
 
 /**
+ * Records a failure and its retry time. Only service failures count towards the server warning.
  * @param {Ctx} ctx
  * @param {{ who: Who, entry: Entry, outcome: Outcome, now: Date, note?: string|null, base?: Entry|null }} failure
  * @returns {Promise<Step>}
@@ -485,7 +395,7 @@ function canRetry(ctx, attempt, kind) {
 async function fail(ctx, { who, entry, outcome, now, note = null, base }) {
   if (outcome.kind === ERROR.ANSWER && outcome.length !== undefined) ctx.log(`answer not usable (${outcome.length} characters)`);
   const next = failedEntry(entry, { kind: outcome.kind, error: outcome.error, note, now, intervalS: ctx.settings.intervalS });
-  await save(ctx, who.id, next, base);
+  await saveEntry(ctx, who.id, next, base);
   if (next.errorKind === ERROR.ANSWER) return stepNotice('badAnswer', false);
   return stepNotice(next.errorKind === ERROR.MAINTENANCE ? 'maintenance' : 'failed', false);
 }
@@ -500,29 +410,6 @@ async function fail(ctx, { who, entry, outcome, now, note = null, base }) {
  * @returns {Promise<Step>}
  */
 async function postpone(ctx, { who, entry, now, note, base }) {
-  await save(ctx, who.id, postponedEntry(entry, { now, note }), base);
+  await saveEntry(ctx, who.id, postponedEntry(entry, { now, note }), base);
   return stepNotice('deferred');
-}
-
-/**
- * Writes one Kin's entry on top of a fresh copy of status.json. `base` is the entry this run started from: if another
- * run saved this Kin meanwhile, mergeConcurrent (state.js) decides what is kept. A failed save throws: the run then
- * ends with --failed instead of claiming a result that was not kept.
- */
-/**
- * @param {Ctx} ctx
- * @param {string} id
- * @param {Entry} entry
- * @param {Entry|null} [base]
- */
-async function save(ctx, id, entry, base) {
-  let fresh;
-  try { fresh = readStatus(await ctx.kin.get(STATUS_FILE)); } catch (e) { throw new Error(`status.json could not be read before saving, so nothing was saved: ${serviceProblem(e)}`); }
-  const current = fresh.kins[id];
-  const merged = mergeConcurrent({ current, start: base && normalizeEntry(base), next: normalizeEntry(entry) });
-  if (merged.concurrent) ctx.log(`another run saved this Kin meanwhile: ${merged.theirs ? 'its' : 'this'} night is kept`);
-  fresh.kins[id] = merged.entry;
-  fresh.diagnosticsVersion = 1;
-  fresh.runVersion = APP_VERSION; // the screen notices a run from another update
-  try { await ctx.kin.put(STATUS_FILE, JSON.stringify(fresh)); } catch (e) { throw new Error(`status.json could not be saved: ${serviceProblem(e)}`); }
 }

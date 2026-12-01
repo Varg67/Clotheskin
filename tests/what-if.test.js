@@ -40,8 +40,8 @@ test('what if the answer starts with an invisible byte-order mark or zero-width 
   assert.match(read({ hair: 'a bow 👩\u200D👩\u200D👧' }).hair, /👩\u200D👩\u200D👧/, 'the joiner inside emoji sequences is kept');
 });
 
-test('what if the Kin writes a key twice? The last one wins, like JSON says, and nothing breaks', () => {
-  assert.equal(read('{"location":"in the bedroom","location":"in the kitchen"}').location, 'In the kitchen.');
+test('conflicting duplicate locations are discarded instead of picking the last key', () => {
+  assert.equal(read('{"location":"in the bedroom","location":"in the kitchen"}').location, 'No location described in the recent chat.');
 });
 
 test('what if the Kin answers with emojis, accents and right-to-left text?', () => {

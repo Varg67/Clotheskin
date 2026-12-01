@@ -55,8 +55,9 @@ test('clothes mentioned inside the location are cut off', () => {
 });
 
 // ---- 3. Every other value in the answer is an array, so the Kin may answer location as an array
-test('location given as a list is joined; a list with non-text is an error', () => {
-  assert.equal(where(['in the living room', 'at the shared house']), 'In the living room, at the shared house.');
+test('a location list must agree on one observation; a list with non-text is an error', () => {
+  assert.equal(where(['in the living room', 'at the shared house']), NONE);
+  assert.equal(where(['in the kitchen', 'In the kitchen.']), 'In the kitchen.');
   assert.equal(where(['in the kitchen']), 'In the kitchen.');
   assert.equal(where([]), NONE);
   assert.equal(parseReading('{"location":["in the kitchen",5]}').ok, false);

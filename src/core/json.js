@@ -1,6 +1,6 @@
 /**
  * @typedef {{ ok: false, error: string }} Failure  what every reading of an answer returns when it cannot be used
- * @typedef {{ ok: true, value: any, repaired?: boolean }} Parsed
+ * @typedef {{ ok: true, value: any, repaired?: boolean, source?: string }} Parsed
  */
 
 /** The longest answer that is searched and repaired; a longer one is read only if it is strict JSON. */
@@ -14,15 +14,15 @@ export const MAX_ANSWER_CHARS = 20000;
  * error, never completed by guessing.
  */
 /** @returns {Parsed | Failure} */
-export function parseJsonObject(text) {
+export function parseJsonObject(text, { includeSource = false } = {}) {
   const raw = String(text ?? '').trim();
   if (!raw) return { ok: false, error: 'The answer is empty.' };
   // The questions ask for one line of JSON (a few hundred characters). A longer answer is still read if it is strict
   // JSON (one linear parse), but it is not searched and repaired: every {...} in it would be one more parse. It is
   // refused without quoting it.
-  if (raw.length > MAX_ANSWER_CHARS) return strictOnly(raw);
+  if (raw.length > MAX_ANSWER_CHARS) return strictOnly(raw, includeSource);
   const candidates = candidatesIn(raw);
-  const parsed = firstParsed(candidates, (c) => [c], false) || firstParsed(candidates, repairs, true);
+  const parsed = firstParsed(candidates, (c) => [c], false, includeSource) || firstParsed(candidates, repairs, true, includeSource);
   if (parsed) return parsed;
   const first = raw.indexOf('{');
   if (first !== -1 && !balancedObjects(raw.slice(first)).length) return { ok: false, error: 'The answer was cut off before the end, so it is not valid JSON.' };
@@ -31,8 +31,8 @@ export function parseJsonObject(text) {
 }
 
 /** @returns {Parsed | Failure} */
-function strictOnly(raw) {
-  try { return unwrap(JSON.parse(raw), false); } catch { return { ok: false, error: `The answer is too long to be read (${raw.length} characters).` }; }
+function strictOnly(raw, includeSource) {
+  try { return unwrap(raw, false, includeSource); } catch { return { ok: false, error: `The answer is too long to be read (${raw.length} characters).` }; }
 }
 
 /** Where the object may be: the whole text, a code fence, every balanced {...} (the last first: when the example is
@@ -55,10 +55,10 @@ function repairs(candidate) {
 }
 
 /** The first candidate (or version of it) that parses, or null. */
-function firstParsed(candidates, versionsOf, repaired) {
+function firstParsed(candidates, versionsOf, repaired, includeSource) {
   for (const c of candidates) {
     for (const v of versionsOf(c)) {
-      try { return unwrap(JSON.parse(v), repaired); } catch { /* try the next one */ }
+      try { return unwrap(v, repaired, includeSource); } catch { /* try the next one */ }
     }
   }
   return null;
@@ -68,11 +68,17 @@ function firstParsed(candidates, versionsOf, repaired) {
  * An object sent as a JSON string ("{\"location\":…}") is read as the object.
  * @returns {Parsed}
  */
-function unwrap(value, repaired) {
+function unwrap(source, repaired, includeSource) {
+  let value = JSON.parse(source);
   if (typeof value === 'string' && /^\s*\{/.test(value)) {
-    try { return { ok: true, value: JSON.parse(value), repaired: true }; } catch { /* keep the string */ }
+    try {
+      const inner = JSON.parse(value);
+      source = value;
+      value = inner;
+      repaired = true;
+    } catch { /* keep the string */ }
   }
-  return repaired ? { ok: true, value, repaired: true } : { ok: true, value };
+  return { ok: true, value, ...(repaired ? { repaired: true } : {}), ...(includeSource ? { source } : {}) };
 }
 
 // An apostrophe inside narration ("it's") is not a quote: quotes only count inside an object, and a single quote only

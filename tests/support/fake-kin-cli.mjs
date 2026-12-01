@@ -13,6 +13,7 @@ mkdirSync(files, { recursive: true });
 
 if (cmd === 'files' && args[0] === 'get') {
   if (opt.getFails && args[1] === 'status.json') { process.stderr.write(`kin: ${opt.getFails}\n`); process.exit(5); }
+  if (opt.getEmptyStatus && args[1] === 'status.json') process.exit(0);
   const f = join(files, args[1]);
   if (!existsSync(f)) { process.stderr.write(`kin: 404 ${args[1]} not found\n`); process.exit(4); }
   process.stdout.write(readFileSync(f));

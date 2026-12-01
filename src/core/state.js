@@ -3,8 +3,8 @@
 //                  the theme and the dream options.
 //   status.json    written by the run only: per Kin, the last reading, when it last ran, errors (and when to retry),
 //                  the night (hibernation) and the last dream.
-// One writer per file, so the screen and a run never overwrite each other. Both are normalised on every read: a
-// damaged or hand-edited file can never break the screen or the run, it only falls back to defaults.
+// One writer per file, so the screen and a run never overwrite each other. Valid documents are normalised on read.
+// The screen can keep showing its last status if stored status is malformed, and the run cannot overwrite it.
 import { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, TICK_S } from './schedule.js';
 import { safeTimeZone } from './time.js';
 import { REMEMBERED, DREAM_TTL_HOURS, sentenceMark } from './sleep.js';
@@ -81,10 +81,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
   stoppedAt: null, // when Stop was last pressed: any night, dream or slowing down from before it is forgotten
 });
 
-const parse = (raw) => {
-  if (raw && typeof raw === 'object') return raw;
-  try { const o = JSON.parse(String(raw ?? '')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
-};
+const record = (value) => value && typeof value === 'object' && !Array.isArray(value);
+/** @param {any} raw @param {object|null} [fallback] */
+function parse(raw, fallback = {}) {
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return record(value) ? value : fallback;
+  } catch { return fallback; }
+}
 const str = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const sentence = (v, max) => (typeof v === 'string' && v.trim() ? oneLine(v, max) : null); // cut with "…"
 const iso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
@@ -286,6 +290,13 @@ export function normalizeStatus(raw) {
   }
   // runVersion: the version of the run that last saved the file (APP_VERSION), or null before 0.4.0.
   return { v: 1, diagnosticsVersion, runVersion: str(o.runVersion, 20), kins };
+}
+
+/** Decode stored status before displaying or replacing it. Only an absent file starts with empty status. */
+export function readStatus(raw) {
+  const document = raw === null ? {} : parse(raw, null);
+  if (!document || (document.kins !== undefined && !record(document.kins))) throw new Error('status file is invalid');
+  return normalizeStatus(document);
 }
 
 /**

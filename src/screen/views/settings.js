@@ -20,7 +20,7 @@ export function dreamOptions(v) {
 }
 
 function themePicker(v) {
-  const pickTheme = (ev) => { v.ui.applyTheme(ev.target.value); v.store.saveSettings({ theme: ev.target.value }); };
+  const pickTheme = (ev) => v.store.saveSettings({ theme: ev.target.value });
   return [
     h('h3', { class: 'sub' }, 'Appearance'),
     h('label', { class: 'label', for: 'theme-pick' }, 'Theme'),

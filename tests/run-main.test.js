@@ -101,6 +101,13 @@ test('a "not found" that is not kin\'s 404 is a failure: status.json is never wr
   assert.equal(r.calls.filter((c) => c[0] === 'files' && c[1] === 'put').length, 0);
 });
 
+test('a successful get of an empty status file is distinct from a 404', () => {
+  const r = run({ trigger: 'schedule' }, { options: { getEmptyStatus: true, answer: ANSWER } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.ends, [['end', '--failed', "Could not read the app's files, so nothing was changed: status file is invalid"]]);
+  assert.ok(!r.calls.some((c) => c[0] === 'ask' || c[0] === 'files' && c[1] === 'put'));
+});
+
 const privateLook = {
   location: 'in the amber observatory', pose: 'sitting on a copper stool', action: 'polishing an astrolabe',
   topwear: ['a saffron vest'], hair: 'a lilac braid',

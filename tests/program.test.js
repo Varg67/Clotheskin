@@ -231,6 +231,41 @@ test('a status file that exists but cannot be read is never written over', async
   assert.equal(k.puts(), 0);
 });
 
+test('invalid status is preserved byte for byte and a later valid read can update it', async () => {
+  const k = fakeKindroid({ settings: { autoState: 'running', kinId: 'k1' } });
+  const good = '{"kins":{"k2":{"name":"Bea"}}}';
+  k.answers.reading.push(AWAKE);
+  for (const bad of [good.slice(0, -1), '', 'null', '[]', '{"kins":[]}']) {
+    k.files.set('status.json', bad);
+    const result = await tick(k);
+    assert.equal(result.ok, false);
+    assert.match(result.message, /status file is invalid/);
+    assert.equal(k.files.get('status.json'), bad);
+  }
+  assert.equal(k.puts(), 0);
+  assert.deepEqual(k.asks(), []);
+  k.files.set('status.json', good);
+  assert.equal((await tick(k)).ok, true);
+  assert.equal(k.entry('k2').name, 'Bea');
+});
+
+test('a malformed status reread prevents both an update and expiry cleanup from replacing valid data', async () => {
+  for (const cleanup of [false, true]) {
+    const k = fakeKindroid({ settings: { autoState: 'running', kinId: 'k1' } });
+    const dream = cleanup ? { dream: 'An old dream', remembered: 'some', at: '2026-11-18T07:00:00Z' } : null;
+    const good = JSON.stringify({ kins: { k2: { name: 'Bea', dream } } });
+    k.files.set('status.json', good);
+    k.answers.reading.push(AWAKE);
+    const get = k.kin.get;
+    let reads = 0;
+    k.kin.get = (path) => path === 'status.json' && ++reads > 1 ? Promise.resolve(good.slice(0, -1)) : get(path);
+    if (cleanup) assert.equal((await tick(k)).ok, false);
+    else await assert.rejects(() => tick(k), /status file is invalid/);
+    assert.equal(k.puts(), 0);
+    assert.equal(k.files.get('status.json'), good);
+  }
+});
+
 test('another run writing meanwhile: only this Kin\'s entry changes', async () => {
   const k = fakeKindroid({ kins: [{ id: 'k1', name: 'Isa' }, { id: 'k2', name: 'Bea' }], settings: { autoState: 'running', kinId: 'k1' } });
   k.answers.reading.push(async () => {

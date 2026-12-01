@@ -76,8 +76,7 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
     /** A file of the program's folder as text, or null when it does not exist yet. Any other failure throws. */
     async get(path) {
       try {
-        const body = await call(['files', 'get', path]);
-        return body === '' ? null : body;
+        return await call(['files', 'get', path]);
       } catch (e) {
         if (e instanceof KinError && e.missingFile) return null; // kin ran and said 404
         throw e;

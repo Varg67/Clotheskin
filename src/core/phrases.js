@@ -50,6 +50,16 @@ const COMPANY_PERSON = "(?:you|me|him|her|them|us|\\p{Lu}[\\p{L}'’-]*(?:\\s+\\
 const COMPANY = new RegExp(`\\s+(?:together\\s+)?with\\s+${COMPANY_PERSON}(?:(?:,\\s*|\\s+and\\s+)${COMPANY_PERSON})*(?=\\s|[,.;!?]|$)`, 'u');
 const TRAVEL_ROUTE = /^\s+(?:to|towards?|from|via|through|along|into|onto)\s+/i;
 const STARTS_TRAVEL = new RegExp(`^(?:${MOTION}|on the way)\\b`, 'i');
+const DIRECTION = /^\s+(?:up|down|across|around|out of|back)\b/i;
+
+/** A cleaned action supplies movement evidence when its travel verb is bare or followed by a route. */
+export function hasTravelMotion(action) {
+  const verb = STARTS_TRAVEL.exec(action ?? '');
+  if (!verb) return false;
+  const route = action.slice(verb[0].length);
+  return !route || TRAVEL_ROUTE.test(route) || DIRECTION.test(route);
+}
+
 // A caller's location can follow a phone conversation without identifying the Kin's location.
 const PHONE_CALL = /(?:^|\s+)(?:on the phone|on a (?:video |voice )?call)\s+with\b.*$/i;
 const DEPARTED = /^(?:I\s+)?(?:have\s+)?(?:just\s+)?left\s+(?!(?:wing|bank|field|side)\b)/i;
@@ -178,11 +188,14 @@ const FEELINGS = [
 const FEELING_WORD = new RegExp(`^((very|so|a (bit|little)|quite|really|kind of|slightly|still)\\s+)?(${FEELINGS.join('|')})(\\s+and\\s+[a-z]+)?$`, 'i');
 const SUBJECT = /^((currently|right now|now|just)\s+)?((i|she|he|they|we)\s+(am|is|are)|i['’]m|she['’]s|he['’]s|they['’]re|am|is|are)\s+((currently|right now|now|just)\s+)?/i;
 const PLACE_ONLY_START = /^(in|at|inside|outside|near|nearby)\b/i;
-const POSTURES = [
-  'sitting', 'seated', 'standing', 'lying', 'laying', 'leaning', 'kneeling', 'crouching', 'squatting', 'reclining', 'resting',
-  'lounging', 'walking', 'sleeping', 'slouching', 'perched', 'curled', 'stretched',
+const STATIONARY_POSES = [
+  'sitting', 'seated', 'standing', 'lying', 'laying', 'leaning', 'kneeling', 'crouching', 'squatting', 'reclining',
+  'resting', 'lounging', 'slouching', 'perched', 'curled', 'stretched',
 ];
+const POSTURES = [...STATIONARY_POSES, 'walking', 'sleeping'];
 const POSTURE_WORD = new RegExp(`\\b(${POSTURES.join('|')})\\b`, 'i');
+const STARTS_STATIONARY = new RegExp(`^(?:${STATIONARY_POSES.join('|')})\\b`, 'i');
+export const isStationaryPose = (pose) => STARTS_STATIONARY.test(pose);
 const MAX_DOING = 80;
 // "not mentioned in the chat", "the chat does not say", "same as before": nothing new (the last known one stays).
 const NO_VALUE_START = new RegExp(`^(unknown|unspecified|not (mentioned|specified|stated|known|described|clear|given|said)|${CHAT_SAYS_NOTHING}|(the )?same( as (before|earlier))?$|unchanged|as before)\\b`, 'i');

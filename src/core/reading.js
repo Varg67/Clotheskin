@@ -1,5 +1,6 @@
 // Merge fresh scene evidence with the last reading. Sleep decisions consume the fresh answer separately.
 import { NOT_DESCRIBED } from './constants.js';
+import { hasTravelMotion, isStationaryPose } from './phrases.js';
 import { confirmedAwake, looksAsleep, sleepCompatiblePosture } from './sleep.js';
 import { READING_FIELDS, said } from './state.js';
 import { describeDoing, trimEndPunctuation } from './text.js';
@@ -29,17 +30,27 @@ function carryMotion(fresh, previous, at) {
   if (!previous && !fresh.pose && !fresh.action) return null;
   const old = previous || { pose: null, action: null, poseAt: null, actionAt: null };
   const action = fresh.action || carryAction(fresh, old.action);
+  const pose = fresh.pose || carryPose(old.pose, fresh.action);
   return {
-    pose: fresh.pose || old.pose,
+    pose,
     action,
-    poseAt: fresh.pose ? at : old.poseAt,
+    poseAt: pose && (fresh.pose ? at : old.poseAt),
     actionAt: action && (fresh.action ? at : old.actionAt),
   };
+}
+
+/** Explicit movement and waking evidence retire incompatible parts of a retained posture. */
+function carryPose(pose, action) {
+  if (!pose || !action) return pose;
+  if (isStationaryPose(pose) && hasTravelMotion(action)) return null;
+  if (looksAsleep(pose) && !looksAsleep(action)) return withoutSleep(pose);
+  return pose;
 }
 
 function carryAction(fresh, action) {
   if (!action || activityMatches(action, fresh.endedAction)) return null;
   if (!fresh.pose) return action;
+  if (isStationaryPose(fresh.pose) && hasTravelMotion(action)) return null;
   // A fresh posture that indicates sleep or is incompatible with it supersedes an older sleep or wake claim.
   const freshSleeping = looksAsleep(fresh.pose);
   const awakePosture = !freshSleeping && !sleepCompatiblePosture(fresh.pose);
@@ -101,7 +112,6 @@ export function retractSleepReading(reading) {
   const awake = confirmedAwake(reading.doing);
   const { motion } = reading;
   if (!motion) return { ...reading, doing: awake };
-  const withoutSleep = (part) => part && (looksAsleep(part) ? confirmedAwake(part).replace(/(?:, )?awake\.$/i, '') || null : part);
   const pose = withoutSleep(motion.pose);
   const action = withoutSleep(motion.action);
   const fresh = {
@@ -114,3 +124,5 @@ export function retractSleepReading(reading) {
   applyMotion(adjusted, fresh);
   return adjusted;
 }
+
+const withoutSleep = (part) => part && (looksAsleep(part) ? confirmedAwake(part).replace(/(?:, )?awake\.$/i, '') || null : part);

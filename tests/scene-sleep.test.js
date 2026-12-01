@@ -60,3 +60,21 @@ test('a denied sleep claim keeps the posture even if the same claim returns', as
   }
   assert.deepEqual(k.asks(), ['reading', 'sleep', 'reading']);
 });
+
+test('a newly observed action retires an incompatible sleeping or stationary pose', async () => {
+  const k = fakeKindroid();
+  k.answers.sleep.push('{"sleeping":true,"wake_at":"07:30"}');
+  await read(k, { pose: 'sleeping' });
+  await read(k, { action: 'reading a book' });
+  assert.equal(k.entry().reading.doing, 'Reading a book.');
+  assert.equal(k.entry().reading.motion.poseAt, null);
+  assert.equal(k.entry().sleep, null);
+
+  await read(k, { pose: 'lying in bed', action: 'scrolling a phone' });
+  await read(k, { action: 'awake' });
+  assert.equal(k.entry().reading.doing, 'Lying in bed, awake.');
+  await read(k, { action: 'running down the corridor' });
+  assert.equal(k.entry().reading.doing, 'Running down the corridor.');
+  await read(k, { pose: 'standing at the window' });
+  assert.equal(k.entry().reading.doing, 'Standing at the window.');
+});

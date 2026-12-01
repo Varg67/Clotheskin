@@ -61,6 +61,43 @@ test('a denied sleep claim keeps the posture even if the same claim returns', as
   assert.deepEqual(k.asks(), ['reading', 'sleep', 'reading']);
 });
 
+async function wakeNow(k, options = {}) {
+  const result = await runProgram({
+    event: { trigger: 'action', action: ACTION, input: { kin: 'k1', op: 'wake' } },
+    kin: k.kin, clock: k.clock, retryAfterMs: 0, ...options,
+  });
+  k.advance(15);
+  return result;
+}
+
+test('after Wake now the card no longer says the Kin is asleep, even if the still chat repeats it', async () => {
+  for (const dream of ['{"dream":"flying over the sea","remembered":"most"}', 'no idea']) {
+    const k = fakeKindroid();
+    k.answers.sleep.push('{"sleeping":true,"wake_at":"07:30"}');
+    k.answers.dream.push(dream);
+    await read(k, { pose: 'lying in bed', action: 'sleeping' });
+    assert.ok(k.entry().sleep);
+    const woken = await wakeNow(k);
+    assert.ok(woken.ok, woken.message);
+    assert.equal(k.entry().sleep, null, dream);
+    assert.equal(k.entry().reading.doing, 'Lying in bed, awake.', dream);
+    await read(k, { pose: 'lying in bed', action: 'sleeping' });
+    assert.equal(k.entry().reading.doing, 'Lying in bed, awake.', 'the same sleeping chat is not a new night');
+    assert.equal(k.entry().sleep, null);
+    // An unusable dream answer gets one correction question; no new sleep question follows either way.
+    assert.deepEqual(k.asks().filter((kind) => kind !== 'dream'), ['reading', 'sleep', 'reading']);
+  }
+});
+
+test('a dream question that waits keeps the night and the sleeping card together', async () => {
+  const k = fakeKindroid();
+  k.answers.sleep.push('{"sleeping":true,"wake_at":"07:30"}');
+  await read(k, { pose: 'lying in bed', action: 'sleeping' });
+  await wakeNow(k, { budgetMs: 20000 });
+  assert.ok(k.entry().sleep, 'not enough time for the question: the night goes on');
+  assert.equal(k.entry().reading.doing, 'Lying in bed, sleeping.');
+});
+
 test('a newly observed action retires an incompatible sleeping or stationary pose', async () => {
   const k = fakeKindroid();
   k.answers.sleep.push('{"sleeping":true,"wake_at":"07:30"}');

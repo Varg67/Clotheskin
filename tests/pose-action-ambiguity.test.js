@@ -182,6 +182,15 @@ test('the cleaners keep their contract: null for nothing, undefined for a wrong 
   assert.equal(describeDoing({ pose: null, action: 'reading' }), 'Reading.');
 });
 
+test('a pose is dropped only when the action repeats it as whole words', () => {
+  assert.equal(describeDoing({ pose: 'sitting', action: 'sitting by the window' }), 'Sitting by the window.');
+  assert.equal(describeDoing({ pose: 'lying on the couch', action: 'lying' }), 'Lying on the couch.');
+  assert.equal(describeDoing({ pose: 'sitting', action: 'babysitting her nephew' }), 'Sitting, babysitting her nephew.');
+  assert.equal(describeDoing({ pose: 'leaning', action: 'cleaning the kitchen' }), 'Leaning, cleaning the kitchen.');
+  assert.equal(describeDoing({ pose: 'resting', action: 'arresting a suspect' }), 'Resting, arresting a suspect.');
+  assert.equal(describeDoing({ pose: 'standing (barefoot)', action: 'standing (barefoot) at the sink' }), 'Standing (barefoot) at the sink.');
+});
+
 // ---- What the Kin says is not what it does (real test, Nov 2026)
 
 test('speech is not an action: "asking Ari to check whether Marina is in the kitchen" is talking with Ari', () => {

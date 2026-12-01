@@ -1,6 +1,6 @@
 // The screen's state and what changes it: settings.json (written here), status.json (read here, written by the run)
 // and the program's action. No page here: `onChange` asks for a render, the announcer speaks.
-import { normalizeSettings, normalizeStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } from '../core/state.js';
+import { normalizeSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } from '../core/state.js';
 import { deviceTimeZone } from '../core/time.js';
 import { changesToTell } from './texts.js';
 /** @import { Settings, Status } from '../core/state.js' */
@@ -17,18 +17,21 @@ const RUN_WORDS = { [AUTO.RUNNING]: 'started', [AUTO.PAUSED]: 'paused', [AUTO.ST
 export function initialState(kins) {
   /**
    * @type {{ kins: Who[], kinsKnown: boolean, settings: Settings, status: Status, statusText: string|null, loaded: boolean,
-   *   busy: Object<string, string>, error: { kinId?: string, save?: boolean, text: string }|null,
+   *   busy: Object<string, string>, error: { kinId: string, text: string }|null,
+   *   savingSettings: boolean, settingsError: string|null,
    *   picking: boolean, settingsOpen: boolean }}
    */
   const S = {
     kins: kins || [],
     kinsKnown: Array.isArray(kins),
     settings: normalizeSettings(null),
-    status: normalizeStatus(null),
+    status: readStatus(null),
     statusText: null, // status.json as last read: an unchanged file is not rendered again
     loaded: false, // the first read of status.json is not announced (nothing changed: the screen just opened)
     busy: {}, // kin id -> 'read' | 'wake': the action running for that Kin
-    error: null, // { kinId, text } (the action did not answer) or { save: true, text } (a setting was not saved)
+    error: null, // an action failed for this Kin
+    savingSettings: false,
+    settingsError: null,
     picking: false, // the Kin list is open on the card
     settingsOpen: false,
   };
@@ -73,22 +76,42 @@ export function newsSince(S, before, { asked, now }) {
 
 // ------------------------------------------------------------ the actions
 
-/** settings.json: written here only. A change shows at once; a save that fails says so. */
+/** settings.json: written here only. Keep the last acknowledged settings and the latest requested change. */
 function settingsActions(S, { channel, onChange, announcer }) {
-  async function saveSettings(patch) {
-    S.settings = normalizeSettings({ ...S.settings, ...patch });
-    onChange(); // at once; the save goes on
+  let saved = S.settings;
+  /** @type {Settings|null} */
+  let requested = null;
+
+  async function writeSettings(next) {
+    requested = next;
+    S.settings = next;
+    S.settingsError = null;
+    S.savingSettings = true;
+    onChange();
     try {
-      await channel.write(SETTINGS_FILE, JSON.stringify(S.settings));
-      if (S.error && S.error.save) { S.error = null; onChange(); }
+      await channel.write(SETTINGS_FILE, JSON.stringify(next));
+      saved = next;
+      if (requested !== next) return; // Channel acknowledges writes in the order they were sent.
+      requested = null;
     } catch {
-      S.error = { save: true, text: 'Your change could not be saved in Kindroid. Try again in a moment.' };
-      announcer.alertOnce(S.error.text);
-      onChange();
+      if (requested !== next) return;
+      S.settings = saved;
+      S.settingsError = 'Your change could not be saved in Kindroid. The controls show the last confirmed settings.';
+      announcer.alertOnce(S.settingsError);
     }
+    S.savingSettings = false;
+    onChange();
   }
+
+  const saveSettings = (patch) => writeSettings(normalizeSettings({ ...(requested || S.settings), ...patch }));
+  function retrySettings() {
+    if (!S.settingsError || !requested) return;
+    announcer.forget();
+    return writeSettings(requested);
+  }
+
   async function loadSettings() {
-    try { S.settings = normalizeSettings(await channel.read(SETTINGS_FILE)); } catch { /* defaults; saving will retry */ }
+    try { S.settings = saved = normalizeSettings(await channel.read(SETTINGS_FILE)); } catch { /* defaults; saving will retry */ }
   }
   /**
    * What the run needs from the screen, saved whenever the Kins are known (at start or later). Never from a still
@@ -99,7 +122,7 @@ function settingsActions(S, { channel, onChange, announcer }) {
     const fixes = settingsFixes(S, deviceTimeZone());
     if (Object.keys(fixes).length) saveSettings(fixes);
   }
-  return { saveSettings, loadSettings, syncSettings };
+  return { saveSettings, retrySettings, loadSettings, syncSettings };
 }
 
 /** status.json: read here, written by the run. What changed for the Kin on screen is told once, in plain words. */
@@ -111,11 +134,15 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
   }
   async function loadStatus({ asked = false } = {}) {
     let body;
-    try { body = await channel.read(STATUS_FILE); } catch { if (asked) onChange(); return; } // the next poll tries again
-    if (body === S.statusText && !asked) return; // nothing new: no render, focus left alone
+    let status;
+    try {
+      body = await channel.read(STATUS_FILE);
+      if (body === S.statusText && !asked) return; // nothing new: no render, focus left alone
+      status = readStatus(body);
+    } catch { if (asked) onChange(); return; } // preserve the last reading and let the next poll try again
     const before = S.status;
     S.statusText = body;
-    S.status = normalizeStatus(body);
+    S.status = status;
     if (errorAnswered(S, before)) S.error = null;
     if (S.loaded || asked) tell(newsSince(S, before, { asked, now: clock() }));
     S.loaded = true;
@@ -128,12 +155,12 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
 export function createStore(deps) {
   const { channel, clock, onChange, announcer } = deps;
   const S = initialState(deps.kins);
-  const { saveSettings, loadSettings, syncSettings } = settingsActions(S, deps);
+  const { saveSettings, retrySettings, loadSettings, syncSettings } = settingsActions(S, deps);
   const { loadStatus } = statusActions(S, deps);
 
   async function update(op = 'read') {
     const kin = selectedKin(S);
-    if (!kin || S.busy[kin.id]) return; // repeated clicks join the run in progress
+    if (!kin || S.busy[kin.id] || S.settingsError) return; // retry an unconfirmed settings change before starting an action
     S.busy[kin.id] = op;
     S.error = null;
     announcer.forget(); // the same error after a new try is told again
@@ -143,7 +170,7 @@ export function createStore(deps) {
       const reply = await channel.action(ACTION, { kin: kin.id, op });
       if (!reply.ok) S.error = { kinId: kin.id, text: 'The update failed. Try again in a moment.' };
     } catch {
-      S.error = { kinId: kin.id, text: 'Kindroid did not answer. Try again in a moment.' };
+      if (!S.settingsError) S.error = { kinId: kin.id, text: 'Kindroid did not answer. Try again in a moment.' };
     }
     delete S.busy[kin.id];
     await loadStatus({ asked: true });
@@ -153,7 +180,7 @@ export function createStore(deps) {
   }
 
   return {
-    S, saveSettings, loadSettings, syncSettings, loadStatus, update,
+    S, saveSettings, retrySettings, loadSettings, syncSettings, loadStatus, update,
     pick(kin) {
       S.picking = false;
       S.error = null;

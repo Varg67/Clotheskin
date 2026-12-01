@@ -261,7 +261,7 @@ function serviceProblem(error) {
   if (/\b(?:timed? ?out|timeout|ETIMEDOUT)\b/i.test(text)) return 'request timed out';
   if (/\b(?:unauthorized|forbidden|access denied|401|403)\b/i.test(text)) return 'access denied';
   if (/\b(?:429|rate limit(?:ed)?|busy)\b/i.test(text)) return 'service busy';
-  if (text === 'the kin command was not found') return text;
+  if (text === 'the kin command was not found' || text === 'status file is invalid') return text;
   return 'service request failed';
 }
 
@@ -438,10 +438,13 @@ const DEFAULT_SETTINGS = Object.freeze({
   stoppedAt: null, // when Stop was last pressed: any night, dream or slowing down from before it is forgotten
 });
 
-const parse = (raw) => {
-  if (raw && typeof raw === 'object') return raw;
-  try { const o = JSON.parse(String(raw ?? '')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
-};
+const record = (value) => value && typeof value === 'object' && !Array.isArray(value);
+function parse(raw, fallback = {}) {
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return record(value) ? value : fallback;
+  } catch { return fallback; }
+}
 const str = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const sentence = (v, max) => (typeof v === 'string' && v.trim() ? oneLine(v, max) : null); // cut with "…"
 const iso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
@@ -605,6 +608,12 @@ function normalizeStatus(raw) {
   return { v: 1, diagnosticsVersion, runVersion: str(o.runVersion, 20), kins };
 }
 
+function readStatus(raw) {
+  const document = raw === null ? {} : parse(raw, null);
+  if (!document || (document.kins !== undefined && !record(document.kins))) throw new Error('status file is invalid');
+  return normalizeStatus(document);
+}
+
 function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
   return { ...succeeded(entry), sleep: null, sleptOn: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
@@ -683,7 +692,7 @@ function warningOf(entry) {
   if (entry.errorKind !== ERROR.SERVER || entry.serverFailures < ERRORS_BEFORE_WARNING) return null;
   return { kind: ERROR.SERVER, failures: entry.serverFailures };
 }
-return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, normalizeSettings, carryOver, normalizeEntry, LOOK_TTL_HOURS, LOOK_RETRY_HOURS, lookSummary, lookFacts, normalizeStatus, afterStop, forgetOld, plannedAt, succeeded, failedEntry, postponedEntry, mergeConcurrent, readingText, shownMakeup, versionMismatch, warningOf };
+return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, normalizeSettings, carryOver, normalizeEntry, LOOK_TTL_HOURS, LOOK_RETRY_HOURS, lookSummary, lookFacts, normalizeStatus, readStatus, afterStop, forgetOld, plannedAt, succeeded, failedEntry, postponedEntry, mergeConcurrent, readingText, shownMakeup, versionMismatch, warningOf };
 });
 
 __def("src/core/text.js", function () {
@@ -850,7 +859,6 @@ async function startApp({ root, channel, kins, clock = () => new Date() }) {
     renderAndFocus(key) { render(); const el = root.querySelector(`[data-key="${key}"]`); if (el) el.focus(); },
     startDrag() { dragging = true; },
     stopDrag() { dragging = false; },
-    applyTheme,
   };
 
   function render() {
@@ -859,11 +867,16 @@ async function startApp({ root, channel, kins, clock = () => new Date() }) {
     const now = clock();
     const v = { S: store.S, store, ui, now, at: { settings: store.S.settings, now } };
     const hadFocus = root.contains(document.activeElement);
+    applyTheme(store.S.settings.theme);
     keepFocus(root, () => {
       const mismatch = versionMismatchText(store.S.status);
+      const settingsError = store.S.settingsError;
       root.replaceChildren(
         h('header', { class: 'app-head' }, h('h1', {}, 'Clotheskin'), h('p', {}, 'Where your Kin is, what it is doing and what it is wearing')),
         ...(mismatch ? [h('div', { class: 'banner warn', role: 'alert', 'data-testid': 'version-mismatch' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, mismatch))] : []),
+        ...(settingsError ? [h('div', { class: 'banner error', 'data-testid': 'banner' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, settingsError),
+          h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onClick: store.retrySettings }, 'Try again'))] : []),
+        ...(store.S.savingSettings ? [h('p', { class: 'meta', role: 'status' }, 'Saving settings…')] : []),
         renderCard(v),
         ...(store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
       );
@@ -875,7 +888,6 @@ async function startApp({ root, channel, kins, clock = () => new Date() }) {
   }
 
   await store.loadSettings();
-  applyTheme(store.S.settings.theme);
   await store.loadStatus();
   store.syncSettings();
   channel.onKins((list) => store.kinsChanged(list));
@@ -1151,7 +1163,7 @@ return { boot };
 });
 
 __def("src/screen/store.js", function () {
-const { normalizeSettings, normalizeStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } = __req("src/core/state.js");
+const { normalizeSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } = __req("src/core/state.js");
 const { deviceTimeZone } = __req("src/core/time.js");
 const { changesToTell } = __req("src/screen/texts.js");
 
@@ -1163,11 +1175,13 @@ function initialState(kins) {
     kins: kins || [],
     kinsKnown: Array.isArray(kins),
     settings: normalizeSettings(null),
-    status: normalizeStatus(null),
+    status: readStatus(null),
     statusText: null, // status.json as last read: an unchanged file is not rendered again
     loaded: false, // the first read of status.json is not announced (nothing changed: the screen just opened)
     busy: {}, // kin id -> 'read' | 'wake': the action running for that Kin
-    error: null, // { kinId, text } (the action did not answer) or { save: true, text } (a setting was not saved)
+    error: null, // an action failed for this Kin
+    savingSettings: false,
+    settingsError: null,
     picking: false, // the Kin list is open on the card
     settingsOpen: false,
   };
@@ -1206,27 +1220,46 @@ function newsSince(S, before, { asked, now }) {
 
 
 function settingsActions(S, { channel, onChange, announcer }) {
-  async function saveSettings(patch) {
-    S.settings = normalizeSettings({ ...S.settings, ...patch });
-    onChange(); // at once; the save goes on
+  let saved = S.settings;
+  let requested = null;
+
+  async function writeSettings(next) {
+    requested = next;
+    S.settings = next;
+    S.settingsError = null;
+    S.savingSettings = true;
+    onChange();
     try {
-      await channel.write(SETTINGS_FILE, JSON.stringify(S.settings));
-      if (S.error && S.error.save) { S.error = null; onChange(); }
+      await channel.write(SETTINGS_FILE, JSON.stringify(next));
+      saved = next;
+      if (requested !== next) return; // Channel acknowledges writes in the order they were sent.
+      requested = null;
     } catch {
-      S.error = { save: true, text: 'Your change could not be saved in Kindroid. Try again in a moment.' };
-      announcer.alertOnce(S.error.text);
-      onChange();
+      if (requested !== next) return;
+      S.settings = saved;
+      S.settingsError = 'Your change could not be saved in Kindroid. The controls show the last confirmed settings.';
+      announcer.alertOnce(S.settingsError);
     }
+    S.savingSettings = false;
+    onChange();
   }
+
+  const saveSettings = (patch) => writeSettings(normalizeSettings({ ...(requested || S.settings), ...patch }));
+  function retrySettings() {
+    if (!S.settingsError || !requested) return;
+    announcer.forget();
+    return writeSettings(requested);
+  }
+
   async function loadSettings() {
-    try { S.settings = normalizeSettings(await channel.read(SETTINGS_FILE)); } catch { /* defaults; saving will retry */ }
+    try { S.settings = saved = normalizeSettings(await channel.read(SETTINGS_FILE)); } catch { /* defaults; saving will retry */ }
   }
   function syncSettings() {
     if (!S.kinsKnown) return;
     const fixes = settingsFixes(S, deviceTimeZone());
     if (Object.keys(fixes).length) saveSettings(fixes);
   }
-  return { saveSettings, loadSettings, syncSettings };
+  return { saveSettings, retrySettings, loadSettings, syncSettings };
 }
 
 function statusActions(S, { channel, clock, onChange, announcer }) {
@@ -1237,11 +1270,15 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
   }
   async function loadStatus({ asked = false } = {}) {
     let body;
-    try { body = await channel.read(STATUS_FILE); } catch { if (asked) onChange(); return; } // the next poll tries again
-    if (body === S.statusText && !asked) return; // nothing new: no render, focus left alone
+    let status;
+    try {
+      body = await channel.read(STATUS_FILE);
+      if (body === S.statusText && !asked) return; // nothing new: no render, focus left alone
+      status = readStatus(body);
+    } catch { if (asked) onChange(); return; } // preserve the last reading and let the next poll try again
     const before = S.status;
     S.statusText = body;
-    S.status = normalizeStatus(body);
+    S.status = status;
     if (errorAnswered(S, before)) S.error = null;
     if (S.loaded || asked) tell(newsSince(S, before, { asked, now: clock() }));
     S.loaded = true;
@@ -1253,12 +1290,12 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
 function createStore(deps) {
   const { channel, clock, onChange, announcer } = deps;
   const S = initialState(deps.kins);
-  const { saveSettings, loadSettings, syncSettings } = settingsActions(S, deps);
+  const { saveSettings, retrySettings, loadSettings, syncSettings } = settingsActions(S, deps);
   const { loadStatus } = statusActions(S, deps);
 
   async function update(op = 'read') {
     const kin = selectedKin(S);
-    if (!kin || S.busy[kin.id]) return; // repeated clicks join the run in progress
+    if (!kin || S.busy[kin.id] || S.settingsError) return; // retry an unconfirmed settings change before starting an action
     S.busy[kin.id] = op;
     S.error = null;
     announcer.forget(); // the same error after a new try is told again
@@ -1268,7 +1305,7 @@ function createStore(deps) {
       const reply = await channel.action(ACTION, { kin: kin.id, op });
       if (!reply.ok) S.error = { kinId: kin.id, text: 'The update failed. Try again in a moment.' };
     } catch {
-      S.error = { kinId: kin.id, text: 'Kindroid did not answer. Try again in a moment.' };
+      if (!S.settingsError) S.error = { kinId: kin.id, text: 'Kindroid did not answer. Try again in a moment.' };
     }
     delete S.busy[kin.id];
     await loadStatus({ asked: true });
@@ -1277,7 +1314,7 @@ function createStore(deps) {
   }
 
   return {
-    S, saveSettings, loadSettings, syncSettings, loadStatus, update,
+    S, saveSettings, retrySettings, loadSettings, syncSettings, loadStatus, update,
     pick(kin) {
       S.picking = false;
       S.error = null;
@@ -1421,7 +1458,7 @@ function ruler(v, value, label) {
 
 function statusLine(v, entry, busy) {
   const { text, wakeNow } = automationStatus(entry, v.at);
-  const link = wakeNow && !busy ? h('button', { type: 'button', class: 'link-btn', 'data-key': 'wake-now', onClick: () => v.store.update('wake') }, 'Wake now') : null;
+  const link = wakeNow && !busy ? h('button', { type: 'button', class: 'link-btn', 'data-key': 'wake-now', disabled: Boolean(v.S.settingsError), onClick: () => v.store.update('wake') }, 'Wake now') : null;
   return h('p', { class: 'meta auto-status', 'data-testid': 'auto-status' }, text, link);
 }
 
@@ -1515,7 +1552,7 @@ function renderFacts(r, dream, now) {
 
 function renderUpdate(v, r, busy) {
   return [
-    h('button', { type: 'button', class: 'btn primary block', 'data-key': 'update', 'aria-busy': String(Boolean(busy)), onClick: () => v.store.update('read') },
+    h('button', { type: 'button', class: 'btn primary block', 'data-key': 'update', 'aria-busy': String(Boolean(busy)), disabled: Boolean(v.S.settingsError), onClick: () => v.store.update('read') },
       busy ? [spinner(), busy === 'wake' ? 'Asking about the dream…' : 'Reading…'] : [icon('refresh', { size: 18 }), 'Update status']),
     h('p', { class: 'meta', 'data-testid': 'last-checked' }, 'Last read: ',
       r && r.at ? [h('time', { datetime: r.at }, formatClock(r.at, { now: v.now })), ' · ', h('span', { class: 'rel', 'data-iso': r.at }, formatRelative(r.at, v.now))] : 'never'),
@@ -1528,9 +1565,10 @@ function banner(v, { kind, testid, text, button }) {
 }
 
 function renderBanner(v, { kin, entry, busy }) {
+  if (v.S.settingsError) return null;
   const warning = v.S.settings.autoState === AUTO.RUNNING ? warningOf(entry) : null;
   if (warning) return banner(v, { kind: 'warn', testid: 'server-warning', text: warningText(warning, entry, v.at), button: 'Try now' });
-  const own = v.S.error && (v.S.error.save || v.S.error.kinId === kin.id) ? v.S.error.text : null;
+  const own = v.S.error?.kinId === kin.id ? v.S.error.text : null;
   const problem = own || (entry.error ? problemText(entry, kin.name, v.at) : null);
   return problem && !busy ? banner(v, { kind: 'error', testid: 'banner', text: problem, button: 'Try again' }) : null;
 }
@@ -1610,7 +1648,7 @@ function dreamOptions(v) {
 }
 
 function themePicker(v) {
-  const pickTheme = (ev) => { v.ui.applyTheme(ev.target.value); v.store.saveSettings({ theme: ev.target.value }); };
+  const pickTheme = (ev) => v.store.saveSettings({ theme: ev.target.value });
   return [
     h('h3', { class: 'sub' }, 'Appearance'),
     h('label', { class: 'label', for: 'theme-pick' }, 'Theme'),

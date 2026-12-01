@@ -30,7 +30,7 @@ function ruler(v, value, label) {
 /** The line under the controls; while the Kin sleeps (and nothing runs), a "Wake now" link after it. */
 function statusLine(v, entry, busy) {
   const { text, wakeNow } = automationStatus(entry, v.at);
-  const link = wakeNow && !busy ? h('button', { type: 'button', class: 'link-btn', 'data-key': 'wake-now', onClick: () => v.store.update('wake') }, 'Wake now') : null;
+  const link = wakeNow && !busy ? h('button', { type: 'button', class: 'link-btn', 'data-key': 'wake-now', disabled: Boolean(v.S.settingsError), onClick: () => v.store.update('wake') }, 'Wake now') : null;
   return h('p', { class: 'meta auto-status', 'data-testid': 'auto-status' }, text, link);
 }
 

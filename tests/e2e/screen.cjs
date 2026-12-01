@@ -23,21 +23,32 @@ const step = async (name, fn) => {
   const problems = [];
 
   /** A fresh harness: its own browser context (no files), a clock set to `time`, the Kins and scene given. */
-  async function open({ time = '2026-11-20T22:00:00-03:00', kins, scene = 'pt-jeans-jacket', files, width = 1100, silent = false } = {}) {
+  async function open({ time = '2026-11-20T22:00:00-03:00', kins, scene = 'pt-jeans-jacket', files, width = 1100, silent = false, refuseSettings = false } = {}) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
     ctx.setDefaultTimeout(6000);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
     await page.clock.install({ time: new Date(time) });
-    if (silent || kins || files) {
+    if (silent || kins || files || refuseSettings) {
       // configure the harness before the screen connects: the page answers nothing until then
-      await page.addInitScript(({ kins: k, files: f, silent: s }) => {
+      await page.addInitScript(({ kins: k, files: f, silent: s, refuseSettings: refuse }) => {
+        if (window !== window.top) return;
         const S = 'clotheskin-dev';
         const saved = { files: f || {}, kins: (k || [{ id: 'kin-isa', name: 'Isa' }, { id: 'kin-bea', name: 'Bea' }]).map((x) => ({ attached: true, ...x })) };
-        if (window === window.top) localStorage.setItem(S, JSON.stringify(saved));
-        if (s && window === window.top) window.__silent = true;
-      }, { kins, files, silent });
+        localStorage.setItem(S, JSON.stringify(saved));
+        if (s) window.__silent = true;
+        if (refuse) {
+          function rejectWrite(event) {
+            const screen = document.getElementById('frame')?.contentWindow;
+            if (event.source !== screen || event.data?.kin !== 'files.write' || event.data.path !== 'settings.json') return;
+            event.stopImmediatePropagation();
+            screen.postMessage({ kin: 'files.write', path: 'settings.json', ok: false }, '*');
+            window.removeEventListener('message', rejectWrite, true);
+          }
+          window.addEventListener('message', rejectWrite, true);
+        }
+      }, { kins, files, silent, refuseSettings });
     }
     await page.goto(`${base}/`);
     if (silent) await page.evaluate(() => window.dev.silent(true));
@@ -368,8 +379,29 @@ const step = async (name, fn) => {
       'status.json': JSON.stringify({ kins: { 'kin-isa': { name: 'Isa', lastRunAt: failedAt, lookFailedAt: failedAt, lookError: 'kin tell failed: not allowed' } } }),
     } });
     await u.until(async () => /did not take the last note/.test(await u.text('look-problem')), 'the problem is shown');
-    assert.equal(await u.text('look-problem'), 'Kindroid did not take the last note (kin tell failed: not allowed). Clotheskin tries again after 10:50 PM.');
+    assert.equal(await u.text('look-problem'), 'Kindroid did not take the last note (A previous look update failed.). Clotheskin tries again after 10:50 PM.');
     await u.ctx.close();
+  });
+
+  await step('a refused sharing change restores the saved checkbox and Try again saves the change before Update status', async () => {
+    const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }], refuseSettings: true, files: {
+      'settings.json': JSON.stringify({ kinId: 'kin-isa', tellLook: true, tz: 'America/Sao_Paulo' }),
+    } });
+    await t.key('tell-look').waitFor();
+    await t.key('tell-look').press('Space');
+    await t.key('retry').waitFor();
+    assert.equal(await t.key('tell-look').isChecked(), true);
+    assert.equal((await t.settings()).tellLook, true);
+    assert.equal(await t.key('update').isDisabled(), true);
+    await t.key('retry').click();
+    await t.until(async () => (await t.settings()).tellLook === false, 'revocation saved');
+    await t.key('retry').waitFor({ state: 'detached' });
+    assert.equal(await t.key('tell-look').isChecked(), false);
+    await t.key('update').click();
+    await t.idle();
+    assert.deepEqual(await t.dev(() => window.dev.asks()), ['reading']);
+    assert.deepEqual(await t.dev(() => window.dev.tells()), []);
+    await t.ctx.close();
   });
 
   await step('a whole render of the card (a reading, three Kins, the list open and closed) takes well under a frame', async () => {

@@ -39,7 +39,6 @@ export async function startApp({ root, channel, kins, clock = () => new Date() }
     renderAndFocus(key) { render(); const el = root.querySelector(`[data-key="${key}"]`); if (el) el.focus(); },
     startDrag() { dragging = true; },
     stopDrag() { dragging = false; },
-    applyTheme,
   };
 
   function render() {
@@ -48,11 +47,16 @@ export async function startApp({ root, channel, kins, clock = () => new Date() }
     const now = clock();
     const v = { S: store.S, store, ui, now, at: { settings: store.S.settings, now } };
     const hadFocus = root.contains(document.activeElement);
+    applyTheme(store.S.settings.theme);
     keepFocus(root, () => {
       const mismatch = versionMismatchText(store.S.status);
+      const settingsError = store.S.settingsError;
       root.replaceChildren(
         h('header', { class: 'app-head' }, h('h1', {}, 'Clotheskin'), h('p', {}, 'Where your Kin is, what it is doing and what it is wearing')),
         ...(mismatch ? [h('div', { class: 'banner warn', role: 'alert', 'data-testid': 'version-mismatch' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, mismatch))] : []),
+        ...(settingsError ? [h('div', { class: 'banner error', 'data-testid': 'banner' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, settingsError),
+          h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onClick: store.retrySettings }, 'Try again'))] : []),
+        ...(store.S.savingSettings ? [h('p', { class: 'meta', role: 'status' }, 'Saving settings…')] : []),
         renderCard(v),
         // replaceChildren would show a null as the text "null"
         ...(store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
@@ -66,7 +70,6 @@ export async function startApp({ root, channel, kins, clock = () => new Date() }
   }
 
   await store.loadSettings();
-  applyTheme(store.S.settings.theme);
   await store.loadStatus();
   store.syncSettings();
   channel.onKins((list) => store.kinsChanged(list));

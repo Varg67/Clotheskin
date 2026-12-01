@@ -13,7 +13,7 @@ import { parseReading, describeReading, updateWardrobe } from '../src/core/outfi
 import { looksAsleep, sleepCompatiblePosture, confirmedAwake, sentenceMark, planSleep, parseSleepAnswer, parseDreamAnswer, describeDream, dreamFact, DREAM_TTL_HOURS } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, ERROR } from '../src/core/schedule.js';
 import {
-  normalizeSettings, normalizeStatus, normalizeEntry, plannedAt, forgetOld, carryOver, lookFacts, lookSummary,
+  normalizeSettings, readStatus, normalizeEntry, plannedAt, forgetOld, carryOver, lookFacts, lookSummary,
   succeeded, failedEntry, postponedEntry, mergeConcurrent, LOOK_TTL_HOURS, LOOK_RETRY_HOURS,
   SETTINGS_FILE, STATUS_FILE, ACTION, OPS, AUTO,
 } from '../src/core/state.js';
@@ -92,7 +92,7 @@ export async function runProgram({ event, kin, ...options }) {
   if (!known) return failed(trigger === 'action' ? 'Unsupported Clotheskin action.' : 'Unsupported Clotheskin trigger.');
   const [settings, statusFile] = await Promise.all([
     readFile(kin, SETTINGS_FILE, normalizeSettings),
-    readFile(kin, STATUS_FILE, normalizeStatus),
+    readFile(kin, STATUS_FILE, readStatus),
   ]);
   if (!settings.ok) return cannotRead(settings.error);
   if (!statusFile.ok) return cannotRead(statusFile.error);
@@ -145,7 +145,7 @@ async function authorizedDetail(kin, detail) {
 async function eraseOld(ctx, status) {
   if (!forgetOld(status, ctx.settings, ctx.clock()).changed) return { ok: true, value: status };
   try {
-    const fresh = forgetOld(normalizeStatus(await ctx.kin.get(STATUS_FILE)), ctx.settings, ctx.clock());
+    const fresh = forgetOld(readStatus(await ctx.kin.get(STATUS_FILE)), ctx.settings, ctx.clock());
     if (fresh.changed) {
       await ctx.kin.put(STATUS_FILE, JSON.stringify({ ...fresh.status, runVersion: APP_VERSION }));
       ctx.log('old dream or night erased');
@@ -517,7 +517,7 @@ async function postpone(ctx, { who, entry, now, note, base }) {
  */
 async function save(ctx, id, entry, base) {
   let fresh;
-  try { fresh = normalizeStatus(await ctx.kin.get(STATUS_FILE)); } catch (e) { throw new Error(`status.json could not be read before saving, so nothing was saved: ${serviceProblem(e)}`); }
+  try { fresh = readStatus(await ctx.kin.get(STATUS_FILE)); } catch (e) { throw new Error(`status.json could not be read before saving, so nothing was saved: ${serviceProblem(e)}`); }
   const current = fresh.kins[id];
   const merged = mergeConcurrent({ current, start: base && normalizeEntry(base), next: normalizeEntry(entry) });
   if (merged.concurrent) ctx.log(`another run saved this Kin meanwhile: ${merged.theirs ? 'its' : 'this'} night is kept`);

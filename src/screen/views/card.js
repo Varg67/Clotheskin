@@ -76,7 +76,7 @@ function renderFacts(r, dream, now) {
 /** Update status (busy while a run goes on) and when the last reading was. */
 function renderUpdate(v, r, busy) {
   return [
-    h('button', { type: 'button', class: 'btn primary block', 'data-key': 'update', 'aria-busy': String(Boolean(busy)), onClick: () => v.store.update('read') },
+    h('button', { type: 'button', class: 'btn primary block', 'data-key': 'update', 'aria-busy': String(Boolean(busy)), disabled: Boolean(v.S.settingsError), onClick: () => v.store.update('read') },
       busy ? [spinner(), busy === 'wake' ? 'Asking about the dream…' : 'Reading…'] : [icon('refresh', { size: 18 }), 'Update status']),
     h('p', { class: 'meta', 'data-testid': 'last-checked' }, 'Last read: ',
       r && r.at ? [h('time', { datetime: r.at }, formatClock(r.at, { now: v.now })), ' · ', h('span', { class: 'rel', 'data-iso': r.at }, formatRelative(r.at, v.now))] : 'never'),
@@ -89,13 +89,13 @@ function banner(v, { kind, testid, text, button }) {
 }
 
 /**
- * A warning about Kindroid itself (while the automatic update runs), else the problem: a setting that was not saved,
- * the action's own error, or the last run's (never while a run goes on).
+ * A warning about Kindroid itself (while the automatic update runs), the action's own error, or the last run's.
  */
 function renderBanner(v, { kin, entry, busy }) {
+  if (v.S.settingsError) return null;
   const warning = v.S.settings.autoState === AUTO.RUNNING ? warningOf(entry) : null;
   if (warning) return banner(v, { kind: 'warn', testid: 'server-warning', text: warningText(warning, entry, v.at), button: 'Try now' });
-  const own = v.S.error && (v.S.error.save || v.S.error.kinId === kin.id) ? v.S.error.text : null;
+  const own = v.S.error?.kinId === kin.id ? v.S.error.text : null;
   const problem = own || (entry.error ? problemText(entry, kin.name, v.at) : null);
   return problem && !busy ? banner(v, { kind: 'error', testid: 'banner', text: problem, button: 'Try again' }) : null;
 }

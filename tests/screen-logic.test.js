@@ -128,3 +128,63 @@ test('a failed action summary from the host is never displayed or announced', as
   assert.equal(store.S.error.text, 'The update failed. Try again in a moment.');
   assert.doesNotMatch(JSON.stringify([store.S.error,page.said]), /Authorization|CANARY_TEST_ONLY_PRIVATE/);
 });
+
+test('a rejected opt-out restores confirmed settings, retries the write and unblocks subsequent updates', async () => {
+  const actions = [];
+  const page = fakePage({ files: { 'settings.json': '{"tellLook":true}' }, actionReply: () => {
+    actions.push('read');
+    return { ok: true, summary: '' };
+  } });
+  const write = page.channel.write;
+  page.channel.write = async () => { throw new Error('save refused'); };
+  const store = createStore({ channel: page.channel, kins: [{ id: 'k1', name: 'Isa' }], clock: () => NOW, onChange: () => {}, announcer: page.announcer });
+  await store.loadSettings();
+  await store.saveSettings({ tellLook: false });
+  assert.equal(store.S.settings.tellLook, true);
+  assert.match(store.S.settingsError, /last confirmed/);
+  await store.update();
+  assert.deepEqual(actions, []);
+  page.channel.write = write;
+  await store.retrySettings();
+  assert.equal(store.S.settingsError, null);
+  assert.equal(store.S.settings.tellLook, false);
+  assert.equal(JSON.parse(page.files.get('settings.json')).tellLook, false);
+  await store.update();
+  assert.deepEqual(actions, ['read']);
+});
+
+test('a queued settings save restores the last acknowledged change if the newer write fails', async () => {
+  const page = fakePage({ files: { 'settings.json': '{"tellLook":true,"tellDream":true}' } });
+  const writes = [];
+  page.channel.write = (path, body) => new Promise((resolve, reject) => {
+    writes.push({ accept: () => { page.files.set(path, body); resolve(); }, reject });
+  });
+  const store = createStore({ channel: page.channel, kins: [], clock: () => NOW, onChange: () => {}, announcer: page.announcer });
+  await store.loadSettings();
+  const look = store.saveSettings({ tellLook: false });
+  const dream = store.saveSettings({ tellDream: false });
+  writes[0].accept();
+  await look;
+  assert.equal(store.S.savingSettings, true);
+  writes[1].reject(new Error('save refused'));
+  await dream;
+  assert.deepEqual([store.S.settings.tellLook, store.S.settings.tellDream], [false, true]);
+  const retry = store.retrySettings();
+  writes[2].accept();
+  await retry;
+  assert.deepEqual([store.S.settings.tellLook, store.S.settings.tellDream], [false, false]);
+});
+
+test('the status card keeps its last valid reading if a poll returns truncated data', async () => {
+  const good = JSON.stringify({ kins: { k1: { reading: READING } } });
+  const page = fakePage({ files: { 'status.json': good } });
+  const store = createStore({ channel: page.channel, kins: [{ id: 'k1', name: 'Isa' }], clock: () => NOW, onChange: () => {}, announcer: page.announcer });
+  await store.loadStatus();
+  page.files.set('status.json', good.slice(0, -1));
+  await store.loadStatus();
+  assert.equal(store.entryOf('k1').reading.outfit, READING.outfit);
+  assert.equal(store.S.statusText, good);
+  page.files.set('status.json', JSON.stringify({ kins: { k1: { reading: { ...READING, outfit: 'Wearing a coat.' } } } }));
+  await store.loadStatus();
+  assert.equal(store.entryOf('k1').reading.outfit, 'Wearing a coat.');
+});

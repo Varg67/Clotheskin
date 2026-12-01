@@ -276,6 +276,14 @@ function retractSleep(entry) {
   return { ...entry, reading: retractSleepReading(entry.reading) };
 }
 
+/**
+ * The night is over: the card stops saying the Kin is asleep, as after a denied sleep claim. Only the paths that
+ * clear `sleep` use this; a postponed or failed dream question keeps the night and its sleeping card.
+ */
+function endNight(entry) {
+  return { ...retractSleep(entry), sleep: null };
+}
+
 /** Asks whether the Kin is asleep and until when; a believable wake-up time starts the night. */
 async function askSleep(ctx, { who, entry, now, mark }) {
   const prompt = buildFollowUpPrompt(SLEEP_PROMPT, { name: who.name, now: describeNow(now, ctx.settings.tz) });
@@ -316,12 +324,12 @@ async function wake(ctx, who, entry) {
   }
   if (!dream || !dream.ok) {
     ctx.log('the dream answer was not usable'); // a Kin that cannot answer is let go: awake, without a dream
-    await saveEntry(ctx, who.id, succeeded({ ...updated, sleep: null }), entry);
+    await saveEntry(ctx, who.id, succeeded(endNight(updated)), entry);
     return stepNotice('updated');
   }
   updated.dream = { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() };
   await tellDream(ctx, who, dream);
-  await saveEntry(ctx, who.id, succeeded({ ...updated, sleep: null }), entry); // sleptOn stays: the still chat does not start a new night
+  await saveEntry(ctx, who.id, succeeded(endNight(updated)), entry); // sleptOn stays: the still chat does not start a new night
   return { ...stepNotice('updated'), detail: { kind: 'dream', dream } };
 }
 

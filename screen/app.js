@@ -473,9 +473,14 @@ function describeDoing({ pose, action } = {}) {
   const p = pose ? pose.toLowerCase() : '';
   const a = action ? action.toLowerCase() : '';
   const parts = [];
-  if (pose && !(a && a !== p && a.includes(p))) parts.push(pose);
-  if (action && !(p && p.includes(a))) parts.push(action);
+  if (pose && !(a && a !== p && containsPhrase(a, p))) parts.push(pose);
+  if (action && !(p && containsPhrase(p, a))) parts.push(action);
   return parts.length ? toSentence(parts.join(', ')) : NOT_DESCRIBED.doing;
+}
+
+function containsPhrase(text, phrase) {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'u').test(text);
 }
 
 function clipWords(s, max) {

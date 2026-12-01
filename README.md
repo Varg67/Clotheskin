@@ -37,10 +37,10 @@ Built from Kindroid's guide for coding tools ("Making things for a Kin with your
   - **Retries:** a fast Kindroid failure (a 502, a 503, a dropped connection) is tried once more within the run. Errors in a row slow the next try down: 2× from the second, up to 1 hour.
   - **Server warning:** three Kindroid errors in a row show a warning with the time of the next try. A failure that says "maintenance", "scheduled downtime" or "outage" shows a maintenance warning and waits at least 30 minutes. A failing `kin kins` counts like any Kindroid error.
   - **Kin answers:** a wrong answer from the Kin (in character, not JSON) is the Kin's error, not Kindroid's: it slows the readings down without the server warning. The error never quotes the answer.
-  - **Storage errors:** only kin's own "404" means the file is absent. The run preserves an unreadable or invalid status file, and the panel keeps the last valid reading it loaded. A save that fails ends the run with `--failed`.
+  - **Storage errors:** only kin's own "404" means the file is absent. The run preserves an unreadable or invalid status file, and the panel keeps the last valid reading it loaded. An explicit write throttle is retried once against the latest document if the run has time. A save that ultimately fails ends the run with `--failed`.
   - **Settings errors:** a failed write restores the last confirmed controls. **Try again** saves the requested settings before another manual update can run.
 - **Time.** A run has 2 minutes (`kin.json`). The program keeps to 100 s: each question gets only the time left, and a retry or sleep question that would not fit waits for the next start. The reading is saved before the sleep question, so it is never lost. If anything still hangs, `main.js` ends the run itself at 110 s with `kin end --failed`.
-- **Two runs at once** (a scheduled start and Update status): each save re-reads `status.json`. The night goes to the run that changed it (one that asked the dream question beats one that only read "still asleep"). The newest reading and dream are kept.
+- **Ordering.** Kindroid documents one running invocation per app, with one action waiting while it is busy. Clotheskin re-reads `status.json` before each write and preserves newer observations and scheduling metadata if a stale result reaches storage.
 - **Start / Pause / Stop.**
   - **Pause:** nothing is asked; the night and its times are kept.
   - **Stop:** nothing is asked, and the night, the dream and any slowing down are forgotten at once (Stop saves `stoppedAt`; the run and the screen both set aside what is older). The last reading stays.
@@ -60,7 +60,7 @@ Requires Node 22+. No dependencies at run time.
 
 ```bash
 npm start            # the dev harness: http://localhost:5173
-npm test             # unit tests (node --test), ~180 checks, a few seconds
+npm test             # unit and integration tests (node --test)
 npm run test:e2e     # browser tests on the dev harness (Playwright + Chromium)
 npm run build        # rebuilds screen/app.js and kin.json (tests fail if either is stale)
 ```
@@ -76,7 +76,7 @@ npm run typecheck    # tsc on the JavaScript (JSDoc types)
 npm run test:perf    # performance budgets alone (tests/perf/)
 ```
 
-The refactoring plan, with what was measured, is `docs/plano-de-refatoracao.md` (in Portuguese).
+The architecture and verification reports are in [docs/refactoring](docs/refactoring/FINAL_REFACTORING_REPORT.md). The [historical refactoring plan](docs/plano-de-refatoracao.md) records earlier decisions.
 
 **The dev harness** (`dev/`) is a stand-in for Kindroid.
 - **The real pieces.** It shows the real screen in a 390-point frame and answers its messages (`kins`, `files.read`, `files.write`, `action`) as the guide describes. Actions and the "15-minute start" run the **real** `run/program.js`.
@@ -90,7 +90,7 @@ The refactoring plan, with what was measured, is `docs/plano-de-refatoracao.md` 
 
 ```bash
 curl -fsSO https://downloads.kinusercontent.com/workshop/kin.mjs
-npm run try              # a scheduled start, with KIN_MOCK and KIN_MOCK_ASK
+npm run try              # a scheduled reading, with KIN_MOCK and KIN_MOCK_ASK
 npm run try -- action    # the screen's Update status
 ```
 
@@ -102,7 +102,8 @@ npm run try -- action    # the screen's Update status
 | `main.js` | the run's entry: stdin → program → always exactly one `kin end` |
 | `run/kin.js` | the `kin` command as functions: UTF-8 output read whole, stdin closed, timeouts, a missing file (404) told apart from a failure |
 | `run/program.js` | the engine: schedule and action, reading, sleep, dream, errors (no Node imports: it also runs in the harness); what each step does to a Kin's entry is in `src/core/state.js` |
-| `src/core/` | shared logic: reading the Kin's answers (`json.js`, `outfit.js`, `phrases.js`, with every key it understands in `vocabulary.js`), prompts, sleep, schedule, time zones, the two files and what a run does to an entry (`state.js`), text helpers (`text.js`) |
+| `run/storage.js`, `run/disclosure.js` | persistence and bounded retry; consent checks and outbound projections |
+| `src/core/` | pure parsing, translations of scene observations into persistent readings (`reading.js`), dream and text formatting, scheduling, and the two file schemas (`state.js`) |
 | `src/screen/` | the screen's sources: channel to the page; `store.js` (state and actions) and `texts.js` (what it says), tested in Node; `views/` (the page); `announcer.js` (screen reader); `app.js` joins them |
 | `screen/` | what Kindroid serves: `index.html`, `app.js` (**generated**: one classic script from `src/`, no modules, checked for features newer than Safari 14.1), `styles.css`, `theme.css` |
 | `sample/` | sample `settings.json` and `status.json` for the App Library card's picture |
@@ -111,14 +112,14 @@ npm run try -- action    # the screen's Update status
 | `tools/` | development tools only (ESLint, TypeScript), outside the root lockfile; `tools/run.mjs` runs them |
 | `scripts/` | generators (`screen/app.js`, `kin.json`, `COMO-INSTALAR.md`, the real-Kin test script) and checks |
 | `COMO-INSTALAR.md` | how to install and update in Kindroid (generated) |
-| `CLAUDE.md` | the project's rules for any Claude session working on it |
+| `AGENTS.md` | project boundaries, invariants and verification steps for coding agents |
 | `docs/` | the real-Kin test script (generated) and the refactoring plan, in Portuguese |
 | `prints/` | pictures of the screen in Kindroid |
 | `eslint.config.mjs`, `jsconfig.json` | lint (also: no Node in the program and shared logic) and type check settings |
 
 ## Send it to Kindroid
 
-One way, the one that worked: the Workshop agent opens each file from GitHub's raw address, **pinned to a commit**, step by step in the same Workshop chat (check that it reads the manifest, follow the imports, copy, reread the copy, test). `COMO-INSTALAR.md` (in Portuguese, generated by `npm run build`) has the messages and the right answers; after a push, `npm run install-prompt` prints them with the commit filled in, plus each file's size and SHA-256. The file list is computed from the imports, so a new module is never left out, and a test keeps it equal to the files in the app's folders.
+The Workshop agent opens each file from GitHub's raw address, **pinned to a commit**, step by step in the same Workshop chat (check the manifest, follow the imports, copy, reread, test). [COMO-INSTALAR.md](COMO-INSTALAR.md) has the messages and expected checks. `npm run install-prompt -- <commit>` prints links, file sizes and checksums from the specified Git revision. Omitting the commit uses the current `HEAD`. The file list includes the runtime lockfile when it exists and follows the imports at that revision.
 
 Then, in Kindroid: Apps → **Waiting for you** → Allow. It reads your Kin's chat, so it always waits for you. To have it follow a Kin, open the app's settings → **Kins** and tick the Kin. Open the screen, pick the Kin of your roleplay, and press **Start**. **Settings** shows the version; a yellow warning says when some files are from another update.
 

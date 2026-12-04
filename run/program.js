@@ -169,7 +169,7 @@ async function onAction(ctx, status, event) {
   if (!id) return stepNotice('missingKin', false);
   const op = OPS.includes(input.op) ? input.op : 'read';
   const entry = status.kins[id] || normalizeEntry();
-  const who = await attachedKin(ctx, id, entry);
+  const who = await attachedKin(ctx, id, entry, op);
   if (!who.ok) return who.result;
   // Wake now asks about the dream at once; Update status reads, and if the Kin turns out awake its night ends.
   return op === 'wake' && entry.sleep ? wake(ctx, who.kin, entry) : read(ctx, who.kin, entry);
@@ -181,15 +181,17 @@ async function onAction(ctx, status, event) {
  * @param {Ctx} ctx
  * @param {string} id
  * @param {Entry} entry
+ * @param {string} [op] User action to resume if the lookup fails.
  * @returns {Promise<{ ok: true, kin: Who } | { ok: false, result: Step }>}
  */
-async function attachedKin(ctx, id, entry) {
+async function attachedKin(ctx, id, entry, op = 'read') {
   let kins;
   try { kins = await ctx.kin.kins(); } catch (e) {
     const who = { id, name: entry.name || id };
     const now = ctx.clock();
     const outcome = { kind: ERROR.SERVER, error: `Could not list the Kins: ${serviceProblem(e)}` };
-    await fail(ctx, { who, entry: { ...entry, lastRunAt: now.toISOString() }, outcome, now, base: entry });
+    const pending = op === 'wake' ? requestWake(entry, now) : entry;
+    await fail(ctx, { who, entry: { ...pending, lastRunAt: now.toISOString() }, outcome, now, base: entry });
     return { ok: false, result: stepNotice('listFailed', false) };
   }
   const kin = kins.find((k) => k.id === id);
@@ -309,11 +311,23 @@ async function askSleep(ctx, { who, entry, now, mark }) {
   return stepNotice('updated');
 }
 
+/**
+ * Once a wake is requested, the dream question is due even if the original night ran longer.
+ * Keep the sleeping card and wakeAt until completion. retryAt still enforces service backoff.
+ * @param {Entry} entry
+ * @param {Date} now
+ * @returns {Entry}
+ */
+function requestWake(entry, now) {
+  if (!entry.sleep || entry.sleep.until <= now.toISOString()) return entry;
+  return { ...entry, sleep: { ...entry.sleep, until: now.toISOString() } };
+}
+
 /** The night is over: asks what the Kin dreamt and optionally shares it. @returns {Promise<Step>} */
 async function wake(ctx, who, entry) {
   const now = ctx.clock();
   if (entry.lastRunAt && now.toISOString() < entry.lastRunAt) return stepNotice('deferred');
-  const updated = { ...entry, name: who.name, lastRunAt: now.toISOString() };
+  const updated = { ...requestWake(entry, now), name: who.name, lastRunAt: now.toISOString() };
   const prompt = buildFollowUpPrompt(DREAM_PROMPT, { name: who.name, now: describeNow(now, ctx.settings.tz) });
   const { reply, parsed: dream } = await askAndParse(ctx, who, prompt, parseDreamAnswer);
   // the night goes on in both cases below

@@ -165,11 +165,11 @@ function startDueFor(at, now) {
   const q = TICK_S * 1000;
   return new Date(Math.ceil(from / q) * q);
 }
-return { TICK_S, INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
+return { INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
 });
 
 __def("src/core/state.js", function () {
-const { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, TICK_S } = __req("src/core/schedule.js");
+const { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, startDueFor } = __req("src/core/schedule.js");
 const { safeTimeZone } = __req("src/core/time.js");
 const { REMEMBERED, DREAM_TTL_HOURS } = __req("src/core/dream.js");
 const { describeDoing, oneLine, isPlainFact, sentenceMark } = __req("src/core/text.js");
@@ -395,7 +395,8 @@ function failedEntry(entry, { kind: given, error, note = null, now, intervalS })
 }
 
 function postponedEntry(entry, { now, note }) {
-  return { ...entry, retryAt: new Date(now.getTime() + TICK_S * 1000).toISOString(), note };
+  const nextStart = startDueFor(null, new Date(now.getTime() + 1));
+  return { ...entry, retryAt: nextStart.toISOString(), note };
 }
 
 const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn]);

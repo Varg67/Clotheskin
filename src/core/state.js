@@ -5,7 +5,7 @@
 //                  the night (hibernation) and the last dream.
 // One writer per file, so the screen and a run never overwrite each other. Valid documents are normalised on read.
 // The screen can keep showing its last status if stored status is malformed, and the run cannot overwrite it.
-import { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, TICK_S } from './schedule.js';
+import { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, startDueFor } from './schedule.js';
 import { safeTimeZone } from './time.js';
 import { REMEMBERED, DREAM_TTL_HOURS } from './dream.js';
 import { describeDoing, oneLine, isPlainFact, sentenceMark } from './text.js';
@@ -359,7 +359,9 @@ export function failedEntry(entry, { kind: given, error, note = null, now, inter
  * @returns {Entry}
  */
 export function postponedEntry(entry, { now, note }) {
-  return { ...entry, retryAt: new Date(now.getTime() + TICK_S * 1000).toISOString(), note };
+  // A manual action can start between ticks. Exclude the current instant on an exact boundary.
+  const nextStart = startDueFor(null, new Date(now.getTime() + 1));
+  return { ...entry, retryAt: nextStart.toISOString(), note };
 }
 
 const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn]);

@@ -114,7 +114,7 @@ test('a failed manual read during a tracked night must not wake the Kin early', 
 });
 
 for (const mode of ['budget', '503']) {
-  test('early Wake now resumes at retryAt after ' + mode, { todo: 'Resume the explicit wake request independently of the original night deadline' }, async () => {
+  test('early Wake now resumes at retryAt after ' + mode, async () => {
     const f = await fixture(night, mode === 'budget' ? 20000 : 100000);
     f.k.answers.dream.push(new Error('503 Service Unavailable'));
     await f.store.update('wake');
@@ -152,4 +152,47 @@ test('a scheduled wake retries a failed dream question after the night deadline'
   assert.equal(f.card().reading.doing, 'Lying in bed, awake.');
   assert.equal(f.panel().wakeNow, false);
   assert.equal(f.card().error, null);
+});
+
+test('a deferred Wake now just before a cron boundary runs on that next tick exactly once', async () => {
+  const f = await fixture(night, 20000);
+  f.k.at('2026-12-03T02:14:00Z');
+  await f.store.update('wake');
+  assert.equal(f.k.entry().retryAt, retry);
+  assert.equal(f.k.entry().sleep.wakeAt, night.wakeAt);
+  assert.deepEqual(f.k.asks(), []);
+  f.k.answers.dream.push(dream);
+  await f.tick(retry);
+  await f.tick(retry);
+  assert.deepEqual(f.k.asks(), ['dream']);
+  assert.equal(f.card().sleep, null);
+});
+
+test('a failed Kin lookup retains an explicit wake request through the next successful lookup', async () => {
+  const f = await fixture(night);
+  const list = f.k.kin.kins;
+  f.k.kin.kins = async () => { throw new Error('503 Service Unavailable'); };
+  await f.store.update('wake');
+  f.k.kin.kins = list;
+  assert.equal(f.reply().ok, false);
+  assert.equal(f.card().retryAt, retry);
+  f.k.answers.dream.push(dream);
+  await f.tick(retry);
+  assert.deepEqual(f.k.asks(), ['dream']);
+  assert.equal(f.card().sleep, null);
+});
+
+test('a second wake failure respects backoff before asking again', async () => {
+  const f = await fixture(night);
+  f.k.answers.dream.push(new Error('503 Service Unavailable'));
+  await f.store.update('wake');
+  await f.tick(retry);
+  assert.equal(f.card().retryAt, '2026-12-03T02:45:00.000Z');
+  const before = f.k.asks().length;
+  f.k.answers.dream.splice(0, 1, dream);
+  await f.tick('2026-12-03T02:30:00Z');
+  assert.equal(f.k.asks().length, before);
+  await f.tick('2026-12-03T02:45:00Z');
+  assert.deepEqual(f.k.asks().slice(before), ['dream']);
+  assert.equal(f.card().failures, 0);
 });

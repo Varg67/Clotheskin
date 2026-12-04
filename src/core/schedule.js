@@ -2,7 +2,7 @@
 // trigger, cron "*/15 * * * *"); each start checks whether a reading is due. Everything is in seconds; only the labels
 // speak in minutes and hours. Shared by the run (which decides) and the screen (which shows the next time).
 
-export const TICK_S = 900; // the schedule trigger fires every 15 minutes
+const TICK_S = 900; // the schedule trigger fires every 15 minutes
 // Half a start: a reading due at 10:30:04 is done by the 10:30 start, and a start a few minutes late does not push the
 // next one back.
 const DUE_SLACK_S = 450;

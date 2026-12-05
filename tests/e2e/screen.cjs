@@ -64,6 +64,26 @@ const step = async (name, fn) => {
     return { ctx, page, fr, key, text, until, idle, settings, status, frameEval, dev: (fn, arg) => page.evaluate(fn, arg) };
   }
 
+  await step('opening the panel outside a frame shows guidance without constructing a retry control', async () => {
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      window.buttonsCreated = 0;
+      const create = document.createElement.bind(document);
+      document.createElement = (tag, ...args) => {
+        if (tag === 'button') window.buttonsCreated += 1;
+        return create(tag, ...args);
+      };
+    });
+    try {
+      await page.goto(`${base}/screen/index.html`);
+      assert.match(await page.getByRole('alert').innerText(), /open it from Apps in Kindroid/);
+      assert.equal(await page.getByRole('button').count(), 0);
+      assert.equal(await page.evaluate(() => window.buttonsCreated), 0);
+    } finally {
+      await page.close();
+    }
+  });
+
   await step('several Kins: the screen opens on the list; one tap picks the Kin of the roleplay and saves it for the run', async () => {
     const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }, { id: 'kin-bea', name: 'Bea' }, { id: 'kin-alex', name: 'Alex' }] });
     await t.fr.getByText('Which Kin is in your roleplay now?').waitFor();

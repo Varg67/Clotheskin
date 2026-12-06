@@ -4,8 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runProgram } from '../run/program.js';
-import { ACTION } from '../src/core/state.js';
-import { lookFacts, normalizeEntry, afterStop, normalizeSettings, LOOK_TTL_HOURS } from '../src/core/state.js';
+import { ACTION, normalizeEntry, afterStop, normalizeSettings } from '../src/core/state.js';
+import { lookFacts, LOOK_TTL_HOURS } from '../run/disclosure.js';
 import { fakeKindroid } from './support/fake-kindroid.js';
 
 const ON = { autoState: 'running', kinId: 'k1', intervalS: 900, tz: 'America/Sao_Paulo', tellLook: true };

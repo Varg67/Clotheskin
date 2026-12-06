@@ -2,7 +2,8 @@
  * Persistence boundary for the runtime. Every write starts from the latest readable status document.
  * A rejected read must never become an empty document. The screen owns settings and only the run writes status.
  */
-import { readStatus, normalizeEntry, forgetOld, mergeConcurrent, STATUS_FILE } from '../src/core/state.js';
+import { readStatus, normalizeEntry, STATUS_FILE } from '../src/core/state.js';
+import { forgetOld, mergeConcurrent } from '../src/core/transitions.js';
 import { serviceProblem } from '../src/core/schedule.js';
 import { APP_VERSION } from '../src/core/constants.js';
 

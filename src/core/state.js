@@ -5,12 +5,11 @@
 //                  the night (hibernation) and the last dream.
 // One writer per file, so the screen and a run never overwrite each other. Valid documents are normalised on read.
 // The screen can keep showing its last status if stored status is malformed, and the run cannot overwrite it.
-import { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, startDueFor } from './schedule.js';
+import { snapInterval, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } from './schedule.js';
 import { safeTimeZone } from './time.js';
-import { REMEMBERED, DREAM_TTL_HOURS } from './dream.js';
-import { describeDoing, oneLine, isPlainFact, sentenceMark } from './text.js';
+import { REMEMBERED } from './dream.js';
+import { describeDoing, oneLine } from './text.js';
 import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './constants.js';
-/** @import { ErrorKind } from './schedule.js' */
 
 /**
  * settings.json, as the screen writes it.
@@ -204,40 +203,12 @@ export function normalizeEntry(e = {}) {
 }
 
 // ---- telling the Kin its current look (settings.tellLook)
-/** How long a told look lasts in the Kin (kin tell --ttl): a look older than that is no longer true anyway. */
-export const LOOK_TTL_HOURS = 12;
 /** After a failed kin tell (Kindroid down, or the note refused), the look is not told again for this long. */
 export const LOOK_RETRY_HOURS = 1;
-const LOOK_FIELDS = ['outfit', 'hair', 'makeup'];
-const LOOK_FACT_MAX = 300;
-
-/** Only fields named by the Current look control can appear in an action result. */
-export function lookSummary(fresh) {
-  return LOOK_FIELDS.filter((field) => said(field, fresh[field]) && isPlainFact(fresh[field])).map((field) => fresh[field]).join(' ');
-}
+export const LOOK_FIELDS = ['outfit', 'hair', 'makeup'];
 /** @returns {Object<string, { mark: string, at: string }>} */
 const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && o[k] && /^[0-9a-f]{8}$/.test(o[k].mark) && iso(o[k].at))
   .map((k) => [k, { mark: String(o[k].mark), at: String(iso(o[k].at)) }]));
-
-/**
- * What to tell the Kin of its look after a reading: [{ field, key, fact, mark }]. Only what the Kin said just now
- * (`fresh`, never a sentence kept from an earlier reading: an old or wrong sentence must not become the Kin's truth),
- * and only when it changed since it was last told, or that telling is about to expire. `when` is the person's clock.
- */
-export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
-  const out = [];
-  for (const field of LOOK_FIELDS) {
-    const v = fresh && fresh[field];
-    if (!said(field, v) || !isPlainFact(v)) continue;
-    const mark = sentenceMark(v);
-    const last = told && told[field];
-    // A partial answer should not replace a recent complete note if the consolidated outfit is unchanged.
-    const marks = field === 'outfit' && outfitSnapshot ? [mark, sentenceMark(outfitSnapshot)] : [mark];
-    if (last && marks.includes(last.mark) && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3) continue;
-    out.push({ field, key: `look-${field}`, fact: oneLine(`Your ${field} right now (${when}): ${v[0].toLowerCase()}${v.slice(1)}`, LOOK_FACT_MAX), mark });
-  }
-  return out;
-}
 
 /**
  * status.json (text or object) -> { v, runVersion, kins: { id: entry } }.
@@ -284,29 +255,6 @@ export function afterStop(entry, settings) {
 }
 
 /**
- * What status.json may still hold: a dream is kept for DREAM_TTL_HOURS (as long as the screen shows it) and never
- * past Stop. Returns { status, changed }; the run writes the file back only when something was removed, so a dream
- * is erased within one 15-minute start of expiring or of Stop.
- * @param {Status} status
- * @param {Settings} settings
- * @param {Date} now
- * @returns {{ status: Status, changed: boolean }}
- */
-export function forgetOld(status, settings, now) {
-  /** @type {Object<string, Entry>} */
-  const kins = {};
-  let changed = status.diagnosticsVersion === 0;
-  for (const [id, entry] of Object.entries(status.kins)) {
-    let e = afterStop(entry, settings);
-    if (e.dream && (!e.dream.at || now.getTime() - Date.parse(e.dream.at) >= DREAM_TTL_HOURS * 3600e3)) e = { ...e, dream: null };
-    // Most entries need no cleanup. Comparing identical objects would serialize every stored reading twice per run.
-    if (e !== entry && JSON.stringify(e) !== JSON.stringify(entry)) changed = true;
-    kins[id] = e;
-  }
-  return { status: { ...status, diagnosticsVersion: 1, kins }, changed };
-}
-
-/**
  * When the next step for a Kin is planned: the end of its night, a retry after errors, or its last run plus the
  * current interval (so moving the ruler applies at once). null: at once.
  */
@@ -327,74 +275,6 @@ export function plannedAt(entry, settings) {
  */
 export function succeeded(entry) {
   return { ...entry, failures: 0, serverFailures: 0, errorKind: null, error: null, note: null, retryAt: null };
-}
-
-/**
- * A step failed: errors in a row slow the next try down (retryDelay); only Kindroid errors count towards the server
- * warning, a Kin's unusable answer does not. `note` is what the person is told instead of the error, if anything.
- */
-/**
- * @param {Entry} entry
- * @param {{ kind?: ErrorKind, error: string, note?: string|null, now: Date, intervalS: number }} failure
- * @returns {Entry}
- */
-export function failedEntry(entry, { kind: given, error, note = null, now, intervalS }) {
-  const kind = errorKind(error, given || ERROR.SERVER);
-  const failures = entry.failures + 1;
-  return {
-    ...entry,
-    failures,
-    serverFailures: kind === ERROR.ANSWER ? 0 : entry.serverFailures + 1,
-    errorKind: kind,
-    error: oneLine(error, 300),
-    note: note || null,
-    retryAt: new Date(now.getTime() + retryDelay(intervalS, failures, kind) * 1000).toISOString(),
-  };
-}
-
-/** The run's own time ran out before a question: nothing failed, the step waits for the next start. */
-/**
- * @param {Entry} entry
- * @param {{ now: Date, note: string }} when
- * @returns {Entry}
- */
-export function postponedEntry(entry, { now, note }) {
-  // A manual action can start between ticks. Exclude the current instant on an exact boundary.
-  const nextStart = startDueFor(null, new Date(now.getTime() + 1));
-  return { ...entry, retryAt: nextStart.toISOString(), note };
-}
-
-const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn]);
-const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b);
-const runTime = (entry) => entry.lastRunAt || '';
-
-/**
- * What to save when another run saved the same Kin while this one ran (a scheduled start and Update status at the
- * same moment). `start` is the entry this run started from, `current` what is saved now, `next` what this run would
- * save. The night goes to the run that changed it (asked the dream question, started a night); if both did, to the
- * one that started later. The newest reading and dream are kept either way. Returns { entry, concurrent, theirs }:
- * concurrent when another run did save in between, theirs when its night was kept.
- */
-/**
- * @param {{ current?: Entry, start?: Entry|null, next: Entry }} entries
- * @returns {{ entry: Entry, concurrent: boolean, theirs: boolean }}
- */
-export function mergeConcurrent({ current, start, next }) {
-  if (!current) return { entry: next, concurrent: false, theirs: false };
-  const older = runTime(next) < runTime(current);
-  if (!start || current.lastRunAt === start.lastRunAt) {
-    // A wall-clock rollback can also make an otherwise uncontested observation stale.
-    return { entry: older ? current : next, concurrent: false, theirs: false };
-  }
-  const theyChanged = nightOf(current) !== nightOf(start);
-  const weChanged = nightOf(next) !== nightOf(start);
-  const theirs = theyChanged && (!weChanged || runTime(current) >= runTime(next));
-  const night = theirs ? { sleep: current.sleep, sleptOn: current.sleptOn } : {};
-  const latest = older ? current : next;
-  const earlier = older ? next : current;
-  const entry = { ...latest, sleep: next.sleep, sleptOn: next.sleptOn, ...night,
-    dream: newer(latest.dream, earlier.dream), reading: newer(latest.reading, earlier.reading) };
-  return { entry, concurrent: true, theirs };
 }
 
 /**

@@ -14,9 +14,10 @@ import { looksAsleep, sleepCompatiblePosture, confirmedAwake, planSleep, parseSl
 import { errorKind, serviceProblem, isDue, ERROR } from '../src/core/schedule.js';
 import {
   normalizeSettings, readStatus, normalizeEntry, plannedAt,
-  succeeded, failedEntry, postponedEntry,
+  succeeded,
   SETTINGS_FILE, STATUS_FILE, ACTION, OPS, AUTO,
 } from '../src/core/state.js';
+import { failedEntry, postponedEntry } from '../src/core/transitions.js';
 import { NOT_DESCRIBED } from '../src/core/constants.js';
 import { formatWhen } from '../src/core/format.js';
 import { describeNow } from '../src/core/time.js';

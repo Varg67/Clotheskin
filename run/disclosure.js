@@ -2,11 +2,11 @@
  * Outbound sharing policy for a run. A persisted reading may carry older facts for the screen.
  * Only evidence from this observation may leave the app, and consent is reread at each boundary.
  */
-import { normalizeSettings, lookFacts, lookSummary, SETTINGS_FILE, LOOK_TTL_HOURS, LOOK_RETRY_HOURS } from '../src/core/state.js';
+import { normalizeSettings, said, LOOK_FIELDS, SETTINGS_FILE, LOOK_RETRY_HOURS } from '../src/core/state.js';
 import { describeDream, DREAM_TTL_HOURS } from '../src/core/dream.js';
 import { dreamFact } from '../src/core/sleep.js';
 import { serviceProblem } from '../src/core/schedule.js';
-import { isPlainFact } from '../src/core/text.js';
+import { isPlainFact, oneLine, sentenceMark } from '../src/core/text.js';
 import { describeNow } from '../src/core/time.js';
 import { readFile, RESERVE_MS } from './storage.js';
 
@@ -14,6 +14,35 @@ import { readFile, RESERVE_MS } from './storage.js';
 /** @import { Entry } from '../src/core/state.js' */
 /** @import { Dream } from '../src/core/dream.js' */
 const TELL_TIMEOUT_MS = 15000;
+
+/** How long a told look lasts in the Kin (kin tell --ttl): a look older than that is no longer true anyway. */
+export const LOOK_TTL_HOURS = 12;
+const LOOK_FACT_MAX = 300;
+
+/** Only fields named by the Current look control can appear in an action result. */
+function lookSummary(fresh) {
+  return LOOK_FIELDS.filter((field) => said(field, fresh[field]) && isPlainFact(fresh[field])).map((field) => fresh[field]).join(' ');
+}
+
+/**
+ * What to tell the Kin of its look after a reading: [{ field, key, fact, mark }]. Only what the Kin said just now
+ * (`fresh`, never a sentence kept from an earlier reading: an old or wrong sentence must not become the Kin's truth),
+ * and only when it changed since it was last told, or that telling is about to expire. `when` is the person's clock.
+ */
+export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
+  const out = [];
+  for (const field of LOOK_FIELDS) {
+    const v = fresh && fresh[field];
+    if (!said(field, v) || !isPlainFact(v)) continue;
+    const mark = sentenceMark(v);
+    const last = told && told[field];
+    // A partial answer should not replace a recent complete note if the consolidated outfit is unchanged.
+    const marks = field === 'outfit' && outfitSnapshot ? [mark, sentenceMark(outfitSnapshot)] : [mark];
+    if (last && marks.includes(last.mark) && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3) continue;
+    out.push({ field, key: `look-${field}`, fact: oneLine(`Your ${field} right now (${when}): ${v[0].toLowerCase()}${v.slice(1)}`, LOOK_FACT_MAX), mark });
+  }
+  return out;
+}
 
 /** A settings read failure at a disclosure boundary grants no permission. */
 async function currentSharing(kin) {

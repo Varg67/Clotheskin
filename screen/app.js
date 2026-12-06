@@ -169,10 +169,10 @@ return { INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING,
 });
 
 __def("src/core/state.js", function () {
-const { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, startDueFor } = __req("src/core/schedule.js");
+const { snapInterval, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
 const { safeTimeZone } = __req("src/core/time.js");
-const { REMEMBERED, DREAM_TTL_HOURS } = __req("src/core/dream.js");
-const { describeDoing, oneLine, isPlainFact, sentenceMark } = __req("src/core/text.js");
+const { REMEMBERED } = __req("src/core/dream.js");
+const { describeDoing, oneLine } = __req("src/core/text.js");
 const { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } = __req("src/core/constants.js");
 
 
@@ -299,30 +299,10 @@ function normalizeEntry(e = {}) {
   };
 }
 
-const LOOK_TTL_HOURS = 12;
 const LOOK_RETRY_HOURS = 1;
 const LOOK_FIELDS = ['outfit', 'hair', 'makeup'];
-const LOOK_FACT_MAX = 300;
-
-function lookSummary(fresh) {
-  return LOOK_FIELDS.filter((field) => said(field, fresh[field]) && isPlainFact(fresh[field])).map((field) => fresh[field]).join(' ');
-}
 const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && o[k] && /^[0-9a-f]{8}$/.test(o[k].mark) && iso(o[k].at))
   .map((k) => [k, { mark: String(o[k].mark), at: String(iso(o[k].at)) }]));
-
-function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
-  const out = [];
-  for (const field of LOOK_FIELDS) {
-    const v = fresh && fresh[field];
-    if (!said(field, v) || !isPlainFact(v)) continue;
-    const mark = sentenceMark(v);
-    const last = told && told[field];
-    const marks = field === 'outfit' && outfitSnapshot ? [mark, sentenceMark(outfitSnapshot)] : [mark];
-    if (last && marks.includes(last.mark) && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3) continue;
-    out.push({ field, key: `look-${field}`, fact: oneLine(`Your ${field} right now (${when}): ${v[0].toLowerCase()}${v.slice(1)}`, LOOK_FACT_MAX), mark });
-  }
-  return out;
-}
 
 function normalizeStatus(raw) {
   const o = parse(raw);
@@ -355,18 +335,6 @@ function afterStop(entry, settings) {
   return { ...succeeded(entry), sleep: null, sleptOn: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
 }
 
-function forgetOld(status, settings, now) {
-  const kins = {};
-  let changed = status.diagnosticsVersion === 0;
-  for (const [id, entry] of Object.entries(status.kins)) {
-    let e = afterStop(entry, settings);
-    if (e.dream && (!e.dream.at || now.getTime() - Date.parse(e.dream.at) >= DREAM_TTL_HOURS * 3600e3)) e = { ...e, dream: null };
-    if (e !== entry && JSON.stringify(e) !== JSON.stringify(entry)) changed = true;
-    kins[id] = e;
-  }
-  return { status: { ...status, diagnosticsVersion: 1, kins }, changed };
-}
-
 function plannedAt(entry, settings) {
   if (!entry) return null;
   if (entry.sleep) return entry.retryAt && entry.retryAt > entry.sleep.until ? entry.retryAt : entry.sleep.until;
@@ -378,46 +346,6 @@ function plannedAt(entry, settings) {
 
 function succeeded(entry) {
   return { ...entry, failures: 0, serverFailures: 0, errorKind: null, error: null, note: null, retryAt: null };
-}
-
-function failedEntry(entry, { kind: given, error, note = null, now, intervalS }) {
-  const kind = errorKind(error, given || ERROR.SERVER);
-  const failures = entry.failures + 1;
-  return {
-    ...entry,
-    failures,
-    serverFailures: kind === ERROR.ANSWER ? 0 : entry.serverFailures + 1,
-    errorKind: kind,
-    error: oneLine(error, 300),
-    note: note || null,
-    retryAt: new Date(now.getTime() + retryDelay(intervalS, failures, kind) * 1000).toISOString(),
-  };
-}
-
-function postponedEntry(entry, { now, note }) {
-  const nextStart = startDueFor(null, new Date(now.getTime() + 1));
-  return { ...entry, retryAt: nextStart.toISOString(), note };
-}
-
-const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn]);
-const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b);
-const runTime = (entry) => entry.lastRunAt || '';
-
-function mergeConcurrent({ current, start, next }) {
-  if (!current) return { entry: next, concurrent: false, theirs: false };
-  const older = runTime(next) < runTime(current);
-  if (!start || current.lastRunAt === start.lastRunAt) {
-    return { entry: older ? current : next, concurrent: false, theirs: false };
-  }
-  const theyChanged = nightOf(current) !== nightOf(start);
-  const weChanged = nightOf(next) !== nightOf(start);
-  const theirs = theyChanged && (!weChanged || runTime(current) >= runTime(next));
-  const night = theirs ? { sleep: current.sleep, sleptOn: current.sleptOn } : {};
-  const latest = older ? current : next;
-  const earlier = older ? next : current;
-  const entry = { ...latest, sleep: next.sleep, sleptOn: next.sleptOn, ...night,
-    dream: newer(latest.dream, earlier.dream), reading: newer(latest.reading, earlier.reading) };
-  return { entry, concurrent: true, theirs };
 }
 
 function readingText(reading) {
@@ -437,7 +365,7 @@ function warningOf(entry) {
   if (entry.errorKind !== ERROR.SERVER || entry.serverFailures < ERRORS_BEFORE_WARNING) return null;
   return { kind: ERROR.SERVER, failures: entry.serverFailures };
 }
-return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_TTL_HOURS, LOOK_RETRY_HOURS, lookSummary, lookFacts, normalizeStatus, readStatus, afterStop, forgetOld, plannedAt, succeeded, failedEntry, postponedEntry, mergeConcurrent, readingText, shownMakeup, versionMismatch, warningOf };
+return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, normalizeStatus, readStatus, afterStop, plannedAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
 });
 
 __def("src/core/text.js", function () {

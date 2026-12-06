@@ -121,3 +121,9 @@ test('a screen action waits for a pending preference write and will not use a re
   assert.ok(outcomes.every(r => r.status === 'rejected'));
   assert.deepEqual(offline.posted.map(m => m.kin), ['files.write']);
 });
+
+test('the classic screen excludes run-only status transitions and outbound look policy', () => {
+  const bundle = buildScreen();
+  const runOnly = ['failedEntry', 'postponedEntry', 'mergeConcurrent', 'forgetOld', 'lookFacts', 'lookSummary'];
+  assert.deepEqual(runOnly.filter((name) => bundle.includes('function ' + name + '(')), []);
+});

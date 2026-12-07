@@ -64,6 +64,21 @@ const step = async (name, fn) => {
     return { ctx, page, fr, key, text, until, idle, settings, status, frameEval, dev: (fn, arg) => page.evaluate(fn, arg) };
   }
 
+  await step('unreadable settings remain untouched until Try again reloads confirmed preferences', async () => {
+    const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }], files: { 'settings.json': '{' } });
+    assert.match(await t.text('banner'), /Could not read your settings/);
+    assert.equal(await t.key('update').count(), 0);
+    assert.equal(await t.dev(() => window.dev.files()['settings.json']), '{');
+    await t.dev(() => window.dev.setFiles({ 'settings.json': '{"autoState":"paused","tellLook":true}' }));
+    await t.key('retry').click();
+    await t.idle();
+    await t.until(async () => (await t.settings()).kinId === 'kin-isa', 'recovered Kin');
+    const saved = await t.settings();
+    assert.equal(saved.autoState, 'paused');
+    assert.equal(saved.tellLook, true);
+    await t.ctx.close();
+  });
+
   await step('opening the panel outside a frame shows guidance without constructing a retry control', async () => {
     const page = await browser.newPage();
     await page.addInitScript(() => {

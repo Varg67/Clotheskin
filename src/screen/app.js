@@ -57,9 +57,9 @@ export async function startApp({ root, channel, kins, clock = () => new Date() }
         ...(settingsError ? [h('div', { class: 'banner error', 'data-testid': 'banner' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, settingsError),
           h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onClick: store.retrySettings }, 'Try again'))] : []),
         ...(store.S.savingSettings ? [h('p', { class: 'meta', role: 'status' }, 'Saving settings…')] : []),
-        renderCard(v),
+        ...(store.S.settingsUnreadable ? [] : [renderCard(v)]),
         // replaceChildren would show a null as the text "null"
-        ...(store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
+        ...(!store.S.settingsUnreadable && store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
       );
     });
     // The focused control is gone (a banner closed, Wake now done, the Kin detached): the keyboard stays in the app.

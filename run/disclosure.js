@@ -2,7 +2,7 @@
  * Outbound sharing policy for a run. A persisted reading may carry older facts for the screen.
  * Only evidence from this observation may leave the app, and consent is reread at each boundary.
  */
-import { normalizeSettings, said, LOOK_FIELDS, SETTINGS_FILE, LOOK_RETRY_HOURS } from '../src/core/state.js';
+import { readSettings, said, LOOK_FIELDS, SETTINGS_FILE, LOOK_RETRY_HOURS } from '../src/core/state.js';
 import { describeDream, DREAM_TTL_HOURS } from '../src/core/dream.js';
 import { dreamFact } from '../src/core/sleep.js';
 import { serviceProblem } from '../src/core/schedule.js';
@@ -46,7 +46,7 @@ export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
 
 /** A settings read failure at a disclosure boundary grants no permission. */
 async function currentSharing(kin) {
-  const settings = await readFile(kin, SETTINGS_FILE, normalizeSettings);
+  const settings = await readFile(kin, SETTINGS_FILE, readSettings);
   return settings.ok ? settings.value : null;
 }
 

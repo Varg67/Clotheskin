@@ -72,7 +72,7 @@ export function serviceProblem(error) {
   if (/\b(?:timed? ?out|timeout|ETIMEDOUT)\b/i.test(text)) return 'request timed out';
   if (/\b(?:unauthorized|forbidden|access denied|401|403)\b/i.test(text)) return 'access denied';
   if (/\b(?:429|rate limit(?:ed)?|busy)\b/i.test(text)) return 'service busy';
-  if (text === 'the kin command was not found' || text === 'status file is invalid') return text;
+  if (text === 'the kin command was not found' || text === 'status file is invalid' || text === 'settings file is invalid') return text;
   return 'service request failed';
 }
 

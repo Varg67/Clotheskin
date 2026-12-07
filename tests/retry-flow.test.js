@@ -196,3 +196,14 @@ test('a second wake failure respects backoff before asking again', async () => {
   assert.deepEqual(f.k.asks().slice(before), ['dream']);
   assert.equal(f.card().failures, 0);
 });
+
+test('unreadable settings prevent both triggers from changing status or asking the Kin', async () => {
+  const f = await fixture();
+  const before = f.k.files.get('status.json');
+  f.k.files.set('settings.json', '{');
+  await f.store.update();
+  const tick = await f.tick(retry);
+  assert.equal(f.k.files.get('status.json'), before);
+  assert.deepEqual(f.k.asks(), []);
+  for (const reply of [f.reply(), tick]) assert.match(reply.message, /Could not read/);
+});

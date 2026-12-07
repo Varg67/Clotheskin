@@ -148,7 +148,7 @@ function serviceProblem(error) {
   if (/\b(?:timed? ?out|timeout|ETIMEDOUT)\b/i.test(text)) return 'request timed out';
   if (/\b(?:unauthorized|forbidden|access denied|401|403)\b/i.test(text)) return 'access denied';
   if (/\b(?:429|rate limit(?:ed)?|busy)\b/i.test(text)) return 'service busy';
-  if (text === 'the kin command was not found' || text === 'status file is invalid') return text;
+  if (text === 'the kin command was not found' || text === 'status file is invalid' || text === 'settings file is invalid') return text;
   return 'service request failed';
 }
 
@@ -209,6 +209,12 @@ const str = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, m
 const sentence = (v, max) => (typeof v === 'string' && v.trim() ? oneLine(v, max) : null); // cut with "…"
 const iso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
 const count = (v) => (Number.isInteger(v) && v > 0 ? Math.min(v, 99) : 0);
+
+function readSettings(raw) {
+  const document = raw === null ? {} : parse(raw, null);
+  if (!document || (document.v !== undefined && document.v !== 1)) throw new Error('settings file is invalid');
+  return normalizeSettings(document);
+}
 
 function normalizeSettings(raw) {
   const o = parse(raw);
@@ -365,7 +371,7 @@ function warningOf(entry) {
   if (entry.errorKind !== ERROR.SERVER || entry.serverFailures < ERRORS_BEFORE_WARNING) return null;
   return { kind: ERROR.SERVER, failures: entry.serverFailures };
 }
-return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, normalizeStatus, readStatus, afterStop, plannedAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
+return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, readSettings, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, normalizeStatus, readStatus, afterStop, plannedAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
 });
 
 __def("src/core/text.js", function () {
@@ -575,8 +581,8 @@ async function startApp({ root, channel, kins, clock = () => new Date() }) {
         ...(settingsError ? [h('div', { class: 'banner error', 'data-testid': 'banner' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, settingsError),
           h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onClick: store.retrySettings }, 'Try again'))] : []),
         ...(store.S.savingSettings ? [h('p', { class: 'meta', role: 'status' }, 'Saving settings…')] : []),
-        renderCard(v),
-        ...(store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
+        ...(store.S.settingsUnreadable ? [] : [renderCard(v)]),
+        ...(!store.S.settingsUnreadable && store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
       );
     });
     if (hadFocus && !root.contains(document.activeElement)) {
@@ -662,7 +668,10 @@ class Channel {
   read(path) {
     if (!this.reads[path]) {
       this.reads[path] = this.wait(`files.read:${path}`, { timeout: this.t.read, resend: this.t.readResend, message: { kin: 'files.read', path } })
-        .then((r) => (typeof r.body === 'string' ? r.body : r.body == null ? null : JSON.stringify(r.body)))
+        .then((r) => {
+          if (r.ok === false || r.body === undefined) throw new Error('Could not read the file.');
+          return r.body === null || typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+        })
         .finally(() => { delete this.reads[path]; });
     }
     return this.reads[path];
@@ -863,7 +872,7 @@ return { boot };
 });
 
 __def("src/screen/store.js", function () {
-const { normalizeSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } = __req("src/core/state.js");
+const { normalizeSettings, readSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } = __req("src/core/state.js");
 const { deviceTimeZone } = __req("src/core/time.js");
 const { changesToTell } = __req("src/screen/texts.js");
 
@@ -880,6 +889,7 @@ function initialState(kins) {
     loaded: false, // the first read of status.json is not announced (nothing changed: the screen just opened)
     busy: {}, // kin id -> 'read' | 'wake': the action running for that Kin
     error: null, // an action failed for this Kin
+    settingsUnreadable: false,
     savingSettings: false,
     settingsError: null,
     picking: false, // the Kin list is open on the card
@@ -924,6 +934,7 @@ function settingsActions(S, { channel, onChange, announcer }) {
   let requested = null;
 
   async function writeSettings(next) {
+    if (S.settingsUnreadable) return;
     requested = next;
     S.settings = next;
     S.settingsError = null;
@@ -945,19 +956,32 @@ function settingsActions(S, { channel, onChange, announcer }) {
   }
 
   const saveSettings = (patch) => writeSettings(normalizeSettings({ ...(requested || S.settings), ...patch }));
-  function retrySettings() {
-    if (!S.settingsError || !requested) return;
+  async function retrySettings() {
+    if (!S.settingsError || S.savingSettings) return;
     announcer.forget();
-    return writeSettings(requested);
+    if (!S.settingsUnreadable) return requested ? writeSettings(requested) : undefined;
+    S.savingSettings = true;
+    await loadSettings();
+    S.savingSettings = false;
+    if (!S.settingsUnreadable) await syncSettings();
+    onChange();
   }
 
   async function loadSettings() {
-    try { S.settings = saved = normalizeSettings(await channel.read(SETTINGS_FILE)); } catch { /* defaults; saving will retry */ }
+    try {
+      S.settings = saved = readSettings(await channel.read(SETTINGS_FILE));
+      S.settingsUnreadable = false;
+      S.settingsError = null;
+    } catch {
+      S.settingsUnreadable = true;
+      S.settingsError = 'Could not read your settings. Nothing was saved. Try again to reload them.';
+      announcer.alertOnce(S.settingsError);
+    }
   }
   function syncSettings() {
     if (!S.kinsKnown) return;
     const fixes = settingsFixes(S, deviceTimeZone());
-    if (Object.keys(fixes).length) saveSettings(fixes);
+    if (Object.keys(fixes).length) return saveSettings(fixes);
   }
   return { saveSettings, retrySettings, loadSettings, syncSettings };
 }
@@ -980,7 +1004,7 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
     S.statusText = body;
     S.status = status;
     if (errorAnswered(S, before)) S.error = null;
-    if (S.loaded || asked) tell(newsSince(S, before, { asked, now: clock() }));
+    if (!S.settingsUnreadable && (S.loaded || asked)) tell(newsSince(S, before, { asked, now: clock() }));
     S.loaded = true;
     onChange();
   }

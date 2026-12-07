@@ -188,3 +188,25 @@ test('the status card keeps its last valid reading if a poll returns truncated d
   await store.loadStatus();
   assert.equal(store.entryOf('k1').reading.outfit, 'Wearing a coat.');
 });
+
+for (const failure of ['timeout', 'invalid JSON', 'future schema']) {
+  test('settings recovery preserves stored preferences after ' + failure, async () => {
+    const valid = '{"v":1,"autoState":"paused","tellLook":true,"theme":"sage"}';
+    const initial = failure === 'timeout' ? valid : failure === 'invalid JSON' ? '{' : '{"v":2}';
+    const page = fakePage({ files: { 'settings.json': initial } });
+    const read = page.channel.read;
+    if (failure === 'timeout') page.channel.read = async () => { throw new Error('timeout'); };
+    const store = createStore({ ...page, kins: [{ id: 'k1', name: 'Isa' }], clock: () => NOW, onChange() {} });
+    await store.loadSettings();
+    store.syncSettings();
+    await store.saveSettings({ theme: 'warm' });
+    assert.equal(page.files.get('settings.json'), initial);
+    assert.match(store.S.settingsError, /Could not read/);
+    page.channel.read = read;
+    page.files.set('settings.json', valid);
+    await store.retrySettings();
+    assert.equal(store.S.settingsError, null);
+    const saved = JSON.parse(page.files.get('settings.json'));
+    assert.deepEqual([saved.kinId, saved.autoState, saved.tellLook, saved.theme], ['k1', 'paused', true, 'sage']);
+  });
+}

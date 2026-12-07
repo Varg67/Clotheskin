@@ -127,3 +127,13 @@ test('the classic screen excludes run-only status transitions and outbound look 
   const runOnly = ['failedEntry', 'postponedEntry', 'mergeConcurrent', 'forgetOld', 'lookFacts', 'lookSummary'];
   assert.deepEqual(runOnly.filter((name) => bundle.includes('function ' + name + '(')), []);
 });
+
+test('a rejected read or missing reply body is not an absent file', async () => {
+  for (const extra of [{ ok: false, body: null }, {}]) {
+    const channel = new Channel({
+      post: (message) => setTimeout(() => channel.onMessage({ ...message, ...extra })),
+      subscribe() {},
+    });
+    await assert.rejects(channel.read('settings.json'), /Could not read/);
+  }
+});

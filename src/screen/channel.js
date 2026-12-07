@@ -81,7 +81,10 @@ export class Channel {
   read(path) {
     if (!this.reads[path]) {
       this.reads[path] = this.wait(`files.read:${path}`, { timeout: this.t.read, resend: this.t.readResend, message: { kin: 'files.read', path } })
-        .then((r) => (typeof r.body === 'string' ? r.body : r.body == null ? null : JSON.stringify(r.body)))
+        .then((r) => {
+          if (r.ok === false || r.body === undefined) throw new Error('Could not read the file.');
+          return r.body === null || typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+        })
         .finally(() => { delete this.reads[path]; });
     }
     return this.reads[path];

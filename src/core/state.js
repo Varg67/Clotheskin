@@ -94,6 +94,14 @@ const sentence = (v, max) => (typeof v === 'string' && v.trim() ? oneLine(v, max
 const iso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
 const count = (v) => (Number.isInteger(v) && v > 0 ? Math.min(v, 99) : 0);
 
+// Only an explicitly absent file may initialize preferences from defaults.
+// Unversioned settings predate v1 and use the same normalization rules.
+export function readSettings(raw) {
+  const document = raw === null ? {} : parse(raw, null);
+  if (!document || (document.v !== undefined && document.v !== 1)) throw new Error('settings file is invalid');
+  return normalizeSettings(document);
+}
+
 /** settings.json (text or object) -> a complete, valid settings object. */
 /** @returns {Settings} */
 export function normalizeSettings(raw) {

@@ -1,6 +1,6 @@
 // The screen's state and what changes it: settings.json (written here), status.json (read here, written by the run)
 // and the program's action. No page here: `onChange` asks for a render, the announcer speaks.
-import { normalizeSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } from '../core/state.js';
+import { normalizeSettings, readSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } from '../core/state.js';
 import { deviceTimeZone } from '../core/time.js';
 import { changesToTell } from './texts.js';
 /** @import { Settings, Status } from '../core/state.js' */
@@ -18,7 +18,7 @@ export function initialState(kins) {
   /**
    * @type {{ kins: Who[], kinsKnown: boolean, settings: Settings, status: Status, statusText: string|null, loaded: boolean,
    *   busy: Object<string, string>, error: { kinId: string, text: string }|null,
-   *   savingSettings: boolean, settingsError: string|null,
+   *   settingsUnreadable: boolean, savingSettings: boolean, settingsError: string|null,
    *   picking: boolean, settingsOpen: boolean }}
    */
   const S = {
@@ -30,6 +30,7 @@ export function initialState(kins) {
     loaded: false, // the first read of status.json is not announced (nothing changed: the screen just opened)
     busy: {}, // kin id -> 'read' | 'wake': the action running for that Kin
     error: null, // an action failed for this Kin
+    settingsUnreadable: false,
     savingSettings: false,
     settingsError: null,
     picking: false, // the Kin list is open on the card
@@ -83,6 +84,7 @@ function settingsActions(S, { channel, onChange, announcer }) {
   let requested = null;
 
   async function writeSettings(next) {
+    if (S.settingsUnreadable) return;
     requested = next;
     S.settings = next;
     S.settingsError = null;
@@ -104,14 +106,28 @@ function settingsActions(S, { channel, onChange, announcer }) {
   }
 
   const saveSettings = (patch) => writeSettings(normalizeSettings({ ...(requested || S.settings), ...patch }));
-  function retrySettings() {
-    if (!S.settingsError || !requested) return;
+  async function retrySettings() {
+    if (!S.settingsError || S.savingSettings) return;
     announcer.forget();
-    return writeSettings(requested);
+    if (!S.settingsUnreadable) return requested ? writeSettings(requested) : undefined;
+    // Retry the read before applying automatic fixes to the recovered preferences.
+    S.savingSettings = true;
+    await loadSettings();
+    S.savingSettings = false;
+    if (!S.settingsUnreadable) await syncSettings();
+    onChange();
   }
 
   async function loadSettings() {
-    try { S.settings = saved = normalizeSettings(await channel.read(SETTINGS_FILE)); } catch { /* defaults; saving will retry */ }
+    try {
+      S.settings = saved = readSettings(await channel.read(SETTINGS_FILE));
+      S.settingsUnreadable = false;
+      S.settingsError = null;
+    } catch {
+      S.settingsUnreadable = true;
+      S.settingsError = 'Could not read your settings. Nothing was saved. Try again to reload them.';
+      announcer.alertOnce(S.settingsError);
+    }
   }
   /**
    * What the run needs from the screen, saved whenever the Kins are known (at start or later). Never from a still
@@ -120,7 +136,7 @@ function settingsActions(S, { channel, onChange, announcer }) {
   function syncSettings() {
     if (!S.kinsKnown) return;
     const fixes = settingsFixes(S, deviceTimeZone());
-    if (Object.keys(fixes).length) saveSettings(fixes);
+    if (Object.keys(fixes).length) return saveSettings(fixes);
   }
   return { saveSettings, retrySettings, loadSettings, syncSettings };
 }
@@ -144,7 +160,7 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
     S.statusText = body;
     S.status = status;
     if (errorAnswered(S, before)) S.error = null;
-    if (S.loaded || asked) tell(newsSince(S, before, { asked, now: clock() }));
+    if (!S.settingsUnreadable && (S.loaded || asked)) tell(newsSince(S, before, { asked, now: clock() }));
     S.loaded = true;
     onChange();
   }

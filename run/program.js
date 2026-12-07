@@ -13,7 +13,7 @@ import { parseReading, describeReading, updateWardrobe } from '../src/core/outfi
 import { looksAsleep, sleepCompatiblePosture, confirmedAwake, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, ERROR } from '../src/core/schedule.js';
 import {
-  normalizeSettings, readStatus, normalizeEntry, plannedAt,
+  readSettings, readStatus, normalizeEntry, plannedAt,
   succeeded,
   SETTINGS_FILE, STATUS_FILE, ACTION, OPS, AUTO,
 } from '../src/core/state.js';
@@ -94,7 +94,7 @@ export async function runProgram({ event, kin, ...options }) {
   const known = trigger === 'schedule' || (trigger === 'action' && event.action === ACTION);
   if (!known) return failed(trigger === 'action' ? 'Unsupported Clotheskin action.' : 'Unsupported Clotheskin trigger.');
   const [settings, statusFile] = await Promise.all([
-    readFile(kin, SETTINGS_FILE, normalizeSettings),
+    readFile(kin, SETTINGS_FILE, readSettings),
     readFile(kin, STATUS_FILE, readStatus),
   ]);
   if (!settings.ok) return cannotRead(settings.error);

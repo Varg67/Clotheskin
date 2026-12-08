@@ -24,24 +24,27 @@ function lookSummary(fresh) {
   return LOOK_FIELDS.filter((field) => said(field, fresh[field]) && isPlainFact(fresh[field])).map((field) => fresh[field]).join(' ');
 }
 
-/**
- * What to tell the Kin of its look after a reading: [{ field, key, fact, mark }]. Only what the Kin said just now
- * (`fresh`, never a sentence kept from an earlier reading: an old or wrong sentence must not become the Kin's truth),
- * and only when it changed since it was last told, or that telling is about to expire. `when` is the person's clock.
- */
+// Refresh a matching note one hour before expiry. A partial outfit can match the complete saved look.
+function hasRecentLook(last, mark, snapshot, now) {
+  if (!last) return false;
+  const matches = last.mark === mark || (snapshot && last.mark === sentenceMark(snapshot));
+  return matches && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3;
+}
+
+/** Share only facts from this observation, never details carried forward for the card. */
 export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
-  const out = [];
+  const facts = [];
   for (const field of LOOK_FIELDS) {
-    const v = fresh && fresh[field];
-    if (!said(field, v) || !isPlainFact(v)) continue;
-    const mark = sentenceMark(v);
-    const last = told && told[field];
-    // A partial answer should not replace a recent complete note if the consolidated outfit is unchanged.
-    const marks = field === 'outfit' && outfitSnapshot ? [mark, sentenceMark(outfitSnapshot)] : [mark];
-    if (last && marks.includes(last.mark) && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3) continue;
-    out.push({ field, key: `look-${field}`, fact: oneLine(`Your ${field} right now (${when}): ${v[0].toLowerCase()}${v.slice(1)}`, LOOK_FACT_MAX), mark });
+    const value = fresh?.[field];
+    if (!said(field, value) || !isPlainFact(value)) continue;
+    const mark = sentenceMark(value);
+    const snapshot = field === 'outfit' ? outfitSnapshot : '';
+    if (hasRecentLook(told?.[field], mark, snapshot, now)) continue;
+    const sentence = value[0].toLowerCase() + value.slice(1);
+    const fact = oneLine(`Your ${field} right now (${when}): ${sentence}`, LOOK_FACT_MAX);
+    facts.push({ field, key: `look-${field}`, fact, mark });
   }
-  return out;
+  return facts;
 }
 
 /** A settings read failure at a disclosure boundary grants no permission. */

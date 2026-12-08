@@ -115,3 +115,19 @@ test('a newly observed action retires an incompatible sleeping or stationary pos
   await read(k, { pose: 'standing at the window' });
   assert.equal(k.entry().reading.doing, 'Standing at the window.');
 });
+
+test('a tracked night survives missing activity and repeated sleep without another confirmation', async () => {
+  const k = fakeKindroid();
+  k.answers.sleep.push('{"sleeping":true,"wake_at":"07:30"}');
+  await read(k, { pose: 'lying in bed', action: 'sleeping' });
+  const { sleep, sleptOn } = k.entry();
+  assert.ok(sleep && sleptOn);
+  for (const fields of [{ location: 'in the bedroom' }, { pose: 'lying in bed', action: 'sleeping' }]) {
+    const writes = k.puts();
+    assert.equal(await read(k, fields), 'Status updated.');
+    assert.equal(k.puts() - writes, 1);
+    assert.deepEqual(k.entry().sleep, sleep);
+    assert.equal(k.entry().sleptOn, sleptOn);
+  }
+  assert.deepEqual(k.asks(), ['reading', 'sleep', 'reading', 'reading']);
+});

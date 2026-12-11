@@ -207,3 +207,36 @@ test('unreadable settings prevent both triggers from changing status or asking t
   assert.deepEqual(f.k.asks(), []);
   for (const reply of [f.reply(), tick]) assert.match(reply.message, /Could not read/);
 });
+
+test('a deferred wake crosses local midnight and reloads consent from disk on restart', async () => {
+  const f = await fixture(night, 20000);
+  const midnight = '2026-12-03T03:00:00.000Z';
+  f.k.settings({ tellDream: true, reachOut: true, tz: 'America/Sao_Paulo' });
+  f.k.at('2026-12-03T02:59:00Z');
+  await f.store.update('wake');
+  assert.equal(f.reply().message, 'Update deferred until the next start.');
+  assert.deepEqual(f.k.asks(), []);
+  assert.equal(f.k.entry().retryAt, midnight);
+  assert.equal(f.k.entry().sleep.wakeAt, night.wakeAt);
+  f.k.settings({ tellDream: false });
+
+  // A new host and panel receive only the files persisted by the first session.
+  const resumed = await fixture();
+  for (const [path, body] of f.k.files) resumed.k.files.set(path, body);
+  resumed.k.at('2026-12-03T02:59:30Z');
+  await resumed.store.loadSettings();
+  await resumed.store.loadStatus();
+  assert.equal(resumed.card().reading.doing, 'Lying in bed, sleeping.');
+  const deviceTime = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(midnight));
+  assert.ok(resumed.panel().text.includes(deviceTime), resumed.panel().text);
+  const privateDream = 'I was flying over a silver lake.';
+  resumed.k.answers.dream.push(JSON.stringify({ dream: privateDream, remembered: 'most' }));
+  const result = await resumed.tick(midnight);
+  assert.deepEqual(result, { ok: true, message: 'Status updated.' });
+  assert.equal(resumed.k.entry().dream.dream, privateDream);
+  assert.equal(resumed.card().reading.doing, 'Lying in bed, awake.');
+  assert.equal(resumed.panel().wakeNow, false);
+  await resumed.tick(midnight);
+  assert.deepEqual(resumed.k.asks(), ['dream']);
+  assert.deepEqual(resumed.k.tells(), []);
+});

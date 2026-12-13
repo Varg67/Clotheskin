@@ -432,10 +432,7 @@ async function fail(ctx, { who, entry, outcome, now, note = null, base }) {
 }
 
 /**
- * The run's own time ran out before a question could be asked: nothing failed (no error is counted, nothing slows
- * down), the step is tried again at the next start of the program.
- */
-/**
+ * A short run budget defers the question to the next cron boundary without counting a service failure.
  * @param {Ctx} ctx
  * @param {{ who: Who, entry: Entry, now: Date, note: string, base?: Entry|null }} later
  * @returns {Promise<Step>}

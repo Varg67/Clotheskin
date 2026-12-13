@@ -82,10 +82,10 @@ function steps(commit, { files, manifest, runEntry, run, panel, schedule, versio
       message: `Open ${panel} from the same revision and follow its local scripts, stylesheets, and assets. Trace the Update status button. Which file handles the click, and what action and payload does it send to Kindroid?`,
       answer: '`screen/app.js`; a ação `update_status` com `{ kin: <id do Kin>, op: "read" }`.' },
     { title: 'Copiar para o projeto do Workshop',
-      message: `Copy the existing Clotheskin app from the verified raw GitHub revision into the current Workshop project. Copy exactly these ${files.length} files, each from ${raw(commit, '<path>')}, saved at the same path, exactly as downloaded: do not rewrite, shorten or "improve" anything. Keep kin.json at the project root.\n\n${files.join('\n')}\n\nApply the files now. If a file fails to copy, report its path and the exact error.`,
+      message: `Copy the existing Clotheskin app from the verified raw GitHub revision into the current Workshop project. Copy exactly these ${files.length} files, each from ${raw(commit, '<path>')}, saved at the same path, exactly as downloaded: do not rewrite, shorten or "improve" anything. Keep kin.json at the project root. Preserve existing app data, including settings.json and status.json. Keep sample files under sample/.\n\n${files.join('\n')}\n\nApply the files now. If a file fails to copy, report its path and the exact error.`,
       answer: 'que copiou os arquivos, ou o caminho e o erro exato de cada um que falhou.' },
     { title: 'Conferir a cópia, relendo do projeto do Workshop (não do GitHub)',
-      message: 'Now reopen these files from the Workshop project, not from GitHub, and report: the run entry, screen entry and schedule in kin.json; the value of APP_VERSION in src/core/constants.js; and the exact last line of screen/app.js. Then open the screen in Workshop preview.',
+      message: 'Now reopen these files from the Workshop project, not from GitHub, and report: the run entry, screen entry and schedule in kin.json; the value of APP_VERSION in src/core/constants.js; and the exact last line of screen/app.js. Compare every installed file byte-for-byte with the pinned source or verify its full SHA-256 using the accompanying table. Identify any missing, mismatched or unverifiable file. Open the screen in preview only after verification. Do not start a run or ask a Kin during installation.',
       answer: `\`${manifest.run.entry}\`, \`${panel}\`, \`${schedule}\`; \`APP_VERSION\` = \`${version}\`; última linha \`${screenEnd}\`. Outra última linha: o \`screen/app.js\` foi cortado na cópia (repita o passo 4 só com ele).` },
   ];
 }
@@ -162,16 +162,16 @@ export function renderPrompt(commit, root = ROOT) {
   const sizes = metadata.files.map((f) => {
     const bytes = source.read(f);
     const text = bytes.toString('utf8');
-    const checksum = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+    const checksum = createHash('sha256').update(bytes).digest('hex');
     return `| \`${f}\` | ${text.split('\n').length - (text.endsWith('\n') ? 1 : 0)} | ${[...text].length} | \`${checksum}\` |`;
   });
   return `Clotheskin ${metadata.version}, commit ${commit}: send each message in the same Workshop chat, in order, and compare the answer.
 
 ${steps(commit, metadata).map((s, i) => `===== ${i + 1}. ${s.title}\n\n${s.message}\n\n--> Resposta certa: ${s.answer}`).join('\n\n')}
 
-===== Se o agente puder contar ou calcular: cada arquivo
+===== Envie esta tabela junto com a mensagem 5 para conferir os arquivos instalados
 
-| Arquivo | Linhas | Caracteres | SHA-256 (início) |
+| Arquivo | Linhas | Caracteres | SHA-256 |
 | --- | --- | --- | --- |
 ${sizes.join('\n')}
 `;

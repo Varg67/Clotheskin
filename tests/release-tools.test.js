@@ -48,8 +48,9 @@ test('the install prompt discovers, versions and hashes files from the requested
   assert.ok(prompt.includes(`Clotheskin 0.6.0, commit ${commit}`));
   assert.ok(prompt.includes(`https://raw.githubusercontent.com/Varg67/Clotheskin/${commit}/kin.json`));
   assert.ok(prompt.includes('`1m` e `*/30 * * * *`'));
-  const sha = createHash('sha256').update(historical).digest('hex').slice(0, 16);
+  const sha = createHash('sha256').update(historical).digest('hex');
   assert.ok(prompt.includes(`| \`main.js\` | 2 | ${[...historical].length} | \`${sha}\` |`));
+  assert.match(prompt, /preserve existing app data/i);
   assert.match(prompt, /historical screen marker/);
   assert.match(prompt, /sample\/historical\.json/);
   assert.match(prompt, /\| `package-lock\.json` \|/);

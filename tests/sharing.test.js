@@ -62,8 +62,20 @@ for (const op of ['read', 'wake']) {
       assert.ok(k.entry()[op === 'wake' ? 'dream' : 'reading']);
     }
   });
+  test(`${op}: invalid settings documents block the action before disclosure`, async () => {
+    for (const raw of ['{', '[]', '{"v":2,"tellLook":true,"tellDream":true}']) {
+      const k = setup(true);
+      k.files.set('settings.json', raw);
+      const reply = await action(k, op);
+      assert.equal(reply.ok, false);
+      assert.match(reply.message, /settings file is invalid/);
+      assert.doesNotMatch(reply.message, privateWords);
+      assert.deepEqual(k.asks(), []);
+      assert.deepEqual(k.tells(), []);
+    }
+  });
   test(`${op}: missing, invalid or unreadable consent cannot authorize a note or result`, async () => {
-    for (const raw of [null, '{', '[]', '{"tellLook":"true","tellDream":1}', '{"nested":{"tellDream":true,"tellLook":true}}']) {
+    for (const raw of [null, '{"tellLook":"true","tellDream":1}', '{"nested":{"tellDream":true,"tellLook":true}}']) {
       const k = setup(true);
       if (raw === null) k.files.delete('settings.json');
       else k.files.set('settings.json', raw);

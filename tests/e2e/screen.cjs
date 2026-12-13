@@ -23,21 +23,29 @@ const step = async (name, fn) => {
   const problems = [];
 
   /** A fresh harness: its own browser context (no files), a clock set to `time`, the Kins and scene given. */
-  async function open({ time = '2026-11-20T22:00:00-03:00', kins, scene = 'pt-jeans-jacket', files, width = 1100, silent = false, refuseSettings = false } = {}) {
+  async function open({ time = '2026-11-20T22:00:00-03:00', kins, scene = 'pt-jeans-jacket', files, width = 1100, silent = false, refuseSettings = false, dropSettingsRead = false } = {}) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
     ctx.setDefaultTimeout(6000);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
     await page.clock.install({ time: new Date(time) });
-    if (silent || kins || files || refuseSettings) {
+    if ([silent, kins, files, refuseSettings, dropSettingsRead].some(Boolean)) {
       // configure the harness before the screen connects: the page answers nothing until then
-      await page.addInitScript(({ kins: k, files: f, silent: s, refuseSettings: refuse }) => {
+      await page.addInitScript(({ kins: k, files: f, silent: s, refuseSettings: refuse, dropSettingsRead: drop }) => {
         if (window !== window.top) return;
         const S = 'clotheskin-dev';
         const saved = { files: f || {}, kins: (k || [{ id: 'kin-isa', name: 'Isa' }, { id: 'kin-bea', name: 'Bea' }]).map((x) => ({ attached: true, ...x })) };
         localStorage.setItem(S, JSON.stringify(saved));
         if (s) window.__silent = true;
+        if (drop) {
+          window.addEventListener('message', (event) => {
+            const frame = document.getElementById('frame')?.contentWindow;
+            if (event.source !== frame || event.data?.kin !== 'files.read' || event.data.path !== 'settings.json') return;
+            event.stopImmediatePropagation();
+            window.delayedSettings = true;
+          }, true);
+        }
         if (refuse) {
           function rejectWrite(event) {
             const screen = document.getElementById('frame')?.contentWindow;
@@ -48,7 +56,7 @@ const step = async (name, fn) => {
           }
           window.addEventListener('message', rejectWrite, true);
         }
-      }, { kins, files, silent, refuseSettings });
+      }, { kins, files, silent, refuseSettings, dropSettingsRead });
     }
     await page.goto(`${base}/`);
     if (silent) await page.evaluate(() => window.dev.silent(true));
@@ -63,6 +71,56 @@ const step = async (name, fn) => {
     const frameEval = (fn, arg) => page.frames().find((f) => f.url().includes('/screen/')).evaluate(fn, arg);
     return { ctx, page, fr, key, text, until, idle, settings, status, frameEval, dev: (fn, arg) => page.evaluate(fn, arg) };
   }
+
+  await step('a timed-out settings read keeps the panel read-only after a late reply', async () => {
+    const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }], dropSettingsRead: true,
+      files: { 'settings.json': '{"tellLook":false}' } });
+    await t.until(() => t.dev(() => window.delayedSettings), 'settings request');
+    await t.page.clock.fastForward(13000);
+    assert.match(await t.text('banner'), /Close and reopen/);
+    await t.dev(() => document.getElementById('frame').contentWindow.postMessage({
+      kin: 'files.read', path: 'settings.json', body: '{"tellLook":true}',
+    }, '*'));
+    assert.equal(await t.key('retry').count(), 0);
+    assert.equal(await t.key('update').count(), 0);
+    assert.equal((await t.settings()).tellLook, false);
+    await t.ctx.close();
+  });
+
+  await step('unreadable settings remain untouched until Try again reloads confirmed preferences', async () => {
+    const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }], files: { 'settings.json': '{' } });
+    assert.match(await t.text('banner'), /Could not read your settings/);
+    assert.equal(await t.key('update').count(), 0);
+    assert.equal(await t.dev(() => window.dev.files()['settings.json']), '{');
+    await t.dev(() => window.dev.setFiles({ 'settings.json': '{"autoState":"paused","tellLook":true}' }));
+    await t.key('retry').click();
+    await t.idle();
+    await t.until(async () => (await t.settings()).kinId === 'kin-isa', 'recovered Kin');
+    const saved = await t.settings();
+    assert.equal(saved.autoState, 'paused');
+    assert.equal(saved.tellLook, true);
+    await t.ctx.close();
+  });
+
+  await step('opening the panel outside a frame shows guidance without constructing a retry control', async () => {
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      window.buttonsCreated = 0;
+      const create = document.createElement.bind(document);
+      document.createElement = (tag, ...args) => {
+        if (tag === 'button') window.buttonsCreated += 1;
+        return create(tag, ...args);
+      };
+    });
+    try {
+      await page.goto(`${base}/screen/index.html`);
+      assert.match(await page.getByRole('alert').innerText(), /open it from Apps in Kindroid/);
+      assert.equal(await page.getByRole('button').count(), 0);
+      assert.equal(await page.evaluate(() => window.buttonsCreated), 0);
+    } finally {
+      await page.close();
+    }
+  });
 
   await step('several Kins: the screen opens on the list; one tap picks the Kin of the roleplay and saves it for the run', async () => {
     const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }, { id: 'kin-bea', name: 'Bea' }, { id: 'kin-alex', name: 'Alex' }] });

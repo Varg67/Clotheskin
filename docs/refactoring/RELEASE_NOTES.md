@@ -1,4 +1,8 @@
-# Clotheskin 0.6.2 · candidata
+# Clotheskin 0.6.3 · candidata
+
+A [preparação de 13/12](2026-12-13-release.md) registra o SHA testado, compatibilidade, pendências e evidências. O [prompt de instalação](2026-12-13-workshop.txt) fixa os 31 arquivos da candidata.
+
+## Histórico da candidata 0.6.2
 
 A 0.6.2 corrige continuidade, persistência e distribuição mantendo as ações públicas e o esquema `v: 1`. O campo opcional `reading.motion` guarda pose e atividade com suas marcas. Instalações anteriores continuam a exibir o texto `doing` salvo. Os campos estruturados começam a ser preenchidos com novas observações. O JSON de configuração preserva seu formato.
 

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { toSentence, clipWords, trimEndPunctuation, stripWrapping } from '../src/core/text.js';
 import { zonedParts, zonedTime, nextWallTime, describeNow, safeTimeZone } from '../src/core/time.js';
 import { INTERVAL_STEPS, formatInterval, snapInterval, retryDelay, errorKind, isDue, startDueFor, MAX_RETRY_S, MAINTENANCE_RETRY_S } from '../src/core/schedule.js';
-import { normalizeSettings, normalizeStatus, normalizeEntry, warningOf, DEFAULT_SETTINGS, succeeded, failedEntry, postponedEntry, mergeConcurrent } from '../src/core/state.js';
+import { normalizeSettings, normalizeStatus, normalizeEntry, warningOf, DEFAULT_SETTINGS, succeeded } from '../src/core/state.js';
+import { failedEntry, postponedEntry, mergeConcurrent } from '../src/core/transitions.js';
 import { planSleep, dreamFact, WAKE_LEAD_S } from '../src/core/sleep.js';
 
 test('time zones: wall clock parts, wall time to moment, the next 07:30, also on daylight-saving nights', () => {

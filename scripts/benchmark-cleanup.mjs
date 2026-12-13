@@ -6,7 +6,12 @@ import { pathToFileURL } from 'node:url';
 
 const baseline = process.argv[2];
 if (!baseline) throw new Error('Pass the baseline directory as the first argument.');
-const load = (directory) => import(pathToFileURL(resolve(directory, 'src/core/state.js')).href);
+async function load(directory) {
+  const core = (file) => import(pathToFileURL(resolve(directory, 'src/core', file)).href);
+  const state = await core('state.js');
+  // Older baselines kept cleanup in the shared state module.
+  return state.forgetOld ? state : { ...state, forgetOld: (await core('transitions.js')).forgetOld };
+}
 const [before, after] = await Promise.all([load(baseline), load(process.argv[3] || '.')]);
 const records = 96;
 const samples = 25;

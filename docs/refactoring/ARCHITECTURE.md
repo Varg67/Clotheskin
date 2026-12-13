@@ -47,3 +47,9 @@ O guia técnico oficial *Making things for a Kin with your own coding tool* foi 
 A cópia compartilhada roda de uma pasta somente para leitura e persiste via `kin files`. O guia descreve fila de ações e custo de execução, que também se aplica a um início ocioso. O Clotheskin usa os recursos existentes e continua com cron de 15 min. A aceitação na conta e a resposta do Polaris ao `kin ask` dependem do [roteiro com um Kin real](../real-kin-test-script.md). A tentativa autenticada da rodada anterior recebeu 403. Ganhos em testes locais, em mocks ou em contagens de chamadas medem comportamento reproduzível localmente.
 
 Consulte [decisões arquiteturais](ARCHITECTURAL_DECISIONS.md) e [instalação por commit](../../COMO-INSTALAR.md) para a justificativa e a distribuição. O guia técnico é acessível em **Apps → configurações → Your own coding tools**. O [anúncio oficial do Kindroid Apps](https://kindroid.ai/v2/docs/update-log/) descreve o fluxo de permissões, Activity e custos.
+
+## Runtime and panel contracts in 0.6.3
+
+The panel owns settings.json. A settings read timeout closes the read channel for that file for the lifetime of the frame. The panel asks the user to close and reopen it so a late reply cannot supply an obsolete consent value to a later request. A completed read with malformed content can be retried in the same frame after the host returns a valid file.
+
+The run owns status.json. It reads v1 and legacy unversioned documents. An unknown explicit version stops processing before a model call or a write. An early manual wake keeps the current sleep reading until the dream step finishes. A deferral records the next cron boundary, and a service failure uses the retry schedule. The host serializes runs in the documented deployment model. Overlapping external writers can lose a status update or duplicate a note.

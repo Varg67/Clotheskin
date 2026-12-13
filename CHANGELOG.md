@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.3 · candidata de 13 de dezembro de 2026
+
+- Um pedido antecipado de **Wake now** adiado por falta de tempo volta no próximo quarto de hora. A noite permanece no cartão até a conclusão e uma falha do serviço respeita o intervalo de nova tentativa.
+- O painel bloqueia alterações quando as preferências salvas estão ilegíveis. Se a leitura expira, orienta fechar e reabrir o painel para recuperar o consentimento salvo.
+- O motor preserva os bytes de um status de versão desconhecida e informa o erro antes de consultar o Kin. O formato v1 e os registros legados continuam aceitos.
+- A distribuição identifica a revisão pelo SHA Git e confere o SHA-256 completo de cada arquivo. A atualização preserva as preferências e o histórico do app.
+
 ## 0.6.2 · candidata
 
 - O cartão mantém a pose e a atividade compatíveis quando só uma delas aparece na leitura seguinte. Localizações conflitantes deixam o último local válido no cartão.

@@ -666,3 +666,16 @@ test('no makeup: the row is hidden, but the bare face is kept, so an earlier lip
   assert.equal(k.entry().reading.makeup, BARE_FACE_SENTENCE, 'still a bare face, not the old lipstick');
   assert.ok(!/lipstick/i.test(r.message));
 });
+
+test('manual routing prefers the host Kin and falls back to the input Kin for older events', async () => {
+  for (const [kin, expected] of [['k2', 'k2'], ['', 'k1'], [null, 'k1']]) {
+    const k = fakeKindroid({ kins: [{ id: 'k1', name: 'Isa' }, { id: 'k2', name: 'Bea' }] });
+    k.answers.reading.push(AWAKE);
+    const event = { trigger: 'action', action: ACTION, kin, input: { kin: 'k1', op: 'unknown' } };
+    const reply = await runProgram({ event, kin: k.kin, clock: k.clock });
+    assert.deepEqual(reply, { ok: true, message: 'Status updated.' });
+    assert.deepEqual(k.asks(), ['reading']);
+    assert.deepEqual(Object.keys(k.status().kins), [expected]);
+    assert.equal(k.puts(), 1);
+  }
+});

@@ -4,7 +4,7 @@ import { frameChannel } from './channel.js';
 import { startApp } from './app.js';
 import { h } from './dom.js';
 import { icon, spinner } from './icons.js';
-import { SETTINGS_FILE } from '../core/state.js';
+import { STATUS_FILE } from '../core/state.js';
 
 const RETRY_EVERY_MS = 10000;
 const RETRY_FOR_MS = 5 * 60000;
@@ -29,7 +29,7 @@ export function boot() {
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     channel.kins(timeout).then((kins) => finish({ kins }), () => { if (!channel.heard) finish(null); });
-    channel.read(SETTINGS_FILE).then(() => setTimeout(() => finish({ kins: null }), FILES_ONLY_AFTER_MS), () => finish(null));
+    channel.read(STATUS_FILE).then(() => setTimeout(() => finish({ kins: null }), FILES_ONLY_AFTER_MS), () => finish(null));
   });
 
   const start = async (kins) => {

@@ -240,3 +240,26 @@ test('a deferred wake crosses local midnight and reloads consent from disk on re
   assert.deepEqual(resumed.k.asks(), ['dream']);
   assert.deepEqual(resumed.k.tells(), []);
 });
+
+test('a newer status schema survives panel actions and cron until a compatible file returns', async () => {
+  const f = await fixture();
+  const previous = f.k.files.get('status.json');
+  const future = JSON.stringify({ v: 2, futureField: ['preserve'], kins: {} });
+  f.k.files.set('status.json', future);
+  f.k.answers.reading.push(valid);
+  await f.store.update();
+  const actionReply = f.reply();
+  const tickReply = await f.tick(retry);
+  assert.equal(f.k.files.get('status.json'), future);
+  assert.deepEqual(f.k.asks(), []);
+  assert.equal(f.card().reading.doing, 'Standing.');
+  for (const reply of [actionReply, tickReply]) {
+    assert.equal(reply.ok, false);
+    assert.match(reply.message, /status file is invalid/);
+  }
+
+  f.k.files.set('status.json', previous);
+  await f.tick(retry);
+  assert.deepEqual(f.k.asks(), ['reading']);
+  assert.equal(f.card().reading.doing, 'Sitting, reading a book.');
+});

@@ -107,7 +107,7 @@ function settingsActions(S, { channel, onChange, announcer }) {
 
   const saveSettings = (patch) => writeSettings(normalizeSettings({ ...(requested || S.settings), ...patch }));
   async function retrySettings() {
-    if (!S.settingsError || S.savingSettings) return;
+    if (!S.settingsError || S.savingSettings || channel.settingsReadExpired) return;
     announcer.forget();
     if (!S.settingsUnreadable) return requested ? writeSettings(requested) : undefined;
     // Retry the read before applying automatic fixes to the recovered preferences.
@@ -125,7 +125,9 @@ function settingsActions(S, { channel, onChange, announcer }) {
       S.settingsError = null;
     } catch {
       S.settingsUnreadable = true;
-      S.settingsError = 'Could not read your settings. Nothing was saved. Try again to reload them.';
+      S.settingsError = channel.settingsReadExpired
+        ? 'The settings request timed out. Close and reopen Clotheskin to load your saved preferences.'
+        : 'Could not read your settings. Nothing was saved. Try again to reload them.';
       announcer.alertOnce(S.settingsError);
     }
   }

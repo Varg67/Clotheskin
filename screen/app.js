@@ -332,7 +332,8 @@ function normalizeStatus(raw) {
 
 function readStatus(raw) {
   const document = raw === null ? {} : parse(raw, null);
-  if (!document || (document.kins !== undefined && !record(document.kins))) throw new Error('status file is invalid');
+  if (!document || (document.v !== undefined && document.v !== 1)) throw new Error('status file is invalid');
+  if (document.kins !== undefined && !record(document.kins)) throw new Error('status file is invalid');
   return normalizeStatus(document);
 }
 
@@ -579,7 +580,7 @@ async function startApp({ root, channel, kins, clock = () => new Date() }) {
         h('header', { class: 'app-head' }, h('h1', {}, 'Clotheskin'), h('p', {}, 'Where your Kin is, what it is doing and what it is wearing')),
         ...(mismatch ? [h('div', { class: 'banner warn', role: 'alert', 'data-testid': 'version-mismatch' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, mismatch))] : []),
         ...(settingsError ? [h('div', { class: 'banner error', 'data-testid': 'banner' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, settingsError),
-          h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onClick: store.retrySettings }, 'Try again'))] : []),
+          ...(!channel.settingsReadExpired ? [h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onClick: store.retrySettings }, 'Try again')] : []))] : []),
         ...(store.S.savingSettings ? [h('p', { class: 'meta', role: 'status' }, 'Saving settings…')] : []),
         ...(store.S.settingsUnreadable ? [] : [renderCard(v)]),
         ...(!store.S.settingsUnreadable && store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
@@ -612,6 +613,7 @@ class Channel {
     this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: 150000 };
     Object.assign(this.t, timeouts);
     this.waiting = {}; // "kind:key" -> [{ resolve, reject, timer }]
+    this.settingsReadExpired = false;
     this.reads = {}; // path -> the read in progress
     this.writes = {}; // path -> the last write (writes of one path go in order)
     this.actions = Promise.resolve();
@@ -643,6 +645,7 @@ class Channel {
         clearInterval(entry.resend);
         const i = queue.indexOf(entry);
         if (i >= 0) queue.splice(i, 1);
+        if (key === `files.read:${SETTINGS_FILE}`) this.settingsReadExpired = true;
         reject(new Error('Kindroid did not answer.'));
       }, timeout);
       this.post(message);
@@ -666,8 +669,10 @@ class Channel {
   }
 
   read(path) {
+    const settings = path === SETTINGS_FILE;
+    if (settings && this.settingsReadExpired) return Promise.reject(new Error('Reopen Clotheskin to read settings.'));
     if (!this.reads[path]) {
-      this.reads[path] = this.wait(`files.read:${path}`, { timeout: this.t.read, resend: this.t.readResend, message: { kin: 'files.read', path } })
+      this.reads[path] = this.wait(`files.read:${path}`, { timeout: this.t.read, resend: settings ? 0 : this.t.readResend, message: { kin: 'files.read', path } })
         .then((r) => {
           if (r.ok === false || r.body === undefined) throw new Error('Could not read the file.');
           return r.body === null || typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
@@ -791,7 +796,7 @@ const { frameChannel } = __req("src/screen/channel.js");
 const { startApp } = __req("src/screen/app.js");
 const { h } = __req("src/screen/dom.js");
 const { icon, spinner } = __req("src/screen/icons.js");
-const { SETTINGS_FILE } = __req("src/core/state.js");
+const { STATUS_FILE } = __req("src/core/state.js");
 
 const RETRY_EVERY_MS = 10000;
 const RETRY_FOR_MS = 5 * 60000;
@@ -811,7 +816,7 @@ function boot() {
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     channel.kins(timeout).then((kins) => finish({ kins }), () => { if (!channel.heard) finish(null); });
-    channel.read(SETTINGS_FILE).then(() => setTimeout(() => finish({ kins: null }), FILES_ONLY_AFTER_MS), () => finish(null));
+    channel.read(STATUS_FILE).then(() => setTimeout(() => finish({ kins: null }), FILES_ONLY_AFTER_MS), () => finish(null));
   });
 
   const start = async (kins) => {
@@ -957,7 +962,7 @@ function settingsActions(S, { channel, onChange, announcer }) {
 
   const saveSettings = (patch) => writeSettings(normalizeSettings({ ...(requested || S.settings), ...patch }));
   async function retrySettings() {
-    if (!S.settingsError || S.savingSettings) return;
+    if (!S.settingsError || S.savingSettings || channel.settingsReadExpired) return;
     announcer.forget();
     if (!S.settingsUnreadable) return requested ? writeSettings(requested) : undefined;
     S.savingSettings = true;
@@ -974,7 +979,9 @@ function settingsActions(S, { channel, onChange, announcer }) {
       S.settingsError = null;
     } catch {
       S.settingsUnreadable = true;
-      S.settingsError = 'Could not read your settings. Nothing was saved. Try again to reload them.';
+      S.settingsError = channel.settingsReadExpired
+        ? 'The settings request timed out. Close and reopen Clotheskin to load your saved preferences.'
+        : 'Could not read your settings. Nothing was saved. Try again to reload them.';
       announcer.alertOnce(S.settingsError);
     }
   }

@@ -248,7 +248,9 @@ export function normalizeStatus(raw) {
 /** Decode stored status before displaying or replacing it. Only an absent file starts with empty status. */
 export function readStatus(raw) {
   const document = raw === null ? {} : parse(raw, null);
-  if (!document || (document.kins !== undefined && !record(document.kins))) throw new Error('status file is invalid');
+  // Unversioned entries use the v1 layout. Preserve any other declared format for its own reader.
+  if (!document || (document.v !== undefined && document.v !== 1)) throw new Error('status file is invalid');
+  if (document.kins !== undefined && !record(document.kins)) throw new Error('status file is invalid');
   return normalizeStatus(document);
 }
 

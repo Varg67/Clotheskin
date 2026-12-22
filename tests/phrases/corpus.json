@@ -101,7 +101,9 @@
       "Ari lying on her lap",
       "Upright sitting in bed",
       "Head lying on his lap",
-      "Arms holding a pillow"
+      "Arms holding a pillow",
+      "Comfortable sitting in the armchair",
+      "Forehead touching his"
     ],
     "action": [
       "dressing Ari",
@@ -237,7 +239,15 @@
       "Ari dancing in the kitchen",
       "Ari talking on the phone",
       "Ahmed making tea",
-      "Rain hitting the window"
+      "Rain hitting the window",
+      "Blow drying her hair",
+      "Double checking her bag",
+      "Gift wrapping presents",
+      "Baby sitting her nephew",
+      "Test driving a car",
+      "Breakfast making pancakes",
+      "Attic sorting the boxes",
+      "Sofia drinking wine"
     ],
     "hair": [
       "long black hair, Ari's hair is short",
@@ -383,7 +393,17 @@
       "naked and about to put on a dress",
       "naked under the blanket",
       "naked, without a towel",
-      "naked for him"
+      "naked for him",
+      "naked in the shower, her robe on the hook",
+      "naked in the tub, a towel within reach",
+      "naked in bed, his shirt on the floor",
+      "naked in his arms, a blanket over them",
+      "naked in the kitchen, just an apron on",
+      "naked, wearing off the wine",
+      "naked, her hair up, in a robe",
+      "naked in the bathroom, a towel around her waist",
+      "naked under the shower",
+      "naked under her clothes"
     ]
   },
   "sequences": [
@@ -573,7 +593,21 @@
     [{"topwear":["a dress"],"bottomwear":["leggings"]},{"topwear":["a dress"]}],
     [{"topwear":["a dress"],"bottomwear":["leggings"]},{"bottomwear":["black jeans"]}],
     [{"clothing":["a red dress","jeans"]},{"bottomwear":["jeans"]}],
-    [{"clothing":["a grey suit"]},{"bottomwear":["grey slacks"]}]
+    [{"clothing":["a grey suit"]},{"bottomwear":["grey slacks"]}],
+    [{"location":"in the bedroom","pose":"standing","action":"Ari making coffee"}],
+    [{"location":"in the bedroom","pose":"standing","action":"Blow drying her hair"}],
+    [{"location":"in the bedroom","pose":"standing","action":"Christmas shopping with Ari"}],
+    [{"location":"in the bedroom","pose":"standing","action":"Upstairs getting ready"}],
+    [{"location":"in the bedroom","pose":"standing","action":"Breakfast making pancakes"}],
+    [{"location":"in the bedroom","pose":"standing","action":"Sofia drinking wine"}],
+    [{"location":"in the bedroom","pose":"standing","action":"Ari dancing in the kitchen"}],
+    [{"location":"In the bedroom","pose":"Standing","action":"Ari making coffee"}],
+    [{"location":"In the bedroom","pose":"Standing","action":"Blow drying her hair"}],
+    [{"location":"In the bedroom","pose":"Standing","action":"Christmas shopping with Ari"}],
+    [{"location":"In the bedroom","pose":"Standing","action":"Upstairs getting ready"}],
+    [{"location":"In the bedroom","pose":"Standing","action":"Breakfast making pancakes"}],
+    [{"location":"In the bedroom","pose":"Standing","action":"Sofia drinking wine"}],
+    [{"location":"In the bedroom","pose":"Standing","action":"Ari dancing in the kitchen"}]
   ],
   "states": [
     "Lying in bed, reading.",

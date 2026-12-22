@@ -36,18 +36,15 @@ function isName(subject, name) {
   return !subject.includes(' ') || isOwnName(subject, name) || subject.split(' ').every(word => /^\p{Lu}/u.test(word));
 }
 
-// "Ari making coffee": somebody named before an activity. "Christmas shopping" and "Upstairs getting ready" are the
-// Kin's own, so another person is only assumed when nothing else fits; in doubt the words are kept.
+// "Ari making coffee": somebody named before an activity. The capital says so only when the Kin writes its other fields
+// without one (see capitalsAreNames), and "Christmas shopping" is the Kin's own even then. In doubt the words are kept.
 const NAMED_ACTIVITY = /^(\p{Lu}[\p{L}'’-]+)\s+(?=\p{Ll}+ing\s+\S)/u;
-const A_PERSON = /^(?:(?:some|any|every)(?:one|body)|mom|mum|dad|(?:grand)?(?:mother|father)|grandma|grandpa)$/i;
-// When, where or how something is done, the first half of a verb ("Spoon feeding"), or a function word ("After eating").
-const NOT_A_NAME = new RegExp("['’](?:m|re|s|ve|ll|d)$|(?:ing|ly|ed|less|day|side|stairs|doors)$"
-  + '|^(?:I|we|you|she|he|they|it|my|the|an?|and|or|but|not|both|all|while|when|after|before|by|with|without|from|for|about|between|like|in|on|at|into|instead'
-  + '|still|just|now|then|again|also|always|almost|already|once|first|early|late|halfway|midway|together|tonight|today|morning|evening|night|midnight|weekend'
-  + '|christmas|easter|halloween|spring|summer|autumn|winter|home|online|outside|inside|here|away|back|nearby|backstage|abroad|bed|couch|sofa|kitchen|balcony|porch|garden'
-  + '|alone|solo|barefoot|naked|nude|awake|asleep|upright|cozy|cosy|comfy|happy|sad|sleepy|lazy|busy|drunk|tipsy|sick|quiet|calm|half|hard|deep|mid|slow'
-  + '|hand|spoon|bottle|finger|speed|binge|stress|hate|rage|marathon|power|window|meal|batch|machine|vacuum|steam|group|phone|video|text|house|dog|cat|pet'
-  + '|head|chin|back|chest|knees?|legs?|arms?|hands|feet|eyes|fingers)$', 'i');
+const A_PERSON = /^(?:he|she|they|(?:some|any|every)(?:one|body)|mom|mum|dad|(?:grand)?(?:mother|father)|grandma|grandpa)$/i;
+// Where, when or how, a function word, or the first half of a verb ("Blow drying"). Not complete, and cannot be.
+const NOT_A_NAME = new RegExp("['’](?:m|re|s|ve|ll|d)$|(?:ing|ly|ed|less|day|side|stairs|doors)$|^(?:I|we|you|it|my|the|an?|and|or|not|while|when|after|before|by|with"
+  + '|without|still|just|now|then|again|also|tonight|christmas|home|online|alone|barefoot|naked|head|hands|forehead'
+  + '|blow|double|test|stir|gift|hand|spoon|spring|window)$', 'i');
+const MINDING = /^(?:baby|house|pet|dog) sitting\b/i; // "Baby crying" is somebody
 // What is done to something ("making coffee"), a posture ("sitting beside her") or something done to the Kin ("reading to
 // me") has a person before it. "Cookie baking with Ari" and "Wine tasting tour" have none.
 const NO_OBJECT = '(?:with|without|for|to|in|into|on|onto|at|by|from|of|off|out|up|down|over|under|near|next|beside|behind|around|along|across|through|about|against|before|after|during'
@@ -55,22 +52,31 @@ const NO_OBJECT = '(?:with|without|for|to|in|into|on|onto|at|by|from|of|off|out|
   + '|(?:\\p{L}+ )?(?:session|party|event|spree|trip|tour|contest|competition|class|lesson|course|workshop|practice|marathon|night|day|date|duty)(?:e?s)?)';
 const DONE_BY_SOMEBODY = new RegExp(`^(?:(?:sitting(?! for\\b)|standing|lying|leaning|kneeling|sleeping|crying|laughing|smiling|waiting)\\b|\\p{Ll}+ing\\s+(?!${NO_OBJECT}(?![\\p{L}'’-]))|.*\\bme\\b)`, 'iu');
 
-const isSomebody = (word, activity) => A_PERSON.test(word) || (!NOT_A_NAME.test(word) && DONE_BY_SOMEBODY.test(activity));
+/** Whether a capital at the start of this field can only be a name: the Kin begins its other fields without one. */
+export function capitalsAreNames(others, name) {
+  const starts = others.filter((text) => typeof text === 'string').map((text) => text.replace(/^[^\p{L}]+/u, ''))
+    .filter((text) => text && !/^I\b/.test(text) && !isOwnName(text.split(/['’\s]/)[0], name));
+  return starts.length > 0 && starts.every((text) => /^\p{Ll}/u.test(text));
+}
 
 /** The Kin's part of "<Name> <activity>", or null when the name is somebody else's. */
-function namedActivity(value, name, field) {
+function namedActivity(value, { name, field, capitals }) {
   const found = ['pose', 'action'].includes(field) && NAMED_ACTIVITY.exec(value);
   if (!found || !name) return value;
-  const activity = value.slice(found[0].length);
-  if (isOwnName(found[1], name)) return activity;
-  return isSomebody(found[1], activity) ? null : value;
+  const [start, word] = found;
+  const activity = value.slice(start.length);
+  if (isOwnName(word, name)) return activity;
+  if (A_PERSON.test(word)) return null;
+  const isOwn = [NOT_A_NAME, LOOK_PART].some((words) => words.test(word)) || MINDING.test(value);
+  return capitals && !isOwn && DONE_BY_SOMEBODY.test(activity) ? null : value;
 }
 
 // "He massages her shoulders": of two people, and which one is the Kin stays open. It is left out.
 const BETWEEN_TWO = /^(?:he\s+\S+s\s+(?:.*\s)?(?:her|she)\b|she\s+\S+s\s+(?:.*\s)?(?:him|his|he)\b|(?:he|she|they)\s+\S+\s+(?:.*\s)?(?:me|my)\b)/i;
 
-function clause(text, name, field) {
-  const value = namedActivity(text.replace(TEMPORAL, ''), name, field);
+function clause(text, from) {
+  const { name, field } = from;
+  const value = namedActivity(text.replace(TEMPORAL, ''), from);
   if (value === null || (field === 'action' && BETWEEN_TWO.test(value))) return null;
   const possessive = value.match(POSSESSIVE);
   const subject = possessive || (ACTIVITY_OBJECT.test(value) ? null : value.match(SUBJECT));
@@ -80,18 +86,18 @@ function clause(text, name, field) {
   return scoped && !NONCURRENT.test(scoped) ? scoped : null;
 }
 
-function currentText(raw, name, field) {
+function currentText(raw, from) {
   const original = cleanString(raw, 600).replace(/^["“]([^"“”]+)["”]$/, '$1');
-  if (!original.includes('*')) return currentClause(original, name, field);
+  if (!original.includes('*')) return currentClause(original, from);
   // Check ownership inside the action before its markdown or adjacent dialogue is removed.
   const text = original.replace(STARRED, (_, marks, words) => {
-    const scoped = currentClause(words, name, field);
+    const scoped = currentClause(words, from);
     return scoped ? marks + scoped + marks : '';
   });
   const outside = text.replace(STARRED, '').replace(DIALOGUE, '').trim();
   if (!outside) return text.replace(DIALOGUE, '').trim() || null;
-  if (!currentClause(outside, name, field)) return text.match(STARRED)?.join(' ') || null;
-  return currentClause(text, name, field);
+  if (!currentClause(outside, from)) return text.match(STARRED)?.join(' ') || null;
+  return currentClause(text, from);
 }
 
 /** How a later clause relates to the one before it: a detail of it ("the ends are curled"), or a statement of its own. */
@@ -105,16 +111,16 @@ function isDetail(part) {
 const IMPLICIT = /^(?:am|is|are)\s+now\s+/i;
 
 /** What a clause of its own says about the Kin, or null. A later pronoun belongs to the person named before it. */
-function ownClause(part, i, { parts, last, name, field }) {
+function ownClause(part, i, { parts, last, from }) {
   if (i && /^(?:she|he|they)\b/i.test(part)) return null;
   if (parts.length > 1 && IMPLICIT.test(part) && !last && !/^(?:I|we)\b/i.test(parts[0])) return null;
-  return clause(part.replace(IMPLICIT, ''), name, field);
+  return clause(part.replace(IMPLICIT, ''), from);
 }
 
 /** What surrounds an action or a place ("the TV is on") is not part of it. */
 const takesDetail = (part, field) => !['action', 'location'].includes(field) || ACTIVITY_OBJECT.test(part);
 
-function currentClause(text, name, field) {
+function currentClause(text, from) {
   const value = text.trim().replace(/,?\s+(?:who|whom|whose|which)\s+.*$/i, '').replace(LABEL, '');
   const pieces = value.split(NEXT_SUBJECT);
   const parts = pieces.filter((_, i) => i % 2 === 0);
@@ -122,24 +128,26 @@ function currentClause(text, name, field) {
   for (const [i, part] of parts.entries()) {
     const detail = i > 0 && isDetail(part);
     // Somebody else's clause has no details to add.
-    if (detail && last && takesDetail(part, field) && clause(part, name)) last += pieces[2 * i - 1] + part;
-    if (!detail) last = ownClause(part, i, { parts, last, name, field }) || last;
+    if (detail && last && takesDetail(part, from.field) && clause(part, { ...from, field: '' })) last += pieces[2 * i - 1] + part;
+    if (!detail) last = ownClause(part, i, { parts, last, from }) || last;
   }
   return last;
 }
 
-/** Preserve invalid types for the existing validator. Lists and look objects can also contain narrated text. */
-export function currentObservation(value, name, field = '') {
-  if (typeof value === 'string') return currentText(value, name, field);
+/** `capitals`: a capital at the start is a name (capitalsAreNames).
+ * Preserve invalid types for the existing validator. Lists and look objects can also contain narrated text. */
+export function currentObservation(value, name, field = '', capitals = false) {
+  const from = { name, field, capitals };
+  if (typeof value === 'string') return currentText(value, from);
   if (Array.isArray(value)) {
     return value.flatMap(item => {
       if (typeof item !== 'string') return [item];
-      const scoped = currentText(item, name, field);
+      const scoped = currentText(item, from);
       return scoped === null ? [] : [scoped];
     });
   }
   if (value && typeof value === 'object') {
-    const parts = Object.entries(value).map(([key,item])=>[key,typeof item === 'string' ? currentText(item,name,field) : item]);
+    const parts = Object.entries(value).map(([key,item])=>[key,typeof item === 'string' ? currentText(item, from) : item]);
     if (parts.length && parts.every(([,item])=>item === null)) return null;
     return Object.fromEntries(parts);
   }

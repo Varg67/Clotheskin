@@ -85,9 +85,28 @@ table('an activity of somebody named', 'doing', ['Ari making coffee', 'Bia cooki
   // made up
   'Marina washing the dishes', 'João making breakfast', 'Ari kissing her neck', 'Someone knocking at the door', 'Bia sitting next to her', 'Baby crying next to me',
   'Ari sleeping beside her', 'Marcus playing guitar', 'Lena waiting at the door', 'Mom calling from the kitchen', 'Ari watching TV', 'Ari hugging me', 'Theo telling a joke']
-  .map((action) => ['Standing.', PARK, { action }]));
+  .map((action) => ['Standing.', { ...PARK, action }]));
 table('a part of the body is nobody', 'doing', ['Head lying on his lap', 'Arms holding a pillow', 'Legs dangling over the edge'].map((pose) => [`${pose}.`, { pose }]));
 table('the Kin\'s own name in front', 'doing', [['Reading a book.', { action: 'Isa reading a book' }], ['Shopping with Ari.', { action: 'Isa shopping with Ari' }]]);
+
+// A capital means a name only when the Kin begins its other fields without one.
+const LOWER = { location: 'in the bedroom', pose: 'standing' };
+const UPPER = { location: 'In the bedroom', pose: 'Standing' };
+table('a capital beside lower-case fields', 'doing', [
+  ...['Sofia drinking wine', 'Marco fixing the lamp', 'Ari massaging her feet', 'Yuki leaning on her', 'Ari carrying me to bed', 'Somebody calling her name']
+    .map((action) => ['Standing.', { ...LOWER, action }]),
+  ...['Easter shopping with Ari', 'Clothes folding with Ari', 'Outside feeding the cat', 'Blow drying her hair', 'Double checking her bag', 'Baby sitting her nephew',
+    'Test driving a car', 'Karaoke singing with friends', 'Lips brushing his cheek'].map((action) => [`Standing, ${action}.`, { ...LOWER, action }]),
+]);
+table('a capital beside capitals, mixed fields or nothing', 'doing', [
+  ...['Blow drying her hair', 'Pan frying dumplings', 'Breakfast making pancakes', 'Attic sorting the boxes', 'Whiteboard drawing a plan', 'Lunchtime eating a salad']
+    .flatMap((action) => [[`Standing, ${action}.`, { ...UPPER, action }], [`Standing, ${action}.`, { ...UPPER, location: 'in the bedroom', action }], [`${action}.`, { action }]]),
+  ...['Ari making coffee', 'Bia cooking dinner', 'Ari reading to me', 'Marina washing the dishes', 'João making breakfast', 'Ari kissing her neck', 'Bia sitting next to her',
+    'Baby crying next to me', 'Ari sleeping beside her', 'Marcus playing guitar', 'Lena waiting at the door', 'Ari watching TV', 'Ari hugging me', 'Theo telling a joke']
+    .flatMap((action) => [[`${action}.`, { action }], [`Standing, ${action}.`, { ...UPPER, action }]]),
+  ['Comfortable sitting in the armchair.', { pose: 'Comfortable sitting in the armchair' }],
+  ['Forehead touching his.', { pose: 'Forehead touching his' }],
+]);
 
 const TOWEL = 'Wearing a towel.';
 table('naked with something on', 'outfit', [
@@ -115,11 +134,22 @@ table('naked with something on', 'outfit', [
   ['Wearing his shirt.', DRESSED, { clothing: ['naked in bed in his shirt'] }],
   ['Wearing a thong.', DRESSED, { clothing: ['naked save for a thong'] }],
   ['Wearing blue jeans and boots, topless.', DRESSED, top('naked on top')],
+  // each clause on its own
+  ['Wearing an apron.', DRESSED, { clothing: ['naked in the kitchen, just an apron on'] }],
+  ['Wearing his shirt.', DRESSED, { clothing: ['naked in his lap, wearing his shirt'] }],
+  ['Wearing a robe.', DRESSED, { clothing: ['naked, her hair up, in a robe'] }],
+  [TOWEL, DRESSED, top('naked in the hallway, wrapped in a towel, dripping wet')],
+  ['Wearing a towel around her waist.', DRESSED, { clothing: ['naked in the bathroom, a towel around her waist'] }],
+  ['Wearing fuzzy socks.', DRESSED, { clothing: ['naked on the couch, with only fuzzy socks on, reading'] }],
+  ['Wearing her nurse uniform.', DRESSED, { clothing: ['naked under her nurse uniform'] }],
 ]);
 table('naked, and the thing named is not worn', 'outfit', ['naked on the bed', 'naked, her dress on the floor', 'naked with her hair wet', 'naked in his arms',
   'naked, with a towel in her hand', 'naked on a towel at the beach', 'naked, looking for her shirt', 'naked, no longer wearing a robe', 'naked in the coat closet',
   'naked, wrapped in his arms', 'naked, only her face visible', 'naked and about to put on a dress', 'naked, tangled in the sheets', 'naked in the dressing room',
-  'naked, with her robe on the chair', 'naked, without a towel', 'naked and wet', 'naked under the blanket', 'naked, under a thin sheet', 'naked, wearing nothing at all']
+  'naked, with her robe on the chair', 'naked, without a towel', 'naked and wet', 'naked under the blanket', 'naked, under a thin sheet', 'naked, wearing nothing at all',
+  'naked in the shower, her robe on the hook', 'naked in the bath, a towel nearby', 'naked in the tub, a towel within reach', 'naked in bed, his shirt on the floor',
+  'naked in his arms, a blanket over them', 'naked, wearing off the wine', 'naked in the pool, her bikini on the deck', 'naked in the sauna, jeans in the locker',
+  'naked under the shower', 'naked in the lake, holding her dress', 'naked, with her bra off', 'naked on the rug, his jacket beside her']
   .map((piece) => ['Not wearing anything.', DRESSED, { clothing: [piece] }]));
 
 table('an event is the place', 'location', ['at a poetry reading', 'at a book reading', 'at a gallery opening',

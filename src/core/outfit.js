@@ -5,7 +5,7 @@ import { readingFieldOf, normalizeSlot, looseGroupOf, garmentKey, isPortugueseKe
 import { cleanString, capitalizeFirst, toSentence, describeDoing, joinNatural, nothingSaid, NOT_STATED_OR_UNSURE, UNCHANGED, clipWords, stripWrapping, trimEndPunctuation } from './text.js';
 import { cleanLocation, describeLocation, cleanPose, cleanAction, isPlaceNotPose, endedPosture, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
 import { isBag, isOnePiece, isPutDown, isReplacedBy, kindsOf, outsideSlots, replacesBottoms, slotsOf, splitPieces } from './garments.js';
-import { currentObservation } from './scene.js';
+import { capitalsAreNames, currentObservation } from './scene.js';
 import { looksAsleep } from './sleep.js';
 import { parseAnswer, usableValue } from './answer.js';
 import { looksCopiedFromExample } from './prompt.js';
@@ -25,14 +25,19 @@ const PLACEHOLDER_START = /^(unknown|unspecified|none (mentioned|specified|descr
 // A nude bra is a colour, so "nude" counts only alone or in bed.
 const COVERS = '(?:sheets?|covers|blankets?|duvet|comforter|quilt|bedding)';
 const NAKED = new RegExp(String.raw`^(?:(?:completely|fully|totally|entirely|stark|all|still|now)\s+)*`
-  + String.raw`(?:(?:naked|unclothed)(?:\s*[,(].*|\s+(?:in|on(?! top\b| the bottom\b)|and|with)\b.*)?|nude|undressed|(?:naked|nude) (?:under|beneath|underneath)(?: (?:the|her|his|my|their|a))? (?:\S+ )?${COVERS}\b.*)$`
+  + String.raw`(?:(?:naked|unclothed)(?:\s*[,(].*|\s+(?:in|on(?! top\b| the bottom\b)|and|with|(?:under|beneath|underneath)(?=\s+\S))\b.*)?|nude|undressed|(?:naked|nude) (?:under|beneath|underneath)(?: (?:the|her|his|my|their|a))? (?:\S+ )?${COVERS}\b.*)$`
   + String.raw`|^(?:nothing( at all| on)|wearing nothing( at all)?|no clothes( at all)?|not wearing anything)$`, 'i');
-// "naked under her robe", "naked, wrapped in a towel", "naked, only socks on": what is worn after all.
-const NUDE = String.raw`^(?:(?:completely|fully|totally|entirely|stark|all|still|now)\s+)*(?:naked|nude|undressed|unclothed)[\s,(]+(?:(?:and|but|save|now|still|(?:in|on) (?:the |her |his |my )?(?:bed|sofa|couch),?)\s+)*`;
+// "naked under her robe", "naked, wrapped in a towel", "naked, only socks on": what is worn after all. Each clause after
+// "naked" is read on its own, so in "naked in the shower, her robe on the hook" the shower and the robe never meet.
+const NUDE = /^(?:(?:completely|fully|totally|entirely|stark|all|still|now)\s+)*(?:naked|nude|undressed|unclothed)\b/i;
+const NEXT_CLAUSE = /\s*[,;()]\s*|\s+(?:and|but)\s+(?=(?:(?:only|just|still|now)\s+)*(?:wearing|wrapped|dressed|draped|in)\b)/i;
+const CLAUSE_START = /^\s*(?:(?:and|but(?! for\b)|now|still|(?:in|on) (?:the |her |his |my )?(?:bed|sofa|couch)(?=\s))\s+)*/i;
 const ONLY = '(?:only|just|nothing but)';
-const NAKED_BUT = new RegExp(String.raw`${NUDE}(?:(?:under|beneath|underneath)(?! (?:(?:the|a|her|his|my|their) )?(?:\S+ )?${COVERS}\b)|except(?: for)?|(?<=but |save )for|apart from|(?:${ONLY}\s+)?wearing(?:\s+${ONLY})?)\s+(?!no\b|nothing\b)(.+)$`, 'i');
-const NAKED_IN = new RegExp(String.raw`${NUDE}(?:${ONLY}\s+)?(?:(?:wrapped|draped|bundled)(?: up)? |dressed )?in(?:\s+${ONLY})?\s+(.+)$`, 'i');
-const NAKED_WITH = new RegExp(String.raw`${NUDE}(?:with\s+${ONLY}|${ONLY}(?! wearing\b)|with(?=.* on$| (?:a|the|her|his|my|their) (?:\S+ )?(?:towel|robe|sheet|blanket)\b))\s+(.+)$`, 'i');
+const NAKED_BUT = new RegExp(String.raw`^(?:except(?: for)?|(?:but|save) for|apart from|(?:${ONLY}\s+)?wearing(?! off\b)(?:\s+${ONLY})?)\s+(?!no\b|nothing\b)(.+)$`, 'i');
+const NAKED_UNDER = new RegExp(String.raw`^(?:under|beneath|underneath)\s+(?!(?:(?:the|a|her|his|my|their) )?(?:\S+ )?${COVERS}\b)(.+)$`, 'i');
+const NAKED_IN = new RegExp(String.raw`^(?:${ONLY}\s+)?(?:(?:wrapped|draped|bundled)(?: up)? |dressed )?(?:${ONLY}\s+)?in(?:\s+${ONLY})?\s+(.+)$`, 'i');
+const NAKED_WITH = new RegExp(String.raw`^(?:with\s+${ONLY}|${ONLY}(?! wearing\b)|with(?=.* on$| (?:a|the|her|his|my|their) (?:\S+ )?(?:towel|robe|sheet|blanket)\b))\s+(.+)$`, 'i');
+const AROUND_BODY = /\baround (?:her|him|me|them)(?:self|selves)?$|\baround (?:her|his|my|their) (?:waist|body|chest|hips)$/i;
 const WRAP = /\b(?:towel|sheet|blanket|duvet|quilt|comforter|throw|apron|cape|cloak|shawl|poncho)\b/i;
 const ROOM = /\b(?:closet|room|store|shop|rack|bunk|drawer)$/i;
 // Not a piece but how the Kin is: "Wearing a dress, barefoot."
@@ -105,17 +110,28 @@ function startsWithGarment(text) {
   return (WRAP.test(head) || slotsOf(head).length > 0) && !ROOM.test(head);
 }
 
-/** The piece on somebody naked ("naked, wrapped in a towel"), or null when nothing named is worn. */
+/** The piece on somebody naked ("naked, wrapped in a towel"), or undefined when nothing named is worn. */
 function wornWhenNaked(s) {
-  const alone = (text) => text.replace(/(?:\s*[,;)]|\s+(?:and|while)\s+(?=\S+ing\b)).*$/, '');
-  const but = NAKED_BUT.exec(s);
-  if (but) return alone(but[1]);
-  const inside = NAKED_IN.exec(s);
-  if (inside) return startsWithGarment(inside[1]) ? alone(inside[1]).replace(PUT_AWAY, '') : null;
-  const beside = NAKED_WITH.exec(s);
-  if (!beside || !startsWithGarment(beside[1]) || IN_HAND.test(beside[1]) || takenOff(beside[1]) !== null) return null;
-  return alone(beside[1]).replace(/ on$/i, '');
+  const [nude] = NUDE.exec(s) || [];
+  if (!nude) return undefined;
+  return s.slice(nude.length).split(NEXT_CLAUSE).map((part) => wornInClause(part.replace(CLAUSE_START, ''))).find(Boolean);
 }
+
+function wornInClause(clause) {
+  const alone = (text) => text.replace(/\s+(?:and|while)\s+(?=\S+ing\b).*$/, '');
+  const after = (link) => (link.exec(clause) || [])[1];
+  const but = after(NAKED_BUT);
+  if (but) return alone(but);
+  const under = after(NAKED_UNDER);
+  if (under) return startsWithGarment(under) || /\b(?:clothes|outfit|uniform)\b/i.test(under) ? alone(under) : null;
+  const inside = after(NAKED_IN);
+  if (inside) return startsWithGarment(inside) ? alone(inside).replace(PUT_AWAY, '') : null;
+  if (AROUND_BODY.test(clause) && isOnePiece(clause)) return clause.replace(/^with\s+/i, '');
+  const beside = after(NAKED_WITH);
+  return beside && isOnBody(beside) ? alone(beside).replace(/ on$/i, '') : null;
+}
+
+const isOnBody = (piece) => startsWithGarment(piece) && !IN_HAND.test(piece) && takenOff(piece) === null && !/\b(?:off|nearby|within reach)$/i.test(piece);
 
 /**
  * What a written piece is: { piece } (`undressed`: nothing else is worn), { state } ("barefoot"), { naked }, { nothing } (a bare
@@ -381,7 +397,8 @@ export function parseReading(text, name = '') {
   const read = (field, clean) => {
     const key = Object.keys(parsed.doc).find((k) => readingFieldOf(k) === field);
     if (!key || parsed.doc[key] === false) return null;
-    const value = currentObservation(usableValue(parsed.doc[key], field), name, field);
+    const others = Object.keys(parsed.doc).filter((k) => readingFieldOf(k) && readingFieldOf(k) !== field).map((k) => parsed.doc[k]);
+    const value = currentObservation(usableValue(parsed.doc[key], field), name, field, capitalsAreNames(others, name));
     if (field === 'action' && typeof value === 'string') {
       const end = value.replace(/^[*\s]+|[*.!\s]+$/g, '').match(/^(?:(?:I|she|he|they)\s+)?(?:just\s+)?(?:stopped|finished|no longer)\s+(.+)$/i);
       if (end) { endedAction = cleanAction(end[1]); return null; }

@@ -36,15 +36,34 @@ function isName(subject, name) {
   return !subject.includes(' ') || isOwnName(subject, name) || subject.split(' ').every(word => /^\p{Lu}/u.test(word));
 }
 
-// "Ari making coffee": somebody named before an activity. "Window shopping" and "Quietly reading" are not.
+// "Ari making coffee": somebody named before an activity. "Christmas shopping" and "Upstairs getting ready" are the
+// Kin's own, so another person is only assumed when nothing else fits; in doubt the words are kept.
 const NAMED_ACTIVITY = /^(\p{Lu}[\p{L}'’-]+)\s+(?=\p{Ll}+ing\s+\S)/u;
-const NOT_A_NAME = /['’](?:m|re|s|ve|ll|d)$|ing$|ly$|^(?:I|we|you|she|he|they|it|my|the|a|an)$|^(?:still|just|now|then|both|window|people|bird|dog|horse|rock|ice|grocery|food|clothes|book|house|bar|yoga|wine|tv|stress|binge|speed|slow|half|hard|busy|deep|mid|back|also|always|together)$/i;
+const A_PERSON = /^(?:(?:some|any|every)(?:one|body)|mom|mum|dad|(?:grand)?(?:mother|father)|grandma|grandpa)$/i;
+// When, where or how something is done, the first half of a verb ("Spoon feeding"), or a function word ("After eating").
+const NOT_A_NAME = new RegExp("['’](?:m|re|s|ve|ll|d)$|(?:ing|ly|ed|less|day|side|stairs|doors)$"
+  + '|^(?:I|we|you|she|he|they|it|my|the|an?|and|or|but|not|both|all|while|when|after|before|by|with|without|from|for|about|between|like|in|on|at|into|instead'
+  + '|still|just|now|then|again|also|always|almost|already|once|first|early|late|halfway|midway|together|tonight|today|morning|evening|night|midnight|weekend'
+  + '|christmas|easter|halloween|spring|summer|autumn|winter|home|online|outside|inside|here|away|back|nearby|backstage|abroad|bed|couch|sofa|kitchen|balcony|porch|garden'
+  + '|alone|solo|barefoot|naked|nude|awake|asleep|upright|cozy|cosy|comfy|happy|sad|sleepy|lazy|busy|drunk|tipsy|sick|quiet|calm|half|hard|deep|mid|slow'
+  + '|hand|spoon|bottle|finger|speed|binge|stress|hate|rage|marathon|power|window|meal|batch|machine|vacuum|steam|group|phone|video|text|house|dog|cat|pet'
+  + '|head|chin|back|chest|knees?|legs?|arms?|hands|feet|eyes|fingers)$', 'i');
+// What is done to something ("making coffee"), a posture ("sitting beside her") or something done to the Kin ("reading to
+// me") has a person before it. "Cookie baking with Ari" and "Wine tasting tour" have none.
+const NO_OBJECT = '(?:with|without|for|to|in|into|on|onto|at|by|from|of|off|out|up|down|over|under|near|next|beside|behind|around|along|across|through|about|against|before|after|during'
+  + '|until|while|as|and|or|but|then|together|alone|online|again|outside|inside|upstairs|downstairs|here|there|now|today|tonight|home|\\p{L}+ly'
+  + '|(?:\\p{L}+ )?(?:session|party|event|spree|trip|tour|contest|competition|class|lesson|course|workshop|practice|marathon|night|day|date|duty)(?:e?s)?)';
+const DONE_BY_SOMEBODY = new RegExp(`^(?:(?:sitting(?! for\\b)|standing|lying|leaning|kneeling|sleeping|crying|laughing|smiling|waiting)\\b|\\p{Ll}+ing\\s+(?!${NO_OBJECT}(?![\\p{L}'’-]))|.*\\bme\\b)`, 'iu');
+
+const isSomebody = (word, activity) => A_PERSON.test(word) || (!NOT_A_NAME.test(word) && DONE_BY_SOMEBODY.test(activity));
 
 /** The Kin's part of "<Name> <activity>", or null when the name is somebody else's. */
 function namedActivity(value, name, field) {
   const found = ['pose', 'action'].includes(field) && NAMED_ACTIVITY.exec(value);
-  if (!found || !name || NOT_A_NAME.test(found[1])) return value;
-  return isOwnName(found[1], name) ? value.slice(found[0].length) : null;
+  if (!found || !name) return value;
+  const activity = value.slice(found[0].length);
+  if (isOwnName(found[1], name)) return activity;
+  return isSomebody(found[1], activity) ? null : value;
 }
 
 // "He massages her shoulders": of two people, and which one is the Kin stays open. It is left out.

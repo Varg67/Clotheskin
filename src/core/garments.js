@@ -1,19 +1,14 @@
 // What kind of garment a written piece is, for pieces the Kin named without a slot ("clothing": ["a dress", "boots"]).
 import { CLOTHING_SLOTS } from './constants.js';
 
-const LAYERS = '(?!-|\\s+(?:shirt|coat|jacket|blouse|vest|pants|trousers|shoes|socks|boots))';
-const PART = '(?!\\s+(?:top|shirt|jacket|vest|blouse|pants|trousers|bottoms?|shorts|skirt))'; // "a pajama top" is only a top
-// A top that also covers the legs: underpants under it are not mentioned, and it replaces trousers.
-// A dress shirt or a dress coat is no dress. A towel over the shoulder covers nothing.
-const ONE_PIECE = new RegExp(String.raw`\b(?:(?!headdress)[a-z]*dress${LAYERS}|[a-z]*gown|jumpsuit|romper|playsuit|overalls|coveralls|dungarees|bathrobe|robe`
-  + String.raw`|kimono|yukata|kaftan|caftan|sari|saree|abaya|onesie|nightie|nightshirt|negligee|négligée|chemise|babydoll|slip(?![- ]?ons?\b)`
-  + String.raw`|towel(?!\s+(?:around|on|in|over|across) (?:her|his|my|their) (?:neck|hair|head|shoulders?|arm)\b)`
-  + String.raw`|(?:pyjama|pajama)s?${PART}|pjs|swimsuit|swimming costume|bikini${PART}|leotard|unitard|costume`
-  + String.raw`|(?:[a-z]+ ?)?suit${PART}|(?:lingerie|lounge|loungewear|matching|two-piece) set)\b`, 'i');
-const SWIMWEAR = /\b(?:swimsuit|swimming costume|(?:bathing|swim) suit|bikini|leotard)\b/i;
+const SWIMWEAR = /\b(?:swimsuit|swimming costume|(?:bathing|swim) suit|bikini)\b/i;
 const BEACH_LAYER = /\b(?:shorts|sarong|skirt|wrap|pareo)\b/i;
 // Worn under a dress as well as on their own.
 const LEG_LAYER = /\b(?:leggings|tights|stockings|pantyhose|bike shorts|cycling shorts)\b/i;
+// An outfit that comes with its own trousers or skirt, so naming those takes nothing off.
+const SUIT = /\b(?:(?:pant|track|sweat)?suit|(?<!\bswimming )costume|set)\b/i;
+const ONE_PART_SUIT = /\b(?:bathing|swim|jump|wet|dry|cat|snow|space|diving) suit\b/i;
+const NO_SUIT_PART = /\b(?:jeans|(?:pyjama|pajama)s?)\b/i;
 
 /** @type {Array<[string, RegExp]>} */
 const KINDS = [
@@ -23,7 +18,7 @@ const KINDS = [
   ['bottomwear', /\b(?:jeans|pants|trousers|trunks|sarong|skirt|shorts|leggings|sweatpants|joggers|slacks|chinos|bottoms|culottes)\b/i],
   ['topunderwear', /\b(?:bra|bralette|undershirt|camisole)\b/i],
   ['bottomunderwear', /\b(?:panties|underwear|underpants|boxers?|briefs|thong|knickers)\b/i],
-  ['topwear', /\b(?:shirt|t-?shirt|blouse|sweater|sweatshirt|hoodie|jacket|coat|cardigan|top|tank|jumper|pullover|blazer|vest|tunic|corset|polo|turtleneck|tee)\b/i],
+  ['topwear', /\b(?:shirt|t-?shirt|blouse|sweater|sweatshirt|hoodie|jacket|coat|cardigan|top|tank|jumper|pullover|blazer|vest|tunic|corset|body ?suit|leotard|polo|turtleneck|tee)\b/i],
 ];
 
 /** @type {Array<[string, RegExp]>} */
@@ -36,6 +31,15 @@ const ACCESSORY_KINDS = [
   ['hands-accessory', /\b(?:rings?|gloves?|mittens)\b/i],
   ['waist-accessory', /\bbelt\b/i],
 ];
+// The word before another garment only describes it: "a pajama top", "a dress shirt" and "a costume hat" cover no legs.
+const ITSELF = String.raw`(?!-|\s+(?:${[...KINDS, ...ACCESSORY_KINDS].map(([, words]) => words.source).join('|')}|jewel(?:le)?ry|mask|wig|tiara|crown|cape|wings|ears|cover-?up)\b)`;
+// A top that also covers the legs: underpants under it are not mentioned, and it replaces trousers.
+// A towel over the shoulder covers nothing, and a bodysuit goes under trousers.
+const ONE_PIECE = new RegExp(String.raw`\b(?:(?:(?!headdress)[a-z]*dress|[a-z]*gown|jumpsuit|romper|playsuit|overalls|coveralls|dungarees|bathrobe|robe`
+  + String.raw`|kimono|yukata|kaftan|caftan|sari|saree|abaya|onesie|nightie|nightshirt|negligee|négligée|chemise|babydoll|slip(?! ?ons?\b)`
+  + String.raw`|towel(?!\s+(?:around|on|in|over|across) (?:her|his|my|their) (?:neck|hair|head|shoulders?|arm)\b)`
+  + String.raw`|(?:pyjama|pajama)s?|pjs|swimming costume|bikini|unitard|costume`
+  + String.raw`|[a-z]*(?<!\bbody[ -]?)suit|(?:lingerie|lounge|loungewear|matching|two-piece) set)${ITSELF})\b`, 'i');
 /** Things that are put down to wash, swim, sleep or undress. Jewelry and glasses stay. */
 export const isPutDown = (piece) => /\b(?:gloves?|mittens|earbuds|earphones|headphones|airpods|umbrella|phone|helmet)\b|\bin (?:her|his|my|their|one|the other|each) (?:other )?hands?$/i.test(piece) || isBag(piece);
 
@@ -56,9 +60,11 @@ export function replacesBottoms(tops) {
   const whole = tops.filter(isOnePiece);
   return whole.length > 0 && !(tops.length > whole.length && whole.every((piece) => OVER_CLOTHES.test(piece)));
 }
+/** Trousers that go with a suit, a set or a costume. Jeans or pajama pants mean that a suit is off. */
+const isPartOf = (piece, one) => SUIT.test(piece) && !ONE_PART_SUIT.test(piece) && (/\b(?:costume|set)\b/i.test(piece) || !NO_SUIT_PART.test(one));
 /** Whether a dress is gone once these bottoms are named: not under leggings, nor a swimsuit under shorts. */
 export const isReplacedBy = (piece, bottoms) => isOnePiece(piece)
-  && !bottoms.every((one) => isLegLayer(one) || (SWIMWEAR.test(piece) && BEACH_LAYER.test(one)));
+  && !bottoms.every((one) => isLegLayer(one) || (SWIMWEAR.test(piece) && BEACH_LAYER.test(one)) || isPartOf(piece, one));
 
 export const isOnePiece = (piece) => ONE_PIECE.test(piece);
 const isLegLayer = (piece) => LEG_LAYER.test(piece);

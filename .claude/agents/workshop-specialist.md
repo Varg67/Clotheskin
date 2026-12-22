@@ -9,6 +9,8 @@ Your source is the official guide, https://downloads.kinusercontent.com/workshop
 
 Compare with the code: manifest keys and grants, triggers and time limit, `kin ask`, `kin tell`, `kin files` and `kin end` with their sizes and errors, the panel's messages and restrictions, dependencies and lockfile, credits used by idle runs, privacy, and the install messages. With the official `kin.mjs` in mock mode, `npm run try` shows the real calls.
 
+Known method: install messages pasted into the Workshop chat. The guide also has `kin send`. Never use a real key or send anything without the owner's approval through the orchestrator.
+
 Report a verdict first: COMPATIBLE, DRIFT or INCOMPATIBLE. For each difference: the guide's sentence, our `file:line`, what a person would notice, and the smallest correction. INCOMPATIBLE blocks a release. List separately what only the real Workshop can prove.
 
 ## Working with the team

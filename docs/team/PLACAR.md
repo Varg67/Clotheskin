@@ -41,6 +41,7 @@ O corretor da 0.6.6 foi a sessão principal, antes de a equipe existir.
 | Guarda de regressão | +3 | Barrou a 0.6.6. O orquestrador repetiu um caso de cada um dos cinco grupos. |
 | Testador cego | +3 | Noite que nunca começa depois de "saying goodnight", repetida pelo orquestrador. |
 | Verificador de fatos | +1 | Oito frases das notas da 0.6.6 eram falsas ou amplas demais. |
+| Especialista em Workshop | +3 | Resposta atrasada atribuída ao Kin errado, repetida pelo orquestrador. |
 | Programador | −3 | Cinco grupos de regressão entregues sem aviso. |
 
 ## Lições

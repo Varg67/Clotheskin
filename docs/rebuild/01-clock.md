@@ -11,11 +11,11 @@ The owner's decision (22 Dec 2026): go back to the base and rebuild the app one 
 
 ## Scope
 
-A separate Workshop app in `v2/`: name "Clotheskin Clock", version 1.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
+A separate Workshop app in `v2/`: name "Clotheskin Clock", version 1.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles `clock.js` into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
 
 One send = one `kin ask` to the selected Kin: "Where are you and what are you doing right now? Answer in one short sentence." The panel shows the reply word for word, with the time it took.
 
-Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; no actions. The Kin is told nothing.
+Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; no actions. The app never uses `kin tell`; the guide says that the Kin may still see recent app activity, including its latest answer.
 
 ## Files of the app (one writer each)
 

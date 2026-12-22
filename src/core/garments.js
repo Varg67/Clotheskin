@@ -43,6 +43,10 @@ const ONE_PIECE = new RegExp(String.raw`\b(?:(?:(?!headdress)[a-z]*dress|[a-z]*g
 /** Things that are put down to wash, swim, sleep or undress. Jewelry and glasses stay. */
 export const isPutDown = (piece) => /\b(?:gloves?|mittens|earbuds|earphones|headphones|airpods|umbrella|phone|helmet)\b|\bin (?:her|his|my|their|one|the other|each) (?:other )?hands?$/i.test(piece) || isBag(piece);
 
+// "a hair tie" stays in the hair, and in "a necklace and a scarf" as one piece the necklace stays.
+/** What somebody who says it is naked does not have on, beside its clothes: a scarf, a tie, a belt or a hat. */
+export const isClothLike = (piece) => /\b(?:scarf|(?<!\bhair )tie|belt|hat|cap|beanie|beret)\b/i.test(piece) && !/,|\band\b/i.test(piece);
+
 const accessoryKinds = (piece) => ACCESSORY_KINDS.filter(([, words]) => words.test(piece)).map(([slot]) => slot);
 /** The slots of a loosely named piece, a garment or an accessory. */
 export const slotsOf = (piece) => [...kindsOf(piece), ...accessoryKinds(piece)];

@@ -441,13 +441,21 @@ function cleanDoing(v, { posture }) {
   return /^[A-Z][a-z]*(ing|ed)\b/.test(ing) ? ing[0].toLowerCase() + ing.slice(1) : ing;  // "Reading a book" mid-sentence
 }
 
+// An activity after the posture belongs to the action:
+// "leaning on the wall, arms crossed, looking at Ari" -> "leaning on the wall, arms crossed".
+const POSE_ACTIVITY = /,\s*(([a-z]+ing)\b.*)$/;
+
+/** The activity a Kin wrote inside its pose ("wrapped in the blanket, scrolling on her phone"), or null. */
+export function activityInPose(v) {
+  const [, activity, verb] = POSE_ACTIVITY.exec(cleanDoing(v, { posture: true }) || '') || [];
+  return activity && !POSTURE_WORD.test(verb) ? activity : null;
+}
+
 /** The body position ("sitting on the sofa"). Returns string | null | undefined. */
 export function cleanPose(v) {
   const s = cleanDoing(v, { posture: true });
   if (!s) return s;
-  // An activity after the posture belongs to the action:
-  // "leaning on the wall, arms crossed, looking at Ari" -> "leaning on the wall, arms crossed".
-  return clipWords(s.replace(/,\s*([a-z]+ing)\b.*$/, (m, w) => (POSTURE_WORD.test(w) ? m : '')), MAX_DOING);
+  return clipWords(s.replace(POSE_ACTIVITY, (m, activity, verb) => (POSTURE_WORD.test(verb) ? m : '')), MAX_DOING);
 }
 
 // What the Kin says is not what it does (real test: "asking Ari to check whether Marina is in the kitchen").

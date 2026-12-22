@@ -46,8 +46,9 @@ function carryPose(pose, { action, endedPose }) {
   return pose;
 }
 
-/** Leaving a posture ("no longer lying down") also ends sleeping in it. */
-const hasEnded = (action, { endedAction, endedPose }) => activityMatches(action, endedAction) || Boolean(endedPose && looksAsleep(action));
+/** Leaving a posture ("no longer lying down"), or doing something in it, also ends sleeping in it. */
+const hasEnded = (action, { endedAction, endedPose, awakeInPose }) => activityMatches(action, endedAction)
+  || Boolean((endedPose || awakeInPose) && looksAsleep(action));
 
 function carryAction(fresh, action) {
   if (!action || hasEnded(action, fresh)) return null;
@@ -101,17 +102,32 @@ function retireOldMotion(reading, fresh) {
  */
 export function carryOver(fresh, prev, now, asleep = false) {
   const at = now.toISOString();
-  const { endedAction, endedPose, excludedLocation, partialOutfit, pose, action, ...fields } = fresh;
+  const { endedAction, endedPose, awakeInPose, excludedLocation, partialOutfit, pose, action, ...fields } = fresh;
   const reading = { ...fields, at, seen: {} };
   if (prev?.wardrobe && !fields.wardrobe) reading.wardrobe = prev.wardrobe;
   for (const field of READING_FIELDS) carryField(reading, field, prev, field === 'outfit' && partialOutfit);
   // Pose and action belong to the place where they were seen: leaving it retires them until the Kin describes new ones.
   const moved = changedLocation(reading, prev, { location: fields.location, excludedLocation });
   if (moved && !asleep) retireOldMotion(reading, fresh);
-  const motion = carryMotion({ pose, action, endedAction, endedPose }, moved ? null : prev?.motion, at);
+  const motion = carryMotion({ pose, action, endedAction, endedPose, awakeInPose }, moved ? null : prev?.motion, at);
   if (motion) applyMotion(reading, motion);
   else retireLegacyActivity(reading, endedAction, said('doing', fresh.doing));
   return reading;
+}
+
+/** Whether the words describe a Kin that is up ("standing", "making coffee"), and not one on its way to sleep.
+ * @param {{ pose?: string|null, action?: string|null }} words */
+export const isUp = ({ pose, action }) => Boolean((pose && ['lying down', 'sitting'].every((low) => motionConflicts(low, pose)))
+  || (action && motionConflicts('lying down', action)));
+
+/** The Kin said it sleeps with the key and not in words: "saying goodnight" becomes "sleeping", in a pose for sleep.
+ * @param {StoredReading|null} reading @returns {StoredReading|null} */
+export function showSleepReading(reading) {
+  if (!reading || looksAsleep(reading.doing)) return reading;
+  const pose = reading.motion?.pose && maySleepOn(reading.motion.pose) ? reading.motion.pose : null;
+  const asleep = { ...reading, seen: { ...reading.seen } };
+  applyMotion(asleep, { pose, action: 'sleeping', poseAt: pose && reading.motion?.poseAt, actionAt: reading.at });
+  return asleep;
 }
 
 /** A denied sleep claim preserves independent movement evidence and records the confirmed state. */

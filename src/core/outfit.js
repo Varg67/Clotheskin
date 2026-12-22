@@ -31,6 +31,14 @@ const BARE_STATES = [
 ];
 // A piece the Kin says it took off is not worn: "a jacket (taken off)".
 const TAKEN_OFF = /\b(taken off|took (it|them) off|removed|discarded|no longer (worn|wearing|on)|not (worn|wearing)|was wearing|on the (floor|chair|bed)|in (her|his|my|their) (hand|hands|bag))\b/i;
+// "a jacket hung on a hook", "boots by the door": put away. Only furniture and fixtures count, because
+// "a sweater draped over her shoulders" is worn.
+const PUT_AWAY = new RegExp(String.raw`[\s,(]+(?:(?:is |are )?(?:now )?(?:hung|hanging|draped|thrown|tossed|folded|left|lying|resting|set|placed|dropped|kicked off)(?: up| down| neatly)?\s+)?`
+  + String.raw`(?:on|over|by|at|in|near|beside|under|across|from|next to) (?:a|an|the|her|his|my|their) (?:[\p{L}-]+ ){0,2}`
+  + String.raw`(?:chair|armchair|hook|hanger|rack|door|doorknob|floor|ground|bed|sofa|couch|table|nightstand|desk|counter|closet|wardrobe|dresser|drawer|locker|bench|stool|railing|peg|basket|hamper|laundry|entrance|suitcase)\b.*$`, 'iu');
+// A plan or a memory written as a piece: "about to put on a dress", "a dress for tomorrow", "a shirt yesterday".
+const NOT_NOW_START = /^(?:(?:I['’]m|I am|is|she is|he is|they are)\s+)?(?:(?:about|going|getting ready|hoping|intending|wanting|ready) to|planning|considering|thinking (?:of|about)|picking out|choosing)\b/i;
+const NOT_NOW_END = /\bfor (?:tomorrow|later|next)\b|\b(?:tomorrow|later)$|(?<!\b(?:from|as|since|than|like|until)\s)\b(?:yesterday|last (?:night|week|time))$/i;
 const MAX_PER_SLOT = 8;
 const MAX_LEN = 80;
 
@@ -50,23 +58,43 @@ function pieceText(raw) {
   const text = isPlainObject(raw) ? pieceFromObject(raw) : raw;
   if (typeof text !== 'string') return null;
   return cleanString(text, MAX_LEN).replace(/[.;,]+$/, '')
+    .replace(/^(?:still|currently|now)\s+/i, '')                   // "still wearing the white shirt"
+    .replace(/^(?:trying on|putting on|slipping into)\s+/i, '')
     .replace(/^(wearing|dressed in|has on|have on)\s+/i, '')       // "wearing a red dress"
     .replace(/^(A|An|The|My)\b/, (w) => w.toLowerCase());          // "A White Shirt" -> "a White Shirt"
 }
 
-/** What a written piece is: { piece }, { state } ("barefoot"), { naked }, { nothing } (a bare "none"), or {} (no piece). */
+/** The piece in "a jacket (taken off)" or "a jacket hung on a hook", '' when it is not named, or null when it is worn. */
+function takenOff(s) {
+  if (TAKEN_OFF.test(s)) {
+    const item = s.split(TAKEN_OFF)[0].replace(/[,;( -]+$/, '').trim() || s.replace(/^(?:removed|not wearing|no longer wearing)\s+/i, '');
+    return TAKEN_OFF.test(item) ? '' : item;
+  }
+  return PUT_AWAY.test(s) ? s.replace(PUT_AWAY, '').trim() : null;
+}
+
+const NO_PIECES = /^no (?:earrings|jewelry|rings|necklace|bracelet|hat|glasses|gloves|bags?|socks|underwear|pants|trousers|bottoms)$/i;
+
+/**
+ * What a written piece is: { piece }, { state } ("barefoot"), { naked }, { nothing } (a bare "none"), { removed } (a
+ * piece taken off), { denied } ("no jacket": only removes a known jacket), or {} (no piece).
+ */
 function kindOfPiece(s) {
   if (UNCHANGED.test(trimEndPunctuation(stripWrapping(s)))) return {};
   if (NAKED.test(s)) return { naked: true };
   const state = BARE_STATES.find(([, re]) => re.test(s));
   if (state) return { state: state[0], shoesOff: /^no (shoes|footwear)$/i.test(s) };
   if (/^(nothing|none)$/i.test(s)) return { nothing: true };
-  if (TAKEN_OFF.test(s)) {
-    const item = s.split(TAKEN_OFF)[0].replace(/[,;( -]+$/, '').trim() || s.replace(/^(?:removed|not wearing|no longer wearing)\s+/i, '');
-    return item && !TAKEN_OFF.test(item) ? { removed: item } : {};
-  }
-  if (/^no (?:earrings|jewelry|rings|necklace|bracelet|hat|gloves|bag|socks|underwear|pants|trousers)$/i.test(s)) return { nothing: true };
-  if (PLACEHOLDER.test(s) || PLACEHOLDER_START.test(s)) return {};
+  const removed = takenOff(s);
+  if (removed !== null) return removed ? { removed } : {};
+  if (NO_PIECES.test(s)) return { nothing: true };
+  return pieceOrDenial(s);
+}
+
+function pieceOrDenial(s) {
+  const denied = s.match(/^(?:no|without)\s+(?:(?:a|an|any|the|my|her|his)\s+)?(.+)$/i);
+  if (denied) return { denied: denied[1] };
+  if (PLACEHOLDER.test(s) || PLACEHOLDER_START.test(s) || NOT_NOW_START.test(s) || NOT_NOW_END.test(s)) return {};
   return { piece: s };
 }
 
@@ -76,6 +104,7 @@ function addPiece(out, kind, seen) {
   else if (kind.state) out.states = union(out.states, [kind.state]);
   else if (kind.nothing) out.nothing = true;
   else if (kind.removed) out.removed.push(kind.removed);
+  else if (kind.denied) out.denied.push(kind.denied);
   else if (kind.piece && !seen.has(kind.piece.toLowerCase())) { seen.add(kind.piece.toLowerCase()); out.pieces.push(kind.piece); }
 }
 
@@ -85,7 +114,7 @@ function addPiece(out, kind, seen) {
  */
 function cleanPieces(v, name) {
   const out = { pieces: /** @type {string[]} */ ([]), states: /** @type {string[]} */ ([]),
-    removed: /** @type {string[]} */ ([]), naked: false, nothing: false, shoesOff: false };
+    removed: /** @type {string[]} */ ([]), denied: /** @type {string[]} */ ([]), naked: false, nothing: false, shoesOff: false };
   const seen = new Set();
   for (const raw of Array.isArray(v) ? v : [v]) {
     const piece = pieceText(raw);
@@ -107,14 +136,16 @@ function outfitFromObject(doc, name, nested = false) {
   /** @type {{ outfit: Outfit, warnings: string[], errors: string[], clothingSlots: number, nothingIn: number }} */
   const found = { outfit: {}, warnings: [], errors: [], clothingSlots: 0, nothingIn: 0 };
   for (const [key, value] of Object.entries(doc)) readSlot(found, key, value, { nested, name });
-  // "nothing" in every clothing slot the Kin gave ({"topwear":["nothing"],"bottomwear":["nothing"]}) means naked; a
-  // lone "nothing" next to real clothes is taken as "not mentioned".
-  if (!found.outfit[NAKED_KEY] && found.nothingIn && found.nothingIn === found.clothingSlots) {
+  // "nothing" in every clothing slot the Kin gave means naked if they cover top and bottom ({"topwear":["nothing"],
+  // "bottomwear":["nothing"]}). Shoes off, or a top off alone, says nothing about the rest.
+  if (!found.outfit[NAKED_KEY] && found.nothingIn && found.nothingIn === found.clothingSlots && emptiesBody(found.outfit._empty)) {
     found.outfit[NAKED_KEY] = true;
     found.outfit._inferredNaked = true;
   }
   return { outfit: found.outfit, warnings: found.warnings, errors: found.errors };
 }
+
+const emptiesBody = (empty) => empty.includes('clothing') || (empty.includes('topwear') && empty.includes('bottomwear'));
 
 function readSlot(found, key, value, { nested, name }) {
   if (readingFieldOf(key)) return;
@@ -135,10 +166,8 @@ function addSlot(found, slot, got) {
   if (got.naked) found.outfit[NAKED_KEY] = true;
   if (got.nothing && !got.pieces.length) found.outfit._empty = union(found.outfit._empty, [slot]);
   if (got.shoesOff) found.outfit._shoesOff = true;
-  if (got.removed.length) {
-    found.outfit._removed ??= {};
-    addPieces(found.outfit._removed, slot, got.removed);
-  }
+  addNested(found.outfit, '_removed', slot, got.removed);
+  addNested(found.outfit, '_denied', slot, got.denied);
   if (!CLOTHING_SLOT_SET.has(slot)) return;
   found.clothingSlots += 1;
   if (got.nothing && !got.pieces.length) found.nothingIn += 1;
@@ -146,14 +175,20 @@ function addSlot(found, slot, got) {
 
 const addPieces = (outfit, slot, pieces) => { if (pieces.length) outfit[slot] = [...(outfit[slot] || []), ...pieces]; };
 
+/** Pieces taken off or denied, kept per slot beside the worn ones. */
+function addNested(outfit, key, slot, items) {
+  if (!items.length) return;
+  outfit[key] ??= {};
+  addPieces(outfit[key], slot, items);
+}
+
 /** A group's outfit into the answer's: pieces added, states joined, "naked" kept (a flag, not a list of pieces). */
 function mergeFound(found, inner) {
   for (const [slot, value] of Object.entries(inner.outfit)) {
     if (slot === NAKED_KEY || slot === '_shoesOff' || slot === '_inferredNaked') found.outfit[slot] = true;
     else if (slot === STATES || slot === '_empty') found.outfit[slot] = union(found.outfit[slot], value);
-    else if (slot === '_removed') {
-      found.outfit._removed ??= {};
-      for (const [which, items] of Object.entries(value)) addPieces(found.outfit._removed, which, items);
+    else if (slot === '_removed' || slot === '_denied') {
+      for (const [which, items] of Object.entries(value)) addNested(found.outfit, slot, which, items);
     } else addPieces(found.outfit, slot, value);
   }
   found.warnings.push(...inner.warnings);
@@ -358,13 +393,25 @@ function replaceGroups(wardrobe, observation) {
   }
 }
 
+const isSameGarment = (piece, name) => garmentName(piece) === name || garmentName(piece).endsWith(' ' + name);
+const looseGroup = (slot) => (GARMENTS.includes(slot) ? 'clothing' : 'accessories');
+
 function removeItem(wardrobe, slot, item) {
   const name = garmentName(item);
-  const matches = (p) => garmentName(p) === name || garmentName(p).endsWith(' ' + name);
+  const matches = (p) => isSameGarment(p, name);
   if (wardrobe[slot]) wardrobe[slot] = wardrobe[slot].filter((p) => !matches(p));
+  const group = looseGroup(slot);
+  if (wardrobe[group]?.some(matches)) wardrobe[group] = wardrobe[group].filter((p) => !matches(p));
   // A legacy aggregate cannot safely be edited item by item.
-  const group = GARMENTS.includes(slot) ? 'clothing' : 'accessories';
   if (wardrobe[group]?.some((p) => garmentName(p).includes(name))) delete wardrobe[group];
+}
+
+/** "no jacket" takes off a known jacket, and proves nothing about one the Kin was never seen wearing. */
+function removeDenied(wardrobe, slot, item) {
+  const pieces = [...(wardrobe[slot] || []), ...(wardrobe[looseGroup(slot)] || [])];
+  const known = pieces.filter((p) => isSameGarment(p, garmentName(item)));
+  if (known.length) removeItem(wardrobe, slot, item);
+  return known;
 }
 
 function removeClothes(wardrobe, observation) {
@@ -374,6 +421,9 @@ function removeClothes(wardrobe, observation) {
       removed.push(item);
       removeItem(wardrobe, slot, item);
     }
+  }
+  for (const [slot, items] of Object.entries(observation._denied || {})) {
+    for (const item of items) removed.push(...removeDenied(wardrobe, slot, item));
   }
   for (const slot of observation._empty || []) {
     if (wardrobe[slot]) removed.push(...wardrobe[slot]);
@@ -438,7 +488,8 @@ function withRemovals(outfit, removed) {
 }
 
 // A top that also covers the legs: underpants under it are not mentioned.
-const ONE_PIECE = /\b(dress|gown|jumpsuit|romper|playsuit|overalls|robe|bathrobe|kimono|onesie|nightgown|nightie|nightdress|sundress|towel|pyjamas|pajamas|pjs)\b/i;
+// A dress shirt or a dress coat is no dress.
+const ONE_PIECE = /\b(dress(?![\s-]+(?:shirt|coat|jacket|blouse|vest|pants|trousers|shoes|socks|boots))|gown|jumpsuit|romper|playsuit|overalls|robe|bathrobe|kimono|onesie|nightgown|nightie|nightdress|sundress|towel|pyjamas|pajamas|pjs)\b/i;
 
 /** Keep the first occurrence across slots after applying their display order. */
 function uniquePieces(pieces) {

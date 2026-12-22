@@ -1,5 +1,5 @@
 // Outfit continuity across scenes: changing, layering, undressing and dressing again. Each case starts from the same
-// clothes, so one failure cannot cause the next. Known failures are marked `todo` until they are fixed.
+// clothes, so one failure cannot cause the next.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runProgram } from '../run/program.js';
@@ -65,7 +65,7 @@ test('an emptied slot reported as "none" is taken off the card', async () => {
   assert.equal(outfit, 'Wearing a leather jacket, a white shirt, blue jeans and white sneakers.');
 });
 
-test('the question tells the Kin how to report a slot it has emptied', { todo: 'it is told to leave the piece out, which reads as "not mentioned"' }, () => {
+test('the question tells the Kin how to report a slot it has emptied', () => {
   assert.match(OUTFIT_PROMPT, /\["none"\]/);
 });
 
@@ -73,19 +73,19 @@ for (const [slot, answer, piece] of [
   ['eyes-accessory', 'no glasses', /glasses/], ['bags', 'no backpack', /backpack/],
   ['bottomwear', 'no jeans', /jeans/], ['topwear', 'no jacket', /jacket/],
 ]) {
-  test(`"${answer}" takes the piece off the card`, { todo: 'the denial is ignored' }, async () => {
+  test(`"${answer}" takes the piece off the card`, async () => {
     assert.doesNotMatch((await scenes(DRESSED, { [slot]: [answer] })).outfit, piece);
   });
 }
 
 for (const top of ['a white dress shirt', 'a grey dress coat']) {
-  test(`${top} is not a dress: the jeans stay`, { todo: 'the word "dress" removes the trousers' }, async () => {
+  test(`${top} is not a dress: the jeans stay`, async () => {
     assert.match((await scenes(DRESSED, { topwear: [top] })).outfit, /blue jeans/);
   });
 }
 
 for (const jacket of ['a leather jacket hung on a hook', 'a leather jacket draped over a chair', 'a leather jacket left by the door']) {
-  test(`"${jacket}" is not worn`, { todo: 'only a few places count as put away' }, async () => {
+  test(`"${jacket}" is not worn`, async () => {
     const { outfit, notes } = await scenes(DRESSED, { topwear: ['a white shirt', jacket] });
     assert.doesNotMatch(outfit, /jacket/);
     assert.doesNotMatch(notes, /wearing a leather jacket/);
@@ -93,19 +93,55 @@ for (const jacket of ['a leather jacket hung on a hook', 'a leather jacket drape
 }
 
 for (const piece of ['a black dress for tomorrow', 'about to put on a black dress', 'going to change into a black dress', 'a black dress yesterday']) {
-  test(`"${piece}" is not worn now`, { todo: 'the plan or memory replaces the clothes and is told to the Kin' }, async () => {
+  test(`"${piece}" is not worn now`, async () => {
     const { outfit, notes } = await scenes(DRESSED, { topwear: [piece] });
     assert.equal(outfit, FULL);
     assert.equal(notes, '');
   });
 }
 
-test('"still wearing the white shirt" reads as the shirt', { todo: 'the sentence repeats "wearing still wearing"' }, async () => {
+test('"still wearing the white shirt" reads as the shirt', async () => {
   assert.doesNotMatch((await scenes(DRESSED, { topwear: ['still wearing the white shirt'] })).outfit, /still/);
 });
 
 for (const makeup of ['washed off', 'removed']) {
-  test(`makeup "${makeup}" means none`, { todo: 'the word is shown as if it were the makeup' }, async () => {
+  test(`makeup "${makeup}" means none`, async () => {
     assert.equal((await scenes({ makeup: 'red lipstick' }, { makeup })).makeup, 'No makeup.');
   });
 }
+
+test('taking off only the shoes or the top never reads as naked', async () => {
+  for (const slot of ['footwear', 'topwear']) {
+    const { outfit } = await scenes({ [slot]: ['none'] });
+    assert.doesNotMatch(outfit, /Not wearing anything/);
+  }
+  assert.match((await scenes({ topwear: ['none'], bottomwear: ['none'] })).outfit, /^Not wearing anything/);
+});
+
+test('denying a piece the Kin was never seen wearing adds nothing', async () => {
+  const { outfit, notes } = await scenes(DRESSED, { topwear: ['no coat'], bags: ['no suitcase'] });
+  assert.equal(outfit, FULL);
+  assert.equal(notes, '');
+  assert.equal((await scenes({ topwear: ['no coat'] })).outfit, 'No outfit described in the recent chat.');
+});
+
+test('a denied piece leaves the others of its slot or loose group', async () => {
+  assert.match((await scenes(DRESSED, { topwear: ['no jacket'] })).outfit, /^Wearing a white shirt, blue jeans/);
+  assert.equal((await scenes({ clothing: ['a white shirt', 'blue jeans'] }, { bottomwear: ['no jeans'] })).outfit, 'Wearing a white shirt.');
+});
+
+test('real clothes that resemble a plan, a place or a removal are still worn', async () => {
+  for (const piece of ['a sweater draped over her shoulders', 'a camisole with one strap hanging', 'the shirt from yesterday', 'a later-era coat',
+    'an off-the-shoulder top', 'a shirt left open', 'a no-iron shirt', 'a shirt with a door on the front', 'the same blouse as last night', 'a going-out top']) {
+    assert.ok((await scenes({ topwear: [piece] })).outfit.includes(piece), piece);
+  }
+  for (const dress of ['a red dress', 'a shirt dress', 'a dress']) {
+    assert.doesNotMatch((await scenes(DRESSED, { topwear: [dress] })).outfit, /jeans/, dress);
+  }
+});
+
+test('makeup that is only partly gone keeps its words', async () => {
+  for (const makeup of ['lipstick wiped off', 'half washed off']) {
+    assert.notEqual((await scenes({ makeup: 'red lipstick' }, { makeup })).makeup, 'No makeup.', makeup);
+  }
+});

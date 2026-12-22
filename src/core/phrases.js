@@ -334,6 +334,8 @@ const NO_MAKEUP = 'No makeup described in the recent chat.';
 const MAX_LOOK = 100;
 // Saying "none" may mean "not mentioned"; only an explicit "no makeup" means a bare face.
 const BARE_FACE = /^(no make-?up( at all)?|without (any )?make-?up|make-?up[- ]free|bare[- ]?faced?|a bare face|natural,? no make-?up|((i|she|he)\s*(['’]m|am|is|['’]s)\s+)?not wearing (any )?make-?up( at all| today)?)$/i;
+// "washed off", "all makeup removed": the makeup itself is gone. "Lipstick wiped off" names one part, so it does not match.
+const MAKEUP_GONE = /^(?:(?:all|her|his|my|their|the)\s+)*(?:make-?up\s+)?(?:(?:is|was|has been)\s+)?(?:(?:all|completely|now|just|freshly)\s+)*(?:removed|gone|(?:washed|wiped|taken|cleaned) off)$/i;
 // Hair written as an object ({"length":"long","color":"black","style":"ponytail"}): its words, in a natural order.
 const HAIR_ORDER = ['length', 'color', 'colour', 'texture', 'type', 'style', 'state'];
 // A list item that goes on the phrase before it: ["long black hair", "in a ponytail"] -> "long black hair in a ponytail".
@@ -412,7 +414,7 @@ export function cleanMakeup(v) {
     if (remaining) return remaining[1];
     if (/^(?:all (?:of )?)?(?:(?:my|her|his|their|the) )?make-?up$/i.test(rest)) return 'no makeup';
   }
-  return BARE_FACE.test(s) ? 'no makeup' : s;
+  return BARE_FACE.test(s) || MAKEUP_GONE.test(s) ? 'no makeup' : s;
 }
 
 /** "Long black hair in a ponytail." */

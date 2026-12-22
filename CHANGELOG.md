@@ -4,6 +4,9 @@
 
 - Durante a noite, o app lê o Kin uma vez por hora, ou no intervalo escolhido se for maior. Se a história já saltou para a manhã, a noite termina e o cartão acompanha.
 - A mesma frase de sono abre uma nova noite 12 horas depois do fim da anterior. Antes, ela podia ser ignorada para sempre.
+- A pergunta ensina o Kin a responder "none" para uma peça que tirou. O app também aceita "no glasses" e "no jacket", e só tira do cartão o que já conhecia.
+- "Dress shirt" e "dress coat" deixam de contar como vestido. Roupa pendurada ou deixada em um móvel, planos e lembranças deixam de aparecer como roupa atual.
+- "Still wearing" não se repete na frase, e maquiagem "washed off" ou "removed" conta como sem maquiagem.
 - Ao mudar de lugar, a pose e a ação do lugar anterior saem do cartão até o Kin descrever outras.
 
 ## 0.6.3 · candidata de 13 de dezembro de 2026

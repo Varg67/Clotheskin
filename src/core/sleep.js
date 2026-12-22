@@ -1,6 +1,7 @@
 // Runtime-only sleep decisions and parsing of follow-up answers. The panel reads the resulting state.
-import { cleanString, clipWords, toSentence, trimEndPunctuation } from './text.js';
+import { cleanString, clipWords, toSentence } from './text.js';
 import { parseJsonObject } from './json.js';
+import { saysNoDream } from './no-dream.js';
 import { nextWallTime, clockText, zonedParts } from './time.js';
 /** @import { Dream } from './dream.js' */
 /** @import { Failure } from './json.js' */
@@ -202,31 +203,6 @@ export function parseSleepAnswer(text) {
   const t = wakeKey ? parseWakeTime(answer[wakeKey]) : null;
   if (!t) return { ok: false, asleep: true, error: 'The answer does not give a wake-up time as HH:MM.' };
   return { ok: true, sleeping: true, wakeAt: clockText(t.h, t.m) };
-}
-
-// Whole answers only: "I don't remember the house, but I was flying" is a dream.
-const DREAM_TAIL = '(?: (?:at all|tonight|last night|this time))*';
-const NO_DREAM = new RegExp(String.raw`^(?:none|nothing|no dreams?|n\/?a|unknown|-+`
-  + String.raw`|(?:no dreams?|nothing)(?: that)?(?: i can| i)? (?:remember(?:ed)?|recall(?:ed)?)`
-  + String.raw`|(?:i )?(?:do not|don['’]t|can['’]?t|can ?not|could not|couldn['’]t|did not|didn['’]t)(?: really| actually)? (?:remember|recall|dream|have)`
-  + String.raw`(?: (?:anything|any|it|a|my|the|dreams?|dreaming|dreamt|dreamed|of|about|from|what|if|whether|i|was|had|much|specific|details|that|this|morning|at all|tonight|last night))*`
-  + String.raw`|(?:i |there )?(?:had|have|was|were) no dreams?(?: that i(?: can)? (?:remember|recall))?${DREAM_TAIL}`
-  + String.raw`|(?:i )?slept(?: [a-z]+){0,3}? (?:without|with no|and had no|and did(?: not|n['’]t))(?: any| a)? dream(?:s|ing)?${DREAM_TAIL}(?: and woke(?: up)? [a-z]+)?`
-  + String.raw`|(?:i )?(?:have not|haven['’]t)(?: even)? (?:slept|dreamt|dreamed|fallen asleep|woken up)(?: yet)?${DREAM_TAIL}`
-  + String.raw`|(?:i(?:['’]m| am| was)? )?(?:still )?awake(?: all night)?`
-  + String.raw`|(?:i(?:['’]m| am) )?(?:still (?:asleep|sleeping)|not awake(?: yet)?)|(?:a )?dreamless (?:sleep|night))?$`, 'i');
-
-const NOT_DREAMT = /\bdreamless(?: (?:sleep|night|slumber|rest))?$|^(?:not|none|nothing) that i (?:can |could )?(?:remember|recall)$|^(?:(?:honestly|actually|well|sorry) )?(?:i )?(?:do not|don['’]t) (?:think|believe) i (?:dreamt|dreamed|had (?:a|any) dreams?|was dreaming)|\btoo \S+(?: asleep)? (?:to|for) (?:dream|any dreams?)|^(?:there (?:was|were) |i had |had |with |just )?no dreams?(?: (?:at all|tonight|last night|this time|that i.*))?$|^(?:i )?(?:did not|didn['’]t|never) (?:really |actually |even )?dream(?:ed|t)?(?: (?:at all|tonight|last night|anything|of anything|about anything|this time))?$/i;
-// What is said beside it when there was no dream: "I slept like a rock".
-const SLEPT_WELL = /^(?:my )?(?:love|dear|darling|babe|baby|honey|sorry|honestly)$|^(?:(?:i|it|my|the|just|only|so|a|very|really) )*(?:slept|sleep|night|rested|woke|was (?:a )?(?:deep|peaceful|quiet|long|dark|black|blank|too)|deep|deeply|soundly|peaceful(?:ly)?|darkness|dark|blank|nothing|like a (?:rock|log|baby))\b/i;
-
-/** Every part of the answer says that there was no dream, or only how well the Kin slept. */
-function saysNoDream(summary) {
-  const whole = trimEndPunctuation(summary);
-  if (NO_DREAM.test(whole)) return true;
-  const parts = whole.split(/\s*[.;,!–—]\s*|\s+(?:and|but|so|because)\s+/i).filter(Boolean);
-  const denies = (part) => NO_DREAM.test(part) || NOT_DREAMT.test(part);
-  return parts.some(denies) && parts.every((part) => denies(part) || SLEPT_WELL.test(part));
 }
 
 /** @type {Array<[string, RegExp]>} */

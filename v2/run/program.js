@@ -1,12 +1,13 @@
 // One start of the app, every 15 minutes: read the two files, and when a send is due, ask the Kin and note how it went.
-// When to send is decided in src/clock.js. Nothing here reads what the Kin says.
+// When to send is decided in src/core/clock/clock.js. Nothing here reads what the Kin says.
 import {
-  DamagedFile, PROBLEM, RESULT, VERSION, classify, closeCutOff, isDue, missedSends, nextSlot, readSettings, readState, slotOf,
+  PROBLEM, RESULT, classify, closeCutOff, isDue, missedSends, nextSlot, readSettings, readState, slotOf,
   withEntry, withFailure,
-} from '../src/clock.js';
+} from '../src/core/clock/clock.js';
+import { QUESTION } from '../src/core/clock/question.js';
+import { DamagedFile } from '../src/core/saved.js';
+import { VERSION } from '../src/core/version.js';
 import { isBrief, twice } from './twice.js';
-
-const QUESTION = 'Where are you and what are you doing right now? Answer in one short sentence.';
 
 // Time, counted from the start of the process. main.js ends a run that is still going at 100 s.
 const ASK_MAX_MS = 75000;

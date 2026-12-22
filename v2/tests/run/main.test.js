@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const fakeKin = fileURLToPath(new URL('fake-kin.mjs', import.meta.url));
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const fakeKin = fileURLToPath(new URL('../helpers/fake-kin.mjs', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'kin.json'), 'utf8'));
 const EVENT = '{"trigger":"schedule","cron":"*/15 * * * *"}';
 const PLAYING = JSON.stringify({ v: 1, kinId: 'k1', run: 'running', intervalMin: 15, since: '2026-01-01T00:00:00.000Z' });

@@ -1,5 +1,5 @@
 // Every sentence of the panel: what happens next and when. No page elements here.
-import { PROBLEM, RESULT, SLOT_MS, closeCutOff, nextSlot, slotOf } from '../clock.js';
+import { PROBLEM, RESULT, SLOT_MS, closeCutOff, nextSlot, slotOf } from '../core/clock/clock.js';
 
 export const LATE_MS = 5 * 60000; // after this long without a sign, Kindroid did not start the app
 const CUT_OFF_MS = 3 * 60000; // no run lives this long, so an older `sending` was cut off

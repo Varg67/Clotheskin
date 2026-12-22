@@ -1,5 +1,6 @@
 // What the panel knows, and the saving of settings.json. No page elements here.
-import { DamagedFile, readSettings, readState } from '../clock.js';
+import { readSettings, readState } from '../core/clock/clock.js';
+import { DamagedFile } from '../core/saved.js';
 import { ANSWER_MS } from './bridge.js';
 
 const SETTINGS = 'settings.json';

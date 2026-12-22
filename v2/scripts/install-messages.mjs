@@ -4,17 +4,22 @@
 // paths in the Workshop project.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 
-const FILES = [
-  'kin.json', 'package.json', 'main.js', 'run/kin.js', 'run/program.js', 'run/twice.js', 'src/clock.js',
-  'screen/index.html', 'screen/app.js', 'screen/clock.css',
-];
 const git = (...args) => execFileSync('git', args, { cwd: import.meta.dirname });
 
 const commit = git('rev-parse', '--verify', `${process.argv[2] ?? 'HEAD'}^{commit}`).toString().trim();
 if (!git('branch', '-r', '--contains', commit).toString().trim()) throw new Error(`${commit} is not on GitHub yet: push it first.`);
 
 const source = (path) => git('cat-file', 'blob', `${commit}:v2/${path}`);
+/** A file of the run and every file it imports. */
+function withImports(path, found = new Set()) {
+  if (found.has(path)) return found;
+  found.add(path);
+  for (const [, from] of source(path).toString().matchAll(/ from '(\.[^']+)';/g)) withImports(posix.join(posix.dirname(path), from), found);
+  return found;
+}
+const FILES = ['kin.json', 'package.json', ...withImports('main.js'), 'screen/index.html', 'screen/app.js', 'screen/clock.css'];
 const address = (path) => `https://raw.githubusercontent.com/Varg67/Clotheskin/${commit}/v2/${path}`;
 const lastLine = source('screen/app.js').toString().trimEnd().split('\n').at(-1);
 const { version } = JSON.parse(source('package.json'));

@@ -4,7 +4,10 @@
 //   node v2/scripts/build-screen.mjs --check  fails if it is out of date
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const SOURCES = ['clock.js', 'screen/bridge.js', 'screen/store.js', 'screen/texts.js', 'screen/draw.js', 'screen/main.js'];
+const SOURCES = [
+  'core/version.js', 'core/saved.js', 'core/clock/clock.js',
+  'screen/bridge.js', 'screen/store.js', 'screen/texts.js', 'screen/draw.js', 'screen/main.js',
+];
 const OUT = new URL('../screen/app.js', import.meta.url);
 
 const parts = SOURCES.map((path) => {

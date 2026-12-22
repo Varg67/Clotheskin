@@ -1,0 +1,139 @@
+// The sentences of the panel, one state at a time. The page itself is tested in screen.browser.cjs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { PROBLEM, readSettings, readState, slotOf } from '../src/clock.js';
+import { OFFLINE, createKindroid, failure, status } from './fake-kindroid.js';
+import { countdownText, describe, logLine, nextSend, noticeText, timesIn } from '../src/screen/texts.js';
+
+const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
+const ms = (time) => Date.parse(at(time));
+const KIN = { id: 'k1', name: 'Isa' };
+function view(time, { settings, state, ...rest } = {}) {
+  return {
+    settings: { ...readSettings(null), kinId: 'k1', run: 'running', since: at('09:50'), ...settings },
+    state: { ...readState(null), lastSlot: at('10:00'), ...state },
+    kins: [KIN], kin: KIN, readAt: ms(time), readFailed: false, now: ms(time), times: timesIn('UTC'), ...rest,
+  };
+}
+const said = (...args) => { const { title, sentence } = describe(view(...args)); return `${title}: ${sentence}`; };
+
+test('screen/app.js is what the sources give', () => {
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/build-screen.mjs', import.meta.url)), '--check']);
+});
+
+test('running says when it asks next and how often', () => {
+  assert.equal(said('10:05'), 'Running: Asks Isa at 10:30, then every 30 minutes.');
+  assert.equal(said('09:51', { state: { lastSlot: null } }), 'Running: Asks Isa at 10:00, then every 30 minutes.');
+});
+
+test('a shorter interval counts from now, not from a quarter hour that passed', () => {
+  const moved = { settings: { intervalMin: 15, changedAt: at('10:40') } };
+  assert.match(said('10:41', moved), /^Running: Asks Isa at 10:45, then every 15 minutes/);
+});
+
+test('from the planned time to five minutes later it is starting, then it did not start', () => {
+  assert.match(said('10:30'), /^Starting: The 10:30 send/);
+  assert.match(said('10:35'), /^Starting/);
+  assert.match(said('10:35:01'), /^No start: Kindroid did not start the app at 10:30\./);
+});
+
+test('an old reading never proves that something failed', () => {
+  assert.match(said('13:00', { readAt: ms('10:20') }), /^Checking: Looking up whether the 10:30 send went out/);
+  const sending = { slot: at('10:00'), at: at('10:01') };
+  assert.match(said('13:00', { state: { sending }, readAt: ms('10:02') }), /^Checking: Looking up how the 10:01 send ended/);
+  assert.match(said('10:02', { state: { sending } }), /^Waiting for the reply: The question went out at 10:01/);
+  assert.match(said('10:06', { state: { sending } }), /^The send was cut off/);
+});
+
+test('every problem has its own sentence with the time of the next try', () => {
+  const seen = Object.values(PROBLEM).map((problem) => {
+    const kins = problem === PROBLEM.NO_KIN ? { kins: [], kin: null } : {};
+    const text = said('10:05', { state: { problem, failures: 1, retrySlot: at('10:15') }, ...kins });
+    assert.match(text, /Tries again at 10:15\.$/, problem);
+    return text.split(':')[0];
+  });
+  assert.equal(new Set(seen).size, seen.length);
+});
+
+test('a problem that is over is not shown as current', () => {
+  const problem = { problem: PROBLEM.CONNECTION, failures: 1, retrySlot: at('10:15') };
+  assert.match(said('11:01', { settings: { since: at('11:00') }, state: problem }), /^Running: Asks Isa at 11:15/);
+  assert.match(said('10:06', { settings: { since: at('10:05') }, state: problem }), /^Running: Asks Isa at 10:15/, 'even when the times agree');
+  assert.match(said('10:05', { state: { ...problem, problem: PROBLEM.NO_KIN } }), /^Running/, 'the Kin is attached again');
+  assert.match(said('10:05', { kins: [], kin: null }), /^Kin not attached/, 'detached since the last send');
+});
+
+test('paused and stopped promise nothing, and say so when a question is still out', () => {
+  assert.equal(said('10:05', { settings: { run: 'paused' } }), 'Paused: Nothing is sent. Press Play to send every 30 minutes.');
+  const stopped = { settings: { run: 'stopped' }, kin: null };
+  assert.equal(said('10:05', { ...stopped, kins: [] }), 'Stopped: Nothing is sent. Attach a Kin to this app first, then press Play.');
+  assert.equal(said('10:05', { ...stopped, kins: [KIN] }), 'Stopped: Nothing is sent. Choose a Kin below, then press Play.');
+  const sending = { slot: at('10:00'), at: at('10:01') };
+  assert.match(said('10:02', { settings: { run: 'paused' }, state: { sending } }), /sent at 10:01 is still out, and its reply will not be kept/);
+});
+
+test('times saved by a clock that was wrong are not promised', () => {
+  assert.equal(nextSend(view('10:05', { state: { lastSlot: '2027-05-01T10:00:00.000Z' } })), at('10:15'));
+  assert.equal(nextSend(view('10:05', { settings: { since: '2027-05-01T10:00:00.000Z' }, state: { lastSlot: null } })), at('10:15'));
+});
+
+test('notices say what was not saved and what is shown instead', () => {
+  const notice = (fields) => noticeText({ failed: null, settingsDamaged: false, readFailed: false, readAt: ms('10:00'), now: ms('10:05'), times: timesIn('UTC'), ...fields });
+  assert.equal(notice({}), null);
+  assert.match(notice({ failed: { patch: { run: 'running', kinId: 'k1' }, refused: true } }).text, /^Play was not saved: Kindroid refused it/);
+  assert.match(notice({ failed: { patch: { run: 'stopped', intervalMin: 60 }, refused: false } }).text, /^Stop and Every 1 hour was not saved: Kindroid did not confirm it/);
+  assert.match(notice({ readFailed: true }).text, /known at 10:00/);
+  assert.match(notice({ settingsDamaged: true }).text, /nothing is sent/);
+});
+
+test('times, countdown and the list', () => {
+  const now = ms('10:05');
+  const times = timesIn('America/Sao_Paulo');
+  assert.equal(times.when(at('10:05'), now), '07:05');
+  assert.equal(times.when('2026-12-22T02:00:00.000Z', now), '21 Dec, 23:00');
+  assert.ok(timesIn('Not/AZone').zone, 'an unknown zone falls back to this device');
+  assert.equal(countdownText(59001), 'in 1 min 00 s');
+  assert.equal(countdownText(59000), 'in 59 s');
+  assert.equal(countdownText(0), 'due now');
+  const line = (entry) => logLine({ slot: at('10:00'), at: at('10:01'), ms: null, ...entry }, { now, times: timesIn('UTC') });
+  assert.deepEqual(line({ result: 'ok', ms: 9400 }), ['10:01', 'Reply in 9 s']);
+  assert.deepEqual(line({ result: 'missed', count: 3 }), ['10:00', '3 sends missed']);
+  assert.deepEqual(line({ result: 'slow', ms: 75000 }), ['10:01', 'Slow reply']);
+  assert.deepEqual(line({ result: 'something new' }), ['10:01', 'The send failed']);
+});
+
+test('three days of the real run: a question goes out exactly when the panel said a minute before', async () => {
+  const world = createKindroid(at('09:50'));
+  const troubles = [
+    null, OFFLINE, OFFLINE, null, status(503), status(503), status(429), null, failure({ timedOut: true }), status(403), null,
+  ];
+  world.reply = () => {
+    const trouble = troubles[world.asks.length % troubles.length];
+    if (trouble) throw trouble;
+    return world.asks.length % 7 ? 'At home.' : '';
+  };
+  world.play({ intervalMin: 15 });
+  const promised = [];
+  const titles = new Set();
+  let starts = 0;
+  await world.runUntil('2026-12-25T09:50:00.000Z', {
+    skip: (slot) => slot.slice(11, 13) === '03',
+    before: (slot) => {
+      starts += 1;
+      const now = Date.parse(slot) - 60000;
+      if (starts % 23 === 0) world.set({ intervalMin: [15, 30, 45, 60][starts % 4], changedAt: new Date(now).toISOString() });
+      const shown = { ...view('10:00'), settings: world.settings(), state: world.state(), now, readAt: now };
+      const { title, sentence } = describe(shown);
+      titles.add(title);
+      assert.doesNotMatch(sentence, /undefined|NaN|Invalid|1970/);
+      const next = nextSend(shown); // in the past: overdue, "at the next start"
+      if (next <= slot && slot.slice(11, 13) !== '03') promised.push(slot);
+      assert.equal(title === 'No start', next < slot, slot);
+    },
+  });
+  assert.deepEqual(world.asks.map((ask) => slotOf(ask.at)).filter((slot, i, all) => slot !== all[i - 1]), promised);
+  for (const title of ['Running', 'Lost connection', 'Kindroid is updating', 'Kindroid is busy', 'Slow reply',
+    'No access', 'Empty reply', 'No start']) assert.ok(titles.has(title), title);
+});

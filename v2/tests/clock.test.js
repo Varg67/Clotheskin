@@ -95,6 +95,7 @@ test('a problem decides when to try again, whatever the slider says', () => {
 test('due once per quarter hour, and an overdue send still goes out', () => {
   const s = settings({ intervalMin: 15 });
   assert.equal(due(s, state({ lastSlot: at('10:15') }), '10:16'), false, 'the same quarter hour');
+  assert.equal(due(s, state({ lastSlot: at('10:15'), retrySlot: at('10:00') }), '10:16'), false, 'whatever else is saved');
   assert.equal(due(s, state({ lastSlot: at('10:15') }), '10:30'), true);
   assert.equal(due(s, state({ lastSlot: at('10:15') }), '15:31'), true);
 });

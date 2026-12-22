@@ -1,0 +1,27 @@
+{
+  "kin": 1,
+  "name": "Clotheskin Clock",
+  "purpose": "Asks your Kin where it is and what it is doing, every 15 minutes to 1 hour as you choose, and shows the reply.",
+  "triggers": [
+    {
+      "on": "schedule",
+      "cron": "*/15 * * * *",
+      "tz": "user"
+    }
+  ],
+  "run": {
+    "entry": "node main.js",
+    "timeout": "2m"
+  },
+  "screens": [
+    {
+      "slot": "panel",
+      "entry": "screen/index.html",
+      "title": "Clock"
+    }
+  ],
+  "grants": [
+    "kin:read",
+    "chat:read:2"
+  ]
+}

@@ -97,6 +97,7 @@ test('a Kin that was detached: its note is kept in mind, and does not hold back 
   await world.start();
   assert.deepEqual(world.writes, [], 'trying again writes nothing');
   world.broken = () => null;
+  world.pass(15 * 60000);
   await world.start();
   assert.deepEqual(world.seen(), seen(ASLEEP, 'k2'), 'attached again: taken back at last');
 });
@@ -238,6 +239,71 @@ test('a damaged scene.json is copied once and starts over; the clock goes on', a
   stuck.writes.length = 0;
   await stuck.start();
   assert.deepEqual(stuck.writes, []);
+});
+
+test('a damaged scene.json forgets no note: Stop still takes it back, and a new one replaces it', async () => {
+  for (const [wanted, change] of [[ASLEEP, { run: 'stopped' }], [AWAKE, {}], [{}, {}]]) {
+    const world = await telling();
+    world.files.set('scene.json', '{"v":1,"to');
+    world.wantedNotes = () => wanted;
+    world.set(change);
+    await world.start();
+    assert.deepEqual(world.seen(), change.run ? {} : seen(wanted));
+  }
+  const missing = await telling();
+  missing.files.delete('scene.json');
+  missing.set({ run: 'stopped' });
+  await missing.start();
+  assert.deepEqual(missing.tells, [], 'a missing file is a new start');
+});
+
+test('one bad note, or a module that breaks, stops no other note and no takeback', async () => {
+  const BAD = { [SLEEP]: { text: 'PRIVATE two\nlines', hours: 8 } };
+  const world = await telling();
+  world.wantedNotes = () => ({ ...BAD, ...AWAKE });
+  await world.start();
+  assert.deepEqual(world.seen(), seen(AWAKE));
+  assert.ok(world.lines.some((line) => /refused.*clotheskin\.sleep/.test(line)));
+  assert.doesNotMatch(world.lines.join(), /PRIVATE/);
+  for (const wantedNotes of [() => BAD, () => { throw new Error('PRIVATE'); }]) {
+    const other = await telling();
+    other.wantedNotes = wantedNotes;
+    other.set({ kinId: 'k2' });
+    await other.start();
+    assert.deepEqual(other.seen(), {});
+  }
+});
+
+test('a call that keeps being refused is spaced: 15, 30, then 60 minutes', async () => {
+  for (const [call, change] of [['takeBack', { run: 'stopped' }], ['tell', {}]]) {
+    const world = await telling(call === 'tell' ? {} : ASLEEP);
+    const times = [];
+    world.wantedNotes = () => ASLEEP;
+    world.set(change);
+    world.broken = (name) => {
+      if (name !== call) return null;
+      times.push(new Date(world.now()).toISOString().slice(11, 15));
+      return status(404);
+    };
+    await world.runUntil(at('14:20'));
+    assert.deepEqual(times, ['10:3', '10:4', '11:1', '12:1', '13:1', '14:1'], call);
+    world.broken = () => null;
+    world.set({ run: world.settings().run === 'stopped' ? 'running' : 'stopped' });
+    await world.start();
+    assert.deepEqual(world.seen(), call === 'tell' ? {} : seen(ASLEEP), 'the opposite does not wait');
+  }
+});
+
+test('a Kin that the list of this start does not hold is not called', async () => {
+  const world = await telling();
+  world.kinIds = ['k2'];
+  world.set({ kinId: 'k2', since: at('10:16'), intervalMin: 15 });
+  await world.runUntil(at('12:20'));
+  assert.deepEqual(world.tells.map(({ kinId }) => kinId), ['k2']);
+  assert.ok(world.scene().told.k1, 'and its note is kept in mind');
+  world.kinIds = ['k1', 'k2'];
+  await world.runUntil(at('12:40'));
+  assert.deepEqual(world.seen(), seen(ASLEEP, 'k2'));
 });
 
 test('damaged settings leave the notes alone', async () => {

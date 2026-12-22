@@ -47,6 +47,45 @@ test('what is not an answer is unknown, never guessed', () => {
   ]) assert.deepEqual(readAnswer(reply, FIELDS), NOTHING, reply);
 });
 
+test('a real line break or tab in a text, and a comma too many, do not cost the answer', () => {
+  assert.deepEqual(readAnswer('{"same":"no","clothes":"a white shirt,\n\tblue jeans"}', FIELDS), { same: 'no', clothes: 'a white shirt,\n\tblue jeans' });
+  assert.equal(readAnswer('{"clothes":"a shirt,\r\njeans"}', FIELDS).clothes, 'a shirt,\r\njeans');
+  assert.deepEqual(readAnswer('{"same":"yes","clothes":"a white shirt, jeans",\n}', FIELDS), ANSWER);
+  assert.equal(readAnswer('{"clothes":"a shirt,}"}', FIELDS).clothes, 'a shirt,}', 'a text that looks like one stays');
+  for (const reply of ['{"same":"no","clothes":"a "Queen" shirt"}', '{"same":"yes",,}', '{"same":"yes" "clothes":"jeans"}', '{"clothes":"a\u0001b"}']) {
+    assert.deepEqual(readAnswer(reply, FIELDS), NOTHING, reply);
+  }
+});
+
+test('only the fields of the object itself count, also when it is broken or cut off', () => {
+  const inner = '{"same":"yes","clothes":"dress"}';
+  for (const reply of [`{"before":${inner},"sa`, `{"before":${inner}, "now": I changed}`, `{“before”: ${inner}, oops`, `{before: ${inner}}`, `{'before': ${inner}}`]) {
+    assert.deepEqual(readAnswer(reply, FIELDS), NOTHING, reply);
+  }
+});
+
+test('what is nested in a good object, or quoted in a text, takes nothing from its own fields', () => {
+  assert.deepEqual(readAnswer('{"before":{"same":"no","clothes":"dress"},"same":"yes","clothes":"a white shirt, jeans"}', FIELDS), ANSWER);
+  assert.deepEqual(readAnswer('{"same":"no","clothes":"my “same”: old shirt"}', FIELDS), { same: 'no', clothes: 'my “same”: old shirt' });
+  assert.equal(readAnswer('{"before":{"same":"no"},"same":"yes","same":"no"}', FIELDS).same, null);
+});
+
+test('a word that only says that it is unknown is not a text, and the template counts with any spacing', () => {
+  for (const text of ['Unknown.', 'unknown!', 'null', '[a short text]', '[A short text]', '[ ... ]']) {
+    assert.equal(readAnswer(JSON.stringify({ clothes: text }), FIELDS).clothes, null, text);
+  }
+  assert.equal(readAnswer('{"clothes":"an unknown brand"}', FIELDS).clothes, 'an unknown brand');
+  assert.deepEqual(readAnswer(`{"same": "[yes | no | Unknown]", "clothes": "[ ... ]"} ${GOOD}`, FIELDS), ANSWER);
+});
+
+test('options match whatever their case in the question', () => {
+  const fields = { mood: ['Happy', 'Sad', 'Unknown'] };
+  assert.equal(readAnswer('{"mood":"happy"}', fields).mood, 'Happy');
+  assert.equal(readAnswer('{"mood":"SAD"}', fields).mood, 'Sad');
+  assert.equal(readAnswer('{"mood":"unknown"}', fields).mood, null);
+  assert.equal(readAnswer('{"mood":"[Happy|Sad|Unknown]"} {"mood":"Sad"}', fields).mood, 'Sad');
+});
+
 test('two answers that differ are no answer, field by field', () => {
   assert.deepEqual(readAnswer(`${GOOD} or {"same":"no","clothes":"a white shirt, jeans"}`, FIELDS), { ...ANSWER, same: null });
   assert.equal(readAnswer('{"same":"yes","same":"no"}', FIELDS).same, null, 'twice in one object');

@@ -9,6 +9,7 @@ import { INTERVALS, SLOT_MIN, WAITS, WAITS_DENIED, WAITS_UPDATING } from '../../
 import { NOTE_WAIT_MAX_MS } from '../../src/core/communication/config.js';
 import { SAVE_EVERY_MS } from '../../src/core/kindroid.js';
 import { MINUTE_MS } from '../../src/core/time.js';
+import { CUT_OFF_MS } from '../../src/screen/config.js';
 
 const manifest = JSON.parse(readFileSync(new URL('../../kin.json', import.meta.url), 'utf8'));
 
@@ -37,4 +38,8 @@ test('whatever starts at the latest moment still ends before the next one', () =
   fits(ASK.MIN_MS, 0, ASK.MAX_MS, 'a question');
   fits(ASK.MAX_MS, 0, ASK.UNTIL_MS, 'the longest question');
   fits(RETRY_AFTER_MAX_MS, 0, CALL_MAX_MS, 'a wait that Kindroid asks for');
+});
+
+test('the panel calls a send cut off only when no run can still be alive', () => {
+  assert.ok(CUT_OFF_MS > RUN_MAX_MS);
 });

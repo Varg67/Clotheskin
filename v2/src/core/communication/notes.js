@@ -4,10 +4,10 @@ import { TELL_HOURS, TELL_LENGTH } from '../kindroid.js';
 import { hasShape, isCount, isIso, isObject, isOneOf, isText, read } from '../saved.js';
 import { HOUR_MS } from '../time.js';
 import { plainLine } from './ask.js';
-import { KEYS, NOTE_WAIT_MAX_MS } from './config.js';
+import { KEYS, NOTE_WAIT_MAX_MS, NOTE_STEP } from './config.js';
 
 const everyValue = (check) => (v) => isObject(v) && Object.values(v).every(check);
-const isFailed = hasShape({ do: isOneOf(['tell', 'takeBack']), times: isCount, at: isIso });
+const isFailed = hasShape({ do: isOneOf([NOTE_STEP.TELL, NOTE_STEP.TAKE_BACK]), times: isCount, at: isIso });
 const isNote = hasShape({ text: isText, until: isIso, sure: isOneOf([true, false]), failed: (v) => v === undefined || isFailed(v) });
 
 /**
@@ -41,7 +41,7 @@ export function isGoodNote([key, note]) {
 }
 
 /** Whether a step is the call that failed last. A wait belongs to its text: another text is a new call. */
-export const isSameCall = (last, step) => last?.failed?.do === step.do && (step.do === 'takeBack' || step.text === last.text);
+export const isSameCall = (last, step) => last?.failed?.do === step.do && (step.do === NOTE_STEP.TAKE_BACK || step.text === last.text);
 
 /**
  * What to do now for one Kin, takebacks first. A note outside the limits is a mistake of the module, and throws.
@@ -52,8 +52,10 @@ export const isSameCall = (last, step) => last?.failed?.do === step.do && (step.
 export function planNotes(wanted, told, now) {
   for (const [key, note] of Object.entries(wanted)) checkNote(key, note);
   const hasEnded = (note) => note.until <= now.toISOString();
-  const over = Object.keys(told).filter((key) => !wanted[key]).map((key) => ({ do: hasEnded(told[key]) ? 'forget' : 'takeBack', key }));
-  const tells = Object.entries(wanted).map(([key, { text, hours }]) => ({ do: 'tell', key, text: plainLine(text), hours })).filter((step) => {
+  const over = Object.keys(told).filter((key) => !wanted[key])
+    .map((key) => ({ do: hasEnded(told[key]) ? NOTE_STEP.FORGET : NOTE_STEP.TAKE_BACK, key }));
+  const asSteps = Object.entries(wanted).map(([key, { text, hours }]) => ({ do: NOTE_STEP.TELL, key, text: plainLine(text), hours }));
+  const tells = asSteps.filter((step) => {
     const last = told[step.key];
     return !(last && last.sure && last.text === step.text && !hasEnded(last));
   });

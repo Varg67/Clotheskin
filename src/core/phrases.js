@@ -124,9 +124,18 @@ function withoutCompany(s) {
 }
 
 // "in the living room watching TV": an activity right after the place. "at the painting class" and "a reading nook" stay.
+// "at a gallery opening", "at a poetry reading": the word names an event, unless an object follows ("at the door opening
+// a package") or somebody reads at a real place ("at the café reading").
+const READING_SPOT = /^(?:table|desk|counter|window|door|bookstore|bookshop|stop|place|house|apartment)$/i;
+function isEvent(verb, next, before) {
+  if (!/^at$/i.test(before[0]) || /^(?:a|an|the|my|her|his|their|your|some)$/i.test(next ?? '')) return false;
+  const last = before[before.length - 1].toLowerCase();
+  return /^opening$/i.test(verb) || (/^reading$/i.test(verb) && ![COMMON_PLACE, AT_PLACE].some((places) => places.has(last)) && !READING_SPOT.test(last));
+}
 const BARE_ACTIVITY = /\s+([a-z]+ing)(?=$|\s+(?:a|an|the|my|her|his|their|your|some|with|on|at|to|for|dinner|breakfast|lunch|coffee|tea|tv|music|movies|clothes|dishes)\b).*$/i;
 function withoutActivity(match, verb, offset, place) {
   const before = place.slice(0, offset).trim().split(/\s+/);
+  if (isEvent(verb, place.slice(offset).trim().split(/\s+/)[1], before)) return match;
   const isPlace = before.length > 1 && !/^(?:a|an|the|my|her|his|their|your|our|in|at|on|and|,)$/i.test(before[before.length - 1]);
   return isPlace && ACTIVITIES.has(verb.toLowerCase()) ? '' : match;
 }

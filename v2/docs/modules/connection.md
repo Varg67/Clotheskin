@@ -41,6 +41,14 @@ It shows how the connection is. It decides nothing: when to send and when to try
 - One run at a time: Kindroid **skips** a scheduled start while a test runs. So the button waits when a start is less than two minutes away, and the question's time limit is one minute. A test right after a start waits for that run.
 - One test at a time. The button shows that it is busy, and gives up after two minutes without an answer.
 
+## Parts
+
+- `src/core/connection/config.js`: the limits of quick and slow, how many failures make red, the action's name, the times before a start.
+- `src/core/connection/light.js`: `lightOf(facts)`, `{ light, reason }`. A module does not use another, so the clock's facts come in as plain values: `{ panel: { ms, ok } | null, isRunning, isAttached, lastSend: { ok, ms, problem } | null, failures, retryAt }`. The panel brings them together.
+- `src/core/connection/question.js`: the closed question of the test.
+- `run/test-kin.js`: the action, chosen in `main.js` by the JSON on stdin. Its `summary` is one line of JSON for the panel: `{ "result", "ms", "ready" }`.
+- The panel: one new file for the light and one for the tests, each with its own part of the screen.
+
 ## To prove
 
 A test never delays or replaces a send; both tests with a lost connection, a slow reply, a detached Kin, a refused action and a closed panel; the light for every problem of the clock; the panel offline while the app goes on; readable without colour.

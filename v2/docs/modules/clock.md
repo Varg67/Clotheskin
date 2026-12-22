@@ -15,7 +15,7 @@ A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime
 
 One send = one `kin ask` to the selected Kin: "Where are you and what are you doing right now? Answer in one short sentence." The panel shows the reply word for word, with the time it took.
 
-Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; no actions. The app never uses `kin tell`; the guide says that the Kin may still see recent app activity, including its latest answer.
+Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; no actions. The clock tells the Kin nothing; notes belong to the communication module. The guide says that the Kin may still see recent app activity, including its latest answer.
 
 ## Files of the app (one writer each)
 

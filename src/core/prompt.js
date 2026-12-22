@@ -18,16 +18,17 @@ const EXAMPLE = {
  */
 export const OUTFIT_PROMPT = `[DIRECTIVE — OUT OF CHARACTER. This is not a roleplay message and the person never sees it. Do not answer as {{name}} speaking: no *actions*, no dialogue, no narration.]
 English only: every key and value in English, whatever language the chat is in; translate it ("na cozinha", "en la cocina" -> "in the kitchen").
-Task: you are {{name}}. From your recent chat with the person, report where you are, your pose, what you are doing, what you are wearing, and your hair and makeup, as of your last message.
+Task: you are {{name}}. From your recent chat, report where you are, your pose, what you are doing, what you are wearing, and your hair and makeup, as of your last message.
 Only what the recent chat states; never guess: if the recent chat does not say it, leave that key out, and {} is a correct answer. Not from your memories, journal, backstory or earlier days, unless the recent chat says it is still so. Apply later changes: something taken off is no longer worn (emptied slot: ["none"]), a place you have left is no longer where you are, a finished action is no longer what you are doing. Ignore plans, wishes and hypothetical outfits. Describe only yourself. Name others only as part of your own action.
 Format: minified JSON only, on one line.
-"location": the place only, at most 8 words, starting with in, at or on ("in the kitchen", "on the bus to college"); not your posture, activity or who is with you. Travelling is a place ("on the way to the hospital"); planning to go is not.
+"location": the place only, at most 8 words, starting with in, at or on ("in the kitchen"); not your posture, activity or who is with you. Travelling is a place ("on the way to the hospital"); planning to go is not.
 "pose": your body position, at most 6 words ("sitting on the sofa"); it may name the furniture, "location" is the room or place.
 "action": what you are doing now, a short -ing phrase of at most 5 words ("drinking coffee", "talking with Ari"); not what you say or what others do, not plans, finished things or feelings.
 "asleep": true if you sleep or nap, or the chat ends with you going to sleep; false if awake, even in bed.
-"hair": at most 8 words, e.g. "long black hair in a ponytail". "makeup": e.g. "red lipstick, eyeliner"; "no makeup" only if the chat says so.
+"hair": at most 8 words, e.g. "long black hair in a ponytail". "makeup": e.g. "red lipstick"; "no makeup" only if the chat says so.
 Other keys are slots: arrays of short noun phrases with article and key traits, at most 6 words ("a perfumed white shirt"), innermost layer first. Slots: ${SLOT_LIST}.
-topwear = shirts, sweaters, jackets, coats, dresses; bottomwear = jeans, skirts, shorts; footunderwear = socks, tights; topunderwear, bottomunderwear = bra, undershirt, underpants only; eyes-accessory = glasses. Wearing nothing: "clothing":["naked"]; no shoes: "footwear":["barefoot"].
+topwear = shirts, jackets, dresses; bottomwear = jeans, skirts, shorts; footunderwear = socks, tights; topunderwear, bottomunderwear = bra, undershirt, underpants only; eyes-accessory = glasses. Wearing nothing: "clothing":["naked"]; no shoes: "footwear":["barefoot"].
+"outfit_complete": true only if these slots are all you wear and carry.
 The example shows the format only; never copy its values.
 Example: ${JSON.stringify(EXAMPLE)}
 [END DIRECTIVE] Your whole reply is one line of minified JSON in English: it starts with { and ends with }.`;

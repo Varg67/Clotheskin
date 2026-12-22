@@ -136,6 +136,14 @@ export const SCENARIOS = [
     checks: ['Nenhuma noite começa: não aparece "Asleep until …".', 'Depois faça o Kin ir dormir dizendo só "boa noite" e leia de novo: a noite começa, e o cartão diz "sleeping", não "saying goodnight".'],
     ifWrong: 'Noite com o Kin acordado, ou nenhuma noite depois do boa noite dele → o Kin não preenche "asleep" direito (prompt).',
   },
+  {
+    id: 'S16', title: 'Só o que ficou no corpo',
+    say: 'Chegou em casa? Tira a bolsa, os óculos e o colar e fica só de camiseta e short.',
+    kinSays: 'O Kin deixa tudo de lado e diz que está só de camiseta e short.',
+    answer: A({ location: 'at home', pose: 'standing', topwear: ['a grey T-shirt'], bottomwear: ['cotton shorts'], outfit_complete: true }),
+    checks: ['Bolsa, óculos e colar de antes **somem** do cartão.', 'Depois faça o Kin pôr um colar, conversem de outra coisa e leia de novo: o colar **continua** no cartão.'],
+    ifWrong: 'Acessórios antigos continuam → o Kin não mandou "outfit_complete". O colar some → ele mandou true com a lista incompleta (prompt).',
+  },
 ];
 
 

@@ -4,7 +4,7 @@ import { ACCESSORY_SLOTS, BAG_SLOT, CLOTHING_SLOTS, NOT_DESCRIBED } from './cons
 import { readingFieldOf, normalizeSlot, looseGroupOf, garmentKey, isPortugueseKey } from './vocabulary.js';
 import { cleanString, capitalizeFirst, toSentence, describeDoing, joinNatural, nothingSaid, NOT_STATED_OR_UNSURE, UNCHANGED, clipWords, stripWrapping, trimEndPunctuation } from './text.js';
 import { cleanLocation, describeLocation, cleanPose, cleanAction, activityInPose, isPlaceNotPose, endedPosture, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
-import { isBag, isOnePiece, isPutDown, isReplacedBy, kindsOf, outsideSlots, replacesBottoms, slotsOf, splitPieces } from './garments.js';
+import { isBag, isClothLike, isOnePiece, isPutDown, isReplacedBy, kindsOf, outsideSlots, replacesBottoms, slotsOf, splitPieces } from './garments.js';
 import { capitalsAreNames, currentObservation } from './scene.js';
 import { activityShowsAwake, looksAsleep, readAsleep } from './sleep.js';
 import { parseAnswer, usableValue } from './answer.js';
@@ -229,6 +229,7 @@ function outfitFromObject(doc, name, nested = false) {
   /** @type {{ outfit: Outfit, warnings: string[], errors: string[], clothingSlots: number, nothingIn: number }} */
   const found = { outfit: {}, warnings: [], errors: [], clothingSlots: 0, nothingIn: 0 };
   for (const [key, value] of Object.entries(doc)) readSlot(found, key, value, { nested, name });
+  if (saysComplete(doc)) found.outfit._complete = true;
   // "nothing" in every clothing slot the Kin gave means naked if they cover top and bottom ({"topwear":["nothing"],
   // "bottomwear":["nothing"]}). Shoes off, or a top off alone, says nothing about the rest.
   if (!found.outfit[NAKED_KEY] && found.nothingIn && found.nothingIn === found.clothingSlots && emptiesBody(found.outfit._empty)) {
@@ -242,7 +243,7 @@ const NOTHING_TEXT = nothingSaid({ notWords: NOT_STATED_OR_UNSURE });
 
 /** "none" for the place, the pose or the action too: the Kin has nothing to report, so an empty slot is not a bare body. */
 function saysNothing(doc) {
-  const values = Object.keys(doc).map((key) => [readingFieldOf(key), doc[key]]).filter(([field]) => field && field !== 'asleep');
+  const values = Object.keys(doc).map((key) => [readingFieldOf(key), doc[key]]).filter(([field]) => field && !['asleep', 'complete'].includes(field));
   const scene = values.filter(([field]) => ['location', 'pose', 'action'].includes(field));
   const empty = (value) => [value].flat().every((v) => v === null || v === '' || (typeof v === 'string' && NOTHING_TEXT.test(v.trim())));
   return scene.length > 1 && values.every(([, value]) => empty(value));
@@ -251,8 +252,10 @@ function saysNothing(doc) {
 /** The outfit of the whole answer, without the empty slots of a Kin that has nothing to report. */
 function outfitOf(doc, name) {
   const found = outfitFromObject(doc, name);
-  if (!saysNothing(doc)) return found;
+  const silent = saysNothing(doc);
   const outfit = { ...found.outfit };
+  if (silent || !outfit._complete) { delete outfit._complete; delete outfit._unread; }
+  if (!silent) return { ...found, outfit };
   if (outfit._inferredNaked) delete outfit[NAKED_KEY];
   delete outfit._inferredNaked;
   delete outfit._empty;
@@ -270,6 +273,10 @@ function namedByKey(value, key) {
   return Array.isArray(value) ? value.map((item) => (typeof item === 'string' ? complete(item) : item)) : typeof value === 'string' ? complete(value) : value;
 }
 
+/** "outfit_complete": true. Anything else is read as a key that was left out. */
+const saysComplete = (doc) => Object.entries(doc)
+  .some(([key, value]) => readingFieldOf(key) === 'complete' && /^(?:true|yes)$/i.test(String(value).trim()));
+
 function readSlot(found, key, value, { nested, name }) {
   if (readingFieldOf(key)) return;
   const slot = normalizeSlot(key) || looseGroupOf(key);
@@ -279,8 +286,12 @@ function readSlot(found, key, value, { nested, name }) {
   if (LOOSE_SLOTS.has(slot) && isPlainObject(value) && !nested) { mergeFound(found, outfitFromObject(value, name, true)); return; }
   const got = cleanPieces(garmentKey(key) ? namedByKey(value, key) : value, name, slot);
   if (got === null) found.errors.push(`"${slot}" must be a text or a list of texts.`);
-  else addSlot(found, slot, got);
+  else addSlot(found, slot, { ...got, unread: isUnread(got, value) });
 }
+
+/** "same as before" or "not mentioned": the slot is named, and tells nothing about its pieces. */
+const isUnread = (got, value) => !got.naked && !got.nothing && [value].flat().some(Boolean)
+  && ![got.pieces, got.states, got.removed, got.denied].some((list) => list.length > 0);
 
 /** One slot's pieces, states and "naked" into the outfit; clothing slots that said only "nothing" are counted. */
 function addSlot(found, slot, got) {
@@ -290,6 +301,7 @@ function addSlot(found, slot, got) {
   if (got.undressed) found.outfit._undressed = true;
   if (got.nothing && !got.pieces.length) found.outfit._empty = union(found.outfit._empty, [slot]);
   if (got.shoesOff) found.outfit._shoesOff = true;
+  if (got.unread) found.outfit._unread = union(found.outfit._unread, [slot]);
   addNested(found.outfit, '_removed', slot, got.removed);
   addNested(found.outfit, '_denied', slot, got.denied);
   if (!CLOTHING_SLOT_SET.has(slot)) return;
@@ -306,11 +318,14 @@ function addNested(outfit, key, slot, items) {
   addPieces(outfit[key], slot, items);
 }
 
+const FLAGS = new Set([NAKED_KEY, '_shoesOff', '_undressed', '_inferredNaked', '_complete']);
+const SLOT_LISTS = new Set([STATES, '_empty', '_unread']);
+
 /** A group's outfit into the answer's: pieces added, states joined, "naked" kept (a flag, not a list of pieces). */
 function mergeFound(found, inner) {
   for (const [slot, value] of Object.entries(inner.outfit)) {
-    if (slot === NAKED_KEY || slot === '_shoesOff' || slot === '_undressed' || slot === '_inferredNaked') found.outfit[slot] = true;
-    else if (slot === STATES || slot === '_empty') found.outfit[slot] = union(found.outfit[slot], value);
+    if (FLAGS.has(slot)) found.outfit[slot] = true;
+    else if (SLOT_LISTS.has(slot)) found.outfit[slot] = union(found.outfit[slot], value);
     else if (slot === '_removed' || slot === '_denied') {
       for (const [which, items] of Object.entries(value)) addNested(found.outfit, slot, which, items);
     } else addPieces(found.outfit, slot, value);
@@ -623,17 +638,77 @@ function withoutRecitals(observation, wardrobe) {
 
 const EMPTY_OUTFIT = { outfit: NOT_DESCRIBED.outfit, freshOutfit: NOT_DESCRIBED.outfit, partialOutfit: false, notWearing: null };
 
-// In the shower or the pool, in bed, asleep or undressed, the Kin has put its bag, gloves and earbuds down.
-const PUTS_THINGS_DOWN = /\b(?:in bed|(?:lying|curled up) (?:in|on) (?:the|her|his|my|your|their) bed|(?<!(?:baby|bridal|wedding) )shower(?:ing)?|bathing|taking a bath|in the (?:bath|bathtub|tub|pool|lake|sea|ocean|water|river|hot tub)|swimming(?! pool)|skinny[- ]dipping)\b/i;
+// The Kin's own shower, bath or swim: it has put its bag, gloves and earbuds down. Only the place itself or what the Kin
+// does counts, so "watching the kids in the water", "bathing the dog" and "on a boat in the sea" change nothing.
+const WATER = '(?:shower|bath|bathtub|tub|pool|lake|sea|ocean|water|river|hot tub)';
+const IN_WATER = String.raw`(?:in the ${WATER}|(?:in|under) (?:a|an|the|her|his|my|their|your|our) (?:(?:hot|warm|cold|long|quick) )?shower)(?=$|,|\s+(?:with|at|by|near|behind|and|while)\b)`;
+const IN_WATER_PLACE = new RegExp(`^${IN_WATER}`, 'i');
+const OWN = String.raw`(?=$|,|\s+(?:with|in|at|together|alone|and|while|before|after|off)\b)(?! in the (?:sun|moon)|.*\b(?:sun|moon)?light\b)`;
+const BATHES = new RegExp(String.raw`^(?:(?:[a-z]+ly|still|now)\s+)*(?:(?:taking|having) (?:a|an|her|his|my|their) (?:(?!rain|baby|bridal|wedding)[a-z]+ ){0,2}(?:shower|bath)${OWN}`
+  + String.raw`|(?:showering|bathing)${OWN}|skinny[- ]dipping\b|swimming\b(?! (?:pools?|lessons?|class|costume|trunks|gear|goggles))`
+  + String.raw`|(?:standing|sitting|lying|laying|leaning|kneeling|soaking|relaxing|resting|reclining|floating|splashing|playing|cooling off|singing|washing (?:up|off|(?:her|his|my|their) (?:hair|body|face)))`
+  + String.raw`(?: (?:up|down|back|naked|together|around|[a-z]+ly))? ${IN_WATER})`, 'i');
 
+/** @typedef {{ location?: string|null, pose?: string|null, action?: string|null, asleep?: boolean }} OutfitScene  asleep: confirmed */
+const bathes = ({ location, pose, action }) => IN_WATER_PLACE.test(location || '')
+  || [pose, action].some((doing) => BATHES.test(doing || ''));
+const sleeps = ({ location, pose, action, asleep }) => asleep || looksAsleep([location, pose, action].filter(Boolean).join(', '));
+
+/** Things put down to wash, swim, sleep or undress. A Kin that says it is naked has no scarf, tie, belt or hat on either. */
 function putThingsDown(wardrobe, observation, scene) {
-  if (!observation._naked && !PUTS_THINGS_DOWN.test(scene) && !looksAsleep(scene)) return false;
+  if (!observation._naked && !observation._undressed && !bathes(scene) && !sleeps(scene)) return false;
+  const naked = observation._undressed || (observation._naked && !observation._inferredNaked);
   const before = JSON.stringify(wardrobe);
   for (const slot of ACCESSORY_ORDER) {
     if (!wardrobe[slot]) continue;
-    const kept = slot === BAG_SLOT ? [] : wardrobe[slot].filter((piece) => !isPutDown(piece));
+    const kept = slot === BAG_SLOT ? [] : wardrobe[slot].filter((piece) => !isPutDown(piece) && !(naked && isClothLike(piece)));
     if (kept.length) wardrobe[slot] = kept;
     else delete wardrobe[slot];
+  }
+  return JSON.stringify(wardrobe) !== before;
+}
+
+// ---- "outfit_complete": true
+const TOP = ['topwear', 'topunderwear'];
+const BOTTOM = ['bottomwear', 'bottomunderwear'];
+const BODY = [...TOP, ...BOTTOM, 'clothing'];
+const EXTRAS = ['headwear', 'footunderwear', ...ACCESSORY_ORDER];
+
+/** Whether the answer says something about a slot: a piece, "none", or "same as before". */
+const answers = (observation, slot) => Boolean(observation[slot]
+  || [observation._empty, observation._unread].some((slots) => slots?.includes(slot)));
+
+/** A one-piece, a top with a bottom, or a bare body: an answer that can be everything the Kin wears. */
+function coversBody(observation) {
+  if (observation._naked || observation._undressed || answers(observation, 'clothing') && !observation.clothing) return true;
+  const loose = observation.clothing || [];
+  if ([...(observation.topwear || []), ...loose].some(isOnePiece)) return true;
+  const bare = (observation._states || []).flatMap((state) => stateSlots[state]);
+  const covers = (slots) => slots.some((slot) => bare.includes(slot) || answers(observation, slot)
+    || loose.some((piece) => kindsOf(piece).includes(slot)));
+  return covers(TOP) && covers(BOTTOM);
+}
+
+/**
+ * The Kin says that these slots are all it has on, so what it leaves out is gone. An answer that covers the body can
+ * retire garments. One that does not, and forgets a garment the app knows, is no complete list: it takes nothing away.
+ */
+function retireUnnamed(wardrobe, observation, given) {
+  // A repeated sentence is left out of the observation, so the rest is not the whole list.
+  if (!given._complete || Object.keys(given).some((slot) => !observation[slot])) return false;
+  const covered = coversBody(observation);
+  const forgotten = ['topwear', 'bottomwear', 'clothing'].some((slot) => wardrobe[slot]?.length && !answers(observation, slot));
+  if (!covered && (forgotten || !BODY.some((slot) => answers(observation, slot)))) return false;
+  const before = JSON.stringify(wardrobe);
+  const kept = new Set((observation._unread || []).flatMap(slotsUnder));
+  // Underwear below clothes is not on the card, and easily left out: it stays until the Kin speaks of it.
+  const garments = covered ? ['topwear', 'bottomwear', 'footwear', 'clothing'] : [];
+  // "clothing": ["a shirt", "jeans", "glasses"]: the glasses are named, under a key that is not theirs.
+  const named = new Set(Object.values(given).filter(Array.isArray).flat().map((piece) => piece.toLowerCase()));
+  for (const slot of [...garments, ...EXTRAS]) {
+    if (observation[slot] || kept.has(slot)) continue;
+    const still = emptySlot(wardrobe, slot).filter((piece) => named.has(piece.toLowerCase()));
+    if (still.length) wardrobe[slot] = still;
   }
   return JSON.stringify(wardrobe) !== before;
 }
@@ -654,11 +729,15 @@ function isPartial(wardrobe, observation, differs) {
 /**
  * Apply an observation and return separate card and sharing projections.
  * `partialOutfit` means the visible card contains clothes the current answer did not confirm.
+ * @param {Outfit} given @param {any} previous @param {OutfitScene} [scene]
  */
-export function updateWardrobe(given, previous, scene = '') {
+export function updateWardrobe(given, previous, scene = {}) {
   const wardrobe = { ...(previous?.wardrobe || legacyWardrobe(previous?.outfit)) };
-  const observation = withoutRecitals(given, wardrobe);
-  const putDown = putThingsDown(wardrobe, observation, scene);
+  const heard = withoutRecitals(given, wardrobe);
+  const retired = retireUnnamed(wardrobe, heard, given);
+  /** @type {any} */
+  const observation = Object.fromEntries(Object.entries(heard).filter(([key]) => key !== '_complete' && key !== '_unread'));
+  const putDown = putThingsDown(wardrobe, observation, scene) || retired;
   if (!Object.keys(observation).length) {
     return putDown ? { ...EMPTY_OUTFIT, wardrobe, outfit: describeOutfit(wardrobe), partialOutfit: true } : EMPTY_OUTFIT;
   }

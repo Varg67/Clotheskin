@@ -34,6 +34,12 @@ export const DEMO_SCENES = [
     response: r({ location: 'at a café in Alfenas', pose: 'sitting at a table', action: 'sipping a latte', topwear: ['a black dress'], footwear: ['ankle boots'], 'eyes-accessory': ['round glasses'], 'neck-accessory': ['a silver necklace'], bags: ['a brown backpack'], hair: 'up in a messy bun', makeup: 'red lipstick' }),
   },
   {
+    id: 'whole-outfit',
+    title: 'Lists everything it has on ("outfit_complete": earlier accessories go)',
+    chat: 'Isa: *drops the bag and the jewellery by the door* Just my grey T-shirt and shorts now, nothing else.',
+    response: r({ location: 'at home', pose: 'standing', topwear: ['a grey T-shirt'], bottomwear: ['cotton shorts'], outfit_complete: true }),
+  },
+  {
     id: 'taken-off',
     title: 'Takes the cardigan off',
     chat: 'Isa: I put on the green cardigan over my T-shirt and my jeans.\nUser: Cozy!\nIsa: Too warm, actually. *stands up and takes the cardigan off*',

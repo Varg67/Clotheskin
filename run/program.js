@@ -257,7 +257,7 @@ async function readAnswer(ctx, { who, entry, base, now }) {
     return { ok: false, result: await fail(ctx, { who, entry, outcome, now, base }) };
   }
   const { freshOutfit, notWearing, ...wardrobe } = updateWardrobe(parsed.outfit, entry.reading,
-    [parsed.location, parsed.pose, parsed.action].filter(Boolean).join(', '));
+    { location: parsed.location, pose: parsed.pose, action: parsed.action, asleep: Boolean(entry.sleep && parsed.asleep) });
   const sentences = describeReading(parsed, freshOutfit);
   const fresh = { ...sentences, notWearing, pose: parsed.pose, action: parsed.action, asleep: parsed.asleep,
     awakeInPose: parsed.awakeInPose, endedAction: parsed.endedAction, endedPose: parsed.endedPose,

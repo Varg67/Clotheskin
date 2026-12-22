@@ -338,6 +338,26 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 
 **Se falhar:** Noite com o Kin acordado, ou nenhuma noite depois do boa noite dele → o Kin não preenche "asleep" direito (prompt).
 
+### S16. Só o que ficou no corpo
+
+**Você escreve:** Chegou em casa? Tira a bolsa, os óculos e o colar e fica só de camiseta e short.
+
+**O Kin deve:** O Kin deixa tudo de lado e diz que está só de camiseta e short.
+
+**O cartão deve mostrar** (se o Kin responder como esperado):
+
+| Linha | Texto |
+|---|---|
+| Location | At home. |
+| Pose and action | Standing. |
+| Outfit | Wearing a grey T-shirt and cotton shorts. |
+
+**Confira:**
+- Bolsa, óculos e colar de antes **somem** do cartão.
+- Depois faça o Kin pôr um colar, conversem de outra coisa e leia de novo: o colar **continua** no cartão.
+
+**Se falhar:** Acessórios antigos continuam → o Kin não mandou "outfit_complete". O colar some → ele mandou true com a lista incompleta (prompt).
+
 ## A noite, a automação e as falhas
 
 Estes passos verificam o que roda sozinho e o que acontece **quando algo dá errado**. Vale em todas as falhas: **as últimas frases boas continuam no cartão** e nenhum botão fica travado.
@@ -502,6 +522,7 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 | S13 |  |  |  |  |
 | S14 |  |  |  |  |
 | S15 |  |  |  |  |
+| S16 |  |  |  |  |
 | N1 |  |  |  |  |
 | A1 |  |  |  |  |
 | A2 |  |  |  |  |

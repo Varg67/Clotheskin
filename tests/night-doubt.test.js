@@ -264,3 +264,36 @@ test('asleep with a time in a few minutes, or with no time, still says sleeping'
   assert.match((await story('21T14:00', { wakeAt: '14:10' }).scene(yes(BED))).reading.doing, /sleeping/i);
   assert.match((await story('21T14:00', { wakeAt: 'later' }).scene(yes(BED))).reading.doing, /sleeping/i);
 });
+
+// ---- asleep without a wake-up time, said first as falling asleep
+for (const falling of ['falling asleep', 'drifting off to sleep']) {
+  for (const key of [undefined, true]) {
+    const said = (action) => ({ ...inBed(action), ...(key ? { asleep: true } : {}) });
+    test(`"${falling}", asleep without a time, then "fast asleep": the card says asleep (key: ${key})`, async () => {
+      const { scene } = story('20T23:00', { wakeAt: null });
+      await scene(said(falling), 30);
+      for (let i = 0; i < 8; i += 1) assert.match((await scene(said('fast asleep'))).reading.doing, /asleep|sleeping/i, `reading ${i}`);
+    });
+
+    test(`"${falling}", then a denied sleep or a finished night: the card says awake (key: ${key})`, async () => {
+      const denied = story();
+      denied.k.answers.sleep = ['{"sleeping":false}'];
+      await denied.scene(said(falling), 30);
+      for (const action of ['fast asleep', falling]) assert.match((await denied.scene(said(action))).reading.doing, /^Lying in bed, awake\.$/, action);
+
+      const over = story();
+      await over.scene(said(falling), 9 * 60);
+      for (const action of ['fast asleep', falling]) assert.match((await over.scene(said(action), 60)).reading.doing, /^Lying in bed, awake\.$/, action);
+    });
+  }
+}
+
+test('"getting some rest" after a denied sleep or a finished night does not bring the sleep back', async () => {
+  const denied = story();
+  denied.k.answers.sleep = ['{"sleeping":false}'];
+  await denied.scene(inBed('getting some rest'), 30);
+  assert.match((await denied.scene(inBed('fast asleep'))).reading.doing, /awake\.$/);
+  const over = story();
+  await over.scene(SLEEPING, 9 * 60);
+  for (const action of ['getting some rest', 'fast asleep']) assert.match((await over.scene(inBed(action), 60)).reading.doing, /awake\.$/, action);
+});

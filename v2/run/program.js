@@ -1,12 +1,12 @@
 // One start of the app, every 15 minutes: read the two files, and when a send is due, ask the Kin and note how it went.
 // When to send is decided in src/clock.js. Nothing here reads what the Kin says.
 import {
-  DamagedFile, PROBLEM, RESULT, VERSION, classify, isDue, missedSends, readSettings, readState, retryAfter, shownNextSlot, slotOf,
+  DamagedFile, PROBLEM, RESULT, VERSION, classify, closeCutOff, isDue, missedSends, nextSlot, readSettings, readState, slotOf,
+  withEntry, withFailure,
 } from '../src/clock.js';
 import { isBrief, twice } from './twice.js';
 
 const QUESTION = 'Where are you and what are you doing right now? Answer in one short sentence.';
-const LOG_LENGTH = 24;
 
 // Time, counted from the start of the process. main.js ends a run that is still going at 100 s.
 const ASK_MAX_MS = 75000;
@@ -20,6 +20,7 @@ const LAST_SAVE_MS = 91000;
 
 const ENDINGS = {
   [RESULT.OK]: 'The Kin replied.',
+  [RESULT.DISCARDED]: 'The settings changed while the Kin was replying, so the reply was not kept.',
   [PROBLEM.CONNECTION]: 'Kindroid could not be reached.',
   [PROBLEM.UPDATING]: 'Kindroid is being updated.',
   [PROBLEM.BUSY]: 'Kindroid is busy.',
@@ -46,26 +47,10 @@ function isTimeZone(tz) {
   try { return Boolean(tz && new Intl.DateTimeFormat('en', { timeZone: tz })); } catch { return false; }
 }
 
-// Changes of the state
+// The files. Reading or writing the same again is harmless, so a failure is tried once more.
 
-function addToLog(state, entry) {
-  state.log = [entry, ...state.log].slice(0, LOG_LENGTH);
-}
-
-function countFailure(state, slot, problem) {
-  state.failures += 1;
-  state.problem = problem;
-  state.retrySlot = slotOf(new Date(Date.parse(slot) + retryAfter(problem, state.failures) * 60000));
-}
-
-/** `sending` is still set at the start of a run only if the run that set it never came to its end. */
-function closeInterrupted(state) {
-  const { slot, at } = state.sending;
-  addToLog(state, { slot, at, ms: null, result: RESULT.INTERRUPTED });
-  state.lastSlot = slot;
-  countFailure(state, slot, PROBLEM.FAILED);
-  state.sending = null;
-}
+const read = (io, path) => twice(() => io.kin.read(path), io, { until: LAST_READ_MS, when: () => true });
+const write = (io, path, text) => twice(() => io.kin.write(path, text), io, { until: LAST_SAVE_MS });
 
 // Asking
 
@@ -96,74 +81,59 @@ async function ask(kinId, io) {
   }
 }
 
-/** Why the reply is not to be kept, or null: only settings that were read, and still want it, keep it. */
-async function reasonToDiscard(kinId, io) {
-  let settings;
+/** Whether the settings now say paused, stopped or another Kin. Unreadable settings say nothing, so the reply is kept. */
+async function hasChangedMind(kinId, io) {
   try {
-    const text = await twice(() => io.kin.read('settings.json'), io, { until: LAST_READ_MS, when: () => true });
-    settings = readSettings(text);
+    const settings = readSettings(await read(io, 'settings.json'));
+    return settings.run !== 'running' || settings.kinId !== kinId;
   } catch {
-    return 'The settings could not be read again after the reply, so the reply was not kept.';
+    return false;
   }
-  if (settings.run === 'running' && settings.kinId === kinId) return null;
-  return 'The settings changed while the Kin was replying, so the reply was not kept.';
 }
 
+/** Sends, and saves the state before and after. `save` takes the state. */
 async function send({ settings, state, save, slot, at, io }) {
-  state.sending = { slot, at };
-  state.lastSlot = slot;
-  await save();
+  await save({ ...state, lastSlot: slot, sending: { slot, at } });
   const { ms, text, ...answer } = await ask(settings.kinId, io);
   const replied = answer.result === RESULT.OK;
-  const discarded = replied ? await reasonToDiscard(settings.kinId, io) : null;
-  const result = discarded ? RESULT.DISCARDED : answer.result;
+  const result = replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result;
   io.log(`${result} after ${ms} ms`);
 
-  state.sending = null;
-  addToLog(state, { slot, at, ms, result });
-  if (replied) {
-    Object.assign(state, { failures: 0, retrySlot: null, problem: null });
-  } else {
-    countFailure(state, slot, result);
-  }
-  if (result === RESULT.OK) state.reply = { kinId: settings.kinId, at: io.now().toISOString(), ms, text };
-  await save();
-  return { ok: replied, message: discarded ?? ENDINGS[result] };
+  const sent = withEntry({ ...state, lastSlot: slot, sending: null }, { slot, at, ms, result });
+  const after = replied ? { ...sent, failures: 0, retrySlot: null, problem: null } : withFailure(sent, slot, result);
+  if (result === RESULT.OK) after.reply = { kinId: settings.kinId, at: io.now().toISOString(), ms, text };
+  await save(after);
+  return { ok: replied, message: ENDINGS[result] };
 }
 
 // The run
-
-/** Saves a file. Writing the same again is harmless, so a brief failure is tried once more. */
-const write = (io, path, text) => twice(() => io.kin.write(path, text), io, { until: LAST_SAVE_MS });
 
 /** The state as this start finds it. A damaged one is copied, and then starts over. */
 async function openState(io, text) {
   const saved = openFile(readState, text);
   if (!saved) await write(io, 'state.damaged.json', text);
-  const state = saved ?? readState(null);
-  const before = JSON.stringify(state);
-  state.version = VERSION;
-  if (isTimeZone(io.tz)) state.tz = io.tz; // the Workshop does not always set it: then the saved one stays
-  if (state.sending) closeInterrupted(state);
-  return { state, isNew: !saved, hasChanged: JSON.stringify(state) !== before };
+  const found = saved ?? readState(null);
+  const tz = isTimeZone(io.tz) ? io.tz : found.tz; // the Workshop does not always set it: then the saved one stays
+  const state = closeCutOff({ ...found, version: VERSION, tz });
+  return { state, isNew: !saved, hasChanged: JSON.stringify(state) !== JSON.stringify(found) };
 }
 
 async function start(io) {
   const now = io.now();
   const at = now.toISOString();
-  const [settingsText, stateText] = await Promise.all([io.kin.read('settings.json'), io.kin.read('state.json')]);
+  const [settingsText, stateText] = await Promise.all([read(io, 'settings.json'), read(io, 'state.json')]);
   const settings = openFile(readSettings, settingsText);
   const { state, isNew, hasChanged } = await openState(io, stateText);
-  const save = () => write(io, 'state.json', JSON.stringify({ ...state, lastStartAt: at }));
+  const save = (changed) => write(io, 'state.json', JSON.stringify({ ...changed, lastStartAt: at }));
 
   if (!settings || !isDue(settings, state, now)) {
-    if (hasChanged) await save();
+    if (hasChanged) await save(state);
     if (!settings) return { ok: false, message: 'The settings file is damaged. Nothing is sent until it is saved again.' };
     return { ok: true, message: settings.run === 'running' ? 'Not time to send yet.' : 'Sending is off.' };
   }
   const count = isNew ? 0 : missedSends(settings, state, now); // a state that starts over cannot know
-  if (count > 0) addToLog(state, { slot: shownNextSlot(settings, state), at, ms: null, result: RESULT.MISSED, count });
-  return send({ settings, state, save, slot: slotOf(now), at, io });
+  const missed = { slot: nextSlot(settings, state, now), at, ms: null, result: RESULT.MISSED, count };
+  return send({ settings, state: count > 0 ? withEntry(state, missed) : state, save, slot: slotOf(now), at, io });
 }
 
 /**

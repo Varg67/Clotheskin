@@ -97,14 +97,6 @@ test('damaged settings stop the sending and are not touched', async () => {
   assert.equal(world.asks.length, 0);
 });
 
-test('settings that cannot be read again after the reply: the reply is not kept', async () => {
-  const world = playing();
-  world.broken = (call, path) => (path === 'settings.json' && world.asks.length > 0 ? OFFLINE : null);
-  await world.start();
-  assert.equal(world.state().reply, null);
-  assert.equal(world.state().log[0].result, 'discarded');
-});
-
 /** Fails the given call the first `times` times, but only once the Kin was asked. */
 const failsAfterReply = (world, wanted, { times = Infinity, error = OFFLINE } = {}) => {
   let left = times;
@@ -120,15 +112,29 @@ test('one failed second look at the settings does not cost the reply', async () 
   }
 });
 
-test('settings that stay unreadable: the end says so, and does not claim that they changed', async () => {
+test('settings that stay unreadable after a good reply: it is kept, and a real change still discards it', async () => {
   const world = playing();
   failsAfterReply(world, 'read settings.json');
-  const { message } = await world.start();
-  assert.equal(message, 'The settings could not be read again after the reply, so the reply was not kept.');
-  assert.equal(world.state().log[0].result, 'discarded');
-  const paused = playing();
-  paused.during = () => paused.set({ run: 'paused' });
-  assert.match((await paused.start()).message, /settings changed/);
+  assert.deepEqual(await world.start(), { ok: true, message: 'The Kin replied.' });
+  assert.equal(world.state().reply.text, 'At home.');
+  assert.equal(world.state().log[0].result, 'ok');
+  for (const change of [{ run: 'paused' }, { run: 'stopped' }, { kinId: 'k2' }]) {
+    const changed = playing();
+    changed.during = () => changed.set(change);
+    failsAfterReply(changed, 'read settings.json', { times: 1 });
+    assert.match((await changed.start()).message, /settings changed/);
+    assert.equal(changed.state().reply, null);
+  }
+});
+
+test('one failed first read does not cost the send', async () => {
+  for (const path of ['settings.json', 'state.json']) for (const error of [OFFLINE, failure({ status: 503 }), failure({ timedOut: true })]) {
+    const world = playing();
+    let left = 1;
+    world.broken = (call, name) => (call === 'read' && name === path && left-- > 0 ? error : null);
+    assert.equal((await world.start()).message, 'The Kin replied.');
+    assert.equal(world.state().lastSlot, at('10:00'));
+  }
 });
 
 test('one failed save after the reply does not cost it', async () => {
@@ -154,6 +160,15 @@ test('second tries never push a run past the watchdog, and only a run with no ti
     assert.ok(world.ends[0].ms < 99500, label);
     if (callMs < 7900) assert.equal(world.state().sending, null, label);
   }
+});
+
+test('a second look at the settings that would run into the watchdog is not started', async () => {
+  const world = playing();
+  Object.assign(world, { callMs: 7900, replyMs: 47000 }); // the reply comes at 79 s, the failed look ends at 87 s
+  failsAfterReply(world, 'read settings.json', { times: 1 });
+  assert.equal((await world.start()).message, 'The Kin replied.');
+  assert.equal(world.state().sending, null, 'and the end was still saved');
+  assert.ok(world.ends[0].ms < 99500, `${world.ends[0].ms} ms`);
 });
 
 test('a problem keeps the last good reply', async () => {

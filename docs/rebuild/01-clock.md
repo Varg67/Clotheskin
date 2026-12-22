@@ -20,7 +20,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 ## Files of the app (one writer each)
 
 `settings.json`, written by the panel only:
-`{ v: 1, kinId, run: "running"|"paused"|"stopped", intervalMin: 15|30|45|60, since }`. `since` is the ISO time of the last Play or Resume. Defaults: null, stopped, 30, null.
+`{ v: 1, kinId, run: "running"|"paused"|"stopped", intervalMin: 15|30|45|60, since, changedAt }`. `since` is the ISO time of the last Play or Resume, `changedAt` of the last change of the interval. Defaults: null, stopped, 30, null, null. A file without `changedAt` is valid.
 
 `state.json`, written by the run only:
 
@@ -42,6 +42,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
   - No attempt since `since`: the first quarter hour after `since`.
   - `retrySlot` set: that one.
   - Otherwise `lastSlot` + interval. Moving the slider counts from the last send, so it applies at once.
+- `shownNextSlot(settings, state)`: what the panel shows. The same as `nextSlot`, except that after a change of the interval it is never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45, not 10:15). A `retrySlot` is shown as it is. The run does not use it, so `changedAt` never delays a send.
 - `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
 - `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; access denied is 60.
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.

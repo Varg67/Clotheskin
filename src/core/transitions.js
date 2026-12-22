@@ -65,7 +65,7 @@ export function postponedEntry(entry, { now, note }) {
   return { ...entry, retryAt: nextStart.toISOString(), note };
 }
 
-const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn]);
+const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn, x.sleptOnAt]);
 const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b);
 const runTime = (entry) => entry.lastRunAt || '';
 
@@ -90,10 +90,10 @@ export function mergeConcurrent({ current, start, next }) {
   const theyChanged = nightOf(current) !== nightOf(start);
   const weChanged = nightOf(next) !== nightOf(start);
   const theirs = theyChanged && (!weChanged || runTime(current) >= runTime(next));
-  const night = theirs ? { sleep: current.sleep, sleptOn: current.sleptOn } : {};
+  const night = theirs ? { sleep: current.sleep, sleptOn: current.sleptOn, sleptOnAt: current.sleptOnAt } : {};
   const latest = older ? current : next;
   const earlier = older ? next : current;
-  const entry = { ...latest, sleep: next.sleep, sleptOn: next.sleptOn, ...night,
+  const entry = { ...latest, sleep: next.sleep, sleptOn: next.sleptOn, sleptOnAt: next.sleptOnAt, ...night,
     dream: newer(latest.dream, earlier.dream), reading: newer(latest.reading, earlier.reading) };
   return { entry, concurrent: true, theirs };
 }

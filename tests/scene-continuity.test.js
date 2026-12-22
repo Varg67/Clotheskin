@@ -38,7 +38,8 @@ test('partial motion preserves compatible observations and their separate timest
   assert.equal(action.doing, 'Standing by the window, writing a letter.');
   assert.equal(action.motion.poseAt, pose.at);
   const moved = await read({ location: 'in the kitchen' });
-  assert.equal(moved.doing, action.doing);
+  assert.equal(moved.doing, 'No pose or action described in the recent chat.', 'the old place keeps its motion');
+  assert.equal(moved.seen.doing, undefined);
   assert.equal(moved.motion, undefined);
   assert.equal((await read({ action: 'making coffee' })).doing, 'Making coffee.');
 });

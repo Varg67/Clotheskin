@@ -5,15 +5,16 @@
 //   reading ──(pose and action say "asleep")──> sleep question ──(asleep, wakes at 07:30)──> night
 //      ^                                              │ (not asleep)                            │ (from 07:20)
 //      └──────────────────────────────────────────────┴────────── dream question <──────────────┘
+// During the night a reading still runs once an hour: the story can reach the morning before the person's clock does.
 //
 // Files (src/core/state.js): settings.json is the screen's, status.json is the run's. The run reads both, changes
 // only its Kin's entry, re-reads status.json just before writing, and never writes over a file it could not read.
 import { buildOutfitPrompt, buildFollowUpPrompt, buildCorrectionPrompt, SLEEP_PROMPT, DREAM_PROMPT, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 import { parseReading, describeReading, updateWardrobe } from '../src/core/outfit.js';
-import { looksAsleep, sleepCompatiblePosture, confirmedAwake, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
-import { errorKind, serviceProblem, isDue, ERROR } from '../src/core/schedule.js';
+import { looksAsleep, sleepCompatiblePosture, confirmedAwake, sleepMarkExpired, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
+import { errorKind, serviceProblem, isDue, NIGHT_INTERVAL_S, ERROR } from '../src/core/schedule.js';
 import {
-  readSettings, readStatus, normalizeEntry, plannedAt,
+  readSettings, readStatus, normalizeEntry, plannedAt, nightReadingAt,
   succeeded,
   SETTINGS_FILE, STATUS_FILE, ACTION, OPS, AUTO,
 } from '../src/core/state.js';
@@ -154,6 +155,7 @@ function context(kin, settings, { clock = () => new Date(), log = () => {}, retr
 
 /**
  * The 15-minute start, while the automatic update runs for a Kin: does what is due (a reading, or the dream question).
+ * A night is read in between as well, and a Kin found awake ends it.
  * @param {Ctx} ctx
  * @param {Status} status
  * @returns {Promise<Step>}
@@ -163,11 +165,16 @@ async function scheduled(ctx, status) {
   if (!settings.kinId) return stepNotice('missingKin', false); // idleReason said so already; this tells the types
   const entry = status.kins[settings.kinId] || normalizeEntry();
   const at = plannedAt(entry, settings);
-  if (!isDue(at, clock())) return { ...stepNotice('notDue'), nextAt: entry.sleep ? null : at };
+  const due = isDue(at, clock());
+  const nightAt = due ? null : nightReadingAt(entry, settings);
+  if (!due && !(nightAt && isDue(nightAt, clock()))) return { ...stepNotice('notDue'), nextAt: entry.sleep ? null : at };
 
   const who = await attachedKin(ctx, settings.kinId, entry);
   if (!who.ok) return who.result;
-  return entry.sleep ? wake(ctx, who.kin, entry) : read(ctx, who.kin, entry);
+  if (!nightAt) return entry.sleep ? wake(ctx, who.kin, entry) : read(ctx, who.kin, entry);
+  // A failed night reading backs off from at most an hour, so a long interval cannot hold the dream question back.
+  const night = { ...settings, intervalS: Math.min(settings.intervalS, NIGHT_INTERVAL_S) };
+  return read({ ...ctx, settings: night }, who.kin, entry);
 }
 
 // The host selection takes precedence over the Kin supplied by older panels.
@@ -223,7 +230,7 @@ async function read(ctx, who, entry) {
   if (!answer.ok) return answer.result;
   const { fresh, wardrobe } = answer;
   // The card keeps historical details, while sharing and sleep decisions use the current answer.
-  const reading = carryOver({ ...fresh, ...wardrobe }, entry.reading, now);
+  const reading = carryOver({ ...fresh, ...wardrobe }, entry.reading, now, Boolean(entry.sleep));
   const withReading = { ...updated, reading, serverFailures: 0 };
   const look = await tellLook(ctx, { who, entry: withReading, fresh, now });
   const result = await afterReading(ctx, { who, entry: { ...withReading, ...look }, base: entry, now,
@@ -255,11 +262,13 @@ async function readAnswer(ctx, { who, entry, base, now }) {
 }
 
 /** Use only the current observation. An explicit end of sleep takes priority over a resting pose. */
-function nightAfterReading(entry, base, doing, endedAction) {
+function nightAfterReading(entry, base, { now, doing, endedAction }) {
   if (looksAsleep(doing)) {
     if (entry.sleep) return { entry };
     const mark = sentenceMark(doing);
-    if (entry.sleptOn !== mark) return { entry, mark };
+    if (entry.sleptOn !== mark || sleepMarkExpired(entry.sleptOnAt, now)) return { entry, mark };
+    // Older files have no time for the mark: it counts from this reading.
+    if (!entry.sleptOnAt) entry = { ...entry, sleptOnAt: now.toISOString() };
     // Repeated chat cannot override a newer denial of this same sleep claim.
     if (base.reading?.doing === confirmedAwake(doing)) return { entry: retractSleep(entry) };
     return { entry };
@@ -268,11 +277,11 @@ function nightAfterReading(entry, base, doing, endedAction) {
     if (doing === NOT_DESCRIBED.doing) return { entry };
     if (entry.sleep && sleepCompatiblePosture(doing)) return { entry };
   }
-  return { entry: { ...entry, sleep: null, sleptOn: null } };
+  return { entry: { ...entry, sleep: null, sleptOn: null, sleptOnAt: null } };
 }
 
 async function afterReading(ctx, { who, entry, base, now, doing, endedAction }) {
-  const next = nightAfterReading(entry, base, doing, endedAction);
+  const next = nightAfterReading(entry, base, { now, doing, endedAction });
   if (next.mark) {
     // Persist the observation before asking so an interrupted follow-up cannot lose it.
     await saveEntry(ctx, who.id, next.entry, base);
@@ -291,8 +300,8 @@ function retractSleep(entry) {
  * The night is over: the card stops saying the Kin is asleep, as after a denied sleep claim. Only the paths that
  * clear `sleep` use this; a postponed or failed dream question keeps the night and its sleeping card.
  */
-function endNight(entry) {
-  return { ...retractSleep(entry), sleep: null };
+function endNight(entry, now) {
+  return { ...retractSleep(entry), sleep: null, sleptOnAt: now.toISOString() };
 }
 
 /** Asks whether the Kin is asleep and until when; a believable wake-up time starts the night. */
@@ -316,7 +325,7 @@ async function askSleep(ctx, { who, entry, now, mark }) {
   const sleep = plan ? { wakeAt: plan.wakeAt.toISOString(), until: plan.until.toISOString() } : null;
   const beforeConfirmation = entry;
   if (!answer.sleeping) entry = retractSleep(entry);
-  await saveEntry(ctx, who.id, succeeded({ ...entry, sleptOn: mark, sleep }), beforeConfirmation);
+  await saveEntry(ctx, who.id, succeeded({ ...entry, sleptOn: mark, sleptOnAt: now.toISOString(), sleep }), beforeConfirmation);
   return stepNotice('updated');
 }
 
@@ -347,12 +356,12 @@ async function wake(ctx, who, entry) {
   }
   if (!dream || !dream.ok) {
     ctx.log('the dream answer was not usable'); // a Kin that cannot answer is let go: awake, without a dream
-    await saveEntry(ctx, who.id, succeeded(endNight(updated)), entry);
+    await saveEntry(ctx, who.id, succeeded(endNight(updated, now)), entry);
     return stepNotice('updated');
   }
   updated.dream = { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() };
   await tellDream(ctx, who, dream);
-  await saveEntry(ctx, who.id, succeeded(endNight(updated)), entry); // sleptOn stays: the still chat does not start a new night
+  await saveEntry(ctx, who.id, succeeded(endNight(updated, now)), entry); // sleptOn stays: the still chat does not start a new night
   return { ...stepNotice('updated'), detail: { kind: 'dream', dream } };
 }
 

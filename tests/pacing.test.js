@@ -1,6 +1,5 @@
 // Time-scale and pacing: the story and the person's clock advance at different speeds. The Kin here always answers
 // correctly for the current story moment, so a wrong card comes from the engine.
-// Known failures are marked `todo`: they run and report, and the mark goes away with the fix.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runProgram } from '../run/program.js';
@@ -21,7 +20,7 @@ function story(start, { intervalS = 900, wakeAt = '07:30' } = {}) {
     k.answers.reading = [answer];
     for (let t = 0; t < minutes; t += 15) {
       const result = await runProgram({ event: { trigger: 'schedule' }, kin: k.kin, clock: k.clock, retryAfterMs: 0 });
-      assert.ok(result.ok, result.message);
+      assert.ok(result.ok || answer instanceof Error, result.message);
       k.advance(15);
     }
     return k.entry().reading;
@@ -69,13 +68,13 @@ test('a short nap ends on time and the readings go on', async () => {
   assert.deepEqual(k.asks(), ['reading', 'sleep', 'dream', 'reading']);
 });
 
-test('a jump to the next morning ends the night within an hour', { todo: 'no scheduled reading runs until the planned wake-up time' }, async () => {
+test('a jump to the next morning ends the night within an hour', async () => {
   const { scene } = story('20T22:00');
   await scene(ASLEEP);
   assert.equal((await scene(BREAKFAST, 60)).location, 'In the kitchen.');
 });
 
-test('the next night is recognized after a day without a described action', { todo: 'the same sleep sentence is taken for the old night, with no time limit' }, async () => {
+test('the next night is recognized after a day without a described action', async () => {
   const { k, scene } = story('20T22:00');
   await scene(ASLEEP, 12 * 60);
   await scene('{}', 12 * 60);
@@ -84,10 +83,67 @@ test('the next night is recognized after a day without a described action', { to
   assert.ok(k.entry().sleep);
 });
 
-test('arriving somewhere drops the motion of the journey', { todo: 'the old place\'s motion stays on the card until a new one is described' }, async () => {
+test('arriving somewhere drops the motion of the journey', async () => {
   const { scene } = story('20T10:00');
   await scene(READING('sitting by the window', 'looking out of the window', { location: 'on the bus to work' }));
   const reading = await scene('{"location":"at the office"}');
   assert.equal(reading.location, 'At the office.');
   assert.doesNotMatch(reading.doing, /window/);
+});
+
+test('a still chat costs one reading an hour at night and never starts a second night by morning', async () => {
+  const { k, scene } = story('20T22:00');
+  const reading = await scene(ASLEEP, 9 * 60 + 15);
+  assert.equal(reading.doing, 'Lying in bed, sleeping.');
+  assert.deepEqual(k.asks(), ['reading', 'sleep', ...Array(9).fill('reading')]);
+  await scene(ASLEEP, 4 * 60);
+  assert.equal(k.entry().sleep, null);
+  assert.deepEqual([k.asks().filter((a) => a === 'sleep').length, k.asks().filter((a) => a === 'dream').length], [1, 1]);
+});
+
+test('a night reading respects a longer interval chosen by the person', async () => {
+  const { k, scene } = story('20T22:00', { intervalS: 14400 });
+  await scene(ASLEEP, 9 * 60);
+  assert.deepEqual(k.asks(), ['reading', 'sleep', 'reading', 'reading']);
+});
+
+test('pausing stops the night readings', async () => {
+  const { k, scene } = story('20T22:00');
+  await scene(ASLEEP);
+  k.settings({ autoState: 'paused' });
+  await scene(BREAKFAST, 120);
+  assert.deepEqual(k.asks(), ['reading', 'sleep']);
+  assert.ok(k.entry().sleep);
+});
+
+test('failed night readings keep the night and delay the dream by an hour at most', async () => {
+  for (const intervalS of [900, 14400]) {
+    const { k, scene } = story('20T22:00', { intervalS });
+    await scene(ASLEEP);
+    await scene(new Error('503 Service Unavailable'), 9 * 60);
+    assert.ok(k.entry().sleep, 'a failure is not evidence of waking up');
+    assert.equal(k.entry().dream, null);
+    await scene(ASLEEP, 90);
+    assert.ok(k.entry().dream, String(intervalS));
+  }
+});
+
+test('a place reworded during a tracked night keeps the sleeping card', async () => {
+  const { k, scene } = story('20T22:00');
+  await scene(ASLEEP, 60);
+  assert.equal((await scene('{"location":"in bed"}', 15)).doing, 'Lying in bed, sleeping.');
+  assert.ok(k.entry().sleep);
+});
+
+test('a sleep mark from an older file counts from its next reading', async () => {
+  const { k, scene } = story('20T22:00');
+  await scene(ASLEEP, 10 * 60);
+  const status = k.status();
+  delete status.kins.k1.sleptOnAt;
+  k.files.set('status.json', JSON.stringify(status));
+  await scene(ASLEEP, 60);
+  assert.equal(k.entry().sleep, null);
+  assert.ok(k.entry().sleptOnAt);
+  await scene(ASLEEP, 12 * 60);
+  assert.ok(k.entry().sleep);
 });

@@ -1,5 +1,11 @@
 # Changelog
 
+## Próxima versão
+
+- Durante a noite, o app lê o Kin uma vez por hora, ou no intervalo escolhido se for maior. Se a história já saltou para a manhã, a noite termina e o cartão acompanha.
+- A mesma frase de sono abre uma nova noite 12 horas depois do fim da anterior. Antes, ela podia ser ignorada para sempre.
+- Ao mudar de lugar, a pose e a ação do lugar anterior saem do cartão até o Kin descrever outras.
+
 ## 0.6.3 · candidata de 13 de dezembro de 2026
 
 - Um pedido antecipado de **Wake now** adiado por falta de tempo volta no próximo quarto de hora. A noite permanece no cartão até a conclusão e uma falha do serviço respeita o intervalo de nova tentativa.

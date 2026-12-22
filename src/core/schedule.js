@@ -13,6 +13,7 @@ export const MAX_RETRY_S = 3600; // after many errors in a row, readings slow do
 const ERRORS_BEFORE_SLOWING = 2; // the first error is retried at the normal interval
 export const ERRORS_BEFORE_WARNING = 3;
 export const MAINTENANCE_RETRY_S = 1800;
+export const NIGHT_INTERVAL_S = 3600; // during a night the Kin is read at most once an hour, in case the story jumps ahead
 
 /** 900 -> "15 min", 5400 -> "1 h 30 min". */
 export function formatInterval(seconds) {

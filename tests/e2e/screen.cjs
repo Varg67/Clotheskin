@@ -202,7 +202,7 @@ const step = async (name, fn) => {
     await t.ctx.close();
   });
 
-  await step('the night: asleep -> wake-up time -> nothing asked overnight -> the dream at 07:15 -> Last dream, told to the Kin', async () => {
+  await step('the night: asleep -> wake-up time -> only hourly readings overnight -> the dream at 07:15 -> Last dream, told to the Kin', async () => {
     const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }], scene: 'night', time: '2026-11-20T23:10:00-03:00' });
     assert.equal(await t.key('tell-dream').isChecked(), false, 'off until the person turns it on');
     assert.equal(await t.key('tell-dream').isVisible(), true, 'in plain sight, not inside Settings');
@@ -220,7 +220,7 @@ const step = async (name, fn) => {
       await t.page.clock.setSystemTime(new Date(at));
       await t.dev(() => window.dev.tick());
     }
-    assert.deepEqual(await t.dev(() => window.dev.asks()), ['reading', 'sleep'], 'nothing asked overnight');
+    assert.deepEqual(await t.dev(() => window.dev.asks()), ['reading', 'sleep', 'reading', 'reading'], 'only the night readings, with no second sleep question');
     await t.page.clock.setSystemTime(new Date('2026-11-21T07:15:00-03:00'));
     await t.dev(() => window.dev.tick());
     await t.until(async () => (await t.status()).kins['kin-isa']?.dream, 'dream saved');

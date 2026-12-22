@@ -108,6 +108,7 @@ const MAX_RETRY_S = 3600; // after many errors in a row, readings slow down to a
 const ERRORS_BEFORE_SLOWING = 2; // the first error is retried at the normal interval
 const ERRORS_BEFORE_WARNING = 3;
 const MAINTENANCE_RETRY_S = 1800;
+const NIGHT_INTERVAL_S = 3600; // during a night the Kin is read at most once an hour, in case the story jumps ahead
 
 function formatInterval(seconds) {
   const s = snapInterval(seconds);
@@ -165,11 +166,11 @@ function startDueFor(at, now) {
   const q = TICK_S * 1000;
   return new Date(Math.ceil(from / q) * q);
 }
-return { INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
+return { INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, NIGHT_INTERVAL_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
 });
 
 __def("src/core/state.js", function () {
-const { snapInterval, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
+const { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
 const { safeTimeZone } = __req("src/core/time.js");
 const { REMEMBERED } = __req("src/core/dream.js");
 const { describeDoing, oneLine } = __req("src/core/text.js");
@@ -298,6 +299,7 @@ function normalizeEntry(e = {}) {
     note: str(e.note, 500),
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
+    sleptOnAt: iso(e.sleptOnAt),
     dream: normalizeDream(e.dream),
     told: toldOf(e.told),
     lookFailedAt: iso(e.lookFailedAt),
@@ -339,7 +341,7 @@ function readStatus(raw) {
 
 function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  return { ...succeeded(entry), sleep: null, sleptOn: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
+  return { ...succeeded(entry), sleep: null, sleptOn: null, sleptOnAt: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
 }
 
 function plannedAt(entry, settings) {
@@ -348,6 +350,13 @@ function plannedAt(entry, settings) {
   if (entry.retryAt) return entry.retryAt;
   if (!entry.lastRunAt) return null;
   return new Date(new Date(entry.lastRunAt).getTime() + settings.intervalS * 1000).toISOString();
+}
+
+function nightReadingAt(entry, settings) {
+  if (!entry.sleep || !entry.lastRunAt) return null;
+  const everyMs = Math.max(NIGHT_INTERVAL_S, settings.intervalS) * 1000;
+  const at = entry.retryAt || new Date(Date.parse(entry.lastRunAt) + everyMs).toISOString();
+  return at < entry.sleep.until ? at : null;
 }
 
 
@@ -372,7 +381,7 @@ function warningOf(entry) {
   if (entry.errorKind !== ERROR.SERVER || entry.serverFailures < ERRORS_BEFORE_WARNING) return null;
   return { kind: ERROR.SERVER, failures: entry.serverFailures };
 }
-return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, readSettings, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, normalizeStatus, readStatus, afterStop, plannedAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
+return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, readSettings, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, normalizeStatus, readStatus, afterStop, plannedAt, nightReadingAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
 });
 
 __def("src/core/text.js", function () {
@@ -1073,7 +1082,7 @@ return { initialState, knownKins, selectedKin, entryOf, settingsFixes, errorAnsw
 });
 
 __def("src/screen/texts.js", function () {
-const { plannedAt, warningOf, readingText, versionMismatch, LOOK_RETRY_HOURS, AUTO } = __req("src/core/state.js");
+const { plannedAt, nightReadingAt, warningOf, readingText, versionMismatch, LOOK_RETRY_HOURS, AUTO } = __req("src/core/state.js");
 const { startDueFor, ERROR } = __req("src/core/schedule.js");
 const { describeDream, DREAM_TTL_HOURS } = __req("src/core/dream.js");
 const { formatClock, formatRelative, formatWhen } = __req("src/core/format.js");
@@ -1083,8 +1092,13 @@ const when = (iso, now) => formatWhen(iso, { now });
 
 const nextTry = (entry, at) => when(startDueFor(plannedAt(entry, at.settings), at.now).toISOString(), at.now);
 
+const nextRetry = (entry, at) => {
+  const night = nightReadingAt(entry, at.settings);
+  return night ? when(startDueFor(night, at.now).toISOString(), at.now) : nextTry(entry, at);
+};
+
 function warningText(warning, entry, at) {
-  const next = ` The next try is around ${nextTry(entry, at)}.`;
+  const next = ` The next try is around ${nextRetry(entry, at)}.`;
   if (warning.kind === ERROR.MAINTENANCE) return `Kindroid seems to be under maintenance.${next}`;
   return `Kindroid has not answered ${warning.failures} times in a row. It may be down.${next}`;
 }
@@ -1092,7 +1106,7 @@ function warningText(warning, entry, at) {
 function problemText(entry, name, at) {
   if (entry.note) return entry.note;
   if (entry.errorKind === ERROR.ANSWER) return `${name}'s answer could not be read: ${entry.error}`;
-  if (entry.errorKind === ERROR.SERVER) return `Kindroid did not answer this time (${entry.error}). It tries again around ${nextTry(entry, at)}.`;
+  if (entry.errorKind === ERROR.SERVER) return `Kindroid did not answer this time (${entry.error}). It tries again around ${nextRetry(entry, at)}.`;
   return entry.error;
 }
 

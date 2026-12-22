@@ -104,12 +104,15 @@ test('a failed manual read during a tracked night must not wake the Kin early', 
   await f.store.update('read');
   assert.equal(f.k.entry().retryAt, retry);
   const before = f.k.asks().length;
+  assert.match(problemText(f.card(), 'Isa', f.at()), new RegExp(formatWhen(retry, { now: f.k.clock() })));
+  f.k.answers.reading.splice(0, Infinity, JSON.stringify({ pose: 'lying in bed', action: 'sleeping' }));
   await f.tick(retry);
-  assert.deepEqual(f.k.asks().slice(before), []);
+  assert.deepEqual(f.k.asks().slice(before), ['reading'], 'the reading is retried, the dream is not asked early');
+  assert.equal(f.card().sleep.wakeAt, night.wakeAt);
   assert.equal(f.panel().wakeNow, true);
   f.k.answers.dream.push(dream);
   await f.tick('2026-12-03T09:45:00Z');
-  assert.deepEqual(f.k.asks().slice(before), ['dream']);
+  assert.deepEqual(f.k.asks().slice(before), ['reading', 'dream']);
   assert.equal(f.card().sleep, null);
 });
 

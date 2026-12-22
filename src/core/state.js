@@ -5,7 +5,7 @@
 //                  the night (hibernation) and the last dream.
 // One writer per file, so the screen and a run never overwrite each other. Valid documents are normalised on read.
 // The screen can keep showing its last status if stored status is malformed, and the run cannot overwrite it.
-import { snapInterval, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } from './schedule.js';
+import { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } from './schedule.js';
 import { safeTimeZone } from './time.js';
 import { REMEMBERED } from './dream.js';
 import { describeDoing, oneLine } from './text.js';
@@ -46,6 +46,7 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {string|null} note what the person is told instead of the error
  * @property {Night|null} sleep
  * @property {string|null} sleptOn the fingerprint of the "asleep" sentence of the last night
+ * @property {string|null} sleptOnAt when that night was settled (it ended, or the sleep was denied); absent in older files
  * @property {StoredDream|null} dream
  * @property {Object<string, { mark: string, at: string }>} told what the Kin was told of its look, per field: a
  *   fingerprint and when (never the sentence)
@@ -203,6 +204,7 @@ export function normalizeEntry(e = {}) {
     note: str(e.note, 500),
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
+    sleptOnAt: iso(e.sleptOnAt),
     dream: normalizeDream(e.dream),
     told: toldOf(e.told),
     lookFailedAt: iso(e.lookFailedAt),
@@ -261,7 +263,7 @@ export function readStatus(raw) {
  */
 export function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  return { ...succeeded(entry), sleep: null, sleptOn: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
+  return { ...succeeded(entry), sleep: null, sleptOn: null, sleptOnAt: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
 }
 
 /**
@@ -274,6 +276,20 @@ export function plannedAt(entry, settings) {
   if (entry.retryAt) return entry.retryAt;
   if (!entry.lastRunAt) return null;
   return new Date(new Date(entry.lastRunAt).getTime() + settings.intervalS * 1000).toISOString();
+}
+
+/**
+ * When a sleeping Kin is read again before its night ends, or null when nothing is left to read until then. The story
+ * can jump to the morning long before the person's clock does. A longer interval chosen by the person is respected.
+ * @param {Entry} entry
+ * @param {Settings} settings
+ * @returns {string|null}
+ */
+export function nightReadingAt(entry, settings) {
+  if (!entry.sleep || !entry.lastRunAt) return null;
+  const everyMs = Math.max(NIGHT_INTERVAL_S, settings.intervalS) * 1000;
+  const at = entry.retryAt || new Date(Date.parse(entry.lastRunAt) + everyMs).toISOString();
+  return at < entry.sleep.until ? at : null;
 }
 
 // ---------------------------------------------------------------- what a run does to an entry (pure: no I/O)

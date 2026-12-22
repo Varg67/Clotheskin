@@ -10,6 +10,14 @@ export const WAKE_LEAD_S = 600; // the dream question is due this long before th
 const MIN_SLEEP_S = 15 * 60; // waking up sooner than this: no hibernation, the readings just go on
 const MAX_SLEEP_S = 14 * 3600; // a wake-up time further away than this is not believed (an old chat, a typo)
 
+// The chat usually stays still overnight, so the sleep sentence of a settled night is ignored for this long after it.
+const SLEEP_MARK_TTL_S = 12 * 3600;
+
+/** Whether the last night's sleep sentence is old enough to announce a new night.
+ * @param {string|null} at when that night was settled
+ * @param {Date} now */
+export const sleepMarkExpired = (at, now) => at !== null && now.getTime() - Date.parse(at) >= SLEEP_MARK_TTL_S * 1000;
+
 const ASLEEP = /^(?:(?:fast|sound|soundly|deeply|peacefully|still|already)\s+)*(?:sleeping|asleep|napping|dozing|slumbering|snoozing)\b(?!\s+(bag|pill|pills|mask|pad|pod|car|quarters|area|beauty)\b)/i;
 const NOT_ASLEEP = /\b(not|never|no longer|unable to|can['’]?t|cannot|trying to|about to|going to|half)\s+(quite\s+|yet\s+|really\s+)?(be\s+|fall\s+|get\s+)?(sleeping|asleep|napping|dozing)\b|\bawake\b/i;
 /** Whether the pose and action sentence says the Kin is asleep ("Lying in bed, sleeping."). */

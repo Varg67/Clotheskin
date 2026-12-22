@@ -84,21 +84,28 @@ function changedLocation(reading, previous, fresh) {
   return previous && said('location', previous.location) && said('location', fresh.location) && !sameLocation(previous.location, fresh.location);
 }
 
+function retireOldMotion(reading, fresh) {
+  if (said('doing', fresh.doing)) return;
+  reading.doing = NOT_DESCRIBED.doing;
+  delete reading.seen.doing;
+}
+
 /** Preserve omitted observations with their original timestamps. Structured motion is only carried within a scene.
  * @param {any} fresh
  * @param {StoredReading|null} prev
  * @param {Date} now
+ * @param {boolean} [asleep] A tracked night keeps its sleeping motion even if the place is reworded.
  * @returns {StoredReading}
  */
-export function carryOver(fresh, prev, now) {
+export function carryOver(fresh, prev, now, asleep = false) {
   const at = now.toISOString();
   const { endedAction, excludedLocation, partialOutfit, pose, action, ...fields } = fresh;
   const reading = { ...fields, at, seen: {} };
   if (prev?.wardrobe && !fields.wardrobe) reading.wardrobe = prev.wardrobe;
   for (const field of READING_FIELDS) carryField(reading, field, prev, field === 'outfit' && partialOutfit);
-  // A place-only update can still display the last motion as historical text. Its fields are no longer merged
-  // into the next motion at the new place.
+  // Pose and action belong to the place where they were seen: leaving it retires them until the Kin describes new ones.
   const moved = changedLocation(reading, prev, { location: fields.location, excludedLocation });
+  if (moved && !asleep) retireOldMotion(reading, fresh);
   const motion = carryMotion({ pose, action, endedAction }, moved ? null : prev?.motion, at);
   if (motion) applyMotion(reading, motion);
   else retireLegacyActivity(reading, endedAction, said('doing', fresh.doing));

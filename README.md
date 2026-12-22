@@ -7,7 +7,7 @@ A Kindroid app that follows your Kin in the current roleplay. It asks the Kin wh
 > **Outfit** Wearing a leather jacket, a perfumed white shirt and blue jeans.
 > **Hair** Up in a messy bun. *(and **Makeup**, when the Kin says)*
 
-It can do this by itself every 15 minutes to 4 hours, and it follows the Kin's nights. When the Kin falls asleep it asks when it will wake up and leaves it alone until then. In the morning it asks what it dreamt and how much it still remembers. With your permission, it also tells the Kin its dream, so the Kin can remember it during the day.
+It can do this by itself every 15 minutes to 4 hours, and it follows the Kin's nights. When the Kin falls asleep it asks when it will wake up and checks on it at most once an hour until then. In the morning it asks what it dreamt and how much it still remembers. With your permission, it also tells the Kin its dream, so the Kin can remember it during the day.
 
 The card keeps tracking when sharing is off. Clotheskin checks saved sharing preferences before each memory note and before returning a reading or dream through an action. Current look covers outfit, hair and makeup. Location, pose, activity and night times stay on the card. With both options off, a successful reading returns “Status updated.”
 
@@ -28,9 +28,9 @@ Built from Kindroid's guide for coding tools ("Making things for a Kin with your
 - **The screen is a view and a remote control** (`screen/`). It shows `status.json`, which it re-reads every minute and after each action. It writes only `settings.json`: which Kin, Start/Pause/Stop, the interval, the person's time zone, the theme and the dream options. **Update status** and **Wake now** use the program's one action, `update_status`, which runs the same engine at once. Each file has one writer, so the screen and a run never overwrite each other.
 - **The sleep cycle.**
   - **Falling asleep.** When the pose and action say the Kin is asleep ("Lying in bed, sleeping."), the run asks whether it is and when it plans to wake up. The question gives the person's clock ("It is now 23:10 on Friday"), and the answer is JSON: `{"sleeping":true,"wake_at":"07:30"}`.
-  - **The night.** Nothing is asked until about 10 minutes before the wake-up time.
+  - **The night.** The Kin is read once an hour (less often if the interval is longer), in case the story jumps to the morning. If it is awake, the night ends without a dream question. Otherwise the dream question comes about 10 minutes before the wake-up time.
   - **The dream.** Then the run asks `{"dream":"…","remembered":"all|most|some|little|nothing"}`. The screen shows the answer as **Last dream**. Only if the person ticked "Tell my Kin its dream" (off by default, on the screen's **Dreams** card, not inside Settings) does the run also tell the Kin with `kin tell --key dream --ttl 24`; with "Let my Kin bring the dream up by itself" turned on, it adds `--reach-out soon`.
-  - **The next morning.** The chat usually stays still overnight, so the same "asleep" sentence does not start a new night. A wake-up time less than 15 minutes or more than 14 hours away is not believed, and the readings go on.
+  - **The next morning.** The chat usually stays still overnight, so the same "asleep" sentence does not start a new night for 12 hours after the last one ended. A wake-up time less than 15 minutes or more than 14 hours away is not believed, and the readings go on.
   - **Waking up early.** Reading the Kin by hand during its night and finding it awake ends the night.
 - **Errors.**
   - Service failures show a fixed diagnostic category. If the final status cannot be delivered, the log records only the failure category. Version 0.6.1 clears legacy diagnostic text on the next run that can save the app’s state.
@@ -52,7 +52,7 @@ Built from Kindroid's guide for coding tools ("Making things for a Kin with your
   - `status.json` holds, per Kin: the last reading (the card's sentences, each with when it was last said), when it last ran, errors, the night's times, and the last dream summary. The dream is erased from the file after 24 hours (as long as the screen shows it), and Stop erases the night and the dream: every start does this, even while stopped, so within 15 minutes.
   - Never the chat. For the night, only a fingerprint (hash) of the "asleep" sentence, never the sentence.
   - The screen keeps nothing in the browser.
-- **Credits.** Kindroid starts the program every 15 minutes, **even while it is stopped**, and running time uses the person's credits. Each start that has nothing due is a short run: it reads two files and ends. The Kin is asked only when an update is due: once per interval, plus the sleep and dream questions. The screen says this under the ruler.
+- **Credits.** Kindroid starts the program every 15 minutes, **even while it is stopped**, and running time uses the person's credits. Each start that has nothing due is a short run: it reads two files and ends. The Kin is asked only when an update is due: once per interval (at most once an hour while it sleeps), plus the sleep and dream questions. The screen says this under the ruler.
 
 ## Develop
 

@@ -58,11 +58,11 @@ const DREAM_QUESTION = 'Question: what did you dream, and how much of that dream
  * is read against it, so the Kin must answer on that clock.
  */
 export const SLEEP_PROMPT = `[DIRECTIVE — OUT OF CHARACTER. This is not a roleplay message and the person never sees it. Do not answer as {{name}} speaking: no *actions*, no dialogue, no narration.]
-You are {{name}}. It is now {{now}} for the person. Look at your recent chat with the person, as of your last message.
+You are {{name}}. It is now {{now}} for the person. Look at your recent chat, as of your last message.
 ${SLEEP_QUESTION}
 Answer in English only, with minified JSON only, on one line: no code fence, no narration, no roleplay, no commentary.
-If you are asleep (sleeping, napping, dozing): {"sleeping":true,"wake_at":"HH:MM"}. wake_at is a 24-hour clock time on the person's clock, for example "07:30". If the chat does not say when you will wake up, give the time you would normally wake up.
-If you are not asleep (awake, only resting, lying in bed awake, or going to sleep later): {"sleeping":false}
+If you are asleep (sleeping, napping, dozing, or the chat ended with you going to sleep): {"sleeping":true,"wake_at":"HH:MM"}. wake_at is a 24-hour clock time on the person's clock, for example "07:30". If the chat does not say when you will wake up, give your usual time.
+If you are not asleep (awake, only resting, or still up and going to sleep later): {"sleeping":false}
 [END DIRECTIVE] Your whole reply is one line of minified JSON: it starts with { and ends with }.`;
 
 /** Asked a little before the wake-up time the Kin gave. */

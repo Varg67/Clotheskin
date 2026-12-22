@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runProgram } from '../run/program.js';
 import { parseReading } from '../src/core/outfit.js';
-import { OUTFIT_PROMPT } from '../src/core/prompt.js';
+import { OUTFIT_PROMPT, SLEEP_PROMPT } from '../src/core/prompt.js';
 import { fakeKindroid } from './support/fake-kindroid.js';
 
 const BED = { location: 'in the bedroom', pose: 'lying in bed' };
@@ -63,6 +63,11 @@ test('the key does not turn an answer that says nothing into a naked Kin', () =>
 test('the question asks for the key, and its example does not give a value to copy', () => {
   assert.match(OUTFIT_PROMPT, /^"asleep": true if you sleep or nap, or the chat ends with you going to sleep; false if awake/m);
   assert.doesNotMatch(OUTFIT_PROMPT.match(/Example: (\{.*\})/)[1], /asleep/);
+});
+
+test('the sleep question means the same by asleep as the key: ending the chat going to sleep is, planning to is not', () => {
+  assert.match(SLEEP_PROMPT, /^If you are asleep \([^)]*the chat ended with you going to sleep\): \{"sleeping":true/m);
+  assert.match(SLEEP_PROMPT, /^If you are not asleep \([^)]*still up and going to sleep later\): \{"sleeping":false\}/m);
 });
 
 // ---- true

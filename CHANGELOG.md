@@ -9,7 +9,7 @@ Correções do sono. Inclui tudo da 0.6.7. Tudo foi testado com um Kin simulado.
 - **Manhã:** uma única resposta duvidosa depois da noite não faz mais o cartão voltar a "sleeping". Um boa-noite antigo, lido depois da hora de acordar, não aparece mais como "sleeping". Limite: se o Start, a atualização ou a volta de outro Kin acontecer durante um cochilo, o cartão pode dizer "awake" por cerca de 2 horas e meia.
 - **Hora de acordar:** "7", "7h", "730", "in 8 hours", "half past seven" e "7 da manhã" são entendidos na pergunta do sono. Limite: sem hora nenhuma ainda não há noite nem sonho, e "quarter to seven" não é lido.
 - **Sem sonho:** "I forgot it", "I dreamt nothing" e "Eu não sonhei" não viram sonho. Limite: outras formas, como "No dream came to me", ainda viram.
-- **Cartão:** "drifting off to sleep" não volta ao cartão depois do sonho.
+- **Cartão:** "drifting off to sleep" não volta ao cartão depois do sonho. "Fast asleep" depois de "falling asleep" não vira mais "awake" quando o Kin diz que dorme sem dar a hora, um erro da 0.6.7.
 
 ## 0.6.7 · candidata de 22 de dezembro de 2026
 

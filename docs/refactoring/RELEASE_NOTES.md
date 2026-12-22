@@ -1,4 +1,14 @@
-# Clotheskin 0.6.5 · candidata
+# Clotheskin 0.6.6 · candidata
+
+Revisão do aplicativo: [d5906c28383c2a596c22d7edfcd882fdce953f41](https://github.com/Varg67/Clotheskin/commit/d5906c28383c2a596c22d7edfcd882fdce953f41). As [mensagens de instalação](2026-12-22-workshop-0.6.6.txt) fixam os 33 arquivos dessa revisão e substituem as da 0.6.5 e da 0.6.4.
+
+- **O que mudou:** tudo da 0.6.5 e as correções de duas revisões independentes. A lista está no [changelog](../../CHANGELOG.md).
+- **Compatibilidade:** esquema `v: 1`, manifesto, permissões e cron sem alteração. Dados da 0.6.3 foram lidos pela 0.6.6 e de volta.
+- **Evidência local** (22/12/2026, Linux, Kin e host simulados): 697 testes principais, 12 de desempenho e 26 verificações do painel. Os 33 arquivos baixados do GitHub coincidem com os SHA-256 das mensagens.
+- **Limite conhecido:** uma roupa antiga que continua no cartão mantém a hora antiga, mesmo ao lado de uma peça recém-descrita.
+- **Pendente:** instalação no Workshop e um dia e uma noite completos com um Kin real, pelo [roteiro](../real-kin-test-script.md).
+
+## Histórico da candidata 0.6.5
 
 Revisão do aplicativo: [a4e7b7500e63fc9d2e57d7483f49bb1e6255e8c8](https://github.com/Varg67/Clotheskin/commit/a4e7b7500e63fc9d2e57d7483f49bb1e6255e8c8). As [mensagens de instalação](2026-12-22-workshop-0.6.5.txt) fixam os 32 arquivos dessa revisão e substituem as da 0.6.4.
 

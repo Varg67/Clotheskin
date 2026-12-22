@@ -1,0 +1,105 @@
+Clotheskin 0.6.6, commit d5906c28383c2a596c22d7edfcd882fdce953f41: send each message in the same Workshop chat, in order, and compare the answer.
+
+===== 1. Conferir que ele lê o manifesto (sem dar a resposta no prompt)
+
+Open this raw GitHub file: https://raw.githubusercontent.com/Varg67/Clotheskin/d5906c28383c2a596c22d7edfcd882fdce953f41/kin.json. What are the exact values of run.timeout and the schedule trigger's cron? Only inspect the file for now.
+
+--> Resposta certa: `2m` e `*/15 * * * *` (e o run entry `node main.js`). Outra resposta: ele está lendo outra coisa, talvez uma cópia antiga que já está no Workshop.
+
+===== 2. Seguir o motor pelos imports
+
+Starting from the same raw GitHub revision, open main.js and follow its local imports. Which file and function handle a manual status update? List the files you successfully opened.
+
+--> Resposta certa: a função `onAction` em `run/program.js`, e os 23 arquivos: `main.js`, `run/disclosure.js`, `run/kin.js`, `run/program.js`, `run/storage.js`, `src/core/answer.js`, `src/core/constants.js`, `src/core/dream.js`, `src/core/format.js`, `src/core/garments.js`, `src/core/json.js`, `src/core/outfit.js`, `src/core/phrases.js`, `src/core/prompt.js`, `src/core/reading.js`, `src/core/scene.js`, `src/core/schedule.js`, `src/core/sleep.js`, `src/core/state.js`, `src/core/text.js`, `src/core/time.js`, `src/core/transitions.js`, `src/core/vocabulary.js`.
+
+===== 3. Seguir a tela
+
+Open screen/index.html from the same revision and follow its local scripts, stylesheets, and assets. Trace the Update status button. Which file handles the click, and what action and payload does it send to Kindroid?
+
+--> Resposta certa: `screen/app.js`; a ação `update_status` com `{ kin: <id do Kin>, op: "read" }`.
+
+===== 4. Copiar para o projeto do Workshop
+
+Copy the existing Clotheskin app from the verified raw GitHub revision into the current Workshop project. Copy exactly these 33 files, each from https://raw.githubusercontent.com/Varg67/Clotheskin/d5906c28383c2a596c22d7edfcd882fdce953f41/<path>, saved at the same path, exactly as downloaded: do not rewrite, shorten or "improve" anything. Keep kin.json at the project root. Preserve existing app data, including settings.json and status.json. Keep sample files under sample/.
+
+kin.json
+package.json
+package-lock.json
+main.js
+run/disclosure.js
+run/kin.js
+run/program.js
+run/storage.js
+src/core/answer.js
+src/core/constants.js
+src/core/dream.js
+src/core/format.js
+src/core/garments.js
+src/core/json.js
+src/core/outfit.js
+src/core/phrases.js
+src/core/prompt.js
+src/core/reading.js
+src/core/scene.js
+src/core/schedule.js
+src/core/sleep.js
+src/core/state.js
+src/core/text.js
+src/core/time.js
+src/core/transitions.js
+src/core/vocabulary.js
+screen/app.js
+screen/assets/icon.svg
+screen/index.html
+screen/styles.css
+screen/theme.css
+sample/settings.json
+sample/status.json
+
+Apply the files now. If a file fails to copy, report its path and the exact error.
+
+--> Resposta certa: que copiou os arquivos, ou o caminho e o erro exato de cada um que falhou.
+
+===== 5. Conferir a cópia, relendo do projeto do Workshop (não do GitHub)
+
+Now reopen these files from the Workshop project, not from GitHub, and report: the run entry, screen entry and schedule in kin.json; the value of APP_VERSION in src/core/constants.js; and the exact last line of screen/app.js. Compare every installed file byte-for-byte with the pinned source or verify its full SHA-256 using the accompanying table. Identify any missing, mismatched or unverifiable file. Open the screen in preview only after verification. Do not start a run or ask a Kin during installation.
+
+--> Resposta certa: `node main.js`, `screen/index.html`, `*/15 * * * *`; `APP_VERSION` = `0.6.6`; última linha `// end of Clotheskin screen 0.6.6`. Outra última linha: o `screen/app.js` foi cortado na cópia (repita o passo 4 só com ele).
+
+===== Envie esta tabela junto com a mensagem 5 para conferir os arquivos instalados
+
+| Arquivo | Linhas | Caracteres | SHA-256 |
+| --- | --- | --- | --- |
+| `kin.json` | 54 | 1158 | `76ac179b6f0da3368eaa544d20afd7e10db8bcccf423c89013e57cdca0f4ee49` |
+| `package.json` | 26 | 1650 | `27940df518a6e315ebce113e3904bc97e90ef88f3359082b2c72a249d30fa6f5` |
+| `package-lock.json` | 15 | 234 | `6a1c034cf4fb220b909885c4e23b3bd9dd23386465d70af915e5b2184ec5274e` |
+| `main.js` | 62 | 2674 | `e21ed802788f6756624862a0eab114a8143a7e6440e1a4f69bfa3632e1555dc3` |
+| `run/disclosure.js` | 135 | 6976 | `505d53aae51537c84a8b75825d7db57c172ed1acaf4b65f086baba8dc0c120c9` |
+| `run/kin.js` | 106 | 5694 | `4687657d8a00d17079a5a0fc1ca22b267f6170eb1be2f69d7308a6ce6a57b682` |
+| `run/program.js` | 496 | 27713 | `84c276fa60ee2c3b4edda86e1145fe6def89ee6a65bedec689c1ab242cbb0525` |
+| `run/storage.js` | 93 | 3963 | `3a4ebe63a9f61928a1c0c8e59e74a1039ca7b21a65eff09ac3f9047854888500` |
+| `src/core/answer.js` | 157 | 8839 | `4ac18ddfe913027fcc0816705efd19b4df6299d36e27eb23f4e5a99be1ff8521` |
+| `src/core/constants.js` | 37 | 1561 | `8d9edb30b89dfd879a4ce2320e72a19907a459fdb979c144131d10abacb9146f` |
+| `src/core/dream.js` | 24 | 958 | `f1aaff37db20c9e23241a0e86ac73646c46350769964bda3812d0f74ed0fa102` |
+| `src/core/format.js` | 48 | 2394 | `1c59b576b2178c5d535313ed790022c5390ede1d15349e44450da9eeb4a7b8f5` |
+| `src/core/garments.js` | 90 | 5862 | `d6fd377bf0e302689c12a585b5a46ad2e632cbf79a79b690cc47e3f3529bb19a` |
+| `src/core/json.js` | 201 | 9272 | `d0fbbc9cc90ad225be6c2da6e81c6290fe44ed6831dd956d280b0cf53314484b` |
+| `src/core/outfit.js` | 667 | 39516 | `af9768b90614575eb2769dfa38aff118679646c8448e6b290fca97c6b3a4a995` |
+| `src/core/phrases.js` | 597 | 43353 | `e2dd021c6cc099a88f6d72aebe729fc1b150715ca4b4b44de0fc54d24b6b518c` |
+| `src/core/prompt.js` | 100 | 7800 | `109c6e0a7f4d9720a266e15b5a4cf801a22d19143010917f7b63ef21bad63f87` |
+| `src/core/reading.js` | 137 | 6351 | `ffd145c9b256954e04f375d548b6d79834907375d0a2cadeffb4e071bf0da446` |
+| `src/core/scene.js` | 128 | 7777 | `5e71209c522f6f5bfbc81dd65d2dd6f74519b0d2f50d4593fdfbe3ddd85d8c6b` |
+| `src/core/schedule.js` | 98 | 5006 | `d4d3b4b005bd93395b280a91ad614e4f4e5919226b2d1633cd978773c302f231` |
+| `src/core/sleep.js` | 290 | 19782 | `dbfa5c884610e11f7011f2c871660396ae219d9c998d77e4350ca2758b6407bf` |
+| `src/core/state.js` | 341 | 17600 | `29cc5575a8bd87b7002d476df2e54bfcf0c1bd25189e458df7ac91c78b25985f` |
+| `src/core/text.js` | 112 | 5374 | `753e6d61faf644e01bf7b46ae0a1d3c32729346349a37b90883e76470ac009cb` |
+| `src/core/time.js` | 72 | 3487 | `6ddaf5f5bc24ddd433154b3301ff1ae5330986c58b956e03e2c83629ea469a73` |
+| `src/core/transitions.js` | 122 | 6321 | `09edea009a546a96e1465667fddb41676343bcf2aa11af4f3d01987d82949af6` |
+| `src/core/vocabulary.js` | 70 | 4585 | `b5e1156f60211aaa99d1a2a351eb1a40a981a5c890278c9a51028cf1a0514979` |
+| `screen/app.js` | 1436 | 66673 | `319d833c8c402427e9163cc2ddd2e41457ee6d9060d55da87d936d69891cd350` |
+| `screen/assets/icon.svg` | 1 | 366 | `fa7b8895ffa4a9ee7d68b33a0fcab1f07beba94845925cb07215c05db2b9b4cb` |
+| `screen/index.html` | 17 | 567 | `639141e535857a52980977b0af5c7948101dc2d3529d6fb55e3b14f0c1c138b9` |
+| `screen/styles.css` | 125 | 9822 | `d9a761a60335efdb1330d2f298a19c76825bee09ea9e71bb5aa0aca6278de3e6` |
+| `screen/theme.css` | 86 | 2781 | `84a42b4cc05aae539f3bbc31a2576b15dfc32e08822d403533dba675c86e0a9b` |
+| `sample/settings.json` | 1 | 125 | `a7023f983488a8f81848f69dfe89205b33269b17b1e276a1cd729c5bb6b9b04f` |
+| `sample/status.json` | 1 | 674 | `e0a4228d83c6e67ecbaba6e785c7b49583ec1a596bb1d70726a54f439024680f` |

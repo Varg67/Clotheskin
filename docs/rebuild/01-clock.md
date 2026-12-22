@@ -55,7 +55,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 2. Not running or not due: end, without asking. Write only if something changed.
 3. Save `sending`, then check that the Kin is attached, then ask. A `sending` left by an earlier run means that it was cut off: log it as `interrupted` and count a failure.
 4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run.
-5. After the reply, read the settings again. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`.
+5. After the reply, read the settings again. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`. If they cannot be read, even at a second try, the reply is kept: losing it is worse than showing one more.
 6. Success clears the failures and returns to the chosen rhythm.
 7. A 429 on a file write waits for its Retry-After (at most 5 s) and tries once more.
 8. The time zone comes from `TZ`. The Workshop does not always set it (seen in KiStates): then the saved one stays.
@@ -69,6 +69,8 @@ In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`):
 - A tap changes the panel at once and is saved with `files.write`. Not confirmed within 8 s: go back to the saved value and say so, with "Try again".
 - Plain sentences for each problem, each with when it tries again: lost connection, Kindroid updating, busy, slow reply, no access, Kin not attached.
 - "Waiting for the reply" while `sending` is set. More than 5 minutes after "Next send" without a sign of a start: "No sign of the 10:15 start."
+- Scrolling the page with a finger that starts on the slider does not change the interval.
+- The last tap always wins, also while an earlier save has no answer.
 - Before each save it reads `settings.json` again and changes only what the person touched, so a panel left open elsewhere does not undo a Stop. If an older save lands late, over a newer choice, the newer one is saved again.
 - Asks for the list of Kins again at every reading.
 - "No sign of the 10:15 start" when nothing was noted: the panel cannot know whether Kindroid did not start the app or the app could not save.

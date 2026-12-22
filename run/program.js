@@ -422,7 +422,9 @@ function withKey({ reading }, answer, { asleep, mark, old }) {
 /** Asks whether the Kin is asleep and until when; a believable wake-up time starts the night. */
 async function askSleep(ctx, { who, entry, now, mark, scene: { asleep } }) {
   const prompt = buildFollowUpPrompt(SLEEP_PROMPT, { name: who.name, now: describeNow(now, ctx.settings.tz) });
-  const { reply, parsed: answer } = await askAndParse(ctx, who, prompt, (text) => parseSleepAnswer(text, { now, tz: ctx.settings.tz }));
+  const { tz } = ctx.settings;
+  const asked = { now, tz, awakeAt: entry.awakeAt ?? null };
+  const { reply, parsed: answer } = await askAndParse(ctx, who, prompt, (text) => parseSleepAnswer(text, asked));
   if (!reply.ok && reply.kind === ERROR.TIME) {
     const note = 'The sleep question waits for the next start of the app.';
     return postpone(ctx, { who, entry: succeeded(entry), now, base: entry, note });
@@ -436,7 +438,6 @@ async function askSleep(ctx, { who, entry, now, mark, scene: { asleep } }) {
     const note = `The sleep question did not get a clear answer (${error}) It is asked again at the next update.`;
     return fail(ctx, { who, entry, outcome: { kind: ERROR.ANSWER, error }, now, note, base: entry });
   }
-  const { tz } = ctx.settings;
   const old = answer.ok && answer.sleeping && isOldGoodnight(answer.wakeAt, entry.awakeAt, now, tz);
   const answered = afterSleepAnswer(entry, answer, { now, tz, old });
   await saveEntry(ctx, who.id, succeeded({ ...answered, ...withKey(answered, answer, { asleep, mark, old }) }), entry);

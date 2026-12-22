@@ -168,7 +168,8 @@ export function parseClockTime(v) {
   return { h: Number(hour), m: min };
 }
 
-/** @typedef {{ now: Date, tz: string }} Asked when the sleep question was asked, on the person's clock */
+/** @typedef {{ now: Date, tz: string, awakeAt?: string|null }} Asked when the sleep question was asked, on the person's
+ *   clock, and when the Kin was last seen awake (null: never; left out: not considered) */
 
 /** The wake-up time of the sleep answer: a clock time, or an hour or a duration read against the time of the question.
  * @param {unknown} v @param {Asked} [asked] */
@@ -210,14 +211,29 @@ const NUMBER_WORD = new RegExp(`(?<!\\p{L})(?:${NUMBERS.flat().join('|')})(?!\\p
 /** The answer in lower case, with the hours of a clock as digits: "half past seven" -> "half past 7". */
 const withDigits = (v) => String(v ?? '').trim().toLowerCase().replace(NUMBER_WORD, (word) => String(NUMBERS.findIndex((names) => names.includes(word)) + 1));
 
+const DAY_STARTS_MIN = 5 * 60;
+const minutesOfDay = ({ now, tz }) => { const p = zonedParts(now, tz); return p.h * 60 + p.min; };
+/** Whether the Kin was not seen awake since this minute of today: then its goodnight can be from before. */
+const unseenSince = (minute, asked) => asked.awakeAt !== undefined
+  && !(asked.awakeAt && Date.parse(asked.awakeAt) > asked.now.getTime() - (minutesOfDay(asked) - minute) * 60e3);
+
+/** From when "in 8 hours" counts. By day, a Kin not seen awake today said it at an old goodnight: about midnight, or later
+ * when it was still awake then. A short count is a nap, from now. */
+function countsFrom(minutes, asked) {
+  const [now, start] = [asked.now.getTime(), minutesOfDay(asked)];
+  const byDay = start >= DAY_STARTS_MIN && start < 18 * 60;
+  if (!byDay || minutes * 60 < NAP_MAX_S || !unseenSince(DAY_STARTS_MIN, asked)) return now;
+  return Math.max(now - start * 60e3, asked.awakeAt ? Date.parse(asked.awakeAt) : 0);
+}
+
 /** "in 8 hours", "8 hours from now", "in 45 minutes": counted from the question. A bare "8h" is a clock time. */
-function afterHours(v, { now, tz }) {
+function afterHours(v, asked) {
   const s = withDigits(v).replace(/\b(?:about|around)\s+/, '').replace(/ and a half( hours?)$/, '.5$1').replace(/^(in|after) half an /, '$1 0.5 ').replace(/^(in|after) an? /, '$1 1 ');
   const m = s.match(/^(in |after |em |daqui a )?(\d+(?:[.,]5)?) ?(h|hours?|hrs?|horas?|min|minutes?|minutos?)( from now| later)?$/);
   if (!m || !(m[1] || m[4] || /^(?:hours|minutes|minutos)$/.test(m[3]))) return null;
   const minutes = Number(m[2].replace(',', '.')) * (m[3].startsWith('m') ? 1 : 60);
   if (minutes * 60 > MAX_SLEEP_S) return null;
-  const at = zonedParts(new Date(now.getTime() + minutes * 60e3), tz);
+  const at = zonedParts(new Date(countsFrom(minutes, asked) + minutes * 60e3), asked.tz);
   return { h: at.h, m: at.min };
 }
 
@@ -241,10 +257,12 @@ function looseHour(v, asked) {
   return nextWakeUp(h % 12, min, asked);
 }
 
-/** An hour before or after noon, whichever a sleep from now can end at. Null when both or neither can. */
-function nextWakeUp(h, m, { now, tz }) {
-  const from = zonedParts(now, tz);
-  const start = from.h * 60 + from.min;
+/** An hour before or after noon, whichever a sleep from now can end at. Null when both or neither can.
+ * When this morning's hour has passed and the Kin was not seen awake since, it is that one: an old goodnight. */
+function nextWakeUp(h, m, asked) {
+  const start = minutesOfDay(asked);
+  const morning = h * 60 + m;
+  if (morning >= DAY_STARTS_MIN && morning < start && unseenSince(morning, asked)) return { h, m };
   const possible = [h, h + 12].filter((hour) => plausibleSleep(start, (hour * 60 + m - start + DAY_MIN) % DAY_MIN));
   return possible.length === 1 ? { h: possible[0], m } : null;
 }

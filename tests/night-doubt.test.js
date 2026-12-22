@@ -297,3 +297,44 @@ test('"getting some rest" after a denied sleep or a finished night does not brin
   await over.scene(SLEEPING, 9 * 60);
   for (const action of ['getting some rest', 'fast asleep']) assert.match((await over.scene(inBed(action), 60)).reading.doing, /awake\.$/, action);
 });
+
+// ---- Start on an old goodnight, answered with an hour or a duration
+const OLD = yes(inBed('saying goodnight'));
+for (const wakeAt of ['7', 7, '7h', 'half past seven', '07:30', 'in 8 hours']) {
+  for (const hour of ['09', '10', '13', '16']) {
+    test(`Start at ${hour}:00 on an old goodnight, waking up ${JSON.stringify(wakeAt)}: no night and no dream by day`, async () => {
+      const { scene, questions } = story(`21T${hour}:00`, { wakeAt });
+      for (let i = 0; i < (hour === '16' ? 1 : 4); i += 1) {
+        const entry = await scene(OLD, 60);
+        assert.equal(entry.sleep, null, `hour ${i}`);
+        assert.doesNotMatch(entry.reading.doing, /sleeping/i);
+      }
+      assert.equal((await scene(UP)).sleep, null);
+      assert.equal(questions()[1], 0);
+    });
+  }
+
+  for (const [start, hours] of [['21T05:00', [7, 8]], ['21T06:30', [7, 8]], ['20T23:00', [7, 8]], ['21T01:00', [7, 9]]]) {
+    test(`Start at ${start.slice(3)}, waking up ${JSON.stringify(wakeAt)}: asleep until the morning`, async () => {
+      const { sleep } = await story(start, { wakeAt }).scene(OLD);
+      const wake = new Date(sleep.wakeAt).getUTCHours() - 3;
+      assert.ok(wake >= hours[0] && wake <= hours[1], String(wake));
+    });
+  }
+}
+
+for (const [start, wakeAt, hour] of [['21T14:00', '4', 16], ['21T14:00', 'in 2 hours', 16], ['21T08:00', '3', 15], ['21T08:00', 'in 8 hours', 16], ['21T10:00', '7', 19], ['20T23:00', '7', 7]]) {
+  test(`seen awake, then asleep at ${start.slice(3)}: ${JSON.stringify(wakeAt)} is ${hour}:00`, async () => {
+    const { k, scene } = story(start, { wakeAt });
+    k.advance(-15);
+    await scene(UP);
+    assert.equal(new Date((await scene(OLD)).sleep.wakeAt).getUTCHours() - 3, hour);
+  });
+}
+
+test('seen awake before dawn, asleep hours later: "in 8 hours" is counted from then', async () => {
+  const { k, scene } = story('21T04:00', { wakeAt: 'in 8 hours', intervalS: 14400 });
+  await scene(UP);
+  k.advance(225);
+  assert.equal((await scene(OLD)).sleep.wakeAt, '2026-11-21T15:00:00.000Z');
+});

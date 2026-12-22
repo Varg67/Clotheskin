@@ -11,7 +11,7 @@
 // only its Kin's entry, re-reads status.json just before writing, and never writes over a file it could not read.
 import { buildOutfitPrompt, buildFollowUpPrompt, buildCorrectionPrompt, SLEEP_PROMPT, DREAM_PROMPT, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 import { parseReading, describeReading, updateWardrobe } from '../src/core/outfit.js';
-import { looksAsleep, sleepCompatiblePosture, quietAfter, quietAfterPlan, quietFromEnd, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
+import { looksAsleep, sleepCompatiblePosture, asksMissedDream, givesUpDream, quietAfter, quietAfterAwake, quietAfterPlan, quietFromEnd, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, NIGHT_INTERVAL_S, ERROR } from '../src/core/schedule.js';
 import {
   readSettings, readStatus, normalizeEntry, plannedAt, nightReadingAt,
@@ -280,7 +280,7 @@ function nightAfterReading(entry, base, { now, doing, woke }) {
     if (doing === NOT_DESCRIBED.doing) return { entry };
     if (entry.sleep && sleepCompatiblePosture(doing)) return { entry };
   }
-  return { entry: { ...entry, sleep: null, sleptOn: null, quietUntil: null } };
+  return { entry: { ...entry, sleep: null, sleptOn: null, quietUntil: quietAfterAwake(entry.quietUntil, now) } };
 }
 
 async function afterReading(ctx, { who, entry, base, now, doing, endedAction, endedPose }) {
@@ -293,15 +293,20 @@ async function afterReading(ctx, { who, entry, base, now, doing, endedAction, en
   const saved = succeeded(next.entry);
   await saveEntry(ctx, who.id, saved, base);
   // The night ended before its time: the reading is safe, and the dream is asked now or not at all.
-  if (entry.sleep && !saved.sleep) await askMissedDream(ctx, { who, entry: saved, now });
+  if (entry.sleep && !saved.sleep && asksMissedDream(entry.dreamAskedAt, now)) await askMissedDream(ctx, { who, entry: saved, now });
   return stepNotice('updated');
 }
 
 async function askMissedDream(ctx, { who, entry, now }) {
   const { reply, parsed: dream } = await askDream(ctx, who, now);
-  if (!reply.ok || !dream || !dream.ok) { ctx.log('the dream of a night that ended early could not be read'); return; }
+  const asked = { ...entry, dreamAskedAt: now.toISOString() };
+  if (!reply.ok || !dream || !dream.ok) {
+    ctx.log('the dream of a night that ended early could not be read');
+    await saveEntry(ctx, who.id, asked, entry);
+    return;
+  }
   await tellDream(ctx, who, dream);
-  await saveEntry(ctx, who.id, { ...entry, dream: { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() } }, entry);
+  await saveEntry(ctx, who.id, { ...asked, dream: { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() } }, entry);
 }
 
 const askDream = (ctx, who, now) => askAndParse(ctx, who,
@@ -366,8 +371,12 @@ function requestWake(entry, now) {
 async function wake(ctx, who, entry) {
   const now = ctx.clock();
   if (entry.lastRunAt && now.toISOString() < entry.lastRunAt) return stepNotice('deferred');
-  const updated = { ...requestWake(entry, now), name: who.name, lastRunAt: now.toISOString() };
+  const updated = { ...requestWake(entry, now), name: who.name, lastRunAt: now.toISOString(), dreamAskedAt: now.toISOString() };
   const { reply, parsed: dream } = await askDream(ctx, who, now);
+  if (!reply.ok && givesUpDream(updated, now)) {
+    const note = `The dream question kept failing (${reply.error}), so it was skipped. The readings go on.`;
+    return fail(ctx, { who, entry: endNight(updated, now), outcome: reply, now, note, base: entry });
+  }
   // the night goes on in both cases below
   if (!reply.ok && reply.kind === ERROR.TIME) return postpone(ctx, { who, entry: updated, now, base: entry, note: 'The dream question waits for the next start of the app.' });
   if (!reply.ok) {

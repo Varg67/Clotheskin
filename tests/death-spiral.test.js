@@ -1,5 +1,5 @@
 // Loops that feed themselves, over simulated days: a Kin that repeats the notes the app left it, a story that flickers
-// between two states, and failures that never end. Known failures are marked `todo` until they are fixed.
+// between two states, and failures that never end.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runProgram } from '../run/program.js';
@@ -106,7 +106,7 @@ test('a week of changing scenes does not make the saved status grow', async () =
 });
 
 // ---- the app's own notes come back as answers
-test('one mistake does not live on through its own note', { todo: 'the note is renewed before it expires, for ever' }, async () => {
+test('one mistake does not live on through its own note', async () => {
   const w = world({ reading: ({ notes, hour }) => {
     if (notes['look-outfit']) return { topwear: [words(notes['look-outfit']).replace(/^wearing |\.$/g, '')] };
     return { topwear: [hour < 1 ? 'a red hat' : 'a blue dress'] };
@@ -115,21 +115,21 @@ test('one mistake does not live on through its own note', { todo: 'the note is r
   assert.equal(entry.reading.outfit, 'Wearing a blue dress.');
 });
 
-test('an outfit note repeated in one slot does not add the clothes again', { todo: '"and blue jeans" piles up' }, async () => {
+test('an outfit note repeated in one slot does not add the clothes again', async () => {
   const w = world({ reading: ({ notes }) => (notes['look-outfit'] ? { topwear: [words(notes['look-outfit'])] } : LOOK) });
   const seen = new Set();
   await w.hours(DAY, (entry) => { seen.add(entry.reading.outfit); });
   assert.deepEqual([...seen], ['Wearing a white shirt and blue jeans, with a silver necklace.']);
 });
 
-test('a note repeated word for word is read as its content', { todo: 'each note wraps the last one, at every reading' }, async () => {
+test('a note repeated word for word is read as its content', async () => {
   const w = world({ reading: ({ notes }) => (notes['look-hair'] ? { hair: notes['look-hair'], makeup: notes['look-makeup'] } : LOOK) });
   const entry = await w.hours(DAY);
   assert.deepEqual([entry.reading.hair, entry.reading.makeup], ['Long black hair.', 'Red lipstick.']);
   atMost(w.told('look-hair'), 3, 'hair notes');
 });
 
-test('a dream note repeated as the next dream does not nest', { todo: 'each dream wraps the last one' }, async () => {
+test('a dream note repeated as the next dream does not nest', async () => {
   const w = world({ start: '20T14:00', reading: ({ hour }) => (hour < 1 || hour > 8 ? SLEEPING : READING),
     sleep: ({ hour }) => (hour < 8 ? '{"sleeping":true,"wake_at":"15:00"}' : UNTIL_MORNING),
     dream: ({ notes }) => (notes.dream ? { dream: notes.dream, remembered: 'some' } : FLYING) });
@@ -144,28 +144,60 @@ const flicker = () => {
   return () => { asleep = !asleep; return asleep ? SLEEPING : READING; };
 };
 
-test('awake and asleep in turns, sleep denied: still one sleep question an hour', { todo: 'each awake reading cancels the pause' }, async () => {
+test('awake and asleep in turns, sleep denied: still one sleep question an hour', async () => {
   const w = world({ reading: flicker(), sleep: () => '{"sleeping":false}' });
   await w.hours(DAY);
   atMost(w.asked('sleep'), DAY, 'sleep questions');
 });
 
-test('awake and asleep in turns: few dreams, and few notes that make the Kin write first', { todo: 'every awake reading asks and tells a dream' }, async () => {
+test('awake and asleep in turns: few dreams, and few notes that make the Kin write first', async () => {
   const w = world({ reading: flicker(), start: '20T22:00', settings: { reachOut: true } });
   await w.hours(DAY);
   atMost(w.asked('dream'), 4, 'dream questions');
   atMost(w.told('dream'), 4, 'dream notes');
 });
 
-test('the same look in changing words is not told at every reading', { todo: 'three notes at every reading' }, async () => {
+test('the same look in changing words is not told at every reading', async () => {
   const w = world({ reading: ({ turn }) => (turn % 2 ? LOOK : { ...LOOK, topwear: ['a plain white shirt'], hair: 'long, loose black hair', makeup: 'bold red lipstick' }) });
   await w.hours(DAY);
   for (const key of ['look-outfit', 'look-hair', 'look-makeup']) atMost(w.told(key), DAY, key);
 });
 
 // ---- one question that never works
-test('a dream question that never works does not stop the readings', { todo: 'the card stays asleep until it works' }, async () => {
+test('a dream question that never works does not stop the readings', async () => {
   const w = world({ start: '20T22:00', reading: ({ hour }) => (hour > 9 ? READING : SLEEPING), dream: () => new Error('503 Service Unavailable') });
   const entry = await w.hours(DAY);
   assert.equal(entry.reading.doing, 'Sitting on the sofa, reading a book.');
+});
+
+test('a real change is told at once; going back to an earlier look waits an hour', async () => {
+  const at = { 0: 'a white shirt', 1: 'a black dress', 2: 'a white shirt' };
+  const w = world({ reading: ({ hour }) => ({ topwear: [at[Math.min(2, Math.floor(hour * 4))]] }) });
+  await w.hours(0.5);
+  assert.equal(w.told('look-outfit'), 2);
+  await w.hours(0.5);
+  assert.equal(w.told('look-outfit'), 2);
+  await w.hours(0.5);
+  assert.equal(w.told('look-outfit'), 3);
+  assert.match(w.k.tells().at(-1)[1], /white shirt/);
+});
+
+test('ever new words for the same look are told at most twice an hour', async () => {
+  const w = world({ reading: ({ turn }) => ({ hair: `long black hair, look ${turn}` }) });
+  await w.hours(DAY);
+  atMost(w.told('look-hair'), 2 * DAY, 'hair notes');
+});
+
+test('a new set of clothes that shares a piece is not taken for a repeated note', async () => {
+  const w = world({ reading: ({ hour }) => (hour < 1 ? LOOK : { topwear: ['a white shirt and a black skirt'], bottomwear: ['none'] }) });
+  const entry = await w.hours(2);
+  assert.match(entry.reading.outfit, /a white shirt and a black skirt/);
+});
+
+test('a short Kindroid failure in the morning does not cost the dream', async () => {
+  const w = world({ start: '20T22:00', reading: ({ hour }) => (hour > 9.4 ? READING : SLEEPING),
+    dream: ({ hour }) => (hour < 11 ? new Error('503 Service Unavailable') : FLYING) });
+  const entry = await w.hours(14);
+  assert.equal(entry.dream.dream, 'I was flying over the sea');
+  assert.equal(entry.error, null);
 });

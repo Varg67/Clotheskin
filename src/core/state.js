@@ -48,7 +48,8 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {string|null} sleptOn the fingerprint of the "asleep" sentence of the last night
  * @property {string|null} quietUntil until when the chat's sleep words announce nothing new; absent in older files
  * @property {StoredDream|null} dream
- * @property {Object<string, { mark: string, at: string }>} told what the Kin was told of its look, per field: a
+ * @property {string|null} dreamAskedAt when the last dream question was asked; absent in older files
+ * @property {Object<string, Note & { recent?: Note[] }>} told what the Kin was told of its look, per field: a
  *   fingerprint and when (never the sentence)
  * @property {string|null} lookFailedAt telling the look failed: not tried again for LOOK_RETRY_HOURS
  * @property {string|null} lookError why, shown on the Current look card
@@ -206,6 +207,7 @@ export function normalizeEntry(e = {}) {
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
     quietUntil: iso(e.quietUntil),
     dream: normalizeDream(e.dream),
+    dreamAskedAt: iso(e.dreamAskedAt),
     told: toldOf(e.told),
     lookFailedAt: iso(e.lookFailedAt),
     lookError: str(e.lookError, 300),
@@ -216,9 +218,17 @@ export function normalizeEntry(e = {}) {
 /** After a failed kin tell (Kindroid down, or the note refused), the look is not told again for this long. */
 export const LOOK_RETRY_HOURS = 1;
 export const LOOK_FIELDS = ['outfit', 'hair', 'makeup'];
-/** @returns {Object<string, { mark: string, at: string }>} */
-const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && o[k] && /^[0-9a-f]{8}$/.test(o[k].mark) && iso(o[k].at))
-  .map((k) => [k, { mark: String(o[k].mark), at: String(iso(o[k].at)) }]));
+/** @typedef {{ mark: string, at: string }} Note  the fingerprint and time of a note */
+/** @returns {Note|null} */
+const noteOf = (o) => (o && /^[0-9a-f]{8}$/.test(o.mark) && iso(o.at) ? { mark: String(o.mark), at: String(iso(o.at)) } : null);
+/** @returns {Note[]} */
+const recentOf = (o) => (Array.isArray(o.recent) ? o.recent.slice(0, 6).flatMap((note) => noteOf(note) ?? []) : []);
+/** @returns {Object<string, Note & { recent?: Note[] }>} */
+const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && noteOf(o[k])).map((k) => {
+  const recent = recentOf(o[k]);
+  const note = /** @type {Note} */ (noteOf(o[k]));
+  return [k, recent.length ? { ...note, recent } : note];
+}));
 
 /**
  * status.json (text or object) -> { v, runVersion, kins: { id: entry } }.
@@ -263,7 +273,8 @@ export function readStatus(raw) {
  */
 export function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  return { ...succeeded(entry), sleep: null, sleptOn: null, quietUntil: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, dream: null, dreamAskedAt: null };
+  return { ...succeeded(entry), ...night, told: {}, lookFailedAt: null, lookError: null };
 }
 
 /**

@@ -7,7 +7,7 @@ function __def(p, f) { __defs[p] = f; }
 function __req(p) { if (!(p in __mods)) { if (!__defs[p]) throw new Error('missing module ' + p); __mods[p] = null; __mods[p] = __defs[p](); } return __mods[p]; }
 
 __def("src/core/constants.js", function () {
-const APP_VERSION = '0.6.4';
+const APP_VERSION = '0.6.5';
 
 
 const CLOTHING_SLOTS = [
@@ -301,6 +301,7 @@ function normalizeEntry(e = {}) {
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
     quietUntil: iso(e.quietUntil),
     dream: normalizeDream(e.dream),
+    dreamAskedAt: iso(e.dreamAskedAt),
     told: toldOf(e.told),
     lookFailedAt: iso(e.lookFailedAt),
     lookError: str(e.lookError, 300),
@@ -309,8 +310,13 @@ function normalizeEntry(e = {}) {
 
 const LOOK_RETRY_HOURS = 1;
 const LOOK_FIELDS = ['outfit', 'hair', 'makeup'];
-const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && o[k] && /^[0-9a-f]{8}$/.test(o[k].mark) && iso(o[k].at))
-  .map((k) => [k, { mark: String(o[k].mark), at: String(iso(o[k].at)) }]));
+const noteOf = (o) => (o && /^[0-9a-f]{8}$/.test(o.mark) && iso(o.at) ? { mark: String(o.mark), at: String(iso(o.at)) } : null);
+const recentOf = (o) => (Array.isArray(o.recent) ? o.recent.slice(0, 6).flatMap((note) => noteOf(note) ?? []) : []);
+const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && noteOf(o[k])).map((k) => {
+  const recent = recentOf(o[k]);
+  const note = /** @type {Note} */ (noteOf(o[k]));
+  return [k, recent.length ? { ...note, recent } : note];
+}));
 
 function normalizeStatus(raw) {
   const o = parse(raw);
@@ -341,7 +347,8 @@ function readStatus(raw) {
 
 function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  return { ...succeeded(entry), sleep: null, sleptOn: null, quietUntil: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, dream: null, dreamAskedAt: null };
+  return { ...succeeded(entry), ...night, told: {}, lookFailedAt: null, lookError: null };
 }
 
 function plannedAt(entry, settings) {
@@ -1416,4 +1423,4 @@ return { dreamOptions, renderSettings };
 
 __req("src/screen/main.js").boot();
 })();
-// end of Clotheskin screen 0.6.4
+// end of Clotheskin screen 0.6.5

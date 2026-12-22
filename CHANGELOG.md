@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.5 · candidata de 22 de dezembro de 2026
+
+- Uma nota de aparência só é renovada depois de vencer. Nesse intervalo o Kin responde pelo chat, e um erro não se confirma sozinho.
+- O app reconhece as próprias notas quando o Kin as repete. A roupa não se acumula, e uma nota ou um sonho não entra dentro do outro.
+- Uma aparência que vai e volta espera uma hora para virar nota. O limite é de duas notas por hora para cada parte.
+- Se o chat oscila entre dormindo e acordado, a pausa de uma hora continua valendo. O sonho de um sono interrompido é perguntado no máximo a cada 6 horas.
+- Se a pergunta do sonho falha por 3 horas, o app desiste dela e volta a ler o Kin.
+
 ## 0.6.4 · candidata de 22 de dezembro de 2026
 
 - Durante a noite, o app lê o Kin uma vez por hora, ou no intervalo escolhido se for maior. Se a história já saltou para a manhã, a noite termina e o cartão acompanha.

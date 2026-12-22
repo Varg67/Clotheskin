@@ -437,15 +437,41 @@ function applyPieces(wardrobe, observation) {
   else delete wardrobe._states;
 }
 
+const JOINERS = /^(?:[\s,.]|\b(?:and|with|wearing|accessories:|barefoot|shirtless|topless)(?=[\s,.]|$))+/i;
+
+/** "a white shirt and blue jeans" as one piece, when both are known: the card's or a note's sentence said again. */
+function isRecital(piece, known) {
+  let rest = piece.toLowerCase();
+  let named = 0;
+  while ((rest = rest.replace(JOINERS, ''))) {
+    const next = known.find((one) => rest.startsWith(one));
+    if (!next) return named > 1 && known.some((one) => one.startsWith(rest)); // the end was cut
+    rest = rest.slice(next.length);
+    named += 1;
+  }
+  return named > 1;
+}
+
+/** The observation without sentences that only repeat known pieces: they would pile up in one slot. */
+function withoutRecitals(observation, wardrobe) {
+  const known = Object.entries(wardrobe).filter(([slot]) => !slot.startsWith('_')).flatMap(([, pieces]) => pieces)
+    .map((piece) => piece.toLowerCase()).sort((a, b) => b.length - a.length);
+  if (known.length < 2) return observation;
+  return Object.fromEntries(Object.entries(observation).map(([slot, pieces]) =>
+    [slot, slot.startsWith('_') ? pieces : pieces.filter((piece) => !isRecital(piece, known))])
+    .filter(([slot, pieces]) => slot.startsWith('_') || pieces.length));
+}
+
 const EMPTY_OUTFIT = { outfit: NOT_DESCRIBED.outfit, freshOutfit: NOT_DESCRIBED.outfit, partialOutfit: false };
 
 /**
  * Apply an observation and return separate card and sharing projections.
  * `partialOutfit` means the visible card contains detail the current answer did not confirm.
  */
-export function updateWardrobe(observation, previous) {
-  if (!Object.keys(observation).length) return EMPTY_OUTFIT;
+export function updateWardrobe(given, previous) {
   const wardrobe = { ...(previous?.wardrobe || legacyWardrobe(previous?.outfit)) };
+  const observation = withoutRecitals(given, wardrobe);
+  if (!Object.keys(observation).length) return EMPTY_OUTFIT;
   // One empty slot doesn't contradict a known garment elsewhere. An explicit "naked" still clears all garments.
   const inferred = observation._inferredNaked && !observation._empty.includes('clothing');
   const otherClothes = inferred && GARMENTS.some((slot) => wardrobe[slot] && !observation._empty.includes(slot));

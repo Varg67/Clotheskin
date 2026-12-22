@@ -24,11 +24,31 @@ function lookSummary(fresh) {
   return LOOK_FIELDS.filter((field) => said(field, fresh[field]) && isPlainFact(fresh[field])).map((field) => fresh[field]).join(' ');
 }
 
-// Refresh a matching note one hour before expiry. A partial outfit can match the complete saved look.
+const HOUR_MS = 3600e3;
+const NOTES_PER_HOUR = 2;
+const RECENT_NOTES = 6;
+const ageMs = (note, now) => now.getTime() - Date.parse(note.at);
+
+// A matching note is renewed only after it has expired: in between, the Kin answers from the chat and not from the note,
+// so a mistake cannot confirm itself for ever. A partial outfit can match the complete saved look.
 function hasRecentLook(last, mark, snapshot, now) {
   if (!last) return false;
   const matches = last.mark === mark || (snapshot && last.mark === sentenceMark(snapshot));
-  return matches && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3;
+  return matches && ageMs(last, now) <= LOOK_TTL_HOURS * HOUR_MS;
+}
+
+/** A look that goes back to one already told, or changes for the third time in an hour, waits: rewording is not news. */
+function isFlapping(last, mark, now) {
+  if (!last || ageMs(last, now) >= HOUR_MS) return false;
+  const recent = last.recent || [];
+  return recent.some((note) => note.mark === mark) || recent.filter((note) => ageMs(note, now) < HOUR_MS).length >= NOTES_PER_HOUR - 1;
+}
+
+/** What is kept of a note: its fingerprint and time, and those of the few before it. */
+function toldNow(last, mark, now) {
+  const recent = (last ? [{ mark: last.mark, at: last.at }, ...(last.recent || [])] : [])
+    .filter((note) => ageMs(note, now) < LOOK_TTL_HOURS * HOUR_MS).slice(0, RECENT_NOTES);
+  return { mark, at: now.toISOString(), ...(recent.length ? { recent } : {}) };
 }
 
 /** Share only facts from this observation, never details carried forward for the card. */
@@ -39,7 +59,7 @@ export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
     if (!said(field, value) || !isPlainFact(value)) continue;
     const mark = sentenceMark(value);
     const snapshot = field === 'outfit' ? outfitSnapshot : '';
-    if (hasRecentLook(told?.[field], mark, snapshot, now)) continue;
+    if (hasRecentLook(told?.[field], mark, snapshot, now) || isFlapping(told?.[field], mark, now)) continue;
     const sentence = value[0].toLowerCase() + value.slice(1);
     const fact = oneLine(`Your ${field} right now (${when}): ${sentence}`, LOOK_FACT_MAX);
     facts.push({ field, key: `look-${field}`, fact, mark });
@@ -98,7 +118,7 @@ export async function tellLook(ctx, { who, entry, fresh, now }) {
     if (!(await currentSharing(ctx.kin))?.tellLook) return { told };
     try {
       await ctx.kin.tell(f.fact, { kin: who.id, key: f.key, ttl: LOOK_TTL_HOURS, timeoutMs: TELL_TIMEOUT_MS });
-      told[f.field] = { mark: f.mark, at: now.toISOString() };
+      told[f.field] = toldNow(told[f.field], f.mark, now);
     } catch (err) {
       ctx.log(`kin tell (${f.key}) failed: ${serviceProblem(err)}`);
       return { told, lookFailedAt: now.toISOString(), lookError: serviceProblem(err) }; // the rest waits too

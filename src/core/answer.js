@@ -134,12 +134,15 @@ function withoutShouting(s, field) {
   return shouted ? s.toLowerCase() : s;
 }
 
+// The app's own look note repeated as a value: "Your hair right now (21:40 on Sunday): long black hair."
+const OWN_NOTE = /^(?:(?:your|my) (?:outfit|hair|make-?up) right now(?:\s*\([^()]*\)|\s+\d{1,2}:\d{2} on \p{L}+)?\s*:\s*)+/iu;
+
 /** A value of the answer without tags or shouting, or null when it echoes the question or is speech.
  * @param {any} value @param {string} field A reading field, or 'piece' */
 export function usableValue(value, field) {
   if (Array.isArray(value)) return value.map((item) => (typeof item === 'string' ? usableValue(item, field) : item)).filter((item) => item !== null);
   if (typeof value !== 'string') return value;
-  const s = value.replace(TAGS, ' ').trim();
+  const s = value.replace(TAGS, ' ').trim().replace(OWN_NOTE, '');
   if (isEcho(trimEndPunctuation(stripWrapping(s)), field)) return null;
   if ((field === 'pose' || field === 'action') && isSpeech(s)) return null;
   return withoutShouting(s, field);

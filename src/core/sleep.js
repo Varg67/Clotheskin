@@ -28,6 +28,22 @@ export function quietAfterPlan({ wakeAt }, now, tz) {
   return hoursAfter(wakeAt, nap ? QUIET_HOURS.nap : QUIET_HOURS.night);
 }
 
+/** An awake reading ends the quiet time of a night or a nap, but not the hour after a denial: a chat that wavers between
+ * asleep and awake is asked once an hour.
+ * @param {string|null} quietUntil @param {Date} now */
+export const quietAfterAwake = (quietUntil, now) => (quietUntil && quietUntil <= hoursAfter(now, QUIET_HOURS.denied) ? quietUntil : null);
+
+const MISSED_DREAM_HOURS = 6;
+/** Whether a sleep that ended before its time is worth a dream question: a broken night does not ask at every awakening.
+ * @param {string|null} askedAt @param {Date} now */
+export const asksMissedDream = (askedAt, now) => !askedAt || hoursAfter(new Date(askedAt), MISSED_DREAM_HOURS) <= now.toISOString();
+
+const DREAM_PATIENCE_HOURS = 3;
+/** After hours of failures the dream question is dropped, so the readings can go on.
+ * @param {{ failures: number, sleep: { until: string }|null }} entry @param {Date} now */
+export const givesUpDream = ({ failures, sleep }, now) => sleep !== null && failures >= 2
+  && hoursAfter(new Date(sleep.until), DREAM_PATIENCE_HOURS) <= now.toISOString();
+
 /** A sleep can end before or after its planned time: the quiet time keeps its length and moves with the real end.
  * @param {{ quietUntil: string|null, sleep: { wakeAt: string }|null }} entry @param {Date} now */
 export function quietFromEnd({ quietUntil, sleep }, now) {
@@ -162,9 +178,17 @@ export function parseDreamAnswer(text) {
   if (!p.ok) return p;
   const { dream, remembered } = dreamFields(p.value);
   if (typeof dream !== 'string') return { ok: false, error: '"dream" must be a text.' };
-  const summary = cleanString(dream, 240).replace(/^["“]|["”]$/g, '');
+  const summary = cleanString(dreamAlone(dream), 240).replace(/^["“]|["”]$/g, '');
   if (NO_DREAM.test(trimEndPunctuation(summary))) return { ok: true, dream: null, remembered: 'nothing' };
   return { ok: true, dream: summary, remembered: amountOf(remembered) };
+}
+
+// The app's own note (dreamFact) repeated as a dream: only the dream inside it counts.
+const DREAM_NOTE = /^\s*["“]?While (?:you|I) slept,? (?:you|I) dreamt:?\s*["“]?/i;
+function dreamAlone(text) {
+  let s = text;
+  while (DREAM_NOTE.test(s)) s = s.replace(DREAM_NOTE, '').replace(/["”]?\.?\s*Now that (?:you are|I am|I['’]m) awake\b.*$/is, '');
+  return s;
 }
 
 /** The dream and how much of it is remembered, under the keys a Kin uses for them. */

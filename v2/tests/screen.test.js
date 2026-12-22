@@ -53,7 +53,7 @@ test('a send that never came to its end: what is known, and the time of the next
   assert.equal(nextSend(view('10:06', { settings: { intervalMin: 60 }, state })), at('10:15'));
   const again = view('10:16', { settings: { intervalMin: 60 }, state: { sending: { slot: at('10:15'), at: at('10:15') }, lastSlot: at('10:15'), retrySlot: at('10:15') } });
   assert.equal(nextSend(again), at('11:15'), 'the try that is out now is not the next one');
-  assert.match(said('10:06', { settings: { run: 'paused' }, state }), /^Paused: Nothing is sent. Press Play/);
+  assert.match(said('10:06', { settings: { run: 'paused' }, state }), /^Paused: Nothing is sent. Play sends at the next quarter hour/);
 });
 
 test('every problem has its own sentence with the time of the next try', () => {
@@ -75,13 +75,26 @@ test('a problem that is over is not shown as current', () => {
 });
 
 test('paused and stopped promise nothing, and say so when a question is still out', () => {
-  assert.equal(said('10:05', { settings: { run: 'paused' } }), 'Paused: Nothing is sent. Press Play to send every 30 minutes.');
+  const paused = (time, fields) => said(time, { settings: { run: 'paused', intervalMin: 60 }, ...fields });
+  assert.equal(paused('10:20'), 'Paused: Nothing is sent. The rhythm is kept: Play sends at 11:00.');
+  assert.equal(paused('12:40'), 'Paused: Nothing is sent. Play sends at the next quarter hour.');
+  assert.equal(paused('09:55', { state: { lastSlot: null } }), 'Paused: Nothing is sent. Play sends at the next quarter hour.');
+  assert.match(paused('10:20', { state: { problem: PROBLEM.UPDATING, failures: 1, retrySlot: at('10:45') } }), /kept: Play sends at 10:45\.$/);
+  assert.match(describe({ ...view('10:20', { settings: { run: 'paused' } }), state: null }).sentence, /Press Play to go on\.$/);
+  assert.equal(said('10:05', { settings: { run: 'stopped' } }), 'Stopped: Nothing is sent. Play starts a new count: at the next quarter hour, then every 30 minutes.');
   const stopped = { settings: { run: 'stopped' }, kin: null };
   assert.equal(said('10:05', { ...stopped, kins: [] }), 'Stopped: Nothing is sent. Attach a Kin to this app first, then press Play.');
   assert.equal(said('10:05', { ...stopped, kins: [KIN] }), 'Stopped: Nothing is sent. Choose a Kin below, then press Play.');
   assert.equal(said('10:05', { ...stopped, kins: null }), 'Stopped: Nothing is sent. Looking up which Kins are attached.');
   const sending = { slot: at('10:00'), at: at('10:01') };
   assert.match(said('10:02', { settings: { run: 'paused' }, state: { sending } }), /sent at 10:01 is still out, and its reply will not be kept/);
+});
+
+test('right after a resume nothing looks overdue', () => {
+  const resumed = { settings: { intervalMin: 60, changedAt: at('12:40') } };
+  assert.equal(said('12:41', resumed), 'Running: Asks Isa at 12:45, then every 1 hour.');
+  assert.match(said('12:41', { ...resumed, state: { problem: PROBLEM.UPDATING, failures: 1, retrySlot: at('10:30') } }), /Tries again at 12:45\.$/);
+  assert.match(said('12:41', { ...resumed, state: { lastSlot: null } }), /^Running: Asks Isa at 12:45/);
 });
 
 test('times saved by a clock that was wrong are not promised', () => {

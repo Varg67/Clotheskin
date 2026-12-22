@@ -47,7 +47,7 @@ test('every change of the slider counts from the last send', async () => {
   }
 });
 
-test('Pause and Stop at any minute send nothing more; Resume and Play start at the next quarter hour', async () => {
+test('Pause and Stop at any minute send nothing more; Play later than the next send starts at the next quarter hour', async () => {
   for (const run of ['paused', 'stopped']) for (let minute = 0; minute < 60; minute += 1) {
     const world = playing(15);
     await world.runUntil(new Date(Date.parse(at('11:00')) + minute * MINUTE).toISOString());
@@ -57,11 +57,71 @@ test('Pause and Stop at any minute send nothing more; Resume and Play start at t
     await world.runUntil(at('14:07'));
     assert.equal(world.asks.length, count);
     assert.equal(world.writes.length, writes);
-    world.play();
+    if (run === 'paused') world.resume(); else world.play();
     await world.runUntil(at('14:40'));
     assert.deepEqual(slotsOf(world).slice(count), [at('14:15'), at('14:30')]);
     assert.ok(!results(world).includes(RESULT.MISSED), 'time that was paused is not missed');
   }
+});
+
+// Every hour, last send 10:00, paused at 10:20. `then` may do more; returns the quarter hours of the sends after that.
+async function pausedAt1020(then, { before = () => {}, until = at('13:10'), started = at('09:50') } = {}) {
+  const world = createKindroid(started);
+  world.play({ intervalMin: 60 });
+  before(world);
+  await world.runUntil(at('10:20'));
+  const count = world.asks.length;
+  world.set({ run: 'paused' });
+  await then(world);
+  await world.runUntil(until);
+  assert.ok(!results(world).includes(RESULT.MISSED), 'a pause misses nothing');
+  return slotsOf(world).slice(count);
+}
+
+test('Pause keeps the rhythm, Stop ends the count', async () => {
+  const playAt = (time) => async (world) => { await world.runUntil(at(time)); world.resume(); };
+  assert.deepEqual(await pausedAt1020(playAt('10:40')), [at('11:00'), at('12:00'), at('13:00')]);
+  assert.deepEqual(await pausedAt1020(playAt('12:40'), { until: at('14:00') }), [at('12:45'), at('13:45')]);
+  const stopThenPlay = async (world) => { await world.runUntil(at('10:30:30')); world.set({ run: 'stopped' }); await world.runUntil(at('10:40')); world.play(); };
+  assert.deepEqual(await pausedAt1020(stopThenPlay), [at('10:45'), at('11:45'), at('12:45')], 'Pause and then Stop is a Stop');
+  const slide = async (world) => { await world.runUntil(at('10:22')); world.slide(30); await playAt('10:24')(world); };
+  assert.deepEqual(await pausedAt1020(slide, { until: at('11:10') }), [at('10:30'), at('11:00')], 'the slider moved while paused');
+  const days = async (world) => { await world.runUntil(at('10:40', 25)); world.resume(); };
+  assert.deepEqual(await pausedAt1020(days, { until: at('12:00', 25) }), [at('10:45', 25), at('11:45', 25)], 'days later');
+});
+
+test('a pause over a waiting retry keeps its time; another Kin or a Stop forgets it', async () => {
+  const before = (world) => { world.reply = () => { if (world.now() < Date.parse(at('10:20'))) throw status(503); return 'At home.'; }; };
+  const run = (then) => pausedAt1020(async (world) => {
+    assert.equal(world.state().retrySlot, at('10:30'));
+    await world.runUntil(at('10:22'));
+    then(world);
+  }, { before, until: at('11:20') });
+  assert.deepEqual(await run((world) => world.resume()), [at('10:30')]);
+  const denied = (world) => { world.reply = () => { if (world.now() < Date.parse(at('10:20'))) throw status(403); return 'At home.'; }; };
+  const wait = (then) => pausedAt1020(async (world) => { await world.runUntil(at('10:22')); then(world); }, { before: denied, until: at('11:10') });
+  assert.deepEqual(await wait((world) => world.resume()), [at('11:00')]);
+  assert.deepEqual(await wait((world) => { world.set({ run: 'stopped' }); world.play(); }), [at('10:30')]);
+  assert.deepEqual(await wait((world) => { world.set({ kinId: 'k2', since: at('10:21') }); world.resume(); }), [at('10:30')], 'another Kin while paused');
+});
+
+test('a pause before the first send, and one during a send', async () => {
+  const world = playing(60);
+  world.jumpTo(at('09:52'));
+  world.set({ run: 'paused' });
+  await world.runUntil(at('10:20'));
+  world.resume();
+  await world.runUntil(at('11:40'));
+  assert.deepEqual(slotsOf(world), [at('10:30'), at('11:30')]);
+
+  const during = playing(60);
+  during.during = () => { during.set({ run: 'paused' }); during.during = () => {}; };
+  await during.runUntil(at('10:20'));
+  assert.deepEqual(results(during), [RESULT.DISCARDED]);
+  during.resume();
+  await during.runUntil(at('11:10'));
+  assert.deepEqual(slotsOf(during), [at('10:00'), at('11:00')]);
+  assert.deepEqual(results(during), [RESULT.DISCARDED, RESULT.OK]);
 });
 
 test('paused, stopped or another Kin while it replies: the reply is thrown away', async () => {

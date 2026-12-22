@@ -124,11 +124,14 @@ function nextSlot(settings, state, now) {
   const lastSlot = believed(state.lastSlot, AHEAD_MIN);
   const retrySlot = believed(state.retrySlot, AHEAD_MIN + 60); // no wait is longer than an hour
 
+  let next;
   if (lastSlot !== null && (since === null || lastSlot > since)) {
-    return retrySlot ?? later(plus(lastSlot, settings.intervalMin), changedAt && slotAfter(changedAt));
+    next = retrySlot ?? plus(lastSlot, settings.intervalMin);
+  } else {
+    next = since === null ? slot : slotAfter(since);
+    if (state.lastSlot !== lastSlot) next = later(next, slot); // when the last send is unknown, nothing is overdue
   }
-  const first = since === null ? slot : slotAfter(since);
-  return state.lastSlot === lastSlot ? first : later(first, slot); // when the last send is unknown, nothing is overdue
+  return later(next, changedAt && slotAfter(changedAt)); // what a pause or the old interval left behind is not overdue
 }
 
 /** Whether a run that starts at `now` sends. */
@@ -344,9 +347,10 @@ class Store {
     const at = new Date(this.now()).toISOString();
     this.failed = null;
     this.pending = { ...this.pending, ...patch };
-    // Another Kin starts afresh, so a retry waiting for the old one does not hold it back.
-    if (patch.run === 'running' || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
-    if (patch.intervalMin && patch.intervalMin !== old.intervalMin) this.pending.changedAt = at;
+    // `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
+    const plays = patch.run === 'running';
+    if ((plays && old.run === 'stopped') || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
+    if ((plays && old.run !== 'stopped') || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
     this.changed();
     this.save();
   }
@@ -373,7 +377,7 @@ class Store {
       }
       await this.readBeforeSave();
       if (this.pending !== patch) continue;
-      const result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
+      const result = await this.write(this.merge(patch), ANSWER_MS - (this.now() - began));
       if (this.pending !== patch) continue;
       if (result === 'refused' && !refused) {
         refused = true; // once more before saying so
@@ -400,6 +404,13 @@ class Store {
     try {
       this.saved = parse(readSettings, await this.bridge.read(SETTINGS, READ_FIRST_MS)) || this.saved;
     } catch { /* what is known has to do */ }
+  }
+
+  /** The settings to save. A Stop from another device ended the count, although this panel did not show it yet. */
+  merge(patch) {
+    const settings = { ...this.saved, ...patch };
+    const missedStop = this.saved.run === 'stopped' && settings.run !== 'stopped' && !patch.since;
+    return missedStop ? { ...settings, since: new Date(this.now()).toISOString() } : settings;
   }
 
   /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
@@ -513,11 +524,22 @@ function problemNow({ settings, state, kins, kin }) {
 
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 
-function idleText({ settings, state, kins, kin, now, times }) {
+/** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
+function playText(view) {
+  const { settings, state, now, times } = view;
+  if (settings.run === 'stopped') return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
+  if (!state) return 'Press Play to go on.';
+  const next = nextSend({ ...view, settings: { ...settings, run: 'running', changedAt: new Date(now).toISOString() } });
+  const isKept = Date.parse(next) > Date.parse(slotOf(now)) + SLOT_MS;
+  return isKept ? `The rhythm is kept: Play sends at ${times.when(next, now)}.` : 'Play sends at the next quarter hour.';
+}
+
+function idleText(view) {
+  const { settings, state, kins, kin, now, times } = view;
   const asking = state && state.sending && now - Date.parse(state.sending.at) < CUT_OFF_MS;
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
   const title = settings.run === 'paused' ? 'Paused' : 'Stopped';
-  let start = `Press Play to send every ${everyText(settings.intervalMin)}.`;
+  let start = playText(view);
   if (!kins) start = 'Looking up which Kins are attached.';
   else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
   return said('idle', title, `Nothing is sent. ${start}${left}`);

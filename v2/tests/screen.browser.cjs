@@ -159,6 +159,41 @@ const tests = {
     assert.equal((await p.writes()).length, 3);
     await p.close();
   },
+  async 'Pause keeps the count, Stop and another Kin start it again'() {
+    const p = await open({ settings: { ...SETTINGS, intervalMin: 60 }, kins: [ISA, BEA] });
+    const stamps = async () => { const { run, since, changedAt } = await p.saved(); return [run, since, changedAt].map((v) => v && v.replace(/^.*T|\.000Z/g, '')); };
+    await p.$('pause').click();
+    assert.match(await p.text('sentence'), /The rhythm is kept: Play sends at 11:00\./);
+    await p.shot('paused');
+    assert.deepEqual(await stamps(), ['paused', '08:50:00', null]);
+    await p.$('play').click();
+    const resumed = await stamps();
+    assert.equal(resumed[1], '08:50:00');
+    assert.match(resumed[2], /^10:05/);
+    assert.match(await p.text('sentence'), /Asks Isa at 11:00/);
+    await p.$('pause').click();
+    await p.$('stop').click();
+    assert.match(await p.text('sentence'), /Play starts a new count/);
+    await p.$('play').click();
+    assert.match((await stamps())[1], /^10:05/, 'Pause, Stop, Play');
+    assert.match(await p.text('sentence'), /Asks Isa at 10:15/);
+    await p.close();
+    const other = await open({ settings: { ...SETTINGS, intervalMin: 60, run: 'paused' }, kins: [ISA, BEA] });
+    await other.$('kin').selectOption('k2');
+    assert.match(await other.text('sentence'), /Play sends at the next quarter hour/);
+    assert.equal((await other.saved()).since, at('10:05:01'));
+    await other.close();
+  },
+  async 'a Stop made on another device ends the count, also for a panel that still shows Paused or Running'() {
+    for (const [run, tap] of [['paused', ['play']], ['running', ['pause', 'play']]]) {
+      const p = await open({ settings: { ...SETTINGS, intervalMin: 60, run } });
+      await p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify({ ...SETTINGS, intervalMin: 60, run: 'stopped' }));
+      for (const id of tap) { await p.$(id).click(); await p.pass(1.2); }
+      assert.equal((await p.saved()).run, 'running');
+      assert.match(await p.text('sentence'), /Asks Isa at 10:15/);
+      await p.close();
+    }
+  },
   async 'a refused save goes back, and Try again saves it'() {
     const p = await open({ host: { save: 'refuse' } });
     await p.$('stop').click();
@@ -510,7 +545,7 @@ const tests = {
     await p.host((kins) => { window.host.kins = { ok: true, kins }; }, [ISA]);
     await p.pass(1.5);
     assert.equal(await p.$('play').getAttribute('aria-disabled'), 'false');
-    assert.match(await p.text('sentence'), /Press Play/);
+    assert.match(await p.text('sentence'), /Play starts a new count/);
     const asked = () => p.host(() => window.host.heard.filter((m) => m.kin === 'kins').length);
     const before = await asked();
     await p.pass(70);

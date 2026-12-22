@@ -79,11 +79,22 @@ function problemNow({ settings, state, kins, kin }) {
 
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 
-function idleText({ settings, state, kins, kin, now, times }) {
+/** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
+function playText(view) {
+  const { settings, state, now, times } = view;
+  if (settings.run === 'stopped') return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
+  if (!state) return 'Press Play to go on.';
+  const next = nextSend({ ...view, settings: { ...settings, run: 'running', changedAt: new Date(now).toISOString() } });
+  const isKept = Date.parse(next) > Date.parse(slotOf(now)) + SLOT_MS;
+  return isKept ? `The rhythm is kept: Play sends at ${times.when(next, now)}.` : 'Play sends at the next quarter hour.';
+}
+
+function idleText(view) {
+  const { settings, state, kins, kin, now, times } = view;
   const asking = state && state.sending && now - Date.parse(state.sending.at) < CUT_OFF_MS;
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
   const title = settings.run === 'paused' ? 'Paused' : 'Stopped';
-  let start = `Press Play to send every ${everyText(settings.intervalMin)}.`;
+  let start = playText(view);
   if (!kins) start = 'Looking up which Kins are attached.';
   else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
   return said('idle', title, `Nothing is sent. ${start}${left}`);

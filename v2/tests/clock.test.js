@@ -79,7 +79,9 @@ test('after the slider moved, the next send is never before the next quarter hou
   assert.equal(moved({ intervalMin: 60, changedAt: at('10:40') }), at('11:00'), 'the later of the two');
   assert.equal(moved({ intervalMin: 15, changedAt: at('09:58') }), at('10:15'), 'a change before the last send');
   assert.equal(moved({ intervalMin: 15 }), at('10:15'), 'never changed');
-  assert.equal(moved({ intervalMin: 15, changedAt: at('10:40') }, { retrySlot: at('10:30') }), at('10:30'), 'a retry stays as it is');
+  assert.equal(moved({ intervalMin: 15, changedAt: at('10:40') }, { retrySlot: at('10:30') }), at('10:45'), 'also a retry');
+  assert.equal(moved({ intervalMin: 15, changedAt: at('10:20') }, { retrySlot: at('11:00') }), at('11:00'), 'a retry still ahead keeps its time');
+  assert.equal(moved({ since: at('10:05'), changedAt: at('10:40') }), at('10:45'), 'also the first send');
 });
 
 test('a slider moved at 10:15:30 promises 10:30, and a start delayed to 10:16 keeps that', () => {

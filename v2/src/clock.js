@@ -118,11 +118,14 @@ export function nextSlot(settings, state, now) {
   const lastSlot = believed(state.lastSlot, AHEAD_MIN);
   const retrySlot = believed(state.retrySlot, AHEAD_MIN + 60); // no wait is longer than an hour
 
+  let next;
   if (lastSlot !== null && (since === null || lastSlot > since)) {
-    return retrySlot ?? later(plus(lastSlot, settings.intervalMin), changedAt && slotAfter(changedAt));
+    next = retrySlot ?? plus(lastSlot, settings.intervalMin);
+  } else {
+    next = since === null ? slot : slotAfter(since);
+    if (state.lastSlot !== lastSlot) next = later(next, slot); // when the last send is unknown, nothing is overdue
   }
-  const first = since === null ? slot : slotAfter(since);
-  return state.lastSlot === lastSlot ? first : later(first, slot); // when the last send is unknown, nothing is overdue
+  return later(next, changedAt && slotAfter(changedAt)); // what a pause or the old interval left behind is not overdue
 }
 
 /** Whether a run that starts at `now` sends. */

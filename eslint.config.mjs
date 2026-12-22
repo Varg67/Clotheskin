@@ -56,6 +56,11 @@ const RULES = {
   'max-len': ['error', { code: 140, ignoreStrings: true, ignoreTemplateLiterals: true, ignoreRegExpLiterals: true, ignoreUrls: true }],
 };
 
+// A number inside a function says nothing about what it decides: it gets a name at the top of its file or, when it is a
+// setting, in the config.js of its owner. 0, 1 and 2 are free. ESLint's own no-magic-numbers also refuses lists and
+// sums at the top of a file (WAITS = [15, 30, 60]), where the name is right there, so this is used instead.
+const NAMED_NUMBERS = ['error', { selector: ':function Literal[raw=/^[0-9.]/]:not([raw=/^[012]$/])', message: 'Give this number a name at the top of the file, or in the config.js of its owner.' }];
+
 export default [
   { ignores: ['screen/app.js', 'tools/**', 'node_modules/**', 'tests/e2e/shots/**'] },
   { files: ['**/*.js', '**/*.mjs'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: NODE }, rules: RULES },
@@ -64,6 +69,8 @@ export default [
   { files: ['src/core/**/*.js', 'run/program.js'], languageOptions: { globals: { ...TIMERS, ...NO_NODE_GLOBALS, console: 'off', performance: 'off' } }, rules: { 'no-restricted-imports': NO_NODE_IMPORTS } },
   // the screen, inside Kindroid's locked frame (no storage there; the build refuses it too)
   { files: ['src/screen/**/*.js'], languageOptions: { globals: { ...BROWSER, ...NO_NODE_GLOBALS } }, rules: { 'no-restricted-imports': NO_NODE_IMPORTS } },
+  // Clotheskin 2: no numbers without a name (the panel follows with its own config.js)
+  { files: ['v2/main.js', 'v2/run/**/*.js', 'v2/src/core/**/*.js'], rules: { 'no-restricted-syntax': NAMED_NUMBERS } },
   // the dev harness is a page of its own, outside the frame: it may keep its state in the browser
   { files: ['dev/**/*.js'], languageOptions: { globals: { ...BROWSER, localStorage: 'readonly' } } },
   // browser tests: the callbacks of page.evaluate() run in the page

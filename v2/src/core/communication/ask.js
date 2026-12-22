@@ -56,6 +56,7 @@ function parse(text) {
 }
 
 const LOOKS_LIKE_JSON = /^\{\s*(["“”']|\w+\s*:)/;
+const BEGINNING = 100; // characters that tell
 
 /** The objects of a reply. One that is broken or cut off is passed over whole: what is nested in it is not an answer. */
 function objectsIn(text) {
@@ -64,7 +65,7 @@ function objectsIn(text) {
     const source = objectAt(text, start);
     const object = source && parse(source);
     if (object) found.push(object);
-    const isJson = object || LOOKS_LIKE_JSON.test(text.slice(start, start + 100));
+    const isJson = object || LOOKS_LIKE_JSON.test(text.slice(start, start + BEGINNING));
     if (isJson && !source) break;
     start = text.indexOf('{', isJson ? start + source.length : start + 1);
   }

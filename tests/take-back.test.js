@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runProgram } from '../run/program.js';
+import { createKin } from '../run/kin.js';
 import { ACTION, normalizeEntry, readStatus } from '../src/core/state.js';
 import { mergeConcurrent } from '../src/core/transitions.js';
 import { fakeKindroid } from './support/fake-kindroid.js';
@@ -239,6 +240,40 @@ test('a refused note was never told; one that timed out may have arrived and is 
     k.settings({ tellLook: false });
     await tick(k);
     assert.deepEqual(k.takenBack(), expected);
+  }
+});
+
+test('a tell answered with 502 may have arrived: it is taken back, and the look is told again when it would have been', async () => {
+  const times = [];
+  for (const message of ['kin: 403 refused', 'kin: 502 bad gateway']) {
+    const k = fakeKindroid({ settings: { ...ON, intervalS: 900 } });
+    k.answers.reading.push(JSON.stringify(LOOK));
+    const { tell } = k.kin;
+    const tried = [];
+    k.kin.tell = async (_fact, { key }) => { tried.push([key, k.clock().toISOString()]); if (tried.length < 3) throw new Error(message); };
+    for (let i = 0; i < 12; i += 1) { await tick(k); k.advance(15); }
+    times.push(tried);
+    k.kin.tell = tell;
+  }
+  assert.ok(times[0].length > 3);
+  assert.deepEqual(times[1], times[0]);
+
+  const k = fakeKindroid({ settings: ON });
+  k.answers.reading.push(JSON.stringify(LOOK));
+  k.kin.tell = fail('kin: 502 bad gateway');
+  await press(k);
+  assert.deepEqual([k.entry().told, Object.keys(k.entry().notes)], [{}, ['look-outfit']]);
+  k.settings({ tellLook: false });
+  await tick(k);
+  assert.deepEqual(k.takenBack(), ['k1 look-outfit']);
+});
+
+test('the kin command: exit 75 is a call that may have been carried out, except for a 429', async () => {
+  const bin = join(mkdtempSync(join(tmpdir(), 'clotheskin-75-')), 'kin.mjs');
+  for (const [stderr, code, expected] of [['kin: 502 bad gateway', 75, true], ['kin: could not reach the platform (ECONNRESET)', 75, true],
+    ['kin: 429 slow down', 75, false], ['kin: 403 refused', 1, false]]) {
+    writeFileSync(bin, `console.error(${JSON.stringify(stderr)}); process.exitCode = ${code};`);
+    await assert.rejects(createKin({ bin }).tell('x', { kin: 'k1' }), (err) => 'unanswered' in err && err.unanswered === expected, stderr);
   }
 });
 

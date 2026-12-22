@@ -96,8 +96,11 @@ export async function authorizedDetail(kin, detail) {
 // A null dream is a valid answer. Structured data inside a dream string stays on the card.
 const safeDream = (dream) => dream.dream === null || isPlainFact(dream.dream);
 
-/** A note that timed out may have arrived all the same, so it counts as told when notes are taken back. */
-const mayHaveArrived = (err) => serviceProblem(err) === 'request timed out';
+/**
+ * After a timeout, a server failure or a lost connection the note may have arrived all the same. It is then listed in
+ * `notes`, to be taken back, but not in `told`: the look is told again as after any failure.
+ */
+const mayHaveArrived = (err) => serviceProblem(err) === 'request timed out' || err?.unanswered === true || /^kin:\s*5\d\d\b/i.test(err?.message);
 
 /**
  * Takes back the notes whose choice is off, or that are from before Stop (transitions.js says which). It costs nothing

@@ -8,6 +8,7 @@ export const VERSION = '1.0.0'; // the same as package.json
 export const INTERVALS = [15, 30, 45, 60];
 const MINUTE_MS = 60000;
 export const SLOT_MS = 15 * MINUTE_MS;
+const LOG_LENGTH = 24;
 
 /** What went wrong with a send: `state.problem`, and the result of that send in the log. */
 export const PROBLEM = {
@@ -32,13 +33,14 @@ export const RESULT = {
 /** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
 export class DamagedFile extends Error {}
 
-const plus = (iso, minutes) => new Date(Date.parse(iso) + minutes * MINUTE_MS).toISOString();
+const plus = (iso, minutes) => new Date(new Date(iso).getTime() + minutes * MINUTE_MS).toISOString();
 
 /** The quarter hour a moment (a Date or an ISO string) belongs to, as an ISO string. */
 export function slotOf(date) {
   return new Date(Math.floor(new Date(date).getTime() / SLOT_MS) * SLOT_MS).toISOString();
 }
 const slotAfter = (iso) => plus(slotOf(iso), 15);
+const later = (a, b) => (b !== null && b > a ? b : a);
 
 // Reading the two files
 
@@ -100,37 +102,39 @@ export function readState(text) {
 
 // When to send
 
-/** The quarter hour of the next send, or null when nothing is planned. It may be in the past: then it is overdue. */
-export function nextSlot({ run, since, intervalMin }, { lastSlot, retrySlot }) {
-  if (run !== 'running') return null;
-  const sentSince = lastSlot !== null && (since === null || lastSlot > since);
-  if (sentSince) return retrySlot ?? plus(lastSlot, intervalMin);
-  return since === null ? null : slotAfter(since);
+// A saved time this far ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ.
+const AHEAD_MIN = 15;
+
+/**
+ * The quarter hour of the next send, or null when nothing is planned. In the past it is overdue. This is the only
+ * rule: the run sends by it and the panel shows it. `now` (a Date) only tells which saved times cannot be right.
+ */
+export function nextSlot(settings, state, now) {
+  if (settings.run !== 'running') return null;
+  const slot = slotOf(now);
+  const believed = (iso, minutes) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
+  const since = believed(settings.since, AHEAD_MIN);
+  const changedAt = believed(settings.changedAt, AHEAD_MIN);
+  const lastSlot = believed(state.lastSlot, AHEAD_MIN);
+  const retrySlot = believed(state.retrySlot, AHEAD_MIN + 60); // no wait is longer than an hour
+
+  if (lastSlot !== null && (since === null || lastSlot > since)) {
+    return retrySlot ?? later(plus(lastSlot, settings.intervalMin), changedAt && slotAfter(changedAt));
+  }
+  const first = since === null ? slot : slotAfter(since);
+  return state.lastSlot === lastSlot ? first : later(first, slot); // when the last send is unknown, nothing is overdue
 }
 
-/** What the panel shows: a shorter interval never makes the next send look overdue. The run does not use it. */
-export function shownNextSlot(settings, state) {
-  const next = nextSlot(settings, state);
-  if (next === null || next === state.retrySlot || settings.changedAt === null) return next;
-  const afterChange = slotAfter(settings.changedAt);
-  return afterChange > next ? afterChange : next;
-}
-
-/** Whether a run that starts at `now` (a Date) sends. */
+/** Whether a run that starts at `now` sends. */
 export function isDue(settings, state, now) {
   const slot = slotOf(now);
-  if (settings.run !== 'running' || state.lastSlot === slot) return false;
-  // Times from the future were written by a clock that was wrong: they are ignored, so they cannot block sending.
-  if (state.lastSlot !== null && state.lastSlot > slot) return true;
-  const since = settings.since !== null && settings.since > now.toISOString() ? null : settings.since;
-  const retrySlot = state.retrySlot !== null && state.retrySlot > plus(slot, 60) ? null : state.retrySlot; // no wait is longer
-  const next = nextSlot({ ...settings, since }, { ...state, retrySlot });
-  return next === null || next <= slot;
+  const next = nextSlot(settings, state, now);
+  return next !== null && next <= slot && state.lastSlot !== slot;
 }
 
 /** How many sends were lost before this one, because the app was not started. The overdue one itself is not lost. */
 export function missedSends(settings, state, now) {
-  const next = shownNextSlot(settings, state); // a slider just moved to a shorter interval lost nothing
+  const next = nextSlot(settings, state, now);
   const lateMs = next === null ? 0 : Date.parse(slotOf(now)) - Date.parse(next);
   return Math.max(0, Math.floor(lateMs / (settings.intervalMin * MINUTE_MS)));
 }
@@ -142,6 +146,23 @@ export function retryAfter(problem, failures) {
   if (problem === PROBLEM.DENIED) return 60;
   const waits = problem === PROBLEM.UPDATING ? [30, 60] : [15, 30, 60];
   return waits[Math.min(failures, waits.length) - 1];
+}
+
+/** The state with one more entry in its log. */
+export const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
+
+/** The state with one more failure in a row. */
+export function withFailure(state, slot, problem) {
+  const failures = state.failures + 1;
+  return { ...state, failures, problem, retrySlot: plus(slot, retryAfter(problem, failures)) };
+}
+
+/** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
+export function closeCutOff(state) {
+  if (state.sending === null) return state;
+  const { slot, at } = state.sending;
+  const failed = withFailure({ ...state, sending: null, lastSlot: slot }, slot, PROBLEM.FAILED);
+  return withEntry(failed, { slot, at, ms: null, result: RESULT.INTERRUPTED });
 }
 
 /**

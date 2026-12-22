@@ -91,6 +91,9 @@ output { font-size: 1.35rem; font-weight: 650; letter-spacing: -.025em; }
 #kin-name { font-weight: 650; text-align: right; }
 .kin { align-items: center; padding-top: .9rem; border-top: 1px solid var(--line); }
 
+/* The box hears the finger (src/screen/main.js): sideways it moves the thumb, up and down it scrolls the page. */
+#track { touch-action: pan-y; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+#track input { pointer-events: none; }
 /* The thumb is 36px wide: its centre runs from 18px to 18px before the end, and so do the ticks. */
 input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 56px; margin: 0; background: transparent; cursor: pointer; border-radius: 28px; }
 input[type="range"]::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--fill, 0%) 100% no-repeat, var(--line); }

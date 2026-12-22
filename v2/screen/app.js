@@ -14,6 +14,7 @@ const VERSION = '1.0.0'; // the same as package.json
 const INTERVALS = [15, 30, 45, 60];
 const MINUTE_MS = 60000;
 const SLOT_MS = 15 * MINUTE_MS;
+const LOG_LENGTH = 24;
 
 /** What went wrong with a send: `state.problem`, and the result of that send in the log. */
 const PROBLEM = {
@@ -38,13 +39,14 @@ const RESULT = {
 /** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
 class DamagedFile extends Error {}
 
-const plus = (iso, minutes) => new Date(Date.parse(iso) + minutes * MINUTE_MS).toISOString();
+const plus = (iso, minutes) => new Date(new Date(iso).getTime() + minutes * MINUTE_MS).toISOString();
 
 /** The quarter hour a moment (a Date or an ISO string) belongs to, as an ISO string. */
 function slotOf(date) {
   return new Date(Math.floor(new Date(date).getTime() / SLOT_MS) * SLOT_MS).toISOString();
 }
 const slotAfter = (iso) => plus(slotOf(iso), 15);
+const later = (a, b) => (b !== null && b > a ? b : a);
 
 // Reading the two files
 
@@ -106,37 +108,39 @@ function readState(text) {
 
 // When to send
 
-/** The quarter hour of the next send, or null when nothing is planned. It may be in the past: then it is overdue. */
-function nextSlot({ run, since, intervalMin }, { lastSlot, retrySlot }) {
-  if (run !== 'running') return null;
-  const sentSince = lastSlot !== null && (since === null || lastSlot > since);
-  if (sentSince) return retrySlot ?? plus(lastSlot, intervalMin);
-  return since === null ? null : slotAfter(since);
+// A saved time this far ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ.
+const AHEAD_MIN = 15;
+
+/**
+ * The quarter hour of the next send, or null when nothing is planned. In the past it is overdue. This is the only
+ * rule: the run sends by it and the panel shows it. `now` (a Date) only tells which saved times cannot be right.
+ */
+function nextSlot(settings, state, now) {
+  if (settings.run !== 'running') return null;
+  const slot = slotOf(now);
+  const believed = (iso, minutes) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
+  const since = believed(settings.since, AHEAD_MIN);
+  const changedAt = believed(settings.changedAt, AHEAD_MIN);
+  const lastSlot = believed(state.lastSlot, AHEAD_MIN);
+  const retrySlot = believed(state.retrySlot, AHEAD_MIN + 60); // no wait is longer than an hour
+
+  if (lastSlot !== null && (since === null || lastSlot > since)) {
+    return retrySlot ?? later(plus(lastSlot, settings.intervalMin), changedAt && slotAfter(changedAt));
+  }
+  const first = since === null ? slot : slotAfter(since);
+  return state.lastSlot === lastSlot ? first : later(first, slot); // when the last send is unknown, nothing is overdue
 }
 
-/** What the panel shows: a shorter interval never makes the next send look overdue. The run does not use it. */
-function shownNextSlot(settings, state) {
-  const next = nextSlot(settings, state);
-  if (next === null || next === state.retrySlot || settings.changedAt === null) return next;
-  const afterChange = slotAfter(settings.changedAt);
-  return afterChange > next ? afterChange : next;
-}
-
-/** Whether a run that starts at `now` (a Date) sends. */
+/** Whether a run that starts at `now` sends. */
 function isDue(settings, state, now) {
   const slot = slotOf(now);
-  if (settings.run !== 'running' || state.lastSlot === slot) return false;
-  // Times from the future were written by a clock that was wrong: they are ignored, so they cannot block sending.
-  if (state.lastSlot !== null && state.lastSlot > slot) return true;
-  const since = settings.since !== null && settings.since > now.toISOString() ? null : settings.since;
-  const retrySlot = state.retrySlot !== null && state.retrySlot > plus(slot, 60) ? null : state.retrySlot; // no wait is longer
-  const next = nextSlot({ ...settings, since }, { ...state, retrySlot });
-  return next === null || next <= slot;
+  const next = nextSlot(settings, state, now);
+  return next !== null && next <= slot && state.lastSlot !== slot;
 }
 
 /** How many sends were lost before this one, because the app was not started. The overdue one itself is not lost. */
 function missedSends(settings, state, now) {
-  const next = shownNextSlot(settings, state); // a slider just moved to a shorter interval lost nothing
+  const next = nextSlot(settings, state, now);
   const lateMs = next === null ? 0 : Date.parse(slotOf(now)) - Date.parse(next);
   return Math.max(0, Math.floor(lateMs / (settings.intervalMin * MINUTE_MS)));
 }
@@ -148,6 +152,23 @@ function retryAfter(problem, failures) {
   if (problem === PROBLEM.DENIED) return 60;
   const waits = problem === PROBLEM.UPDATING ? [30, 60] : [15, 30, 60];
   return waits[Math.min(failures, waits.length) - 1];
+}
+
+/** The state with one more entry in its log. */
+const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
+
+/** The state with one more failure in a row. */
+function withFailure(state, slot, problem) {
+  const failures = state.failures + 1;
+  return { ...state, failures, problem, retrySlot: plus(slot, retryAfter(problem, failures)) };
+}
+
+/** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
+function closeCutOff(state) {
+  if (state.sending === null) return state;
+  const { slot, at } = state.sending;
+  const failed = withFailure({ ...state, sending: null, lastSlot: slot }, slot, PROBLEM.FAILED);
+  return withEntry(failed, { slot, at, ms: null, result: RESULT.INTERRUPTED });
 }
 
 /**
@@ -179,11 +200,13 @@ function connect(win, onKins) {
   const waiting = new Map();
   const opened = `clock-${Date.now()}-`;
   let lastId = 0;
+  let askingKins = null;
 
   win.addEventListener('message', ({ source, data }) => {
     if (source !== page || !data || typeof data !== 'object') return;
     if (data.kin === 'kins') {
       if (data.ok === false || !Array.isArray(data.kins)) return;
+      clearInterval(askingKins);
       const kins = data.kins.filter((kin) => kin && typeof kin.id === 'string')
         .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' }));
       onKins(kins, typeof data.current === 'string' ? data.current : null);
@@ -198,10 +221,16 @@ function connect(win, onKins) {
   const send = (message) => page.postMessage(message, '*');
 
   return {
-    askKins: () => send({ kin: 'kins' }),
+    /** Asks for the list of Kins until it comes, for as long as a file is waited for. */
+    askKins() {
+      clearInterval(askingKins);
+      const until = Date.now() + ANSWER_MS;
+      askingKins = setInterval(() => (Date.now() < until ? send({ kin: 'kins' }) : clearInterval(askingKins)), RESEND_MS);
+      send({ kin: 'kins' });
+    },
 
     /** The text of a file, null when it does not exist yet. Rejects when it could not be read. */
-    read: (path) => new Promise((resolve, reject) => {
+    read: (path, limitMs = ANSWER_MS) => new Promise((resolve, reject) => {
       const message = { kin: 'files.read', path, id: opened + (lastId += 1) };
       const again = setInterval(() => send(message), RESEND_MS);
       const finish = (data) => {
@@ -211,7 +240,7 @@ function connect(win, onKins) {
         if (data && data.ok !== false && (data.body === null || typeof data.body === 'string')) resolve(data.body);
         else reject(new Error(`${path} was not read`));
       };
-      const limit = setTimeout(finish, ANSWER_MS);
+      const limit = setTimeout(finish, limitMs);
       waiting.set(message.id, { kin: message.kin, path, answer: finish });
       send(message);
     }),
@@ -230,6 +259,8 @@ function connect(win, onKins) {
 
 const SETTINGS = 'settings.json';
 const STATE = 'state.json';
+const SAVE_EVERY_MS = 1100; // Kindroid refuses to write one file more than about once a second
+const READ_FIRST_MS = 3000; // how long a save waits to read what another device may have saved
 
 /** The contents of a file, or null when it is damaged. */
 function parse(readFile, text) {
@@ -257,6 +288,8 @@ class Store {
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
     this.saving = false;
+    this.newest = null; // the settings of the newest save that was confirmed
+    this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
     this.confirmed = 0;
   }
@@ -281,7 +314,7 @@ class Store {
     const began = this.now();
     const before = `${this.sent}/${this.confirmed}`;
     this.triedAt = began;
-    if (!this.kins) this.bridge.askKins();
+    this.bridge.askKins();
     try {
       const [settings, state] = await Promise.all([this.bridge.read(SETTINGS), this.bridge.read(STATE)]);
       this.state = parse(readState, state);
@@ -312,8 +345,7 @@ class Store {
     this.failed = null;
     this.pending = { ...this.pending, ...patch };
     // Another Kin starts afresh, so a retry waiting for the old one does not hold it back.
-    const otherKin = patch.kinId && patch.kinId !== old.kinId && this.settings().run === 'running';
-    if (patch.run === 'running' || otherKin) this.pending.since = at;
+    if (patch.run === 'running' || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
     if (patch.intervalMin && patch.intervalMin !== old.intervalMin) this.pending.changedAt = at;
     this.changed();
     this.save();
@@ -325,14 +357,28 @@ class Store {
     else this.refresh();
   }
 
-  /** One save at a time, so the last tap is also the last one written. */
+  /** One save at a time and always the newest choice, so the last tap is also the last one written. */
   async save() {
     if (this.saving) return;
     this.saving = true;
+    let patch = null;
+    let began = 0;
+    let refused = false;
     while (this.pending) {
-      const patch = this.pending;
-      const result = await this.write({ ...this.saved, ...patch });
-      if (this.pending !== patch) continue; // tapped again meanwhile: the newer change holds this one too
+      await this.waitToSave();
+      if (this.pending !== patch) { // tapped again meanwhile: the newer change holds the older one too
+        patch = this.pending;
+        began = this.now();
+        refused = false;
+      }
+      await this.readBeforeSave();
+      if (this.pending !== patch) continue;
+      const result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
+      if (this.pending !== patch) continue;
+      if (result === 'refused' && !refused) {
+        refused = true; // once more before saying so
+        continue;
+      }
       this.pending = null;
       if (result !== 'saved') {
         this.failed = { patch, refused: result === 'refused', order: this.sent };
@@ -343,24 +389,46 @@ class Store {
     this.saving = false;
   }
 
+  /** Resolves when the next save may begin. A clock that jumped never makes it wait longer. */
+  waitToSave() {
+    const passed = Math.max(0, this.now() - this.savedAt);
+    return new Promise((resolve) => { if (passed < SAVE_EVERY_MS) setTimeout(resolve, SAVE_EVERY_MS - passed); else resolve(); });
+  }
+
+  /** Another device may have saved since the last reading: only what was touched here is changed. */
+  async readBeforeSave() {
+    try {
+      this.saved = parse(readSettings, await this.bridge.read(SETTINGS, READ_FIRST_MS)) || this.saved;
+    } catch { /* what is known has to do */ }
+  }
+
   /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
-  write(settings) {
+  write(settings, limitMs) {
+    this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
     const answer = this.bridge.write(SETTINGS, JSON.stringify(settings)).then((ok) => {
       if (!ok) return 'refused';
       if (order > this.confirmed) this.takeConfirmed(settings, order);
+      else this.saveNewestAgain();
       return 'saved';
     });
-    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, ANSWER_MS, 'silent'); })]);
+    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, limitMs, 'silent'); })]);
   }
 
   takeConfirmed(settings, order) {
     this.confirmed = order;
     this.saved = settings;
+    this.newest = settings;
     this.settingsDamaged = false;
     if (this.failed && this.failed.order === order) this.failed = null;
     this.changed();
+  }
+
+  /** An older save landed after a newer one, so the file holds the older choice. */
+  saveNewestAgain() {
+    this.pending = { ...this.newest, ...this.pending };
+    this.save();
   }
 }
 
@@ -416,14 +484,22 @@ function countdownText(ms) {
   return `in ${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
 }
 
+/** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
+function stateNow(state, { readAt, now }) {
+  if (!state || !state.sending) return state;
+  const end = Date.parse(state.sending.at) + CUT_OFF_MS;
+  return Math.min(readAt, now) < end ? state : closeCutOff(state); // only a record read after that time can tell
+}
+
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
 function nextSend({ settings, state, now }) {
   if (!settings || !state) return null;
-  const next = shownNextSlot(settings, state);
-  const start = new Date(Date.parse(slotOf(now)) + SLOT_MS);
-  // A saved time from a clock that was wrong: the run ignores it and sends at its next start.
-  const ignored = next === null || next > start.toISOString();
-  return ignored && isDue(settings, state, start) ? start.toISOString() : next;
+  const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
+  const next = nextSlot(settings, known, new Date(now));
+  const soon = new Date(now + SLOT_MS);
+  // Without a saved time to believe, the rule gives the quarter hour of `now`, whatever it is: the send goes at the next start.
+  const isAnyStart = next !== null && next === slotOf(now) && next !== nextSlot(settings, known, soon);
+  return isAnyStart ? slotOf(soon) : next;
 }
 
 /** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
@@ -442,17 +518,23 @@ function idleText({ settings, state, kins, kin, now, times }) {
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
   const title = settings.run === 'paused' ? 'Paused' : 'Stopped';
   let start = `Press Play to send every ${everyText(settings.intervalMin)}.`;
-  if (kins && !kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
+  if (!kins) start = 'Looking up which Kins are attached.';
+  else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
   return said('idle', title, `Nothing is sent. ${start}${left}`);
 }
 
-function sendingText({ state, readAt, now, times }) {
-  const began = Date.parse(state.sending.at);
-  const at = times.time(began);
-  if (now < began + CUT_OFF_MS) return said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to 2 minutes.`);
-  // Only a record read after that moment can tell that it never ended.
-  if (readAt < began + CUT_OFF_MS) return said('wait', 'Checking', `Looking up how the ${at} send ended.`);
-  return said('problem', 'The send was cut off', `Kindroid ended the app while it waited for the reply at ${at}. The app tries again after its next start; one is planned every 15 minutes.`);
+function sendingText({ state, now, times }) {
+  const at = times.time(state.sending.at);
+  return now < Date.parse(state.sending.at) + CUT_OFF_MS
+    ? said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to 2 minutes.`)
+    : said('wait', 'Checking', `Looking up how the ${at} send ended.`);
+}
+
+function problemText(problem, { state, times }) {
+  const last = state.log[0];
+  return problem === PROBLEM.FAILED && last && last.result === RESULT.INTERRUPTED
+    ? ['Send not finished', `The ${times.time(last.at)} send was not finished.`]
+    : PROBLEM_TEXT[problem];
 }
 
 function plannedText(view) {
@@ -464,11 +546,11 @@ function plannedText(view) {
     // Only a record read after that moment can tell that nothing started.
     return readAt < due + LATE_MS
       ? said('wait', 'Checking', `Looking up whether the ${slot} send went out.`)
-      : said('problem', 'No start', `Kindroid did not start the app at ${slot}. The question goes out at the next start; one is planned every 15 minutes.`);
+      : said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every 15 minutes.`);
   }
   const problem = problemNow(view);
   if (problem) {
-    const [title, sentence] = PROBLEM_TEXT[problem];
+    const [title, sentence] = problemText(problem, view);
     return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
   }
   if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to 2 minutes to start it.`);
@@ -512,7 +594,7 @@ const took = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
 const RESULT_TEXT = {
   [RESULT.OK]: 'Reply',
   [RESULT.DISCARDED]: 'Reply not kept',
-  [RESULT.INTERRUPTED]: 'Cut off',
+  [RESULT.INTERRUPTED]: 'Not finished',
 };
 
 /** One line of the list of sends: [when, what happened]. */
@@ -638,6 +720,7 @@ function draw(view, held) {
 // Joins the page, the store and Kindroid: taps, the slider and when to read again.
 
 const READ_EVERY_MS = 60000;
+const MOVED_PX = 8; // a finger that moved less than this is a tap
 const AFTER_SEND_MS = [30000, 2 * 60000, LATE_MS]; // extra readings after a planned send
 
 /** The Kin a send would ask: the chosen one or, before any choice, the one of this chat or the only one. */
@@ -650,12 +733,14 @@ function kinToAsk({ kins, current }, settings) {
 
 let times = timesIn(null);
 function viewOf(store) {
-  const { state, kins, failed, settingsDamaged, readFailed, readAt } = store;
+  const now = Date.now();
+  const state = stateNow(store.state, { readAt: store.readAt, now });
+  const { kins, failed, settingsDamaged, readFailed, readAt } = store;
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const settings = store.settings();
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, now: Date.now(), times };
+  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -668,9 +753,11 @@ function readingDue({ triedAt }, view) {
 
 function listenToButtons(store) {
   const press = (id, patch) => $(id).addEventListener('click', () => {
-    if ($(id).getAttribute('aria-disabled') === 'false' && $(id).getAttribute('aria-pressed') === 'false') store.change(patch());
+    // After a change that was not confirmed, the button that looks pressed may still be needed.
+    const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
+    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change(patch());
   });
-  press('play', () => ({ run: 'running', kinId: viewOf(store).kinId }));
+  press('play', () => (store.settings().kinId ? { run: 'running' } : { run: 'running', kinId: viewOf(store).kinId }));
   press('pause', () => ({ run: 'paused' }));
   press('stop', () => ({ run: 'stopped' }));
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
@@ -680,17 +767,70 @@ function listenToButtons(store) {
   });
 }
 
+/** The interval under a finger. The centre of the thumb runs from 18px to 18px before the end. */
+function intervalAt(x) {
+  const { left, width } = $('interval').getBoundingClientRect();
+  const share = Math.min(1, Math.max(0, (x - left - 18) / (width - 36)));
+  return 15 + 15 * Math.round(share * 3);
+}
+
+const showInterval = (value) => { $('interval').value = value; drawInterval(); };
+
+/**
+ * The browser's own slider takes a finger that only scrolls past for a choice, so its box listens instead: a tap or a
+ * sideways drag chooses, a finger that goes up or down scrolls the page.
+ */
+function listenToFinger({ hold, choose, giveUp }) {
+  const box = $('track');
+  let finger = null; // { id, x, y, dragging }
+  const listen = (name, react) => box.addEventListener(name, (event) => { if (finger && event.pointerId === finger.id) react(event); });
+  box.addEventListener('pointerdown', ({ button, pointerId, clientX, clientY }) => {
+    if ($('interval').disabled || finger || button !== 0) return;
+    finger = { id: pointerId, x: clientX, y: clientY, dragging: false };
+    hold(true);
+    box.setPointerCapture(pointerId);
+  });
+  listen('pointermove', ({ clientX, clientY }) => {
+    const across = Math.abs(clientX - finger.x);
+    const along = Math.abs(clientY - finger.y);
+    if (!finger.dragging && Math.max(across, along) < MOVED_PX) return;
+    if (finger.dragging || across > along) {
+      finger.dragging = true;
+      showInterval(intervalAt(clientX));
+    } else {
+      finger = null;
+      giveUp();
+    }
+  });
+  listen('pointerup', ({ clientX }) => {
+    finger = null;
+    $('interval').focus({ preventScroll: true });
+    showInterval(intervalAt(clientX));
+    choose();
+  });
+  listen('pointercancel', () => {
+    finger = null;
+    giveUp();
+  });
+  // For a browser that does not know touch-action: a sideways drag must not scroll.
+  box.addEventListener('touchmove', (event) => { if (finger && finger.dragging && event.cancelable) event.preventDefault(); }, { passive: false });
+}
+
 function listenToSlider(store, hold) {
   const slider = $('interval');
-  slider.addEventListener('pointerdown', () => hold(true));
-  slider.addEventListener('input', () => { hold(true); drawInterval(); });
-  slider.addEventListener('change', () => {
+  const choose = () => {
     hold(false);
     const intervalMin = Number(slider.value);
-    if (intervalMin !== store.settings().intervalMin) store.change({ intervalMin });
-  });
-  // Let go where it was: no change event comes. When one does come, it is before this timer.
-  ['pointerup', 'touchend', 'touchcancel', 'blur'].forEach((name) => slider.addEventListener(name, () => setTimeout(hold, 0, false)));
+    if (intervalMin !== store.settings().intervalMin || store.failed) store.change({ intervalMin });
+  };
+  const giveUp = () => {
+    hold(false);
+    showInterval(store.settings().intervalMin);
+  };
+  listenToFinger({ hold, choose, giveUp });
+  // The keyboard and a screen reader use the slider itself.
+  slider.addEventListener('input', () => { hold(true); drawInterval(); });
+  slider.addEventListener('change', choose);
 }
 
 function start() {

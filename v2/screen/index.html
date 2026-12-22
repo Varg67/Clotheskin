@@ -45,7 +45,7 @@
 
       <div class="every">
         <div class="row"><label for="interval">Send every</label><output id="interval-value" for="interval"></output></div>
-        <input type="range" id="interval" min="15" max="60" step="15" value="30" disabled>
+        <div id="track"><input type="range" id="interval" min="15" max="60" step="15" value="30" disabled></div>
         <div class="ticks" aria-hidden="true"><span>15</span><span>30</span><span>45</span><span>1 h</span></div>
       </div>
 
@@ -72,7 +72,7 @@
       </div>
     </section>
 
-    <p class="muted small">Each send asks your Kin where they are and what they are doing. Kindroid starts this app every 15 minutes, even when it is paused or stopped, and each start uses a little of your credits.</p>
+    <p class="muted small">Each send asks your Kin where they are and what they are doing. Kindroid starts this app every 15 minutes, even when it is paused or stopped. Each start, each send and this panel while it is open use a little of your credits.</p>
   </main>
 </body>
 </html>

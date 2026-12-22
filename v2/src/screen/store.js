@@ -4,6 +4,8 @@ import { ANSWER_MS } from './bridge.js';
 
 const SETTINGS = 'settings.json';
 const STATE = 'state.json';
+const SAVE_EVERY_MS = 1100; // Kindroid refuses to write one file more than about once a second
+const READ_FIRST_MS = 3000; // how long a save waits to read what another device may have saved
 
 /** The contents of a file, or null when it is damaged. */
 function parse(readFile, text) {
@@ -31,6 +33,8 @@ export class Store {
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
     this.saving = false;
+    this.newest = null; // the settings of the newest save that was confirmed
+    this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
     this.confirmed = 0;
   }
@@ -55,7 +59,7 @@ export class Store {
     const began = this.now();
     const before = `${this.sent}/${this.confirmed}`;
     this.triedAt = began;
-    if (!this.kins) this.bridge.askKins();
+    this.bridge.askKins();
     try {
       const [settings, state] = await Promise.all([this.bridge.read(SETTINGS), this.bridge.read(STATE)]);
       this.state = parse(readState, state);
@@ -86,8 +90,7 @@ export class Store {
     this.failed = null;
     this.pending = { ...this.pending, ...patch };
     // Another Kin starts afresh, so a retry waiting for the old one does not hold it back.
-    const otherKin = patch.kinId && patch.kinId !== old.kinId && this.settings().run === 'running';
-    if (patch.run === 'running' || otherKin) this.pending.since = at;
+    if (patch.run === 'running' || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
     if (patch.intervalMin && patch.intervalMin !== old.intervalMin) this.pending.changedAt = at;
     this.changed();
     this.save();
@@ -99,14 +102,28 @@ export class Store {
     else this.refresh();
   }
 
-  /** One save at a time, so the last tap is also the last one written. */
+  /** One save at a time and always the newest choice, so the last tap is also the last one written. */
   async save() {
     if (this.saving) return;
     this.saving = true;
+    let patch = null;
+    let began = 0;
+    let refused = false;
     while (this.pending) {
-      const patch = this.pending;
-      const result = await this.write({ ...this.saved, ...patch });
-      if (this.pending !== patch) continue; // tapped again meanwhile: the newer change holds this one too
+      await this.waitToSave();
+      if (this.pending !== patch) { // tapped again meanwhile: the newer change holds the older one too
+        patch = this.pending;
+        began = this.now();
+        refused = false;
+      }
+      await this.readBeforeSave();
+      if (this.pending !== patch) continue;
+      const result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
+      if (this.pending !== patch) continue;
+      if (result === 'refused' && !refused) {
+        refused = true; // once more before saying so
+        continue;
+      }
       this.pending = null;
       if (result !== 'saved') {
         this.failed = { patch, refused: result === 'refused', order: this.sent };
@@ -117,23 +134,45 @@ export class Store {
     this.saving = false;
   }
 
+  /** Resolves when the next save may begin. A clock that jumped never makes it wait longer. */
+  waitToSave() {
+    const passed = Math.max(0, this.now() - this.savedAt);
+    return new Promise((resolve) => { if (passed < SAVE_EVERY_MS) setTimeout(resolve, SAVE_EVERY_MS - passed); else resolve(); });
+  }
+
+  /** Another device may have saved since the last reading: only what was touched here is changed. */
+  async readBeforeSave() {
+    try {
+      this.saved = parse(readSettings, await this.bridge.read(SETTINGS, READ_FIRST_MS)) || this.saved;
+    } catch { /* what is known has to do */ }
+  }
+
   /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
-  write(settings) {
+  write(settings, limitMs) {
+    this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
     const answer = this.bridge.write(SETTINGS, JSON.stringify(settings)).then((ok) => {
       if (!ok) return 'refused';
       if (order > this.confirmed) this.takeConfirmed(settings, order);
+      else this.saveNewestAgain();
       return 'saved';
     });
-    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, ANSWER_MS, 'silent'); })]);
+    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, limitMs, 'silent'); })]);
   }
 
   takeConfirmed(settings, order) {
     this.confirmed = order;
     this.saved = settings;
+    this.newest = settings;
     this.settingsDamaged = false;
     if (this.failed && this.failed.order === order) this.failed = null;
     this.changed();
+  }
+
+  /** An older save landed after a newer one, so the file holds the older choice. */
+  saveNewestAgain() {
+    this.pending = { ...this.newest, ...this.pending };
+    this.save();
   }
 }

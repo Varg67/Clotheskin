@@ -3,13 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DamagedFile, INTERVALS, PROBLEM, VERSION, classify, isDue, missedSends, nextSlot, readSettings, readState,
-  retryAfter, shownNextSlot, slotOf,
+  DamagedFile, INTERVALS, PROBLEM, VERSION, classify, closeCutOff, isDue, missedSends, nextSlot, readSettings, readState,
+  retryAfter, slotOf,
 } from '../src/clock.js';
 
 const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
 const settings = (fields) => ({ ...readSettings(null), run: 'running', kinId: 'k1', since: at('09:50'), ...fields });
 const state = (fields) => ({ ...readState(null), ...fields });
+const next = (s, st, time) => nextSlot(s, st, new Date(at(time)));
 const due = (s, st, time) => isDue(s, st, new Date(at(time)));
 
 test('the version is the one of package.json', () => {
@@ -46,50 +47,70 @@ test('a damaged file is said to be damaged, never read as empty', () => {
 test('a file with fields missing opens with their defaults', () => {
   const old = readSettings(`{"v":1,"kinId":"k1","run":"running","intervalMin":15,"since":"${at('10:00')}"}`);
   assert.deepEqual(old, settings({ intervalMin: 15, since: at('10:00') }), 'a settings file from before changedAt');
-  assert.equal(shownNextSlot(old, state()), at('10:15'));
+  assert.equal(next(old, state(), '10:05'), at('10:15'));
   assert.deepEqual(readState('{"v":1}'), readState(null));
 });
 
 test('paused and stopped never send', () => {
   for (const run of ['paused', 'stopped']) {
-    assert.equal(nextSlot(settings({ run }), state()), null);
-    assert.equal(shownNextSlot(settings({ run, changedAt: at('10:00') }), state()), null);
+    assert.equal(next(settings({ run, changedAt: at('10:00') }), state(), '10:15'), null);
     assert.equal(due(settings({ run }), state(), '10:15'), false);
   }
 });
 
 test('the first send after Play is the first quarter hour after it', () => {
-  assert.equal(nextSlot(settings(), state()), at('10:00'));
-  assert.equal(nextSlot(settings({ since: at('10:15') }), state()), at('10:30'));
-  assert.equal(nextSlot(settings({ since: at('10:20') }), state({ lastSlot: at('10:15'), retrySlot: at('11:15') })), at('10:30'),
+  assert.equal(next(settings(), state(), '09:51'), at('10:00'));
+  assert.equal(next(settings({ since: at('10:15') }), state(), '10:15'), at('10:30'));
+  assert.equal(next(settings({ since: at('10:20') }), state({ lastSlot: at('10:15'), retrySlot: at('11:15') }), '10:21'), at('10:30'),
     'Play and Resume leave an earlier send and its waiting behind');
   assert.equal(due(settings({ since: at('10:15:30') }), state(), '10:16'), false);
 });
 
 test('then every interval counts from the last send, so the slider applies at once', () => {
   for (const intervalMin of INTERVALS) {
-    const next = nextSlot(settings({ intervalMin }), state({ lastSlot: at('10:00') }));
-    assert.equal(Date.parse(next) - Date.parse(at('10:00')), intervalMin * 60000);
+    const slot = next(settings({ intervalMin }), state({ lastSlot: at('10:00') }), '10:05');
+    assert.equal(Date.parse(slot) - Date.parse(at('10:00')), intervalMin * 60000);
   }
 });
 
-test('after the slider moved, the panel never shows a send that is already past', () => {
-  const shown = (fields, st) => shownNextSlot(settings(fields), state({ lastSlot: at('10:00'), ...st }));
-  assert.equal(shown({ intervalMin: 15, changedAt: at('10:40') }), at('10:45'), 'moved from 1 h to 15 min');
-  assert.equal(shown({ intervalMin: 60, changedAt: at('10:40') }), at('11:00'), 'the later of the two');
-  assert.equal(shown({ intervalMin: 15, changedAt: at('09:58') }), at('10:15'), 'a change before the last send');
-  assert.equal(shown({ intervalMin: 15 }), at('10:15'), 'never changed');
-  assert.equal(shown({ intervalMin: 15, changedAt: at('10:40') }, { retrySlot: at('10:30') }), at('10:30'), 'a retry is shown as it is');
+test('after the slider moved, the next send is never before the next quarter hour', () => {
+  const moved = (fields, st) => next(settings(fields), state({ lastSlot: at('10:00'), ...st }), '10:41');
+  assert.equal(moved({ intervalMin: 15, changedAt: at('10:40') }), at('10:45'), 'moved from 1 h to 15 min');
+  assert.equal(moved({ intervalMin: 60, changedAt: at('10:40') }), at('11:00'), 'the later of the two');
+  assert.equal(moved({ intervalMin: 15, changedAt: at('09:58') }), at('10:15'), 'a change before the last send');
+  assert.equal(moved({ intervalMin: 15 }), at('10:15'), 'never changed');
+  assert.equal(moved({ intervalMin: 15, changedAt: at('10:40') }, { retrySlot: at('10:30') }), at('10:30'), 'a retry stays as it is');
 });
 
-test('moving the slider never delays a send', () => {
-  const s = settings({ intervalMin: 15, changedAt: at('10:45:30') });
-  assert.equal(due(s, state({ lastSlot: at('10:00') }), '10:46'), true);
+test('a slider moved at 10:15:30 promises 10:30, and a start delayed to 10:16 keeps that', () => {
+  const s = settings({ intervalMin: 15, changedAt: at('10:15:30') });
+  const st = state({ lastSlot: at('10:00') });
+  assert.equal(next(s, st, '10:15:31'), at('10:30'));
+  assert.equal(due(s, st, '10:16'), false);
+  assert.equal(due(s, st, '10:30'), true);
+});
+
+test('a phone up to 15 minutes ahead: its times count as they are', () => {
+  const st = state({ lastSlot: at('09:00') });
+  const played = settings({ intervalMin: 60, since: at('10:15:05') }); // tapped at 10:14:58, 7 s ahead
+  assert.equal(next(played, st, '10:14:58'), at('10:30'));
+  assert.equal(due(played, st, '10:15'), false);
+  assert.equal(due(played, st, '10:30'), true);
+  const moved = settings({ intervalMin: 15, since: at('08:50'), changedAt: at('10:29') });
+  assert.equal(due(moved, st, '10:15'), false);
+  assert.equal(due({ ...moved, changedAt: at('10:31') }, st, '10:15'), true, 'further ahead it is ignored');
+  assert.equal(due({ ...played, since: at('10:31') }, st, '10:15'), true);
+});
+
+test('a phone a little behind the run still shows the right next send', () => {
+  const st = state({ lastSlot: at('10:15') });
+  assert.equal(next(settings({ intervalMin: 60 }), st, '10:14:50'), at('11:15'));
+  assert.equal(next(settings(), { ...st, retrySlot: at('11:15') }, '10:14:50'), at('11:15'), 'nor a retry after an hour');
 });
 
 test('a problem decides when to try again, whatever the slider says', () => {
   const waiting = state({ lastSlot: at('10:00'), retrySlot: at('10:30'), failures: 2, problem: PROBLEM.CONNECTION });
-  for (const intervalMin of INTERVALS) assert.equal(nextSlot(settings({ intervalMin }), waiting), at('10:30'));
+  for (const intervalMin of INTERVALS) assert.equal(next(settings({ intervalMin }), waiting, '10:05'), at('10:30'));
 });
 
 test('due once per quarter hour, and an overdue send still goes out', () => {
@@ -123,6 +144,21 @@ test('a stored time in the future never blocks sending', () => {
   assert.equal(due(settings({ since: later }), state(), '10:15'), true);
   assert.equal(due(settings({ since: later }), state({ lastSlot: at('10:00') }), '10:15'), false, 'and keeps the interval');
   assert.equal(due(settings({ since: later }), state({ lastSlot: at('10:00') }), '10:30'), true);
+  assert.equal(due(settings({ changedAt: later }), state({ lastSlot: at('10:00') }), '10:30'), true);
+  assert.equal(next(settings({ since: at('10:20') }), state({ lastSlot: later }), '10:21'), at('10:30'), 'a Play after it counts');
+});
+
+test('a send that was cut off counts as a failure, and the state given is left alone', () => {
+  const st = state({ sending: { slot: at('10:15'), at: at('10:16') }, lastSlot: at('10:15'), failures: 1, problem: PROBLEM.SLOW });
+  const before = JSON.stringify(st);
+  const closed = closeCutOff(st);
+  assert.equal(JSON.stringify(st), before);
+  assert.deepEqual(closed, {
+    ...st, sending: null, failures: 2, problem: PROBLEM.FAILED, retrySlot: at('10:45'),
+    log: [{ slot: at('10:15'), at: at('10:16'), ms: null, result: 'interrupted' }],
+  });
+  assert.equal(next(settings(), closed, '10:20'), at('10:45'));
+  assert.equal(closeCutOff(closed), closed, 'nothing to close');
 });
 
 test('waits 15, 30, then 60 minutes; an update starts at 30; no access waits 60', () => {
@@ -141,4 +177,20 @@ test('every kind of failure has its problem', () => {
     [{ status: 400 }, PROBLEM.FAILED], [{}, PROBLEM.FAILED],
   ];
   for (const [failure, problem] of cases) assert.equal(classify(failure), problem, JSON.stringify(failure));
+});
+
+test('what the panel promises at any moment is when the run sends, also with a phone 14 minutes ahead or 1 behind', () => {
+  const minute = (n) => new Date(Date.parse(at('10:00')) + n * 60000);
+  const check = (intervalMin, change, ahead, tap) => {
+    const st = state({ lastSlot: slotOf(minute(tap - 2)) }); // every start comes 2 minutes late
+    const s = settings({ intervalMin, [change]: minute(tap + ahead).toISOString() });
+    const promised = nextSlot(s, st, minute(tap + ahead));
+    const starts = [0, 1, 2, 3, 4, 5, 6].map((n) => minute((Math.floor(tap / 15) + n) * 15 + 2));
+    const sent = starts.find((start) => isDue(s, st, start));
+    assert.equal(sent && slotOf(sent), promised, `${change} at minute ${tap}, ${ahead} ahead, every ${intervalMin}`);
+  };
+  for (const intervalMin of INTERVALS) for (const ahead of [-1, 0, 1, 14]) for (let tap = 1; tap < 60; tap += 1) {
+    check(intervalMin, 'since', ahead, tap);
+    check(intervalMin, 'changedAt', ahead, tap);
+  }
 });

@@ -1,13 +1,10 @@
 // Merge fresh scene evidence with the last reading. Sleep decisions consume the fresh answer separately.
 import { NOT_DESCRIBED } from './constants.js';
 import { isPostureChange, motionConflicts, samePlace } from './phrases.js';
-import { confirmedAwake, fallsAsleep, looksAsleep, maySleepOn } from './sleep.js';
+import { confirmedAwake, looksAsleep, maySleepOn, saysSleep, withoutSleepWords } from './sleep.js';
 import { READING_FIELDS, said } from './state.js';
 import { describeDoing, trimEndPunctuation } from './text.js';
 /** @import { ReadingMotion, StoredReading } from './state.js' */
-
-/** "Sleeping" and "drifting off to sleep" leave the card together. */
-const saysSleep = (doing) => looksAsleep(doing) || fallsAsleep(doing);
 
 function activityMatches(action, ended) {
   if (!action || !ended) return false;
@@ -153,4 +150,4 @@ export function retractSleepReading(reading) {
   return adjusted;
 }
 
-const withoutSleep = (part) => part && (saysSleep(part) ? confirmedAwake(part).replace(/(?:, )?awake\.$/i, '') || null : part);
+const withoutSleep = (part) => part && (saysSleep(part) ? withoutSleepWords(part) || null : part);

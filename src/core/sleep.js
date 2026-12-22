@@ -85,11 +85,16 @@ function sleepClauses(s) {
   });
 }
 
+const GETS_REST = /\bgetting some rest\b/i;
+/** What stays of a sentence when the Kin is not asleep. An awake Kin can still be "getting some rest". */
+export const withoutSleepWords = (doing) => sleepClauses(doing)
+  .filter((part) => !ASLEEP.test(part) && (!FALLING_ASLEEP.test(part) || GETS_REST.test(part))).join(', ');
+
+/** Whether the sentence has words of sleeping or falling asleep, which a Kin that is awake loses. */
+export const saysSleep = (doing) => looksAsleep(doing) || fallsAsleep(doing.replace(GETS_REST, 'resting'));
+
 /** A later answer denying sleep can still confirm a posture, e.g. lying in bed. */
-export function confirmedAwake(doing) {
-  const parts = sleepClauses(doing).filter((part) => !ASLEEP.test(part) && !FALLING_ASLEEP.test(part));
-  return toSentence([...parts, 'awake'].join(', '));
-}
+export const confirmedAwake = (doing) => toSentence([withoutSleepWords(doing), 'awake'].filter(Boolean).join(', '));
 
 const RESTING = /^(?:lying|laying|reclining|resting|spooning)\b/i;
 // Without an activity a sleeper may be anywhere in bed: "wrapped in your arms", "on her side", "under the covers".
@@ -193,12 +198,12 @@ const PART_OF_DAY = /(?<!\p{L})(?:(?:in the|da|de|at)\s+)?(?:(morning|manhã|man
 
 /** An hour as it is said: "7", "7h", "730", "half past seven", "tomorrow morning at 7", "7 da manhã". */
 function looseHour(v, asked) {
-  const said = withDigits(v).replace(/\s*(?:-|–|\bto|\bor|\bou)\s*\d+$/, '');
+  const said = withDigits(v).replace(/\s*(?:-|–|\bor|\bou)\s*\d+$/, '');
   const part = said.match(PART_OF_DAY);
   const s = said.replace(PART_OF_DAY, ' ').replace(/(?<!\p{L})(?:tomorrow|today|amanhã|sharp)(?!\p{L})/gu, ' ').replace(/[\s,]+/g, ' ').trim().replace(ABOUT, '')
     .replace(/^half past (\d{1,2})$/, '$1:30').replace(/^(\d{1,2}) (?:thirty|e meia)$/, '$1:30');
   const m = s.match(/^(\d{1,2})(?::?([0-5]\d))?(?: ?(?:h|hs|horas?|o['’]?clock|ish))?$/);
-  if (!m || Number(m[1]) > 23) return null;
+  if (!m || Number(m[1]) > 23 || Number(m[1]) === 0) return null; // "0" says nothing
   const [h, min] = [Number(m[1]), Number(m[2] || 0)];
   if (part) {
     const hour = from12h(h, part[1] ? 'a' : 'p');
@@ -218,13 +223,14 @@ function nextWakeUp(h, m, { now, tz }) {
 }
 
 const DAY_MIN = 24 * 60;
-/** Whether a sleep from `start` can take so many minutes: a night that ends in the morning, or a sleep by day. */
+/** Whether a sleep from `start` can take so many minutes: a night that ends in the morning, or a sleep by day.
+ * From 18:00 on only the night counts: "at 10" said at 20:30 is the morning. */
 function plausibleSleep(start, minutes) {
   if (minutes < MIN_SLEEP_S / 60 || minutes * 60 > MAX_SLEEP_S) return false;
   const end = (start + minutes) % DAY_MIN;
   const [hour, night] = [start / 60, end >= 4 * 60 && end <= 12 * 60 + 30];
-  if ((hour >= 18 || hour < 5) && night && minutes <= 13 * 60) return true;
-  return hour >= 5 && hour < 21 && end > start && end <= 22 * 60 && minutes <= 9 * 60;
+  if (hour >= 18 || hour < 5) return night;
+  return end > start && end <= 22 * 60 && minutes <= 9 * 60;
 }
 
 /** The one clock time in a longer answer: "07:30, with the alarm". */

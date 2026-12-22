@@ -281,3 +281,14 @@ test('an older "drifting off to sleep" goes when the Kin sits up or reads, as an
     assert.equal((await scene({ location: 'at home', action: 'reading a book' })).reading.doing, 'Lying on the sofa, reading a book.', action);
   }
 });
+for (const [action, doing] of [['getting some rest', 'Lying in bed, getting some rest, awake.'], ['getting some rest, drifting off to sleep', 'Lying in bed, getting some rest, awake.'],
+  ['drifting off to sleep, music playing', 'Lying in bed, music playing, awake.'], ['sleeping, music playing', 'Lying in bed, music playing, awake.']]) {
+  test(`after a denied sleep "${action}" is "${doing}"`, async () => {
+    assert.equal((await story('20T22:00', DENIED).scene(yes({ ...BED, action }))).reading.doing, doing);
+  });
+}
+test('"getting some rest" stays when the Kin sits', async () => {
+  const { scene } = story('20T15:00', DENIED);
+  await scene({ location: 'on the sofa', pose: 'lying down', action: 'getting some rest' });
+  assert.equal((await scene({ location: 'on the sofa', pose: 'sitting' })).reading.doing, 'Sitting, getting some rest.');
+});

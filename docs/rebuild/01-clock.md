@@ -20,7 +20,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 ## Files of the app (one writer each)
 
 `settings.json`, written by the panel only:
-`{ v: 1, kinId, run: "running"|"paused"|"stopped", intervalMin: 15|30|45|60, since, changedAt }`. `since` is the ISO time of the last Play or Resume, `changedAt` of the last change of the interval. Defaults: null, stopped, 30, null, null. A file without `changedAt` is valid.
+`{ v: 1, kinId, run: "running"|"paused"|"stopped", intervalMin: 15|30|45|60, since, changedAt }`. `since` is the ISO time of the last Play or Resume, or of the choice of another Kin while running (so the wait after a failure of the old Kin does not hold back the new one), `changedAt` of the last change of the interval. Defaults: null, stopped, 30, null, null. A file without `changedAt` is valid.
 
 `state.json`, written by the run only:
 

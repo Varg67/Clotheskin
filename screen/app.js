@@ -166,11 +166,11 @@ function startDueFor(at, now) {
   const q = TICK_S * 1000;
   return new Date(Math.ceil(from / q) * q);
 }
-return { INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, NIGHT_INTERVAL_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
+return { TICK_S, INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, NIGHT_INTERVAL_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
 });
 
 __def("src/core/state.js", function () {
-const { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
+const { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, TICK_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
 const { safeTimeZone } = __req("src/core/time.js");
 const { REMEMBERED, DREAM_TTL_HOURS } = __req("src/core/dream.js");
 const { describeDoing, oneLine } = __req("src/core/text.js");
@@ -302,6 +302,7 @@ function normalizeEntry(e = {}) {
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
     quietUntil: iso(e.quietUntil),
+    ...(e.doubt === true ? { doubt: true } : {}),
     dream: normalizeDream(e.dream),
     dreamAskedAt: iso(e.dreamAskedAt),
     told,
@@ -367,7 +368,7 @@ function readStatus(raw) {
 
 function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  const night = { sleep: null, sleptOn: null, quietUntil: null, dream: null, dreamAskedAt: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, doubt: undefined, dream: null, dreamAskedAt: null };
   return { ...succeeded(entry), ...night, told: {}, lookFailedAt: null, lookError: null };
 }
 
@@ -381,7 +382,7 @@ function plannedAt(entry, settings) {
 
 function nightReadingAt(entry, settings) {
   if (!entry.sleep || !entry.lastRunAt) return null;
-  const everyMs = Math.max(NIGHT_INTERVAL_S, settings.intervalS) * 1000;
+  const everyMs = (entry.doubt ? TICK_S : Math.max(NIGHT_INTERVAL_S, settings.intervalS)) * 1000;
   const at = entry.retryAt || new Date(Date.parse(entry.lastRunAt) + everyMs).toISOString();
   return at < entry.sleep.until ? at : null;
 }

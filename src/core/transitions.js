@@ -15,7 +15,7 @@ const RUN_MS = 120e3; // a note is dated by the start of its run, and can be tol
 /** A night nobody followed to its end (another Kin was selected, a long pause) is over: its dream is not asked days later. */
 function withoutOldNight(entry, now) {
   if (!entry.sleep || now.getTime() - Date.parse(entry.sleep.wakeAt) < FORGOTTEN_NIGHT_HOURS * HOUR_MS) return entry;
-  return { ...entry, sleep: null, reading: retractSleepReading(entry.reading) };
+  return { ...entry, sleep: null, doubt: undefined, reading: retractSleepReading(entry.reading) };
 }
 
 /** Times saved while the host's clock was ahead would block the Kin until that date: they are dropped, the card stays. */
@@ -26,7 +26,7 @@ function withoutFutureTimes(entry, now) {
   const past = (time) => (time && time > at ? at : time);
   const seen = reading && Object.fromEntries(Object.entries(reading.seen).map(([field, time]) => [field, past(time)]));
   const motion = reading?.motion && { ...reading.motion, poseAt: past(reading.motion.poseAt), actionAt: past(reading.motion.actionAt) };
-  const night = { sleep: null, sleptOn: null, quietUntil: null, dream: null, dreamAskedAt: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, doubt: undefined, dream: null, dreamAskedAt: null };
   const notes = entry.notes && Object.fromEntries(Object.entries(entry.notes).map(([key, time]) => [key, past(time)]));
   return { ...entry, ...night, ...(notes ? { notes } : {}), lastRunAt: null, retryAt: null, told: {}, lookFailedAt: null,
     reading: reading && { ...reading, at: past(reading.at), seen, ...(motion ? { motion } : {}) } };
@@ -167,7 +167,8 @@ export function postponedEntry(entry, { now, note }) {
   return { ...entry, retryAt: nextStart.toISOString(), note };
 }
 
-const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn, x.quietUntil]);
+const nightFields = ({ sleep, sleptOn, quietUntil, doubt }) => ({ sleep, sleptOn, quietUntil, doubt });
+const nightOf = (x) => JSON.stringify(nightFields(x));
 const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b);
 const runTime = (entry) => entry.lastRunAt || '';
 
@@ -197,10 +198,9 @@ function mergeEntries({ current, start, next }) {
   const theyChanged = nightOf(current) !== nightOf(start);
   const weChanged = nightOf(next) !== nightOf(start);
   const theirs = theyChanged && (!weChanged || runTime(current) >= runTime(next));
-  const night = theirs ? { sleep: current.sleep, sleptOn: current.sleptOn, quietUntil: current.quietUntil } : {};
   const latest = older ? current : next;
   const earlier = older ? next : current;
-  const entry = { ...latest, sleep: next.sleep, sleptOn: next.sleptOn, quietUntil: next.quietUntil, ...night,
+  const entry = { ...latest, ...nightFields(theirs ? current : next),
     dream: newer(latest.dream, earlier.dream), reading: newer(latest.reading, earlier.reading) };
   return { entry, concurrent: true, theirs };
 }

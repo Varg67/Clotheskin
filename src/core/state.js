@@ -5,7 +5,7 @@
 //                  the night (hibernation) and the last dream.
 // One writer per file, so the screen and a run never overwrite each other. Valid documents are normalised on read.
 // The screen can keep showing its last status if stored status is malformed, and the run cannot overwrite it.
-import { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } from './schedule.js';
+import { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, TICK_S, ERRORS_BEFORE_WARNING, ERROR } from './schedule.js';
 import { safeTimeZone } from './time.js';
 import { REMEMBERED, DREAM_TTL_HOURS } from './dream.js';
 import { describeDoing, oneLine } from './text.js';
@@ -47,6 +47,8 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {Night|null} sleep
  * @property {string|null} sleptOn the fingerprint of the "asleep" sentence of the last night
  * @property {string|null} quietUntil until when the chat's sleep words announce nothing new; absent in older files
+ * @property {true} [doubt] the last answer of the night, or of the quiet time after it, was unclear: a second one in a row
+ *   ends it. Absent when there is none, and older versions drop it
  * @property {StoredDream|null} dream
  * @property {string|null} dreamAskedAt when the last dream question was asked; absent in older files
  * @property {Object<string, Note & { recent?: Note[] }>} told what the Kin was told of its look, per field: a
@@ -210,6 +212,7 @@ export function normalizeEntry(e = {}) {
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
     quietUntil: iso(e.quietUntil),
+    ...(e.doubt === true ? { doubt: true } : {}),
     dream: normalizeDream(e.dream),
     dreamAskedAt: iso(e.dreamAskedAt),
     told,
@@ -300,7 +303,7 @@ export function readStatus(raw) {
  */
 export function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  const night = { sleep: null, sleptOn: null, quietUntil: null, dream: null, dreamAskedAt: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, doubt: undefined, dream: null, dreamAskedAt: null };
   return { ...succeeded(entry), ...night, told: {}, lookFailedAt: null, lookError: null };
 }
 
@@ -318,14 +321,15 @@ export function plannedAt(entry, settings) {
 
 /**
  * When a sleeping Kin is read again before its night ends, or null when nothing is left to read until then. The story
- * can jump to the morning long before the person's clock does. A longer interval chosen by the person is respected.
+ * can jump to the morning long before the person's clock does. A longer interval chosen by the person is respected, but
+ * an unclear answer is read again at the next start.
  * @param {Entry} entry
  * @param {Settings} settings
  * @returns {string|null}
  */
 export function nightReadingAt(entry, settings) {
   if (!entry.sleep || !entry.lastRunAt) return null;
-  const everyMs = Math.max(NIGHT_INTERVAL_S, settings.intervalS) * 1000;
+  const everyMs = (entry.doubt ? TICK_S : Math.max(NIGHT_INTERVAL_S, settings.intervalS)) * 1000;
   const at = entry.retryAt || new Date(Date.parse(entry.lastRunAt) + everyMs).toISOString();
   return at < entry.sleep.until ? at : null;
 }

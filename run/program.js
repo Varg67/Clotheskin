@@ -11,7 +11,7 @@
 // only its Kin's entry, re-reads status.json just before writing, and never writes over a file it could not read.
 import { buildOutfitPrompt, buildFollowUpPrompt, buildCorrectionPrompt, SLEEP_PROMPT, DREAM_PROMPT, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 import { parseReading, describeReading, updateWardrobe } from '../src/core/outfit.js';
-import { fallsAsleep, looksAsleep, maySleepOn, asksMissedDream, givesUpDream, quietAfter, quietAfterAwake, quietAfterPlan, quietFromEnd, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
+import { fallsAsleep, looksAsleep, wakingSigns, asksMissedDream, givesUpDream, quietAfter, quietAfterAwake, quietAfterPlan, quietFromEnd, planSleep, hasPassed, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, NIGHT_INTERVAL_S, ERROR } from '../src/core/schedule.js';
 import {
   readSettings, readStatus, normalizeEntry, plannedAt, nightReadingAt,
@@ -237,7 +237,7 @@ async function read(ctx, who, entry) {
   const withReading = { ...updated, reading, serverFailures: 0 };
   const look = await tellLook(ctx, { who, entry: withReading, fresh, now });
   const result = await afterReading(ctx, { who, entry: { ...withReading, ...look }, base: entry, now,
-    scene: { now, doing: fresh.doing, asleep, up: isUp(fresh),
+    scene: { now, doing: fresh.doing, asleep, up: isUp(fresh), signs: wakingSigns(fresh),
       woke: Boolean(fresh.endedPose || fresh.awakeInPose) || looksAsleep(fresh.endedAction) } });
   return { ...result, detail: { kind: 'look', fresh } };
 }
@@ -267,9 +267,10 @@ async function readAnswer(ctx, { who, entry, base, now }) {
 }
 
 /**
- * One answer about the night: its words (`doing`), its "asleep" key when it has one, and whether the words describe a
- * Kin that is up, or one that woke.
- * @typedef {{ now: Date, doing: string, asleep?: boolean, up: boolean, woke: boolean }} Scene
+ * One answer about the night: its words (`doing`), its "asleep" key when it has one, whether the words describe a Kin
+ * that is up, or one that woke, and what they show about a sleeper (`signs`).
+ * @typedef {{ now: Date, doing: string, asleep?: boolean, up: boolean, woke: boolean,
+ *   signs: ReturnType<typeof wakingSigns> }} Scene
  */
 
 /** The key alone says the Kin sleeps: the card does too, unless new words say that it is up. */
@@ -305,35 +306,46 @@ const sleepInWords = (doing) => looksAsleep(doing) || fallsAsleep(doing);
 /** "Drifting off to sleep" is not asleep yet. A chat that stays there is. */
 const staysAsleep = (entry, base) => Boolean(entry.quietUntil) || fallsAsleep(base.reading?.doing) || looksAsleep(base.reading?.doing);
 
-/** Nothing new, or only a resting pose: it neither ends a night nor the quiet time after one. */
-function restsOn(entry, base, doing) {
-  if (doing === NOT_DESCRIBED.doing) return true;
-  return Boolean(entry.sleep || entry.quietUntil) && maySleepOn(doing) && !leftBed(entry.reading, base.reading);
-}
-
 /**
- * "asleep": false ends a night whatever the pose. Not when the Kin confirmed this very sleep against its own false
- * (sleptOn is empty then, see askSleep): a Kin that always sends false says nothing with it.
+ * "asleep": false speaks against sleep. Not when the Kin confirmed this very sleep against its own false (sleptOn is
+ * empty then, see askSleep): a Kin that always sends false says nothing with it.
  */
-const saysAwake = (entry, asleep) => asleep === false && Boolean(entry.sleptOn || !(entry.sleep || entry.quietUntil));
+const saysAwake = (entry, asleep) => asleep === false && Boolean(entry.sleptOn || !isFollowed(entry));
 
 /** The sentence this night (or the quiet time after it) was confirmed with, now without its key: the chat stands still.
  * @param {Entry} entry @param {Scene} scene */
 const keyLeftOut = (entry, { now, doing, asleep, woke }) => asleep === undefined && !woke
   && Boolean(entry.sleep || (entry.quietUntil && entry.quietUntil > now.toISOString())) && entry.sleptOn === sentenceMark(doing);
 
+/** A night, or the quiet time after it: only there can an answer be in doubt. */
+const isFollowed = (entry) => Boolean(entry.sleep || entry.quietUntil);
+
+/** What an answer that does not say "asleep" shows: 'none' (nothing new, or it rests), 'unclear' or 'clear'.
+ * @param {Entry} entry @param {Entry} base @param {Scene} scene */
+function signsAgainstSleep(entry, base, { doing, asleep, woke, signs }) {
+  const nothingNew = doing === NOT_DESCRIBED.doing;
+  const awake = saysAwake(entry, asleep);
+  if (woke || signs === 'clear' || ((awake || !nothingNew) && leftBed(entry.reading, base.reading))) return 'clear';
+  if (!awake && (nothingNew || fallsAsleep(doing))) return 'none';
+  if (!isFollowed(entry)) return 'clear';
+  return awake ? 'unclear' : signs;
+}
+
 /**
- * Use only the current observation. The key decides, but sleep words against a false one still count as sleep. Without
- * a key the words decide, and an explicit end of sleep takes priority over a resting pose.
+ * Use only the current observation. The key or sleep words say that the Kin sleeps. Otherwise a night, and the quiet time
+ * after it, ends at once when the Kin is clearly awake, and with the second unclear answer in a row: one alone decides
+ * nothing, and a night is read again at the next start.
  * @param {Entry} entry @param {Entry} base @param {Scene} scene
  */
 function nightAfterReading(entry, base, scene) {
-  const { now, doing, asleep, woke } = scene;
-  if (asleep || looksAsleep(doing) || (fallsAsleep(doing) && staysAsleep(entry, base))) return asleepInChat(entry, base, scene);
-  const awake = saysAwake(entry, asleep);
-  if (!awake && (fallsAsleep(doing) || (!woke && restsOn(entry, base, doing)))) return { entry };
+  const { now, doing, asleep } = scene;
+  const settled = { ...entry, doubt: undefined };
+  if (asleep || looksAsleep(doing) || (fallsAsleep(doing) && staysAsleep(entry, base))) return asleepInChat(settled, base, scene);
+  const signs = signsAgainstSleep(entry, base, scene);
+  if (signs === 'none') return { entry: settled };
+  if (signs === 'unclear' && !entry.doubt) return { entry: { ...entry, doubt: true } };
   // "asleep": false alone, or beside a pose, must not leave the older "sleeping" on the card.
-  const card = awake && looksAsleep(entry.reading?.doing) ? retractSleep(entry) : entry;
+  const card = saysAwake(entry, asleep) && looksAsleep(entry.reading?.doing) ? retractSleep(settled) : settled;
   return { entry: { ...card, sleep: null, sleptOn: null, quietUntil: quietAfterAwake(entry.quietUntil, now) } };
 }
 
@@ -377,25 +389,28 @@ function retractSleep(entry) {
  * clear `sleep` use this; a postponed or failed dream question keeps the night and its sleeping card.
  */
 function endNight(entry, now) {
-  return { ...retractSleep(entry), sleep: null, quietUntil: quietFromEnd(entry, now) };
+  return { ...retractSleep(entry), sleep: null, doubt: undefined, quietUntil: quietFromEnd(entry, now) };
 }
 
-/** Awake, asleep until a believable time, or asleep without one: then there is no night to follow, and the readings go on. */
-function afterSleepAnswer(entry, answer, now, tz) {
+/**
+ * Awake, asleep until a believable time, or asleep without one: then there is no night to follow, and the readings go on.
+ * A wake-up time that has passed belongs to an old goodnight, so the card does not say that the Kin sleeps.
+ */
+function afterSleepAnswer(entry, answer, { now, tz, passed }) {
   // Only sleep words are taken back: what the Kin did beside a mistaken "asleep": true stays on the card.
   const awake = sleepInWords(entry.reading?.doing) ? retractSleep(entry) : entry;
   if (answer.ok && !answer.sleeping) return { ...awake, quietUntil: quietAfter('denied', now), sleep: null };
   const plan = answer.ok ? planSleep(answer.wakeAt, now, tz) : null;
-  if (!plan) return { ...entry, quietUntil: quietAfter('unplanned', now), sleep: null };
+  if (!plan) return { ...(passed ? awake : entry), quietUntil: quietAfter('unplanned', now), sleep: null };
   const sleep = { wakeAt: plan.wakeAt.toISOString(), until: plan.until.toISOString() };
   return { ...entry, quietUntil: quietAfterPlan(plan, now, tz), sleep };
 }
 
 /** The sentence is remembered only when the key and the sleep answer agree, and a key alone shows sleep once confirmed. */
-function withKey({ reading }, answer, { asleep, mark }) {
+function withKey({ reading }, answer, { asleep, mark, passed }) {
   const sleeping = !answer.ok || answer.sleeping;
   return { sleptOn: asleep === undefined || asleep === sleeping ? mark : null,
-    reading: asleep && sleeping ? showSleepReading(reading) : reading };
+    reading: asleep && sleeping && !passed ? showSleepReading(reading) : reading };
 }
 
 /** Asks whether the Kin is asleep and until when; a believable wake-up time starts the night. */
@@ -415,8 +430,10 @@ async function askSleep(ctx, { who, entry, now, mark, scene: { asleep } }) {
     const note = `The sleep question did not get a clear answer (${error}) It is asked again at the next update.`;
     return fail(ctx, { who, entry, outcome: { kind: ERROR.ANSWER, error }, now, note, base: entry });
   }
-  const answered = afterSleepAnswer(entry, answer, now, ctx.settings.tz);
-  await saveEntry(ctx, who.id, succeeded({ ...answered, ...withKey(answered, answer, { asleep, mark }) }), entry);
+  const { tz } = ctx.settings;
+  const passed = answer.ok && answer.sleeping && hasPassed(answer.wakeAt, now, tz);
+  const answered = afterSleepAnswer(entry, answer, { now, tz, passed });
+  await saveEntry(ctx, who.id, succeeded({ ...answered, ...withKey(answered, answer, { asleep, mark, passed }) }), entry);
   return stepNotice('updated');
 }
 

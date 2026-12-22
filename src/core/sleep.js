@@ -2,6 +2,7 @@
 import { cleanString, clipWords, toSentence, trimEndPunctuation } from './text.js';
 import { parseJsonObject } from './json.js';
 import { nextWallTime, clockText, zonedParts } from './time.js';
+import { motionConflicts } from './phrases.js';
 /** @import { Dream } from './dream.js' */
 /** @import { Failure } from './json.js' */
 
@@ -108,6 +109,30 @@ export function maySleepOn(doing) {
   });
 }
 
+// Nobody does or says this asleep. Kept short on purpose: words that are not listed anywhere are unclear, not awake.
+const SURELY_AWAKE = new RegExp(String.raw`\b(?:awake|awakened|woken?|waking|good morning|phone|sex|getting (?:up|dressed|ready)`
+  + String.raw`|(?:reading|watching|talking|chatting|scrolling|texting|typing|writing|eating|drinking|working|playing)`
+  + String.raw`|(?:not|never|cannot|unable to|struggling to)(?: \w+){0,2} (?:sleep|asleep|sleeping))\b|n['’]t (?:\w+ ){0,2}(?:sleep|asleep|sleeping)\b`, 'i');
+// An action without an activity is how the sleeper lies ("under the covers", "snuggled against Ari") or how deep it sleeps.
+const LIES_THERE = /^(?:in|on|under|beneath|beside|next to|against|with|(?:curled|snuggled|nestled|cuddled|tucked|wrapped|tangled|sprawled)\b.*)(?:\s|$)|\b(?:asleep|sleep|dreams?)\b/i;
+
+/** Whether every part of the action is something a sleeper does: "tossing and turning", not "cuddling and laughing". */
+const sleeperDoes = (action) => action.split(/\s*[,;]\s*|\s+(?:and|while)\s+/).every((part) => {
+  if (/^turning on (?:the|a)\b/i.test(part)) return false;
+  return /ing\b/i.test(part.replace(NO_ACTIVITY, '')) ? maySleepOn(part) : [RESTING, STILL_BODY, LIES_THERE].some((words) => words.test(part));
+});
+
+/**
+ * What the words of a confirmed sleeper show, when they do not say that it sleeps: 'none' (it rests), 'clear' (another
+ * posture, "unable to sleep", something nobody does asleep) or 'unclear' ("smiling softly", or words nobody listed).
+ * @param {{ pose?: string|null, action?: string|null }} words @returns {'none'|'unclear'|'clear'}
+ */
+export function wakingSigns({ pose, action }) {
+  const parts = [pose, action].flatMap((words) => (words ? sleepClauses(words) : []));
+  if (parts.some((part) => SURELY_AWAKE.test(part) || UPRIGHT.test(part) || OUTDOORS.test(part) || motionConflicts('lying down', part))) return 'clear';
+  return parts.every(maySleepOn) && (!action || sleeperDoes(action)) ? 'none' : 'unclear';
+}
+
 // Also said of a sleeper, or of the moment before sleep, so inside a pose it settles nothing.
 const SETTLES_NOTHING = /^(?:sighing|smiling|hugging|holding|clinging|nestling|saying good ?night)\b/i;
 /** Whether the activity inside a pose shows that the Kin is awake: "scrolling on her phone", not "breathing softly". */
@@ -177,6 +202,13 @@ export function planSleep(wakeText, now, tz) {
   const seconds = (wakeAt.getTime() - now.getTime()) / 1000;
   if (seconds < MIN_SLEEP_S || seconds > MAX_SLEEP_S) return null;
   return { wakeAt, until: new Date(wakeAt.getTime() - WAKE_LEAD_S * 1000) };
+}
+
+/** Whether the wake-up time is one of today that has passed: its next one is too far away to be believed.
+ * @param {string|null} wakeText @param {Date} now @param {string} tz */
+export function hasPassed(wakeText, now, tz) {
+  const t = parseClockTime(wakeText);
+  return t !== null && (nextWallTime(t, now, tz).getTime() - now.getTime()) / 1000 > MAX_SLEEP_S;
 }
 
 const truthy = (v) => v === true || /^(true|yes|y|asleep|sleeping|napping|dozing)$/i.test(String(v).trim());

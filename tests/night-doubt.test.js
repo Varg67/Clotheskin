@@ -40,10 +40,10 @@ function story(start = '20T23:00', { wakeAt = '07:30', intervalS = 900 } = {}) {
 test('clearly awake, unclear, or nothing against sleep', () => {
   const table = {
     clear: ['awake', 'waking up', 'woken by the alarm', 'unable to sleep', "can't sleep", 'not sleeping', 'struggling to fall asleep', 'in the middle of sex',
-      'on her phone', 'texting Ari', 'snuggling and talking with Ari', 'cuddling, watching a movie', 'rolling over to grab her phone', 'eating breakfast', 'getting dressed',
+      'on her phone', 'scrolling on her phone', 'texting Ari', 'snuggling and talking with Ari', 'cuddling, watching a movie', 'eating breakfast', 'getting dressed',
       'saying good morning', 'cooking'],
     unclear: ['smiling softly', 'whispering goodnight', 'holding your hand', 'enjoying the warmth', 'whimpering', 'breakfast in bed', 'insomnia', 'restless',
-      'cuddling and laughing with Ari', 'trying to sleep', 'listening to the rain', 'turning on the lamp'],
+      'cuddling and laughing with Ari', 'trying to sleep', 'listening to the rain', 'turning on the lamp', 'her phone still in her hand', 'phone beside her'],
     none: ['breathing softly', 'resting', 'tossing and turning', 'half asleep', 'deep in sleep', 'lost in dreams', 'under the covers', 'snuggled against Ari',
       'curled around the pillow', 'being held by Ari', 'closing her eyes', 'cuddling with Ari', 'her head on the pillow', null],
   };
@@ -71,7 +71,7 @@ for (const odd of UNCLEAR) {
     const entry = await twice.scene(odd, 30);
     assert.equal(twice.readings() - before, 2, 'read again at the next start');
     assert.equal(entry.sleep, null);
-    assert.equal(entry.doubt, undefined);
+    assert.equal(entry.doubtAt, undefined);
     assert.doesNotMatch(entry.reading.doing, /sleeping/i);
     assert.deepEqual(twice.questions(), [1, 1]);
   });
@@ -84,7 +84,7 @@ test('a "sleeps" answer in between forgets the doubt, and the night is read hour
     await scene(no(BED));
     const entry = await scene(yes(BED), 60);
     assert.ok(entry.sleep, `round ${i}`);
-    assert.equal(entry.doubt, undefined);
+    assert.equal(entry.doubtAt, undefined);
   }
   assert.equal(readings(), 1 + 4 * 2);
   assert.deepEqual(questions(), [1, 0]);
@@ -126,54 +126,74 @@ test('a failed reading between two unclear ones keeps the doubt', async () => {
   await scene(no(BED));
   const failed = await scene(new Error('503 Service Unavailable'));
   assert.ok(failed.sleep);
-  assert.equal(failed.doubt, true);
+  assert.ok(failed.doubtAt);
   assert.equal((await scene(no(BED), 60)).sleep, null);
 });
 
 test('a doubt just before the wake-up time leaves the dream question its time, and no doubt after it', async () => {
   const { scene, questions } = story();
   await scene(yes(SLEEPING), 8 * 60);
-  assert.equal((await scene(no(BED))).doubt, true, '07:00');
+  assert.ok((await scene(no(BED))).doubtAt, '07:00');
   const entry = await scene(no(BED));
   assert.equal(entry.sleep, null);
-  assert.equal(entry.doubt, undefined);
+  assert.equal(entry.doubtAt, undefined);
   assert.deepEqual(questions(), [1, 1]);
 });
 
-test('Stop, and a night nobody followed, forget the doubt; Pause keeps it', async () => {
+test('Stop, and a night nobody followed, forget the doubt, and so do hours of Pause or of another Kin', async () => {
   const doubtful = async () => {
     const one = story();
     await one.scene(yes(SLEEPING), 120);
-    assert.equal((await one.scene(no(BED))).doubt, true);
+    assert.ok((await one.scene(no(BED))).doubtAt);
     return one;
   };
   const stopped = await doubtful();
   stopped.k.settings({ autoState: 'stopped', stoppedAt: stopped.k.clock().toISOString() });
   stopped.k.advance(15);
-  assert.equal((await stopped.scene(BED)).doubt, undefined);
+  assert.equal((await stopped.scene(BED)).doubtAt, undefined);
 
   const paused = await doubtful();
   paused.k.settings({ autoState: 'paused' });
-  assert.equal((await paused.scene(BED, 60)).doubt, true);
+  await paused.scene(BED, 3 * 60);
   paused.k.settings({ autoState: 'running' });
+  assert.ok((await paused.scene(no(BED))).sleep, 'a new first doubt');
   assert.equal((await paused.scene(no(BED))).sleep, null);
+
+  const away = await doubtful();
+  away.k.settings({ kinId: 'k2' });
+  await away.scene(BED, 3 * 60);
+  away.k.settings({ kinId: 'k1' });
+  assert.ok((await away.scene(no(BED))).sleep);
 
   const other = await doubtful();
   other.k.settings({ kinId: 'k2' });
   await other.scene(BED, 24 * 60);
-  assert.deepEqual([other.k.entry().sleep, other.k.entry().doubt], [null, undefined]);
+  assert.deepEqual([other.k.entry().sleep, other.k.entry().doubtAt], [null, undefined]);
 });
 
 test('two runs at once count one doubt, and the saved field stays optional', () => {
   const night = { sleep: { wakeAt: '2026-11-21T10:30:00Z', until: '2026-11-21T10:20:00Z' }, sleptOn: '0000abcd' };
   const start = normalizeEntry({ ...night, lastRunAt: '2026-11-21T03:00:00Z' });
-  assert.equal('doubt' in start, false);
-  const run = (second) => normalizeEntry({ ...night, doubt: true, lastRunAt: `2026-11-21T04:00:0${second}Z` });
+  assert.equal('doubtAt' in start, false);
+  const run = (second) => normalizeEntry({ ...night, doubtAt: `2026-11-21T04:00:0${second}Z`, lastRunAt: `2026-11-21T04:00:0${second}Z` });
   const { entry } = mergeConcurrent({ current: run(1), start, next: run(2) });
-  assert.deepEqual([entry.sleep, entry.doubt], [start.sleep, true]);
+  assert.deepEqual([entry.sleep, Boolean(entry.doubtAt)], [start.sleep, true]);
   const asleep = normalizeEntry({ ...night, lastRunAt: '2026-11-21T04:00:03Z' });
-  assert.equal(mergeConcurrent({ current: asleep, start: { ...start, doubt: true }, next: { ...run(2) } }).entry.doubt, undefined, 'the run that forgot it wins');
-  assert.equal(normalizeEntry({ doubt: 'yes' }).doubt, undefined);
+  assert.equal(mergeConcurrent({ current: asleep, start: { ...start, doubtAt: '2026-11-21T03:00:00.000Z' }, next: { ...run(2) } }).entry.doubtAt, undefined, 'the run that forgot it wins');
+  assert.equal(normalizeEntry({ doubtAt: 'yes' }).doubtAt, undefined);
+});
+
+test('Update status pressed twice is one doubt', async () => {
+  const { k, scene } = story();
+  await scene(yes(SLEEPING), 120);
+  k.answers.reading = [JSON.stringify(no(BED))];
+  for (let press = 0; press < 3; press += 1) {
+    await runProgram({ event: { trigger: 'action', action: 'update_status', input: { kin: 'k1', op: 'read' } }, kin: k.kin, clock: k.clock, retryAfterMs: 0 });
+    k.advance(2);
+  }
+  assert.ok(k.entry().sleep);
+  k.advance(9);
+  assert.equal((await scene(no(BED))).sleep, null);
 });
 
 // ---- the quiet time after the night
@@ -206,6 +226,39 @@ for (const answer of [SLEEPING, yes(SLEEPING), yes(BED), yes(inBed('saying goodn
     assert.ok(questions()[0] <= 3);
   });
 }
+
+for (const [start, wakeAt] of [['21T14:00', '07:30'], ['21T16:00', '07:30'], ['21T17:15', '07:30'], ['21T08:00', '07:00']]) {
+  test(`seen awake, then asleep at ${start.slice(3)} with its usual time ${wakeAt}: the card says sleeping, also 3 h later`, async () => {
+    for (const before of [UP, no({ location: 'in the living room', pose: 'sitting on the sofa' }), {}]) {
+      const { k, scene } = story(start, { wakeAt });
+      k.advance(-15);
+      await scene(before);
+      for (let hour = 0; hour < 5; hour += 1) assert.match((await scene(yes(SLEEPING), 60)).reading.doing, /sleeping/i, `hour ${hour}`);
+    }
+  });
+}
+
+test('a sleep first denied and then confirmed is a new one', async () => {
+  const { k, scene } = story('21T14:00');
+  k.answers.sleep = ['{"sleeping":false}', '{"sleeping":true,"wake_at":"07:30"}'];
+  await scene(SLEEPING, 60);
+  assert.match((await scene(SLEEPING)).reading.doing, /sleeping/i);
+});
+
+test('an old goodnight stays old: in other words, after a failed question, and after a pause since yesterday', async () => {
+  const said = ['sleeping', 'fast asleep', 'saying goodnight', 'snoring softly'];
+  const old = story('21T09:00');
+  old.k.answers.sleep.unshift(new Error('503'), new Error('503'));
+  for (let i = 0; i < 16; i += 1) assert.ok(!(await old.scene(yes(inBed(said[i % 4])), 30)).sleep);
+  assert.doesNotMatch(old.k.entry().reading.doing, /sleeping|asleep|snoring/i);
+
+  const paused = story('20T20:00');
+  await paused.scene(UP);
+  paused.k.settings({ autoState: 'paused' });
+  await paused.scene(UP, 13 * 60);
+  paused.k.settings({ autoState: 'running' });
+  assert.doesNotMatch((await paused.scene(yes(SLEEPING), 60)).reading.doing, /sleeping/i);
+});
 
 test('asleep with a time in a few minutes, or with no time, still says sleeping', async () => {
   assert.match((await story('21T14:00', { wakeAt: '14:10' }).scene(yes(BED))).reading.doing, /sleeping/i);

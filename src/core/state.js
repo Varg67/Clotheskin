@@ -47,8 +47,9 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {Night|null} sleep
  * @property {string|null} sleptOn the fingerprint of the "asleep" sentence of the last night
  * @property {string|null} quietUntil until when the chat's sleep words announce nothing new; absent in older files
- * @property {true} [doubt] the last answer of the night, or of the quiet time after it, was unclear: a second one in a row
- *   ends it. Absent when there is none, and older versions drop it
+ * @property {string} [doubtAt] when an unclear answer came in the night, or in the quiet time after it: a second one in a
+ *   row ends it. Absent when there is none, and older versions drop it
+ * @property {string} [awakeAt] when an answer last showed the Kin not asleep. Absent in older files
  * @property {StoredDream|null} dream
  * @property {string|null} dreamAskedAt when the last dream question was asked; absent in older files
  * @property {Object<string, Note & { recent?: Note[] }>} told what the Kin was told of its look, per field: a
@@ -212,7 +213,8 @@ export function normalizeEntry(e = {}) {
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
     quietUntil: iso(e.quietUntil),
-    ...(e.doubt === true ? { doubt: true } : {}),
+    ...(iso(e.doubtAt) ? { doubtAt: String(iso(e.doubtAt)) } : {}),
+    ...(iso(e.awakeAt) ? { awakeAt: String(iso(e.awakeAt)) } : {}),
     dream: normalizeDream(e.dream),
     dreamAskedAt: iso(e.dreamAskedAt),
     told,
@@ -303,7 +305,7 @@ export function readStatus(raw) {
  */
 export function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  const night = { sleep: null, sleptOn: null, quietUntil: null, doubt: undefined, dream: null, dreamAskedAt: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, doubtAt: undefined, dream: null, dreamAskedAt: null };
   return { ...succeeded(entry), ...night, told: {}, lookFailedAt: null, lookError: null };
 }
 
@@ -329,7 +331,7 @@ export function plannedAt(entry, settings) {
  */
 export function nightReadingAt(entry, settings) {
   if (!entry.sleep || !entry.lastRunAt) return null;
-  const everyMs = (entry.doubt ? TICK_S : Math.max(NIGHT_INTERVAL_S, settings.intervalS)) * 1000;
+  const everyMs = (entry.doubtAt ? TICK_S : Math.max(NIGHT_INTERVAL_S, settings.intervalS)) * 1000;
   const at = entry.retryAt || new Date(Date.parse(entry.lastRunAt) + everyMs).toISOString();
   return at < entry.sleep.until ? at : null;
 }

@@ -302,7 +302,8 @@ function normalizeEntry(e = {}) {
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
     quietUntil: iso(e.quietUntil),
-    ...(e.doubt === true ? { doubt: true } : {}),
+    ...(iso(e.doubtAt) ? { doubtAt: String(iso(e.doubtAt)) } : {}),
+    ...(iso(e.awakeAt) ? { awakeAt: String(iso(e.awakeAt)) } : {}),
     dream: normalizeDream(e.dream),
     dreamAskedAt: iso(e.dreamAskedAt),
     told,
@@ -368,7 +369,7 @@ function readStatus(raw) {
 
 function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  const night = { sleep: null, sleptOn: null, quietUntil: null, doubt: undefined, dream: null, dreamAskedAt: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, doubtAt: undefined, dream: null, dreamAskedAt: null };
   return { ...succeeded(entry), ...night, told: {}, lookFailedAt: null, lookError: null };
 }
 
@@ -382,7 +383,7 @@ function plannedAt(entry, settings) {
 
 function nightReadingAt(entry, settings) {
   if (!entry.sleep || !entry.lastRunAt) return null;
-  const everyMs = (entry.doubt ? TICK_S : Math.max(NIGHT_INTERVAL_S, settings.intervalS)) * 1000;
+  const everyMs = (entry.doubtAt ? TICK_S : Math.max(NIGHT_INTERVAL_S, settings.intervalS)) * 1000;
   const at = entry.retryAt || new Date(Date.parse(entry.lastRunAt) + everyMs).toISOString();
   return at < entry.sleep.until ? at : null;
 }

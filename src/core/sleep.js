@@ -9,6 +9,8 @@ import { motionConflicts } from './phrases.js';
 
 export const WAKE_LEAD_S = 600; // the dream question is due this long before the wake-up time
 const MIN_SLEEP_S = 15 * 60; // waking up sooner than this: no hibernation, the readings just go on
+const SAME_DOUBT_S = 7 * 60;
+const DOUBT_LASTS_S = 3600; // beyond the reading interval: leaves room for a failed reading or two
 const MAX_SLEEP_S = 14 * 3600; // a wake-up time further away than this is not believed (an old chat, a typo)
 
 // The chat usually stays still after a sleep, so for a while its sleep words announce nothing new.
@@ -116,7 +118,7 @@ export function maySleepOn(doing) {
 }
 
 // Nobody does or says this asleep. Kept short on purpose: words that are not listed anywhere are unclear, not awake.
-const SURELY_AWAKE = new RegExp(String.raw`\b(?:awake|awakened|woken?|waking|good morning|phone|sex|getting (?:up|dressed|ready)`
+const SURELY_AWAKE = new RegExp(String.raw`\b(?:awake|awakened|woken?|waking|good morning|sex|getting (?:up|dressed|ready)`
   + String.raw`|(?:reading|watching|talking|chatting|scrolling|texting|typing|writing|eating|drinking|working|playing)`
   + String.raw`|(?:not|never|cannot|unable to|struggling to)(?: \w+){0,2} (?:sleep|asleep|sleeping))\b|n['’]t (?:\w+ ){0,2}(?:sleep|asleep|sleeping)\b`, 'i');
 // An action without an activity is how the sleeper lies ("under the covers", "snuggled against Ari") or how deep it sleeps.
@@ -281,11 +283,26 @@ export function planSleep(wakeText, now, tz) {
   return { wakeAt, until: new Date(wakeAt.getTime() - WAKE_LEAD_S * 1000) };
 }
 
-/** Whether the wake-up time is one of today that has passed: its next one is too far away to be believed.
- * @param {string|null} wakeText @param {Date} now @param {string} tz */
-export function hasPassed(wakeText, now, tz) {
+/**
+ * Whether the sleep is an old goodnight: its wake-up time has passed, and the app has not seen the Kin awake since then.
+ * A Kin seen awake after that time went to sleep just now and only gave its usual time.
+ * @param {string|null} wakeText @param {string|undefined} awakeAt @param {Date} now @param {string} tz */
+export function isOldGoodnight(wakeText, awakeAt, now, tz) {
   const t = parseClockTime(wakeText);
-  return t !== null && (nextWallTime(t, now, tz).getTime() - now.getTime()) / 1000 > MAX_SLEEP_S;
+  if (!t) return false;
+  const next = nextWallTime(t, now, tz).getTime();
+  return (next - now.getTime()) / 1000 > MAX_SLEEP_S && !(awakeAt && Date.parse(awakeAt) > next - 24 * HOUR_MS);
+}
+
+/**
+ * When the doubt of an unclear answer began, or null when this is the second one in a row. Answers within a few minutes
+ * are one doubt (Update status pressed twice), and one that is too old counts no more (a pause, another Kin).
+ * @param {string|undefined} doubtAt @param {Date} now @param {number} intervalS @returns {string|null}
+ */
+export function doubtSince(doubtAt, now, intervalS) {
+  const seconds = doubtAt ? (now.getTime() - Date.parse(doubtAt)) / 1000 : Infinity;
+  if (seconds > intervalS + DOUBT_LASTS_S) return now.toISOString();
+  return doubtAt && seconds < SAME_DOUBT_S ? doubtAt : null;
 }
 
 const truthy = (v) => v === true || /^(true|yes|y|asleep|sleeping|napping|dozing)$/i.test(String(v).trim());

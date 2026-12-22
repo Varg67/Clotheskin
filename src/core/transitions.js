@@ -15,7 +15,7 @@ const RUN_MS = 120e3; // a note is dated by the start of its run, and can be tol
 /** A night nobody followed to its end (another Kin was selected, a long pause) is over: its dream is not asked days later. */
 function withoutOldNight(entry, now) {
   if (!entry.sleep || now.getTime() - Date.parse(entry.sleep.wakeAt) < FORGOTTEN_NIGHT_HOURS * HOUR_MS) return entry;
-  return { ...entry, sleep: null, doubt: undefined, reading: retractSleepReading(entry.reading) };
+  return { ...entry, sleep: null, doubtAt: undefined, reading: retractSleepReading(entry.reading) };
 }
 
 /** Times saved while the host's clock was ahead would block the Kin until that date: they are dropped, the card stays. */
@@ -26,9 +26,10 @@ function withoutFutureTimes(entry, now) {
   const past = (time) => (time && time > at ? at : time);
   const seen = reading && Object.fromEntries(Object.entries(reading.seen).map(([field, time]) => [field, past(time)]));
   const motion = reading?.motion && { ...reading.motion, poseAt: past(reading.motion.poseAt), actionAt: past(reading.motion.actionAt) };
-  const night = { sleep: null, sleptOn: null, quietUntil: null, doubt: undefined, dream: null, dreamAskedAt: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, doubtAt: undefined, dream: null, dreamAskedAt: null };
   const notes = entry.notes && Object.fromEntries(Object.entries(entry.notes).map(([key, time]) => [key, past(time)]));
-  return { ...entry, ...night, ...(notes ? { notes } : {}), lastRunAt: null, retryAt: null, told: {}, lookFailedAt: null,
+  return { ...entry, ...night, awakeAt: past(entry.awakeAt), ...(notes ? { notes } : {}),
+    lastRunAt: null, retryAt: null, told: {}, lookFailedAt: null,
     reading: reading && { ...reading, at: past(reading.at), seen, ...(motion ? { motion } : {}) } };
 }
 
@@ -167,7 +168,7 @@ export function postponedEntry(entry, { now, note }) {
   return { ...entry, retryAt: nextStart.toISOString(), note };
 }
 
-const nightFields = ({ sleep, sleptOn, quietUntil, doubt }) => ({ sleep, sleptOn, quietUntil, doubt });
+const nightFields = ({ sleep, sleptOn, quietUntil, doubtAt }) => ({ sleep, sleptOn, quietUntil, doubtAt });
 const nightOf = (x) => JSON.stringify(nightFields(x));
 const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b);
 const runTime = (entry) => entry.lastRunAt || '';

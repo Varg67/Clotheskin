@@ -52,7 +52,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 
 ## Parts (planned, after the communication module)
 
-`clock.js` is one file of 186 lines with four subjects. It is split without changing behaviour:
+`clock.js` is one file of 165 lines with four subjects. It is split without changing behaviour:
 
 | File in `src/core/clock/` | Subject |
 |---|---|

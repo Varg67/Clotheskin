@@ -1,10 +1,10 @@
 // One start of the app, every 15 minutes: read the two files, and when a send is due, ask the Kin and note how it went.
-// When to send is decided in src/core/clock/clock.js. Nothing here reads what the Kin says.
-import {
-  PROBLEM, RESULT, closeCutOff, isDue, missedSends, nextSlot, readSettings, readState, slotOf,
-  withEntry, withFailure,
-} from '../src/core/clock/clock.js';
+// When to send is decided in src/core/clock/schedule.js. Nothing here reads what the Kin says.
+import { RUN } from '../src/core/clock/config.js';
+import { PROBLEM } from '../src/core/clock/failures.js';
 import { QUESTION } from '../src/core/clock/question.js';
+import { RESULT, closeCutOff, readSettings, readState, withEntry, withFailure } from '../src/core/clock/records.js';
+import { isDue, missedSends, nextSlot, slotOf } from '../src/core/clock/schedule.js';
 import { VERSION } from '../src/core/version.js';
 import { ask, syncNotes } from './communicate.js';
 import { openFile, read, write } from './files.js';
@@ -30,7 +30,7 @@ function isTimeZone(tz) {
 async function hasChangedMind(kinId, io) {
   try {
     const settings = readSettings(await read(io, 'settings.json'));
-    return settings.run !== 'running' || settings.kinId !== kinId;
+    return settings.run !== RUN.RUNNING || settings.kinId !== kinId;
   } catch {
     return false;
   }
@@ -72,7 +72,7 @@ async function tick({ settings, stateText, now, io }) {
   if (!settings || !isDue(settings, state, now)) {
     if (hasChanged) await save(state);
     if (!settings) return { ok: false, message: 'The settings file is damaged. Nothing is sent until it is saved again.' };
-    return { ok: true, message: settings.run === 'running' ? 'Not time to send yet.' : 'Sending is off.' };
+    return { ok: true, message: settings.run === RUN.RUNNING ? 'Not time to send yet.' : 'Sending is off.' };
   }
   const count = isNew ? 0 : missedSends(settings, state, now); // a state that starts over cannot know
   const missed = { slot: nextSlot(settings, state, now), at, ms: null, result: RESULT.MISSED, count };

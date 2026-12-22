@@ -1,6 +1,7 @@
 // Puts one view on the page. Everything goes in as text, never as HTML.
 /* global document, Option */
-import { RESULT } from '../core/clock/clock.js';
+import { RUN } from '../core/clock/config.js';
+import { RESULT } from '../core/clock/records.js';
 import { countdownText, describe, everyText, logLine, nextSend, noticeText, replyNote } from './texts.js';
 
 const LINES = 6; // of the list of sends
@@ -41,8 +42,8 @@ function drawStatus(view) {
 
 function drawButtons({ settings, kin }) {
   const run = settings && settings.run;
-  const usable = { play: Boolean(settings && kin), pause: run === 'running', stop: Boolean(settings) };
-  Object.entries({ play: 'running', pause: 'paused', stop: 'stopped' }).forEach(([id, value]) => {
+  const usable = { play: Boolean(settings && kin), pause: run === RUN.RUNNING, stop: Boolean(settings) };
+  Object.entries({ play: RUN.RUNNING, pause: RUN.PAUSED, stop: RUN.STOPPED }).forEach(([id, value]) => {
     setAttribute(id, 'aria-pressed', String(run === value));
     setAttribute(id, 'aria-disabled', String(!usable[id] && run !== value));
   });

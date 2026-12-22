@@ -1,5 +1,8 @@
 // Every sentence of the panel: what happens next and when. No page elements here.
-import { PROBLEM, RESULT, SLOT_MS, closeCutOff, nextSlot, slotOf } from '../core/clock/clock.js';
+import { RUN, SLOT_MS } from '../core/clock/config.js';
+import { PROBLEM } from '../core/clock/failures.js';
+import { RESULT, closeCutOff } from '../core/clock/records.js';
+import { nextSlot, slotOf } from '../core/clock/schedule.js';
 
 export const LATE_MS = 5 * 60000; // after this long without a sign, Kindroid did not start the app
 const CUT_OFF_MS = 3 * 60000; // no run lives this long, so an older `sending` was cut off
@@ -82,9 +85,9 @@ const said = (tone, title, sentence) => ({ tone, title, sentence });
 /** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
 function playText(view) {
   const { settings, state, now, times } = view;
-  if (settings.run === 'stopped') return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
+  if (settings.run === RUN.STOPPED) return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
   if (!state) return 'Press Play to go on.';
-  const next = nextSend({ ...view, settings: { ...settings, run: 'running', changedAt: new Date(now).toISOString() } });
+  const next = nextSend({ ...view, settings: { ...settings, run: RUN.RUNNING, changedAt: new Date(now).toISOString() } });
   const isKept = Date.parse(next) > Date.parse(slotOf(now)) + SLOT_MS;
   return isKept ? `The rhythm is kept: Play sends at ${times.when(next, now)}.` : 'Play sends at the next quarter hour.';
 }
@@ -93,7 +96,7 @@ function idleText(view) {
   const { settings, state, kins, kin, now, times } = view;
   const asking = state && state.sending && now - Date.parse(state.sending.at) < CUT_OFF_MS;
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
-  const title = settings.run === 'paused' ? 'Paused' : 'Stopped';
+  const title = settings.run === RUN.PAUSED ? 'Paused' : 'Stopped';
   let start = playText(view);
   if (!kins) start = 'Looking up which Kins are attached.';
   else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
@@ -138,7 +141,7 @@ function plannedText(view) {
 export function describe(view) {
   const { settings, state, readFailed } = view;
   if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
-  if (settings.run !== 'running') return idleText(view);
+  if (settings.run !== RUN.RUNNING) return idleText(view);
   if (!state) return said('problem', 'The record is damaged', 'The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every 15 minutes.');
   return state.sending ? sendingText(view) : plannedText(view);
 }
@@ -146,7 +149,7 @@ export function describe(view) {
 /** What was not saved, in the person's words. */
 function changeName(patch) {
   const names = [];
-  if (patch.run) names.push({ running: 'Play', paused: 'Pause', stopped: 'Stop' }[patch.run]);
+  if (patch.run) names.push({ [RUN.RUNNING]: 'Play', [RUN.PAUSED]: 'Pause', [RUN.STOPPED]: 'Stop' }[patch.run]);
   if (patch.intervalMin) names.push(`Every ${everyText(patch.intervalMin)}`);
   if (patch.kinId && !names.length) names.push('The chosen Kin');
   return names.join(' and ');

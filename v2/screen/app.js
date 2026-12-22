@@ -6,6 +6,10 @@
 // --- core/version.js
 const VERSION = '2.0.0'; // the same as package.json
 
+// --- core/time.js
+const MINUTE_MS = 60000;
+const HOUR_MS = 60 * MINUTE_MS;
+
 // --- core/saved.js
 // Reading a file of the app: a JSON object with a version, which may be missing, old or damaged.
 
@@ -32,19 +36,34 @@ function read(text, defaults, isValid) {
   return value;
 }
 
-// --- core/clock/clock.js
-// The clock: when the next question goes out. Pure, with no Node and no browser in it: the run (run/program.js)
-// and the panel (screen/) both decide with these functions, so what the panel promises is what the run does.
-//
-// Every time is an ISO string in UTC, exactly as Date.toISOString() writes it, so times compare as text. A quarter
-// hour is the same instant in every time zone of today, so daylight saving changes nothing here.
+// --- core/clock/config.js
+// The settings of the clock: every value it decides with. Times are in minutes.
 
+/** What the buttons choose: `settings.run`. */
+const RUN = { RUNNING: 'running', PAUSED: 'paused', STOPPED: 'stopped' };
+
+/** Kindroid starts the app this often (the trigger in kin.json), so every send belongs to one of these slots. */
+const SLOT_MIN = 15;
+const SLOT_MS = SLOT_MIN * MINUTE_MS;
+
+/** What the slider offers: each a whole number of slots. */
 const INTERVALS = [15, 30, 45, 60];
-const MINUTE_MS = 60000;
-const SLOT_MS = 15 * MINUTE_MS;
+const FIRST_INTERVAL = 30; // before the person chose one
+
+/** The waits after the first, second and later failures in a row. */
+const WAITS = [15, 30, 60];
+const WAITS_UPDATING = [30, 60]; // an update of Kindroid takes longer
+const WAITS_DENIED = [60]; // only the person can mend it
+
+/** A saved time further ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ. */
+const AHEAD_MAX = 15;
+
 const LOG_LENGTH = 24;
 
-/** What went wrong with a send: `state.problem`, and the result of that send in the log. */
+// --- core/clock/failures.js
+// What went wrong with a send, and how long to wait before the next try.
+
+/** `state.problem`, and the result of that send in the log. */
 const PROBLEM = {
   CONNECTION: 'connection', // Kindroid could not be reached
   UPDATING: 'updating', // Kindroid is being updated or restarted
@@ -56,13 +75,43 @@ const PROBLEM = {
   FAILED: 'failed', // anything else
 };
 
-/** The other results in the log. */
-const RESULT = {
-  OK: 'ok',
-  DISCARDED: 'discarded', // paused, stopped or another Kin while waiting: the reply was thrown away
-  INTERRUPTED: 'interrupted', // the run was cut off before it could note the end
-  MISSED: 'missed', // `count` sends that never went out, because the app was not started; `slot` is the first
+const PROBLEM_OF_STATUS = {
+  401: PROBLEM.DENIED,
+  403: PROBLEM.DENIED,
+  404: PROBLEM.NO_KIN,
+  429: PROBLEM.BUSY,
+  502: PROBLEM.UPDATING,
+  503: PROBLEM.UPDATING,
+  504: PROBLEM.SLOW,
 };
+
+/**
+ * The problem behind a failed call.
+ * @param {{ timedOut?: boolean, offline?: boolean, noKin?: boolean, empty?: boolean, status?: number|null }} failure
+ *   `status` is the HTTP status that `kin` reported
+ */
+function classify({ timedOut, offline, noKin, empty, status }) {
+  if (timedOut) return PROBLEM.SLOW;
+  if (offline) return PROBLEM.CONNECTION;
+  if (noKin) return PROBLEM.NO_KIN;
+  if (empty) return PROBLEM.EMPTY;
+  return PROBLEM_OF_STATUS[status] ?? PROBLEM.FAILED;
+}
+
+const WAITS_AFTER = { [PROBLEM.UPDATING]: WAITS_UPDATING, [PROBLEM.DENIED]: WAITS_DENIED };
+
+/** Minutes to wait after the `failures`-th failure in a row. */
+function retryAfter(problem, failures) {
+  const waits = WAITS_AFTER[problem] ?? WAITS;
+  return waits[Math.min(failures, waits.length) - 1];
+}
+
+// --- core/clock/schedule.js
+// When the next question goes out. Pure, with no Node and no browser in it: the run (run/) and the panel (screen/) both
+// decide with these functions, so what the panel promises is what the run does.
+//
+// Every time is an ISO string in UTC, exactly as Date.toISOString() writes it, so times compare as text. A quarter
+// hour is the same instant in every time zone of today, so daylight saving changes nothing here.
 
 const plus = (iso, minutes) => new Date(new Date(iso).getTime() + minutes * MINUTE_MS).toISOString();
 
@@ -70,67 +119,21 @@ const plus = (iso, minutes) => new Date(new Date(iso).getTime() + minutes * MINU
 function slotOf(date) {
   return new Date(Math.floor(new Date(date).getTime() / SLOT_MS) * SLOT_MS).toISOString();
 }
-const slotAfter = (iso) => plus(slotOf(iso), 15);
+const slotAfter = (iso) => plus(slotOf(iso), SLOT_MIN);
 const later = (a, b) => (b !== null && b > a ? b : a);
-
-// Reading the two files
-
-const isSlot = (v) => isIso(v) && slotOf(v) === v;
-
-const isSettings = hasShape({
-  v: isOneOf([1]),
-  kinId: orNull(isText),
-  run: isOneOf(['running', 'paused', 'stopped']),
-  intervalMin: isOneOf(INTERVALS),
-  since: orNull(isIso),
-  changedAt: orNull(isIso),
-});
-
-const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText });
-const isState = hasShape({
-  v: isOneOf([1]),
-  version: orNull(isText),
-  tz: orNull(isText),
-  lastStartAt: orNull(isIso),
-  sending: orNull(hasShape({ slot: isSlot, at: isIso })),
-  lastSlot: orNull(isSlot),
-  failures: isCount,
-  retrySlot: orNull(isSlot),
-  problem: orNull(isOneOf(Object.values(PROBLEM))),
-  reply: orNull(hasShape({ kinId: isText, at: isIso, ms: isCount, text: isText })),
-  log: (v) => Array.isArray(v) && v.every(isLogEntry),
-});
-
-/** settings.json as text (null: no file yet). Throws DamagedFile. */
-function readSettings(text) {
-  return read(text, { v: 1, kinId: null, run: 'stopped', intervalMin: 30, since: null, changedAt: null }, isSettings);
-}
-
-/** state.json as text (null: no file yet). Throws DamagedFile. */
-function readState(text) {
-  return read(text, {
-    v: 1, version: null, tz: null, lastStartAt: null, sending: null, lastSlot: null,
-    failures: 0, retrySlot: null, problem: null, reply: null, log: [],
-  }, isState);
-}
-
-// When to send
-
-// A saved time this far ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ.
-const AHEAD_MIN = 15;
 
 /**
  * The quarter hour of the next send, or null when nothing is planned. In the past it is overdue. This is the only
  * rule: the run sends by it and the panel shows it. `now` (a Date) only tells which saved times cannot be right.
  */
 function nextSlot(settings, state, now) {
-  if (settings.run !== 'running') return null;
+  if (settings.run !== RUN.RUNNING) return null;
   const slot = slotOf(now);
   const believed = (iso, minutes) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
-  const since = believed(settings.since, AHEAD_MIN);
-  const changedAt = believed(settings.changedAt, AHEAD_MIN);
-  const lastSlot = believed(state.lastSlot, AHEAD_MIN);
-  const retrySlot = believed(state.retrySlot, AHEAD_MIN + 60); // no wait is longer than an hour
+  const since = believed(settings.since, AHEAD_MAX);
+  const changedAt = believed(settings.changedAt, AHEAD_MAX);
+  const lastSlot = believed(state.lastSlot, AHEAD_MAX);
+  const retrySlot = believed(state.retrySlot, AHEAD_MAX + Math.max(...WAITS)); // no wait is longer
 
   let next;
   if (lastSlot !== null && (since === null || lastSlot > since)) {
@@ -156,14 +159,59 @@ function missedSends(settings, state, now) {
   return Math.max(0, Math.floor(lateMs / (settings.intervalMin * MINUTE_MS)));
 }
 
-// When something fails
+// --- core/clock/records.js
+// What the clock saves: the person's settings (settings.json) and its own record (state.json).
 
-/** Minutes to wait after the `failures`-th failure in a row. */
-function retryAfter(problem, failures) {
-  if (problem === PROBLEM.DENIED) return 60;
-  const waits = problem === PROBLEM.UPDATING ? [30, 60] : [15, 30, 60];
-  return waits[Math.min(failures, waits.length) - 1];
+/** The results in the log, besides the problems. */
+const RESULT = {
+  OK: 'ok',
+  DISCARDED: 'discarded', // paused, stopped or another Kin while waiting: the reply was thrown away
+  INTERRUPTED: 'interrupted', // the run was cut off before it could note the end
+  MISSED: 'missed', // `count` sends that never went out, because the app was not started; `slot` is the first
+};
+
+// Reading
+
+const isSlot = (v) => isIso(v) && slotOf(v) === v;
+
+const isSettings = hasShape({
+  v: isOneOf([1]),
+  kinId: orNull(isText),
+  run: isOneOf(Object.values(RUN)),
+  intervalMin: isOneOf(INTERVALS),
+  since: orNull(isIso),
+  changedAt: orNull(isIso),
+});
+
+const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText });
+const isState = hasShape({
+  v: isOneOf([1]),
+  version: orNull(isText),
+  tz: orNull(isText),
+  lastStartAt: orNull(isIso),
+  sending: orNull(hasShape({ slot: isSlot, at: isIso })),
+  lastSlot: orNull(isSlot),
+  failures: isCount,
+  retrySlot: orNull(isSlot),
+  problem: orNull(isOneOf(Object.values(PROBLEM))),
+  reply: orNull(hasShape({ kinId: isText, at: isIso, ms: isCount, text: isText })),
+  log: (v) => Array.isArray(v) && v.every(isLogEntry),
+});
+
+/** settings.json as text (null: no file yet). Throws DamagedFile. */
+function readSettings(text) {
+  return read(text, { v: 1, kinId: null, run: RUN.STOPPED, intervalMin: FIRST_INTERVAL, since: null, changedAt: null }, isSettings);
 }
+
+/** state.json as text (null: no file yet). Throws DamagedFile. */
+function readState(text) {
+  return read(text, {
+    v: 1, version: null, tz: null, lastStartAt: null, sending: null, lastSlot: null,
+    failures: 0, retrySlot: null, problem: null, reply: null, log: [],
+  }, isState);
+}
+
+// Changing the record
 
 /** The state with one more entry in its log. */
 const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
@@ -180,22 +228,6 @@ function closeCutOff(state) {
   const { slot, at } = state.sending;
   const failed = withFailure({ ...state, sending: null, lastSlot: slot }, slot, PROBLEM.FAILED);
   return withEntry(failed, { slot, at, ms: null, result: RESULT.INTERRUPTED });
-}
-
-/**
- * The problem behind a failed call.
- * @param {{ timedOut?: boolean, offline?: boolean, noKin?: boolean, empty?: boolean, status?: number|null }} failure
- *   `status` is the HTTP status that `kin` reported
- */
-function classify({ timedOut, offline, noKin, empty, status }) {
-  if (timedOut || status === 504) return PROBLEM.SLOW;
-  if (offline) return PROBLEM.CONNECTION;
-  if (noKin || status === 404) return PROBLEM.NO_KIN;
-  if (empty) return PROBLEM.EMPTY;
-  if (status === 502 || status === 503) return PROBLEM.UPDATING;
-  if (status === 429) return PROBLEM.BUSY;
-  if (status === 401 || status === 403) return PROBLEM.DENIED;
-  return PROBLEM.FAILED;
 }
 
 // --- screen/bridge.js
@@ -355,9 +387,9 @@ class Store {
     this.failed = null;
     this.pending = { ...this.pending, ...patch };
     // `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
-    const plays = patch.run === 'running';
-    if ((plays && old.run === 'stopped') || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
-    if ((plays && old.run !== 'stopped') || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
+    const plays = patch.run === RUN.RUNNING;
+    if ((plays && old.run === RUN.STOPPED) || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
+    if ((plays && old.run !== RUN.STOPPED) || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
     this.changed();
     this.save(Boolean(patch.run));
   }
@@ -519,9 +551,9 @@ const said = (tone, title, sentence) => ({ tone, title, sentence });
 /** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
 function playText(view) {
   const { settings, state, now, times } = view;
-  if (settings.run === 'stopped') return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
+  if (settings.run === RUN.STOPPED) return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
   if (!state) return 'Press Play to go on.';
-  const next = nextSend({ ...view, settings: { ...settings, run: 'running', changedAt: new Date(now).toISOString() } });
+  const next = nextSend({ ...view, settings: { ...settings, run: RUN.RUNNING, changedAt: new Date(now).toISOString() } });
   const isKept = Date.parse(next) > Date.parse(slotOf(now)) + SLOT_MS;
   return isKept ? `The rhythm is kept: Play sends at ${times.when(next, now)}.` : 'Play sends at the next quarter hour.';
 }
@@ -530,7 +562,7 @@ function idleText(view) {
   const { settings, state, kins, kin, now, times } = view;
   const asking = state && state.sending && now - Date.parse(state.sending.at) < CUT_OFF_MS;
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
-  const title = settings.run === 'paused' ? 'Paused' : 'Stopped';
+  const title = settings.run === RUN.PAUSED ? 'Paused' : 'Stopped';
   let start = playText(view);
   if (!kins) start = 'Looking up which Kins are attached.';
   else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
@@ -575,7 +607,7 @@ function plannedText(view) {
 function describe(view) {
   const { settings, state, readFailed } = view;
   if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
-  if (settings.run !== 'running') return idleText(view);
+  if (settings.run !== RUN.RUNNING) return idleText(view);
   if (!state) return said('problem', 'The record is damaged', 'The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every 15 minutes.');
   return state.sending ? sendingText(view) : plannedText(view);
 }
@@ -583,7 +615,7 @@ function describe(view) {
 /** What was not saved, in the person's words. */
 function changeName(patch) {
   const names = [];
-  if (patch.run) names.push({ running: 'Play', paused: 'Pause', stopped: 'Stop' }[patch.run]);
+  if (patch.run) names.push({ [RUN.RUNNING]: 'Play', [RUN.PAUSED]: 'Pause', [RUN.STOPPED]: 'Stop' }[patch.run]);
   if (patch.intervalMin) names.push(`Every ${everyText(patch.intervalMin)}`);
   if (patch.kinId && !names.length) names.push('The chosen Kin');
   return names.join(' and ');
@@ -663,8 +695,8 @@ function drawStatus(view) {
 
 function drawButtons({ settings, kin }) {
   const run = settings && settings.run;
-  const usable = { play: Boolean(settings && kin), pause: run === 'running', stop: Boolean(settings) };
-  Object.entries({ play: 'running', pause: 'paused', stop: 'stopped' }).forEach(([id, value]) => {
+  const usable = { play: Boolean(settings && kin), pause: run === RUN.RUNNING, stop: Boolean(settings) };
+  Object.entries({ play: RUN.RUNNING, pause: RUN.PAUSED, stop: RUN.STOPPED }).forEach(([id, value]) => {
     setAttribute(id, 'aria-pressed', String(run === value));
     setAttribute(id, 'aria-disabled', String(!usable[id] && run !== value));
   });
@@ -771,9 +803,9 @@ function listenToButtons(store) {
     const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
     if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change(patch());
   });
-  press('play', () => (store.settings().kinId ? { run: 'running' } : { run: 'running', kinId: viewOf(store).kinId }));
-  press('pause', () => ({ run: 'paused' }));
-  press('stop', () => ({ run: 'stopped' }));
+  press('play', () => (store.settings().kinId ? { run: RUN.RUNNING } : { run: RUN.RUNNING, kinId: viewOf(store).kinId }));
+  press('pause', () => ({ run: RUN.PAUSED }));
+  press('stop', () => ({ run: RUN.STOPPED }));
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
   $('retry').addEventListener('click', () => {
     $('status').focus(); // the button goes away

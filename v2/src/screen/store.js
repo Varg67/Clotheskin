@@ -1,5 +1,6 @@
 // What the panel knows, and the saving of settings.json. No page elements here.
-import { readSettings, readState } from '../core/clock/clock.js';
+import { RUN } from '../core/clock/config.js';
+import { readSettings, readState } from '../core/clock/records.js';
 import { DamagedFile } from '../core/saved.js';
 import { ANSWER_MS } from './bridge.js';
 
@@ -90,9 +91,9 @@ export class Store {
     this.failed = null;
     this.pending = { ...this.pending, ...patch };
     // `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
-    const plays = patch.run === 'running';
-    if ((plays && old.run === 'stopped') || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
-    if ((plays && old.run !== 'stopped') || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
+    const plays = patch.run === RUN.RUNNING;
+    if ((plays && old.run === RUN.STOPPED) || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
+    if ((plays && old.run !== RUN.STOPPED) || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
     this.changed();
     this.save(Boolean(patch.run));
   }

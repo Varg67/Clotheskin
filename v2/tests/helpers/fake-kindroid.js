@@ -1,6 +1,6 @@
 // A Kindroid in memory with a clock of its own: files, one Kin, and starts every quarter hour. Days pass in milliseconds.
 import { runProgram } from '../../run/program.js';
-import { readState } from '../../src/core/clock/clock.js';
+import { readState } from '../../src/core/clock/records.js';
 import { readScene } from '../../src/core/communication/notes.js';
 
 const MINUTE = 60000;

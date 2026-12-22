@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PROBLEM, readSettings, readState, slotOf } from '../../src/core/clock/clock.js';
+import { PROBLEM } from '../../src/core/clock/failures.js';
+import { readSettings, readState } from '../../src/core/clock/records.js';
+import { slotOf } from '../../src/core/clock/schedule.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 import { countdownText, describe, logLine, nextSend, noticeText, stateNow, timesIn } from '../../src/screen/texts.js';
 

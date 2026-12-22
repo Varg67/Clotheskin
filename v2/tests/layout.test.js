@@ -17,7 +17,7 @@ function importsOf(path) {
 const moduleOf = (path) => (path.includes('/') ? path.split('/')[0] : null);
 
 test('the core imports only the core, and a module nothing from another module', () => {
-  assert.ok(files.includes('clock/clock.js') && importsOf('clock/clock.js').includes('saved.js'), 'it looks at the real files');
+  assert.ok(files.includes('clock/records.js') && importsOf('clock/records.js').includes('saved.js'), 'it looks at the real files');
   for (const path of files) for (const imported of importsOf(path)) {
     assert.ok(files.includes(imported), `${path} imports ${imported}, which is not in src/core/`);
     assert.ok([null, moduleOf(path)].includes(moduleOf(imported)), `${path} imports ${imported}, of another module`);

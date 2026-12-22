@@ -1,5 +1,6 @@
 // Joins the page, the store and Kindroid: taps, the slider and when to read again.
 /* global document, window */
+import { RUN } from '../core/clock/config.js';
 import { connect } from './bridge.js';
 import { Store } from './store.js';
 import { LATE_MS, nextSend, stateNow, timesIn } from './texts.js';
@@ -43,9 +44,9 @@ function listenToButtons(store) {
     const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
     if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change(patch());
   });
-  press('play', () => (store.settings().kinId ? { run: 'running' } : { run: 'running', kinId: viewOf(store).kinId }));
-  press('pause', () => ({ run: 'paused' }));
-  press('stop', () => ({ run: 'stopped' }));
+  press('play', () => (store.settings().kinId ? { run: RUN.RUNNING } : { run: RUN.RUNNING, kinId: viewOf(store).kinId }));
+  press('pause', () => ({ run: RUN.PAUSED }));
+  press('stop', () => ({ run: RUN.STOPPED }));
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
   $('retry').addEventListener('click', () => {
     $('status').focus(); // the button goes away

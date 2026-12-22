@@ -1,7 +1,10 @@
 // Whole days of the app with a simulated clock: every interval, every button, every problem, outages and lost starts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { INTERVALS, PROBLEM, RESULT, slotOf } from '../../src/core/clock/clock.js';
+import { INTERVALS } from '../../src/core/clock/config.js';
+import { PROBLEM } from '../../src/core/clock/failures.js';
+import { RESULT } from '../../src/core/clock/records.js';
+import { slotOf } from '../../src/core/clock/schedule.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const at = (time, day = 22) => `2026-12-${day}T${time.length === 5 ? `${time}:00` : time}.000Z`;

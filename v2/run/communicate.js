@@ -1,7 +1,11 @@
 // Talking with the Kin: a question and its answer, and the notes it is told.
-import { PROBLEM, RESULT, classify, readSettings, retryAfter, slotOf } from '../src/core/clock/clock.js';
+import { RUN } from '../src/core/clock/config.js';
+import { PROBLEM, classify, retryAfter } from '../src/core/clock/failures.js';
+import { RESULT, readSettings } from '../src/core/clock/records.js';
+import { plus, slotOf } from '../src/core/clock/schedule.js';
 import { readAnswer } from '../src/core/communication/ask.js';
 import { isGoodNote, isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
+import { HOUR_MS, MINUTE_MS } from '../src/core/time.js';
 import { openFile, read, write } from './files.js';
 import { isBrief, twice } from './twice.js';
 
@@ -13,8 +17,7 @@ const QUICK_FAILURE_MS = 10000;
 const SECOND_TRY_WAIT_MS = 3000;
 // A note is read, saved, told and saved again, each at most 8 s: the latest start of it all, and of each second try.
 const NOTE_MS = { START: 65000, READ: 67000, SAVE: 75000, TELL: 83000 };
-const HOUR_MS = 3600000;
-const CALL_MARGIN_MS = 60000; // a note may be in place this long after the moment its call was planned
+const CALL_MARGIN_MS = MINUTE_MS; // a note may be in place this long after the moment its call was planned
 
 const failureOf = (fields) => Object.assign(new Error('the send failed'), fields);
 
@@ -64,8 +67,8 @@ function goodNotes(wantedNotes, io) {
 /** The steps for one Kin: one that is no longer selected keeps nothing, and a Pause leaves the notes be. */
 function planFor(kinId, { settings, wantedNotes, told, now, io }) {
   const isSelected = kinId === settings.kinId;
-  const steps = planNotes(isSelected && settings.run === 'running' ? goodNotes(wantedNotes, io) : {}, told[kinId] ?? {}, now);
-  return isSelected && settings.run === 'paused' ? steps.filter((step) => step.do === 'forget') : steps;
+  const steps = planNotes(isSelected && settings.run === RUN.RUNNING ? goodNotes(wantedNotes, io) : {}, told[kinId] ?? {}, now);
+  return isSelected && settings.run === RUN.PAUSED ? steps.filter((step) => step.do === 'forget') : steps;
 }
 
 /** The scene with one note changed, or without it when `note` is null. */
@@ -80,7 +83,7 @@ function withNote(scene, { kinId, key }, note) {
 /** A note is told only when the settings, read right before it, still say so. */
 async function isStillWanted(kinId, io) {
   const settings = readSettings(await read(io, 'settings.json', NOTE_MS.READ));
-  return settings.run === 'running' && settings.kinId === kinId;
+  return settings.run === RUN.RUNNING && settings.kinId === kinId;
 }
 
 /** Does one step. What may be in place is saved before the call, so a run that is cut off forgets nothing. */
@@ -93,8 +96,8 @@ async function doStep(step, last, { save, io }) {
       await twice(what, io, { until: NOTE_MS.TELL });
     } catch (failure) {
       const times = isSameCall(last, step) ? last.failed.times + 1 : 1;
-      const next = Date.parse(slotOf(io.now())) + retryAfter(PROBLEM.FAILED, times) * 60000;
-      await save({ ...note, failed: { do: step.do, times, at: new Date(next).toISOString() } });
+      const next = plus(slotOf(io.now()), retryAfter(PROBLEM.FAILED, times));
+      await save({ ...note, failed: { do: step.do, times, at: next } });
       throw failure;
     }
   };

@@ -1,6 +1,7 @@
 // Notes: the few facts the Kin is told (`kin tell`). Each has a key, a drawer at Kindroid that holds one fact until it
 // ends, is replaced or is taken back.
 import { hasShape, isCount, isIso, isObject, isOneOf, isText, read } from '../saved.js';
+import { HOUR_MS } from '../time.js';
 import { plainLine } from './ask.js';
 
 /** The only things the Kin is told: the owner's decision. */
@@ -8,7 +9,6 @@ export const KEYS = { SLEEP: 'clotheskin.sleep', DREAM: 'clotheskin.dream' };
 
 const TEXT_MAX = 1000;
 const HOURS_MAX = 168;
-const HOUR_MS = 3600000;
 
 const everyValue = (check) => (v) => isObject(v) && Object.values(v).every(check);
 const isFailed = hasShape({ do: isOneOf(['tell', 'takeBack']), times: isCount, at: isIso });

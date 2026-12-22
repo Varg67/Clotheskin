@@ -37,16 +37,17 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 
 - `INTERVALS = [15, 30, 45, 60]`, `SLOT_MS`, `slotOf(date)`: the quarter hour a start belongs to. Kindroid delays a start by 0 to 2 minutes, so 10:16 belongs to 10:15.
 - `readSettings(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`.
-- `nextSlot(settings, state)`: ISO time or null.
+- `nextSlot(settings, state, now)`: ISO time or null. The only place that decides when; the run and the panel both use it, so the panel promises what the run does.
   - Not running: null.
   - No attempt since `since`: the first quarter hour after `since`.
   - `retrySlot` set: that one.
-  - Otherwise `lastSlot` + interval. Moving the slider counts from the last send, so it applies at once.
-- `shownNextSlot(settings, state)`: what the panel shows. The same as `nextSlot`, except that after a change of the interval it is never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45, not 10:15). A `retrySlot` is shown as it is. The run does not use it, so `changedAt` never delays a send.
+  - Otherwise `lastSlot` + interval, but after a change of the interval never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45).
+  - `since`, `changedAt`, `lastSlot` or `retrySlot` too far in the future are ignored. A phone that is up to 15 minutes ahead is normal: its `since` and `changedAt` count as they are.
+- `closeCutOff(state)`: the state after a send that was cut off. The run saves it at its next start; the panel uses it to show the right next send before that.
 - `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
 - `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; access denied is 60.
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
-- A stored time in the future (a clock that jumped) never blocks sending.
+- A stored time in the future (a clock that jumped) never blocks sending for more than an hour.
 
 ## Run, `v2/run/program.js` and `v2/run/kin.js`
 
@@ -67,7 +68,10 @@ In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`):
 - English texts, phone first (390 points), keyboard and screen reader, warm and sage colours not needed yet.
 - A tap changes the panel at once and is saved with `files.write`. Not confirmed within 8 s: go back to the saved value and say so, with "Try again".
 - Plain sentences for each problem, each with when it tries again: lost connection, Kindroid updating, busy, slow reply, no access, Kin not attached.
-- "Waiting for the reply" while `sending` is set. More than 5 minutes after "Next send" without a sign of a start: "Kindroid did not start the app at 10:15."
+- "Waiting for the reply" while `sending` is set. More than 5 minutes after "Next send" without a sign of a start: "No sign of the 10:15 start."
+- Before each save it reads `settings.json` again and changes only what the person touched, so a panel left open elsewhere does not undo a Stop. If an older save lands late, over a newer choice, the newer one is saved again.
+- Asks for the list of Kins again at every reading.
+- "No sign of the 10:15 start" when nothing was noted: the panel cannot know whether Kindroid did not start the app or the app could not save.
 - Reads `state.json` when opened, when it becomes visible, every minute, and 30 s, 2 min and 5 min after a planned send.
 - Text from files goes on the page as text only.
 - Says that the app starts every 15 minutes even when stopped and that each start uses a little of the credits.

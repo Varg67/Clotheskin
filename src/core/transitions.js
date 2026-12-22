@@ -1,5 +1,5 @@
 // Pure status changes applied only by the run. The screen reads the resulting v1 entries.
-import { afterStop } from './state.js';
+import { afterStop, lookKey, AUTO, NOTE_HOURS } from './state.js';
 import { ERROR, errorKind, retryDelay, startDueFor } from './schedule.js';
 import { DREAM_TTL_HOURS } from './dream.js';
 import { retractSleepReading } from './reading.js';
@@ -10,6 +10,7 @@ import { oneLine } from './text.js';
 
 const HOUR_MS = 3600e3;
 const FORGOTTEN_NIGHT_HOURS = 12;
+const RUN_MS = 120e3; // a note is dated by the start of its run, and can be told up to this much later
 
 /** A night nobody followed to its end (another Kin was selected, a long pause) is over: its dream is not asked days later. */
 function withoutOldNight(entry, now) {
@@ -26,7 +27,8 @@ function withoutFutureTimes(entry, now) {
   const seen = reading && Object.fromEntries(Object.entries(reading.seen).map(([field, time]) => [field, past(time)]));
   const motion = reading?.motion && { ...reading.motion, poseAt: past(reading.motion.poseAt), actionAt: past(reading.motion.actionAt) };
   const night = { sleep: null, sleptOn: null, quietUntil: null, dream: null, dreamAskedAt: null };
-  return { ...entry, ...night, lastRunAt: null, retryAt: null, told: {}, lookFailedAt: null,
+  const notes = entry.notes && Object.fromEntries(Object.entries(entry.notes).map(([key, time]) => [key, past(time)]));
+  return { ...entry, ...night, ...(notes ? { notes } : {}), lastRunAt: null, retryAt: null, told: {}, lookFailedAt: null,
     reading: reading && { ...reading, at: past(reading.at), seen, ...(motion ? { motion } : {}) } };
 }
 
@@ -51,6 +53,83 @@ export function forgetOld(status, settings, now) {
     kins[id] = e;
   }
   return { status: { ...status, diagnosticsVersion: 1, kins }, changed };
+}
+
+/**
+ * A note in a Kin that the app told: whose, under which key, and when.
+ * @typedef {{ id: string, key: string, at: string }} ToldNote
+ */
+
+/** Older than this, the note has ended in the Kin by itself. */
+const isAlive = ({ key, at }, now) => now.getTime() - Date.parse(at) < NOTE_HOURS[key] * HOUR_MS + RUN_MS;
+
+/**
+ * Whether a note must go: its choice is off, or the app is stopped and the note is from before Stop. A look the person
+ * asks for with Update status after Stop stays, and so does a note while paused. A time ahead of the clock is no proof
+ * that the note came after Stop.
+ * @param {ToldNote} note
+ * @param {Settings} settings
+ * @param {Date} now
+ */
+export function mustTakeBack(note, settings, now) {
+  if (!isAlive(note, now)) return false;
+  if (!(note.key === 'dream' ? settings.tellDream : settings.tellLook)) return true;
+  if (settings.autoState !== AUTO.STOPPED || !settings.stoppedAt) return false;
+  return note.at <= settings.stoppedAt || note.at > now.toISOString();
+}
+
+/** The notes to take back now, of every Kin: also one that is no longer selected.
+ * @param {Status} status
+ * @param {Settings} settings
+ * @param {Date} now
+ * @returns {ToldNote[]}
+ */
+export function notesToTakeBack(status, settings, now) {
+  return Object.entries(status.kins)
+    .flatMap(([id, entry]) => Object.entries(entry.notes || {}).map(([key, at]) => ({ id, key, at })))
+    .filter((note) => mustTakeBack(note, settings, now));
+}
+
+/** Only the look fields whose note is still listed: a look taken back is news again when sharing is turned back on. */
+const toldWith = (told, notes) => Object.fromEntries(Object.entries(told || {}).filter(([field]) => notes[lookKey(field)]));
+
+/** @param {Entry} entry @param {Object<string, string>} notes @returns {Entry} */
+function withNotes(entry, notes) {
+  const before = entry.notes || {};
+  const same = Object.keys(NOTE_HOURS).every((key) => before[key] === notes[key]);
+  if (same) return entry;
+  /** @type {Entry} */
+  const next = { ...entry, told: toldWith(entry.told, notes), notes };
+  if (!Object.keys(notes).length) delete next.notes;
+  return next;
+}
+
+/** The status without the notes that were taken back. One told again in the meantime stays.
+ * @param {Status} status
+ * @param {ToldNote[]} taken
+ * @returns {Status}
+ */
+export function withoutNotes(status, taken) {
+  const kins = { ...status.kins };
+  for (const { id, key, at } of taken) {
+    if (kins[id]?.notes?.[key] !== at) continue;
+    const notes = { ...kins[id].notes };
+    delete notes[key];
+    kins[id] = withNotes(kins[id], notes);
+  }
+  return { ...status, kins };
+}
+
+/** The notes after two runs at once: what this run told, and otherwise what is saved now (another run may have taken some back). */
+function mergeNotes({ current, start, next }) {
+  /** @type {Object<string, string>} */
+  const notes = {};
+  for (const key of Object.keys(NOTE_HOURS)) {
+    const [ours, before, theirs] = [next, start, current].map((entry) => entry?.notes?.[key]);
+    const at = ours && ours !== before && !(theirs > ours) ? ours : theirs;
+    if (at) notes[key] = at;
+  }
+  return notes;
 }
 
 /**
@@ -105,6 +184,11 @@ const runTime = (entry) => entry.lastRunAt || '';
  */
 export function mergeConcurrent({ current, start, next }) {
   if (!current) return { entry: next, concurrent: false, theirs: false };
+  const merged = mergeEntries({ current, start, next });
+  return { ...merged, entry: withNotes(merged.entry, mergeNotes({ current, start, next })) };
+}
+
+function mergeEntries({ current, start, next }) {
   const older = runTime(next) < runTime(current);
   if (!start || current.lastRunAt === start.lastRunAt) {
     // A wall-clock rollback can also make an otherwise uncontested observation stale.

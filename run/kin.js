@@ -75,6 +75,13 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
       const args = ['tell', ...(kin ? ['--kin', kin] : []), ...(key ? ['--key', key] : []), ...(ttl ? ['--ttl', String(ttl)] : []), ...(reachOut ? ['--reach-out', 'soon'] : []), fact];
       await call(args, timeoutMs ? { timeoutMs } : {});
     },
+    /**
+     * Takes back what was told under `key`. The CLI wants `--ttl 0` with its key, and no text.
+     * @param {{ kin: string, key: string, timeoutMs?: number }} options
+     */
+    async takeBack({ kin, key, timeoutMs }) {
+      await call(['tell', '--kin', kin, '--key', key, '--ttl', '0'], timeoutMs ? { timeoutMs } : {});
+    },
     /** A file of the program's folder as text, or null when it does not exist yet. Any other failure throws. */
     async get(path) {
       try {

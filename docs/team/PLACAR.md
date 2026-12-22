@@ -56,6 +56,15 @@ O corretor da 0.6.6 foi a sessão principal, antes de a equipe existir.
 | Programador | +3 | Partes B e C aprovadas na primeira revisão (+2), e avisou da contradição na pergunta do sono (+1). A parte A foi barrada antes de chegar ao dono e não pontua. |
 | Verificador de fatos | +1 | Corrigiu frases falsas ou sem prova nas notas da 0.6.7. |
 
+## Caso 3 · sono
+
+| Papel | Pontos | Motivo |
+| --- | --- | --- |
+| Investigador | +3 | Achou a piora em relação à 0.6.5 (acordado na cama), repetida pelo orquestrador. |
+| Guarda de regressão | +3 | Barrou o cochilo que apareceria como acordado. |
+| Programador | +3 | Parte R aprovada na primeira revisão (+2), e parou para perguntar sobre um teste em conflito (+1). |
+| Back-end | +1 | Avisou que quem dorme às 17h15 apareceria acordado. A parte N foi barrada na primeira revisão e não pontua. |
+
 ## Lições
 
 - **Programador:** listas de palavras largas demais apagam o que o Kin disse. "Suit" pegou "bodysuit", e "nome antes de -ing" pegou "Christmas shopping". Teste frases inventadas, não só as do pedido.

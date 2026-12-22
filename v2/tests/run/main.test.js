@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TEST_ACTION } from '../../src/core/connection/config.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fakeKin = fileURLToPath(new URL('../helpers/fake-kin.mjs', import.meta.url));
@@ -148,7 +149,9 @@ test('the manifest asks for what the app uses and nothing else', () => {
   assert.deepEqual(manifest.triggers, [{ on: 'schedule', cron: '*/15 * * * *', tz: 'user' }]);
   assert.deepEqual(manifest.grants, ['kin:read', 'chat:read:2']);
   assert.equal(manifest.run.timeout, '2m');
-  assert.equal(manifest.actions, undefined);
+  assert.deepEqual(manifest.actions.map(({ name, by, confirm, input }) => ({ name, by, confirm, input })), [
+    { name: TEST_ACTION, by: ['user'], confirm: undefined, input: { type: 'object', properties: { kinId: { type: 'string' } }, required: ['kinId'] } },
+  ]);
   assert.ok(manifest.name.length <= 40 && manifest.purpose.length <= 200);
 });
 

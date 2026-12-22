@@ -35,16 +35,17 @@ It shows how the connection is. It decides nothing: when to send and when to try
 | Kin | Asks the Kin one short closed question outside the chat, and measures the whole way | a run and a question |
 
 - The Kin test is an action of the app with `by: ["user"]`, so the Kin never sees or uses it. The panel cannot ask with `--no-chat` itself.
-- It asks `{"ready":"[yes]"}` through the communication module. Any reply proves the way; one that is not the JSON is a yellow light.
+- It asks `{"ready":"[yes|no]"}` through the communication module; either answer is a reply as asked. (With `[yes]` alone, a Kin that copies the line would look as if it had not answered.) Any reply proves the way; one that is not the JSON is a yellow light.
 - It never touches `state.json`: no send, no failure, no change of the rhythm. The result goes back to the panel as the action's `summary` and is not saved.
 - It works when the app is paused or stopped, for the selected Kin.
-- One run at a time: Kindroid **skips** a scheduled start while a test runs. So the button waits when a start is less than two minutes away, and the question's time limit is one minute. A test right after a start waits for that run.
-- One test at a time. The button shows that it is busy, and gives up after two minutes without an answer.
+- One run at a time: Kindroid **skips** a scheduled start while a test runs. A start comes up to two minutes after its quarter hour. So the button waits from two minutes before a quarter hour until that start was seen or those minutes are over, and the whole test takes at most one minute. A test right after a start waits for that run.
+- One test at a time. The button shows that it is busy, and gives up after three and a half minutes without an answer: the test may first wait for a run of the clock. A summary that is not the JSON means that the test was not done.
+- The Kin may see this app's latest answer, as it may with every question. The cost is said near the button.
 
 ## Parts
 
 - `src/core/connection/config.js`: the limits of quick and slow, how many failures make red, the action's name, the times before a start.
-- `src/core/connection/light.js`: `lightOf(facts)`, `{ light, reason }`. A module does not use another, so the clock's facts come in as plain values: `{ panel: { ms, ok } | null, isRunning, isAttached, lastSend: { ok, ms, problem } | null, failures, retryAt }`. The panel brings them together.
+- `src/core/connection/light.js`: `lightOf(facts)`, `{ light, reason }`. A module does not use another, so the clock's facts come in as plain values: `{ panel: { ms, ok } | null, isRunning, isAttached, lastSend: { ok, ms, problem } | null, failures }`. The panel brings them together.
 - `src/core/connection/question.js`: the closed question of the test.
 - `run/test-kin.js`: the action, chosen in `main.js` by the JSON on stdin. Its `summary` is one line of JSON for the panel: `{ "result", "ms", "ready" }`.
 - The panel: one new file for the light and one for the tests, each with its own part of the screen.

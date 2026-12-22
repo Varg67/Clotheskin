@@ -78,7 +78,8 @@ In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`):
 - "Waiting for the reply" while `sending` is set. More than 5 minutes after "Next send" without a sign of a start: "No sign of the 10:15 start."
 - Scrolling the page with a finger that starts on the slider does not change the interval.
 - The last tap always wins, also while an earlier save has no answer.
-- Before each save it reads `settings.json` again and changes only what the person touched, so a panel left open elsewhere does not undo a Stop. If an older save lands late, over a newer choice, the newer one is saved again.
+- Play, Pause and Stop are sent at the tap itself: no reading first, no waiting for the pause between two saves or for an answer to an earlier save. Whoever taps Stop and closes the panel has stopped it. A refused one is tried again.
+- The slider and the choice of a Kin read `settings.json` first and change only that, so a panel left open elsewhere does not undo a Stop. If an older save lands late, over a newer choice, the newer one is saved again. If it lands without an answer, the panel shows what the file holds at its next reading.
 - Asks for the list of Kins again at every reading.
 - "No sign of the 10:15 start" when nothing was noted: the panel cannot know whether Kindroid did not start the app or the app could not save.
 - Reads `state.json` when opened, when it becomes visible, every minute, and 30 s, 2 min and 5 min after a planned send.

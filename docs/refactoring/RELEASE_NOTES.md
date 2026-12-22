@@ -1,4 +1,14 @@
-# Clotheskin 0.6.6 · bloqueada, não instalar
+# Clotheskin 0.6.7 · candidata
+
+Revisão do aplicativo: [095e5bc9576de441e736c88106e7a21d354e97f2](https://github.com/Varg67/Clotheskin/commit/095e5bc9576de441e736c88106e7a21d354e97f2). As [mensagens de instalação](2026-12-22-workshop-0.6.7.txt) fixam os 33 arquivos dessa revisão e substituem todas as anteriores.
+
+- **O que mudou:** o app pergunta ao Kin se ele dorme e se a lista de roupas está completa, retira as notas quando o compartilhamento é desligado e separa respostas atrasadas de Kins diferentes. A lista, com os limites, está no [changelog](../../CHANGELOG.md).
+- **Compatibilidade:** esquema `v: 1`, manifesto, permissões e cron sem alteração. O status ganhou o campo opcional `notes`. Dados da 0.6.3 e da 0.6.5 foram lidos pela 0.6.7 e de volta, com o Kin acordado e durante uma noite, em simulação. Ao voltar no meio de uma noite iniciada só pela resposta nova, a 0.6.5 a encerra antes da hora. As versões antigas descartam `notes`.
+- **Evidência local** (22/12/2026, Linux, Kin e host simulados): 1.107 testes principais, 12 de desempenho e 28 verificações do painel. Os 33 arquivos baixados do GitHub coincidem com os SHA-256 das mensagens.
+- **Revisões da equipe:** o guarda de regressão liberou a versão reunida. Depois disso, uma linha da pergunta ao Kin mudou ("coats" voltou) e passou só pelos testes automáticos. O especialista em Workshop não achou incompatibilidade com o guia, e o testador cego a recomenda só para um teste acompanhado. Os achados estão no [caso](../team/cases/2026-12-22-0.6.7.md).
+- **Pendente:** instalação no Workshop e o [roteiro](../real-kin-test-script.md) com um Kin real, incluindo "Um dia e uma noite". Só esse teste mostra se o Kin responde às perguntas novas.
+
+## Histórico da 0.6.6 · bloqueada, não instalar
 
 A revisão da equipe encontrou regressões em relação à 0.6.5, e parte das frases abaixo e do changelog é ampla demais. Veja o [caso](../team/cases/2026-12-22-0.6.6.md).
 

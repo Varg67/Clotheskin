@@ -2,29 +2,30 @@
 
 ## 0.6.7 · candidata de 22 de dezembro de 2026
 
-Inclui as correções da 0.6.6, que foi bloqueada e nunca foi instalada. Tudo foi testado com um Kin simulado.
+Inclui as correções da 0.6.6, que foi bloqueada, com a orientação de não instalar. Tudo foi testado com um Kin simulado.
 
 **Perguntas novas ao Kin**
 
 - **Sono:** a pergunta de leitura pede ao Kin que diga se está dormindo. Uma conversa que termina em "saying goodnight" passa a iniciar a noite, se o Kin responder que sim. Se ele não responder, o app usa as palavras, como antes.
-- **Lista completa:** o Kin pode dizer que listou tudo o que veste e carrega. Os acessórios que ficaram de fora saem do cartão. Uma roupa só sai quando a resposta cobre o corpo. Limite: um Kin que diz "completa" e esquece peças faz essas peças sumirem até citá-las de novo.
+- **Lista completa:** o Kin pode dizer que listou tudo o que veste e carrega. Os acessórios que ficaram de fora saem do cartão, desde que a resposta não esqueça a calça ou outra roupa principal já conhecida. Uma roupa só sai quando a resposta cobre o corpo. Limite: um Kin que diz "completa" e esquece peças faz essas peças sumirem até citá-las de novo.
 
 **Privacidade e tela**
 
-- **Notas:** desligar o envio da aparência ou do sonho retira do Kin as notas ainda ativas, na execução seguinte do app. O Stop retira as que foram enviadas antes dele. Um sonho enviado por uma versão anterior não é retirado e termina em até 24 horas.
-- **Resposta atrasada:** a tela não atribui mais ao segundo Kin a resposta atrasada do primeiro, quando o Kindroid devolve o identificador do pedido. A espera máxima passou de 2 minutos e meio para 5 minutos, com um aviso depois de 30 segundos.
+- **Notas:** desligar o envio da aparência ou do sonho retira do Kin as notas ainda ativas, na execução seguinte do app. O Stop retira as que foram enviadas antes dele. Um sonho enviado por uma versão anterior não é retirado e termina em até 24 horas. O mesmo vale para a aparência, por até 12 horas, se o Stop foi apertado antes de atualizar.
+- **Resposta atrasada:** a tela não atribui mais ao segundo Kin a resposta atrasada do primeiro, quando o Kindroid devolve o identificador do pedido. A espera máxima de cada pedido passou de 2 minutos e meio para 5 minutos, com um aviso depois de 30 segundos. Com dois Kins, o segundo pedido espera o primeiro terminar.
 
 **Leitura das respostas**
 
-- **Roupa:** pijama, camisola, vestido e terno substituem a calça. Body e calça ficam juntos. "None" em um slot também retira a peça citada antes sem slot. "Naked, wrapped in a towel" mostra a toalha.
-- **Acessórios:** bolsa, luvas e fones saem quando o Kin toma banho, nada, dorme ou está nu. Joias e óculos ficam. Limite: algumas frases, como "enjoying a hot shower", não são reconhecidas e a bolsa continua.
+- **Roupa:** pijama, camisola, vestido e terno ("suit") substituem a calça. Limite: "tuxedo" não. Body e calça ficam juntos. "None" em um slot também retira camisa, calça ou calçado citados antes sem slot. Limite: chapéu e bolsa citados assim continuam. "Naked, wrapped in a towel" mostra a toalha.
+- **Acessórios:** bolsa, luvas e fones saem quando o Kin toma banho, nada, dorme ou está nu. Joias e óculos ficam. Limite: algumas frases, como "enjoying a hot shower", não são reconhecidas e a bolsa continua. O chapéu também continua.
 - **Noite:** "quietly sleeping" inicia a noite, e "drifting off to sleep" quando se repete. "Wrapped in your arms" e "on her side" não a encerram. Limite: sem a resposta nova, descrições como "sucking her thumb" ainda a encerram.
-- **Sonho:** "I had no dreams" e "I slept soundly, no dreams" não viram sonho. Limite: outras formas, como "I forgot my dream", ainda viram.
+- **Sonho:** "I had no dreams" e "I slept soundly, no dreams" não viram sonho. Limite: outras formas, como "I forgot my dream" e "nothing comes to mind", ainda viram.
 - **Pose e ação:** pares como deitado e cozinhando, de momentos diferentes, não se juntam. Limite: alguns ainda se juntam, como deitado e "unpacking groceries".
-- **Outras pessoas:** "Ari making coffee" não aparece como ação do Kin quando os outros campos vêm em minúscula. Limite: com maiúsculas nos outros campos, ou sem eles, aparece.
+- **Outras pessoas:** "Ari making coffee" não aparece como ação do Kin quando os outros campos vêm em minúscula. Limite: com maiúsculas nos outros campos, ou sem eles, aparece. Também aparece quando a ação é só nome e verbo, como "Ari cooking".
 - **Limites de quando o Kin não responde às perguntas novas:** um acessório antigo continua no cartão, e "going to sleep" ou "saying goodnight" não iniciam a noite.
 - **Ação antiga:** uma pose nova pode aparecer junto de uma ação antiga até o Kin descrever outra ação, como "lying on her back, folding laundry".
-- **Horários:** "8 o'clock", "around 8" e "tomorrow at 7" são entendidos.
+- **Horários:** "8 o'clock", "around 8" e "tomorrow at 7" são entendidos. Limite: "half past seven" não.
+- **Dia sem conversa:** se ninguém escreve no dia seguinte, o app pode iniciar outra noite à noite, como na 0.6.5.
 
 ## 0.6.5 · candidata de 22 de dezembro de 2026
 

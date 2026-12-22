@@ -44,7 +44,19 @@ O corretor da 0.6.6 foi a sessão principal, antes de a equipe existir.
 | Especialista em Workshop | +3 | Resposta atrasada atribuída ao Kin errado, repetida pelo orquestrador. |
 | Programador | −3 | Cinco grupos de regressão entregues sem aviso. |
 
+## Caso 2 · versão 0.6.7
+
+| Papel | Pontos | Motivo |
+| --- | --- | --- |
+| Guarda de regressão | +3 | Barrou a primeira versão da parte A, com frases de dias comuns. |
+| Especialista em Workshop | +3 | Achou passos do roteiro do dono que falhariam sem haver defeito. |
+| Testador cego | +3 | Ação antiga que continua com uma pose nova, repetida pelo orquestrador. |
+| Back-end | +3 | Parte E aprovada na primeira revisão (+2), e avisou de um caso raro (+1). |
+| Front-end | +3 | Parte D aprovada na primeira revisão (+2), e avisou que o roteiro citava tempos antigos (+1). |
+| Programador | +3 | Partes B e C aprovadas na primeira revisão (+2), e avisou da contradição na pergunta do sono (+1). A parte A foi barrada antes de chegar ao dono e não pontua. |
+| Verificador de fatos | +1 | Corrigiu frases falsas ou sem prova nas notas da 0.6.7. |
+
 ## Lições
 
 - **Programador:** listas de palavras largas demais apagam o que o Kin disse. "Suit" pegou "bodysuit", e "nome antes de -ing" pegou "Christmas shopping". Teste frases inventadas, não só as do pedido.
-- **Orquestrador:** nas notas, "outras formas" e "não acontece mais" viraram promessas falsas. Escreva o que foi testado e o limite conhecido.
+- **Orquestrador:** nas notas, "outras formas" e "não acontece mais" viraram promessas falsas. Escreva o que foi testado e o limite conhecido. Aconteceu de novo na 0.6.7: antes de escrever, peça a prova de cada frase.

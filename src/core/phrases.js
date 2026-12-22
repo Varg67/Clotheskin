@@ -380,8 +380,28 @@ function withoutSpeech(s) {
   const t = s.replace(SPEECH_CLAUSE, '');
   if (t !== s && t.trim()) return t.trim();
   const m = s.match(SPEECH_TO);
-  if (m && !SPEECH_WORD.test(m[1].split(/\s+/)[0])) return `talking with ${m[1]}`;
+  if (m && !SPEECH_WORD.test(m[1].split(/\s+/)[0])) return `talking with ${m[1].replace(/(?<=\S)\s+(?:all|everything|more|a (?:bit|little|lot))$/i, '')}`;
   return s;
+}
+
+// "I missed you", "Come here!", "Did you eat?" written as an action: the words of the Kin, not what it does.
+const SPOKEN_START = /^(?:you(?! and I\b)|let['’]s|don['’]t|please|hey|hi|hello|oh|yes|yeah|okay|ok|sorry|thanks|thank you|(?:love|miss) you)(?=[\s,.!]|$)/i;
+const FIRST_PERSON = /^(?:I|we)\s+(?:(?:just|still|currently|now|really)\s+)*([a-z]+)/i;
+// "I missed you" and "I want you" are said; "I brew coffee" is done.
+const SPOKEN_VERB = /^(?:love|miss|want|need|know|knew|hope|wish|guess|believe|mean|swear|promise|like|hate|thought|said|told|have|had|got|can|could|should|would|will|must|do|did|didn|don|won|never|always|missed|[a-z]{2,}ed)$/i;
+const ACTION_WORD = /^(?:am|are|stopped|finished|no|asleep|awake|seated|perched|curled|stretched|in|on|at|[a-z]+ing)$/i;
+const isActionWord = (word) => ACTION_WORD.test(word) || Boolean(verbBase(word) || PAST_POSTURE[word.toLowerCase()]);
+
+export function isSpeech(text) {
+  if (text.includes('*')) return false; // roleplay beside dialogue is separated later
+  const quoted = /^["“]([^"“”]+)["”][.!?]*$/.exec(text);
+  const s = (quoted ? quoted[1] : text).replace(DOING_LABEL, '').trim();
+  if (/\?$/.test(s) && /\s/.test(s)) return true;
+  if (SPOKEN_START.test(s)) return true;
+  const first = FIRST_PERSON.exec(s);
+  if (first) return SPOKEN_VERB.test(first[1]) && !isActionWord(first[1]);
+  const [word] = s.match(/^[\p{L}'’]+/u) || [''];
+  return Boolean(quoted) && !/ing$/i.test(word) && (!isActionWord(word) || /\b(?:me|you)\b/i.test(s));
 }
 
 // Placeholders, idleness, plans, things already done and feelings: none of these is what the Kin is doing now.

@@ -2,10 +2,10 @@
 // Sharing uses a separate projection of what the current answer actually confirms.
 import { ACCESSORY_SLOTS, BAG_SLOT, CLOTHING_SLOTS, NOT_DESCRIBED } from './constants.js';
 import { readingFieldOf, normalizeSlot, looseGroupOf, isPortugueseKey } from './vocabulary.js';
-import { cleanString, capitalizeFirst, describeDoing, joinNatural, nothingSaid, stripWrapping, trimEndPunctuation } from './text.js';
+import { cleanString, capitalizeFirst, describeDoing, joinNatural, nothingSaid, NOT_STATED_OR_UNSURE, stripWrapping, trimEndPunctuation } from './text.js';
 import { cleanLocation, describeLocation, cleanPose, cleanAction, isPlaceNotPose, endedPosture, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
 import { currentObservation } from './scene.js';
-import { parseJsonObject } from './json.js';
+import { parseAnswer, usableValue } from './answer.js';
 import { looksCopiedFromExample } from './prompt.js';
 /** @import { Failure } from './json.js' */
 
@@ -57,7 +57,8 @@ function pieceFromObject(o) {
 function pieceText(raw) {
   const text = isPlainObject(raw) ? pieceFromObject(raw) : raw;
   if (typeof text !== 'string') return null;
-  return cleanString(text, MAX_LEN).replace(/[.;,]+$/, '')
+  return cleanString(usableValue(text, 'piece'), MAX_LEN).replace(/[.;,]+$/, '')
+    .replace(/^(?:I['’]m|I am|(?:she|he)(?:['’]s| is)|they(?:['’]re| are))\s+(?=(?:(?:still|currently|now)\s+)?(?:wearing|dressed in)\b)/i, '')
     .replace(/^(?:still|currently|now)\s+/i, '')                   // "still wearing the white shirt"
     .replace(/^(?:trying on|putting on|slipping into)\s+/i, '')
     .replace(/^(wearing|dressed in|has on|have on)\s+/i, '')       // "wearing a red dress"
@@ -145,6 +146,27 @@ function outfitFromObject(doc, name, nested = false) {
   return { outfit: found.outfit, warnings: found.warnings, errors: found.errors };
 }
 
+const NOTHING_TEXT = nothingSaid({ notWords: NOT_STATED_OR_UNSURE });
+
+/** "none" for the place, the pose or the action too: the Kin has nothing to report, so an empty slot is not a bare body. */
+function saysNothing(doc) {
+  const values = Object.keys(doc).filter(readingFieldOf).map((key) => [readingFieldOf(key), doc[key]]);
+  const scene = values.filter(([field]) => ['location', 'pose', 'action'].includes(field));
+  const empty = (value) => [value].flat().every((v) => v === null || v === '' || (typeof v === 'string' && NOTHING_TEXT.test(v.trim())));
+  return scene.length > 1 && values.every(([, value]) => empty(value));
+}
+
+/** The outfit of the whole answer, without the empty slots of a Kin that has nothing to report. */
+function outfitOf(doc, name) {
+  const found = outfitFromObject(doc, name);
+  if (!saysNothing(doc)) return found;
+  const outfit = { ...found.outfit };
+  if (outfit._inferredNaked) delete outfit[NAKED_KEY];
+  delete outfit._inferredNaked;
+  delete outfit._empty;
+  return { ...found, outfit };
+}
+
 const emptiesBody = (empty) => empty.includes('clothing') || (empty.includes('topwear') && empty.includes('bottomwear'));
 
 function readSlot(found, key, value, { nested, name }) {
@@ -195,52 +217,12 @@ function mergeFound(found, inner) {
   found.errors.push(...inner.errors);
 }
 
-/** @returns {{ ok: true, doc: Object<string, any>, locations: any[] } | Failure} */
-function parseObject(text, name) {
-  const parsed = parseJsonObject(text, { includeSource: true });
-  if (!parsed.ok) return parsed;
-  // A Kin that wraps its one object in a list ([{...}]) is understood.
-  const value = Array.isArray(parsed.value) && parsed.value.length === 1 && isPlainObject(parsed.value[0]) ? parsed.value[0] : parsed.value;
-  if (!isPlainObject(value)) return { ok: false, error: 'The answer must be a JSON object.' };
-  const doc = openWrapper(value, name);
-  const depth = 1 + Number(Array.isArray(parsed.value)) + Number(doc !== value);
-  const locations = Object.keys(doc).some(isLocationKey) ? locationValues(parsed.source || '', depth) : [];
-  return { ok: true, doc, locations };
-}
-
-const isLocationKey = (key) => readingFieldOf(key) === 'location';
-const locationKeyEnds = (token, key) => token === ':' && key !== null && isLocationKey(JSON.parse(key));
-
-/** Recover all location values in the selected JSON object. JSON.parse validates the source but keeps only the last
- * occurrence of a key. Walk its tokens so quoted braces, nested values and escaped key names stay scoped correctly.
- */
-function locationValues(source, targetDepth) {
-  const values = [];
-  let depth = 0;
-  let key = null;
-  let valueStart = null;
-  for (const match of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\],:]/gs)) {
-    const [token] = match;
-    if (depth === targetDepth) {
-      if (valueStart !== null && /^[,}]$/.test(token)) {
-        values.push(JSON.parse(source.slice(valueStart, match.index)));
-        valueStart = null;
-      } else if (locationKeyEnds(token, key)) {
-        valueStart = match.index + 1;
-      }
-      key = token.startsWith('"') ? token : null;
-    }
-    if (token === '{' || token === '[') depth += 1;
-    if (token === '}' || token === ']') depth -= 1;
-  }
-  return values;
-}
-
 /** Read location statements again after JSON validation so key order cannot settle a conflict. */
 function readLocation(values, name, errors) {
+  const before = errors.length;
   const locations = new Map();
   const exclusions = new Map();
-  for (const claim of values.filter((value) => value !== false).flatMap((value) => currentObservation(value, name) ?? [])) {
+  for (const claim of values.filter((value) => value !== false).flatMap((value) => currentObservation(usableValue(value, 'location'), name) ?? [])) {
     if (typeof claim !== 'string') { errors.push('"location" must be a text.'); continue; }
     const absent = claim.match(/^(?:(?:I am|I'm|I’m)\s+)?(?:not|no longer)\s+((?:at|in|on|inside|outside)\s+.+)$/i);
     const place = cleanLocation(absent ? absent[1] : claim);
@@ -248,7 +230,8 @@ function readLocation(values, name, errors) {
     const description = describeLocation(place);
     (absent ? exclusions : locations).set(description.toLowerCase(), absent ? description : place);
   }
-  return resolveLocation(locations, exclusions);
+  // A list with something else in it settles nothing.
+  return errors.length > before ? { location: null, excludedLocation: null, conflicting: true } : resolveLocation(locations, exclusions);
 }
 
 /** A location is singular. Equivalent claims agree, while conflicting places leave the previous location intact. */
@@ -260,19 +243,6 @@ function resolveLocation(locations, exclusions) {
     excludedLocation: !conflicting && exclusions.size === 1 ? exclusions.values().next().value : null,
     conflicting,
   };
-}
-
-/** {"Isa":{…}} or {"status":{…}}: one key holding the real answer is opened, if the answer is inside it. */
-function openWrapper(doc, name) {
-  const keys = Object.keys(doc);
-  if (keys.length !== 1) return doc;
-  const [key] = keys;
-  const inner = doc[key];
-  const isOwnKey = (k) => readingFieldOf(k) || normalizeSlot(k);
-  const wraps = isPlainObject(inner) && !normalizeSlot(key) && !looseGroupOf(key) && Object.keys(inner).some(isOwnKey);
-  if (!wraps) return doc;
-  if (name && key.toLowerCase() !== name.toLowerCase() && !/^(status|reading|result|response|data|kin|character|scene)$/i.test(key)) return {};
-  return inner;
 }
 
 // ---- English only: the Kin is asked to answer in English (fewer tokens, and the sentences are English). Portuguese
@@ -306,23 +276,26 @@ export function notEnglishKeys(doc) {
  *   warnings: string[], notEnglish: string[] }} Reading
  */
 
+/** A field of a wrong type costs only itself, unless the answer has nothing else. */
+const refused = (errors, outfit, fields) => errors.length > 0 && !fields.some(Boolean) && !Object.keys(outfit).length;
+
 /**
  * One parse for the whole answer: where the Kin is, how it is positioned, what it is doing and what it wears.
- * Unknown keys are ignored with a warning; a wrong value type is an error (nothing is guessed). `{}` is valid and
- * means "nothing described".
+ * Unknown keys and values of a wrong type are ignored with a warning (nothing is guessed); an answer with nothing else
+ * is an error. `{}` is valid and means "nothing described".
  * @returns {Reading | Failure}
  */
 export function parseReading(text, name = '') {
-  const parsed = parseObject(text, name);
+  const parsed = parseAnswer(text, name);
   if (!parsed.ok) return parsed;
-  const { outfit, warnings, errors } = outfitFromObject(parsed.doc, name);
+  const { outfit, warnings, errors } = outfitOf(parsed.doc, name);
   const place = readLocation(parsed.locations, name, errors);
   let endedAction = null;
   let endedPose = null;
   const read = (field, clean) => {
     const key = Object.keys(parsed.doc).find((k) => readingFieldOf(k) === field);
     if (!key || parsed.doc[key] === false) return null;
-    const value = currentObservation(parsed.doc[key], name);
+    const value = currentObservation(usableValue(parsed.doc[key], field), name);
     if (field === 'action' && typeof value === 'string') {
       const end = value.replace(/^[*\s]+|[*.!\s]+$/g, '').match(/^(?:(?:I|she|he|they)\s+)?(?:just\s+)?(?:stopped|finished|no longer)\s+(.+)$/i);
       if (end) { endedAction = cleanAction(end[1]); return null; }
@@ -342,7 +315,8 @@ export function parseReading(text, name = '') {
     if (!location && !place.conflicting) location = cleanLocation(pose);
     pose = null;
   }
-  if (errors.length) return { ok: false, error: errors.join(' ') };
+  if (refused(errors, outfit, [location, pose, action, hair, makeup, endedAction, endedPose, place.excludedLocation])) return { ok: false, error: errors.join(' ') };
+  warnings.push(...errors);
   // A model may copy the format example instead of describing itself. That is not a reading.
   if (looksCopiedFromExample(parsed.doc)) return { ok: false, error: 'The Kin copied the example from the question instead of describing itself.' };
   return { ok: true, outfit, location, pose, action, hair, makeup, ...(endedAction ? { endedAction } : {}),

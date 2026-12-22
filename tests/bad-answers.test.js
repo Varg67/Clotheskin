@@ -1,5 +1,4 @@
-// Bad answers from the Kin, through the whole engine: a good card first, then the bad answer. Known failures are marked
-// `todo` until they are fixed.
+// Bad answers from the Kin, through the whole engine: a good card first, then the bad answer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runProgram } from '../run/program.js';
@@ -88,15 +87,15 @@ for (const [name, answer] of [
   ['the names of the fields', { topwear: ['clothes'], hair: 'hair', makeup: 'makeup' }],
   ['"unclear"', { pose: 'unclear', action: 'unclear' }],
 ]) {
-  test(`${name} instead of values do not reach the card`, { todo: 'they are shown as facts' }, async () => assert.deepEqual((await after(answer)).card, OLD_CARD));
+  test(`${name} instead of values do not reach the card`, async () => assert.deepEqual((await after(answer)).card, OLD_CARD));
 }
 
-test('"none" in every field means nothing to report, not naked', { todo: 'the card says "Not wearing anything."' }, async () => {
+test('"none" in every field means nothing to report, not naked', async () => {
   const none = Object.fromEntries(['location', 'pose', 'action', 'hair', 'makeup'].map((key) => [key, 'none']));
   assert.equal((await after({ ...none, topwear: ['none'], bottomwear: ['none'], footwear: ['none'] })).card[2], OLD_CARD[2]);
 });
 
-test('speech is not an action', { todo: 'the sentence is shown on the card' }, async () => {
+test('speech is not an action', async () => {
   const { card } = await after({ location: 'in the kitchen', action: `"${PRIVATE}"` });
   assert.doesNotMatch(card[1], /secret/);
 });
@@ -112,19 +111,19 @@ for (const [name, answer] of [
   ['one line per field', Object.entries(NOW).map(([key, value]) => `${key}: ${value}`).join('\n')],
   ['a Markdown list', Object.entries(NOW).map(([key, value]) => `- **${key}:** ${value}`).join('\n')],
 ]) {
-  test(`a complete answer with ${name} is read`, { todo: 'it is refused and asked again' }, async () => {
+  test(`a complete answer with ${name} is read`, async () => {
     const { card, asked } = await after(answer);
     assert.deepEqual(card, NEW_CARD);
     assert.equal(asked, 1);
   });
 }
 
-test('one object per line is one answer', { todo: 'only the last line is kept, without an error' }, async () => {
+test('one object per line is one answer', async () => {
   assert.deepEqual((await after(Object.entries(NOW).map(([key, value]) => text({ [key]: value })).join('\n'))).card, NEW_CARD);
 });
 
 for (const bad of [{ hair: 5 }, { makeup: true }]) {
-  test(`a bad ${Object.keys(bad)[0]} does not cost the rest of the answer`, { todo: 'the whole answer is refused' }, async () => {
+  test(`a bad ${Object.keys(bad)[0]} does not cost the rest of the answer`, async () => {
     const { card } = await after({ ...NOW, ...bad });
     assert.deepEqual(card.slice(0, 3), NEW_CARD.slice(0, 3));
   });
@@ -135,11 +134,11 @@ for (const [name, answer] of [
   ['next to a note', { status: NOW, note: 'ok' }],
   ['in groups', { clothing: { topwear: ['a red dress'] }, scene: { location: 'in the park', pose: 'standing', action: 'talking with Ari' }, appearance: { hair: 'hair in a bun' } }],
 ]) {
-  test(`the Kin's own answer ${name} is found`, { todo: 'it is ignored without an error' }, async () => assert.deepEqual((await after(answer)).card, NEW_CARD));
+  test(`the Kin's own answer ${name} is found`, async () => assert.deepEqual((await after(answer)).card, NEW_CARD));
 }
 
 for (const answer of [{ error: 'no context available' }, { mood: 'happy', weather: 'sunny' }, { sleeping: false }]) {
-  test(`an answer to something else (${Object.keys(answer)}) is asked again`, { todo: 'it counts as a successful update' }, async () => {
+  test(`an answer to something else (${Object.keys(answer)}) is asked again`, async () => {
     const { card, asked } = await after(answer, NOW);
     assert.equal(asked, 2);
     assert.deepEqual(card, NEW_CARD);
@@ -151,7 +150,52 @@ for (const [name, answer, field, sentence] of /** @type {Array<[string, object, 
   ['HTML', { action: '<b>drinking tea</b>' }, 1, 'Sitting at the table, drinking tea.'],
   ['capitals', { location: 'IN THE KITCHEN', topwear: ['A RED DRESS'] }, 2, 'Wearing a red dress.'],
   ['capitals in the place', { location: 'IN THE PARK' }, 0, 'In the park.'],
-  ['"telling you all about my day"', { action: 'telling you all about my day' }, 1, 'Sitting at the table, telling you all about my day.'],
+  ['"telling you all about my day"', { action: 'telling you all about my day' }, 1, 'Sitting at the table, talking with you.'],
 ])) {
-  test(`${name} reads as a normal sentence`, { todo: 'the slip is shown on the card' }, async () => assert.equal((await after(answer)).card[field], sentence));
+  test(`${name} reads as a normal sentence`, async () => assert.equal((await after(answer)).card[field], sentence));
 }
+
+test('an explicit bare body, or empty slots in a real answer, still means naked', async () => {
+  for (const answer of [{ topwear: ['none'], bottomwear: ['none'] }, { location: 'none', pose: 'none', clothing: ['naked'] },
+    { location: 'in the shower', pose: 'none', action: 'none', topwear: ['none'], bottomwear: ['none'] }]) {
+    assert.equal((await after(answer)).card[2], 'Not wearing anything.', JSON.stringify(answer));
+  }
+});
+
+test('actions that resemble speech are kept', async () => {
+  for (const [action, doing] of [['"drinking coffee"', 'drinking coffee'], ["I'm drinking coffee", 'drinking coffee'], ['I am talking with you', 'talking with you'],
+    ['"asleep"', null], ['"kissing you"', 'kissing you'], ['okaying the plans', 'okaying the plans'], ['I brew coffee', 'I brew coffee'], ['You and I are eating', 'eating']]) {
+    const { card } = await after({ action });
+    if (doing) assert.equal(card[1], `Sitting at the table, ${doing}.`);
+    else assert.match(card[1], /asleep|awake/i);
+  }
+});
+
+test('speech in other shapes stays off the card', async () => {
+  for (const action of ['I missed you, my secret', 'I really want you, my secret', 'I can\'t keep my secret', '"Come here, my secret"', '"Kiss me, my secret"', 'Did you keep my secret?', 'please keep my secret']) {
+    assert.equal((await after({ action })).card[1], OLD_CARD[1], action);
+  }
+});
+
+test('repairs do not complete a cut-off answer or invent pieces', async () => {
+  for (const bad of ['{"location":"in the park" "pose":"stan', '"location":"in the park","pose":"stan', '{\\"location\\":\\"in the park\\",\\"pose\\":\\"sta',
+    '{"topwear":["a ""vintage"" shirt"]}', 'location: in the park\n*smiles* I am here', 'Listen: I missed you\nPlace: here']) {
+    const { card, entry } = await after(bad);
+    assert.deepEqual(card, OLD_CARD, bad);
+    assert.equal(entry.errorKind, 'answer', bad);
+  }
+});
+
+test('another person alone is not the Kin, and an example before the answer is not part of it', async () => {
+  assert.deepEqual((await after({ Ari: NOW })).card, OLD_CARD);
+  assert.equal((await after(`{"location":"at a bookstore","hair":"a loose braid"}\n${JSON.stringify({ location: 'in the park' })}`)).card[3], OLD_CARD[3]);
+});
+
+test('two places in a grouped answer are still a conflict', async () => {
+  assert.equal((await after('{"Isa":{"location":"in the park","location":"in the car","pose":"standing"},"note":"ok"}')).card[0], OLD_CARD[0]);
+});
+
+test('names and abbreviations in capitals are kept', async () => {
+  assert.equal((await after({ location: 'PARIS' })).card[0], 'In PARIS.');
+  assert.equal((await after({ action: 'watching TV' })).card[1], 'Sitting at the table, watching TV.');
+});

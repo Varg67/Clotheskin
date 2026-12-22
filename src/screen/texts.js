@@ -95,6 +95,9 @@ export function seenAt(reading, field, now) {
   return seen && seen !== reading.at ? formatClock(seen, { now }) : null;
 }
 
+/** While an action takes long: it may be waiting for another run, so it does not say that the Kin is being read. */
+export const SLOW_TEXT = 'Clotheskin does one run at a time, so this can take a few minutes.';
+
 /** The last note of the look was refused or failed (while the option is on): what happened and when it is tried again. */
 export function lookProblemText(entry, at) {
   if (!at.settings.tellLook || !entry || !entry.lookFailedAt || !entry.lookError) return null;

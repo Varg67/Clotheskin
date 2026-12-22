@@ -5,18 +5,30 @@
 //   { kin: "files.write", path, body }    -> { kin: "files.write", path, ok }
 //   { kin: "action", name, input }        -> { kin: "action", name, ok, summary }        (a few seconds later)
 // What published programs taught (Aurora Alert): the page around the frame may not be listening yet when the frame
-// starts, so the handshake and file reads are sent again until they are answered. A reply names only the path or
-// the action, so: one read per path at a time (repeats share it), and one action run at a time.
+// starts, so the handshake and file reads are sent again until they are answered.
+// Reads, writes and actions carry an `id`, which their reply brings back: a reply that comes after its request gave up
+// is dropped, and does not answer the next one. A page that sends no id back still works: its reply, which names only
+// the path or the action, answers the oldest request waiting. For such a page there is one read per path at a time
+// (repeats share it) and one action at a time. The Kins need no id: every list replaces the one before.
 // Plain classes, no private fields: the screen also runs on older Safari.
 
 import { SETTINGS_FILE } from '../core/state.js';
 
+// An action waits for the run going on, if any, and then runs: up to 2 minutes each (kin.json, run.timeout), and half a
+// minute more for each to start and report.
+const ACTION_WAIT_MS = 2 * 150000;
+
+/** The place in `queue` of the request this reply answers: the one with its id or, without an id, the oldest. */
+const answeredBy = (queue, id) => (id === undefined || id === null ? 0 : queue.findIndex((e) => String(e.id) === String(id)));
+
 export class Channel {
   constructor({ post, subscribe, timeouts = {} }) {
     this.post = post;
-    this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: 150000 };
+    this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: ACTION_WAIT_MS };
     Object.assign(this.t, timeouts);
-    this.waiting = {}; // "kind:key" -> [{ resolve, reject, timer }]
+    this.waiting = {}; // "kind:key" -> [{ id, resolve, reject, timer }]
+    // Not from 1: an answer to the panel's previous opening must not match a request of this one.
+    this.lastId = Math.floor(Math.random() * 1e9) * 1e5;
     this.settingsReadExpired = false;
     this.reads = {}; // path -> the read in progress
     this.writes = {}; // path -> the last write (writes of one path go in order)
@@ -35,19 +47,25 @@ export class Channel {
       return;
     }
     const key = `${data.kin}:${data.kin === 'action' ? data.name : data.path}`;
-    const queue = this.waiting[key];
-    const entry = queue && queue.shift();
-    if (entry) { clearTimeout(entry.timer); clearInterval(entry.resend); entry.resolve(data); }
+    const queue = this.waiting[key] || [];
+    const entry = queue[answeredBy(queue, data.id)];
+    if (entry) {
+      queue.splice(queue.indexOf(entry), 1);
+      clearTimeout(entry.timer); clearInterval(entry.resend); entry.resolve(data);
+    }
   }
 
   /**
-   * Posts `message` and waits for the reply with this key; `resend` (ms, optional) posts it again until answered.
+   * Posts `message` with a new id and waits for its reply; `resend` (ms, optional) posts it again, with the same id,
+   * until answered.
    * @param {string} key
    * @param {{ timeout: number, resend?: number, message: object }} options
    */
   wait(key, { timeout, resend = 0, message }) {
     return new Promise((resolve, reject) => {
-      const entry = { resolve, reject };
+      this.lastId += 1;
+      const entry = { id: this.lastId, resolve, reject };
+      const request = { ...message, id: entry.id };
       const queue = this.waiting[key] || (this.waiting[key] = []);
       queue.push(entry);
       entry.timer = setTimeout(() => {
@@ -57,8 +75,8 @@ export class Channel {
         if (key === `files.read:${SETTINGS_FILE}`) this.settingsReadExpired = true;
         reject(new Error('Kindroid did not answer.'));
       }, timeout);
-      this.post(message);
-      if (resend) entry.resend = setInterval(() => this.post(message), resend);
+      this.post(request);
+      if (resend) entry.resend = setInterval(() => this.post(request), resend);
     });
   }
 
@@ -81,7 +99,7 @@ export class Channel {
 
   /** A file of the program's folder as text, or null when it does not exist yet. */
   read(path) {
-    // The host identifies replies by path. A late settings snapshot could restore revoked consent.
+    // A page that sends no id back names only the path. A late settings snapshot could restore revoked consent.
     const settings = path === SETTINGS_FILE;
     if (settings && this.settingsReadExpired) return Promise.reject(new Error('Reopen Clotheskin to read settings.'));
     if (!this.reads[path]) {
@@ -105,7 +123,7 @@ export class Channel {
     return next;
   }
 
-  /** Runs the program's action; resolves { ok, summary }. One at a time: a reply names only the action. */
+  /** Runs the program's action; resolves { ok, summary }. One at a time: the page refuses one more while one waits. */
   action(name, input) {
     const run = this.actions.catch(() => {}).then(() => this.writes[SETTINGS_FILE]).then(() => this.wait(`action:${name}`, { timeout: this.t.action, message: { kin: 'action', name, input } }));
     this.actions = run;

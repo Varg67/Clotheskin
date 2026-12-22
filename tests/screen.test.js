@@ -179,3 +179,107 @@ test('a late settings reply cannot restore consent after a timeout', async () =>
   assert.deepEqual(writes, []);
   assert.deepEqual(requests, ['files.read']);
 });
+
+/** A channel whose page answers only when the test says so: `reply(n, extra)` answers the nth request, with its id. */
+function manualPage(timeouts = {}) {
+  const posted = [];
+  let receive;
+  const channel = new Channel({ post: (m) => posted.push(m), subscribe: (fn) => { receive = fn; }, timeouts });
+  const echo = ({ kin, name, path, id }) => (kin === 'action' ? { kin, name, id } : { kin, path, id });
+  return { channel, posted, receive: (m) => receive(m), reply: (n, extra) => receive({ ...echo(posted[n]), ...extra }) };
+}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('the late reply of an action that timed out does not answer the next action', async () => {
+  const p = manualPage({ action: 40 });
+  await assert.rejects(p.channel.action('update_status', { kin: 'A' }), /did not answer/);
+  let settled = false;
+  const b = p.channel.action('update_status', { kin: 'B' }).then((r) => { settled = true; return r; });
+  await pause(5);
+  p.reply(0, { ok: true, summary: 'result of A' });
+  await pause(5);
+  assert.equal(settled, false, 'B still waits for its own answer');
+  p.reply(1, { ok: false, summary: 'refused: one is waiting' });
+  assert.deepEqual(await b, { ok: false, summary: 'refused: one is waiting' });
+});
+
+test('a late save reply does not confirm the next save, and a late file does not answer the next read', async () => {
+  const p = manualPage({ write: 40, read: 40, readResend: 0 });
+  await assert.rejects(p.channel.write('settings.json', 'old'), /did not answer/);
+  const save = p.channel.write('settings.json', 'new');
+  await pause(5);
+  p.reply(0, { ok: true });
+  p.reply(1, { ok: false });
+  await assert.rejects(save, /did not save/);
+
+  await assert.rejects(p.channel.read('status.json'), /did not answer/);
+  const read = p.channel.read('status.json');
+  p.reply(2, { body: 'old' });
+  p.reply(3, { body: 'new' });
+  assert.equal(await read, 'new');
+});
+
+test('a read sent again keeps its id, and a second answer to it does not settle the next read', async () => {
+  const p = manualPage({ read: 400, readResend: 5 });
+  const first = p.channel.read('status.json');
+  while (p.posted.length < 3) await pause(5);
+  assert.equal(new Set(p.posted.map((m) => m.id)).size, 1);
+  p.reply(2, { body: 'one' });
+  assert.equal(await first, 'one');
+  const next = p.channel.read('status.json');
+  p.reply(0, { body: 'one' });
+  p.reply(p.posted.length - 1, { body: 'two' });
+  assert.equal(await next, 'two');
+});
+
+test('a reply without an id is accepted, and an id may come back as text', async () => {
+  for (const id of [() => undefined, () => null, String]) {
+    const p = manualPage({ action: 100 });
+    const a = p.channel.action('update_status', { kin: 'A' });
+    await pause(1);
+    p.reply(0, { id: id(p.posted[0].id), ok: true, summary: 'done' });
+    assert.deepEqual(await a, { ok: true, summary: 'done' });
+  }
+});
+
+test('ids differ between two openings of the panel, so an answer to the one before is not taken', () => {
+  const ids = [manualPage(), manualPage()].map((p) => { p.channel.write('x', '1').catch(() => {}); return p; });
+  return pause(1).then(() => {
+    assert.notEqual(ids[0].posted[0].id, ids[1].posted[0].id);
+    ids.forEach((p) => p.reply(0, { ok: true }));
+  });
+});
+
+test('an action waits long enough for a run going on (2 minutes) and then its own (2 minutes)', () => {
+  const { run } = JSON.parse(readFileSync(new URL('../kin.json', import.meta.url), 'utf8'));
+  assert.equal(run.timeout, '2m');
+  assert.ok(manualPage().channel.t.action > 2 * 120000);
+});
+
+test('a long wait is said once, and only for the Kin that waits; its end takes the words away', async (t) => {
+  const p = manualPage({ action: 500, read: 500 });
+  const said = [];
+  const kins = [{ id: 'A', name: 'Ana' }, { id: 'B', name: 'Bea' }];
+  const store = createStore({ channel: p.channel, kins, clock: () => new Date('2026-12-12T01:00:00Z'), slowMs: 15,
+    announcer: { alertOnce() {}, forget() {}, announce(text) { if (text) said.push(text); } }, onChange() {} });
+  store.S.settings = { ...store.S.settings, kinId: 'A' };
+  const a = store.update();
+  await pause(1);
+  assert.deepEqual(store.S.slow, {}, 'an ordinary reading shows no notice');
+  await pause(30);
+  assert.deepEqual(store.S.slow, { A: true });
+  assert.equal(said.filter((text) => /one run at a time/.test(text)).length, 1);
+  store.S.settings = { ...store.S.settings, kinId: 'B' };
+  const b = store.update();
+  assert.deepEqual(store.S.slow, { A: true, B: true }, 'B waits for A: said at once, nothing reads B yet');
+  p.reply(0, { ok: true });
+  await pause(1);
+  assert.deepEqual(store.S.slow, { B: true });
+  const answerReads = setInterval(() => p.posted.forEach((m, i) => { if (m.kin === 'files.read') p.reply(i, { body: null }); }), 2);
+  t.after(() => clearInterval(answerReads));
+  await a;
+  await pause(5);
+  p.reply(p.posted.findIndex((m) => m.kin === 'action' && m.input.kin === 'B'), { ok: true });
+  await b;
+  assert.deepEqual([store.S.slow, store.S.busy], [{}, {}]);
+});

@@ -633,12 +633,17 @@ return { startApp };
 __def("src/screen/channel.js", function () {
 const { SETTINGS_FILE } = __req("src/core/state.js");
 
+const ACTION_WAIT_MS = 2 * 150000;
+
+const answeredBy = (queue, id) => (id === undefined || id === null ? 0 : queue.findIndex((e) => String(e.id) === String(id)));
+
 class Channel {
   constructor({ post, subscribe, timeouts = {} }) {
     this.post = post;
-    this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: 150000 };
+    this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: ACTION_WAIT_MS };
     Object.assign(this.t, timeouts);
-    this.waiting = {}; // "kind:key" -> [{ resolve, reject, timer }]
+    this.waiting = {}; // "kind:key" -> [{ id, resolve, reject, timer }]
+    this.lastId = Math.floor(Math.random() * 1e9) * 1e5;
     this.settingsReadExpired = false;
     this.reads = {}; // path -> the read in progress
     this.writes = {}; // path -> the last write (writes of one path go in order)
@@ -657,14 +662,19 @@ class Channel {
       return;
     }
     const key = `${data.kin}:${data.kin === 'action' ? data.name : data.path}`;
-    const queue = this.waiting[key];
-    const entry = queue && queue.shift();
-    if (entry) { clearTimeout(entry.timer); clearInterval(entry.resend); entry.resolve(data); }
+    const queue = this.waiting[key] || [];
+    const entry = queue[answeredBy(queue, data.id)];
+    if (entry) {
+      queue.splice(queue.indexOf(entry), 1);
+      clearTimeout(entry.timer); clearInterval(entry.resend); entry.resolve(data);
+    }
   }
 
   wait(key, { timeout, resend = 0, message }) {
     return new Promise((resolve, reject) => {
-      const entry = { resolve, reject };
+      this.lastId += 1;
+      const entry = { id: this.lastId, resolve, reject };
+      const request = { ...message, id: entry.id };
       const queue = this.waiting[key] || (this.waiting[key] = []);
       queue.push(entry);
       entry.timer = setTimeout(() => {
@@ -674,8 +684,8 @@ class Channel {
         if (key === `files.read:${SETTINGS_FILE}`) this.settingsReadExpired = true;
         reject(new Error('Kindroid did not answer.'));
       }, timeout);
-      this.post(message);
-      if (resend) entry.resend = setInterval(() => this.post(message), resend);
+      this.post(request);
+      if (resend) entry.resend = setInterval(() => this.post(request), resend);
     });
   }
 
@@ -905,7 +915,9 @@ return { boot };
 __def("src/screen/store.js", function () {
 const { normalizeSettings, readSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } = __req("src/core/state.js");
 const { deviceTimeZone } = __req("src/core/time.js");
-const { changesToTell } = __req("src/screen/texts.js");
+const { changesToTell, SLOW_TEXT } = __req("src/screen/texts.js");
+
+const SLOW_MS = 30000; // an action without an answer this long may be waiting for another run
 
 const RUN_WORDS = { [AUTO.RUNNING]: 'started', [AUTO.PAUSED]: 'paused', [AUTO.STOPPED]: 'stopped' };
 
@@ -919,6 +931,7 @@ function initialState(kins) {
     statusText: null, // status.json as last read: an unchanged file is not rendered again
     loaded: false, // the first read of status.json is not announced (nothing changed: the screen just opened)
     busy: {}, // kin id -> 'read' | 'wake': the action running for that Kin
+    slow: {}, // kin id -> true: that action takes long, or waits for another Kin's
     error: null, // an action failed for this Kin
     settingsUnreadable: false,
     savingSettings: false,
@@ -1044,8 +1057,15 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
   return { loadStatus };
 }
 
+function watchSlow(S, kinId, { ms, onChange, announcer }) {
+  const slow = () => { S.slow[kinId] = true; announcer.announce(SLOW_TEXT); onChange(); };
+  const timer = setTimeout(slow, ms);
+  if (Object.keys(S.busy).some((id) => id !== kinId)) { clearTimeout(timer); slow(); }
+  return () => { clearTimeout(timer); delete S.slow[kinId]; };
+}
+
 function createStore(deps) {
-  const { channel, clock, onChange, announcer } = deps;
+  const { channel, clock, onChange, announcer, slowMs = SLOW_MS } = deps;
   const S = initialState(deps.kins);
   const { saveSettings, retrySettings, loadSettings, syncSettings } = settingsActions(S, deps);
   const { loadStatus } = statusActions(S, deps);
@@ -1058,12 +1078,14 @@ function createStore(deps) {
     announcer.forget(); // the same error after a new try is told again
     const ranBefore = entryOf(S, kin.id).lastRunAt;
     onChange();
+    const answered = watchSlow(S, kin.id, { ms: slowMs, onChange, announcer });
     try {
       const reply = await channel.action(ACTION, { kin: kin.id, op });
       if (!reply.ok) S.error = { kinId: kin.id, text: 'The update failed. Try again in a moment.' };
     } catch {
       if (!S.settingsError) S.error = { kinId: kin.id, text: 'Kindroid did not answer. Try again in a moment.' };
     }
+    answered();
     delete S.busy[kin.id];
     await loadStatus({ asked: true });
     if (S.error && entryOf(S, kin.id).lastRunAt !== ranBefore) { S.error = null; onChange(); }
@@ -1178,6 +1200,8 @@ function seenAt(reading, field, now) {
   return seen && seen !== reading.at ? formatClock(seen, { now }) : null;
 }
 
+const SLOW_TEXT = 'Clotheskin does one run at a time, so this can take a few minutes.';
+
 function lookProblemText(entry, at) {
   if (!at.settings.tellLook || !entry || !entry.lookFailedAt || !entry.lookError) return null;
   const again = new Date(Date.parse(entry.lookFailedAt) + LOOK_RETRY_HOURS * 3600e3).toISOString();
@@ -1188,7 +1212,7 @@ function versionMismatchText(status) {
   const run = versionMismatch(status);
   return run ? `Some of Clotheskin’s files are from another update: the screen is ${APP_VERSION}, the automatic part is ${run}. Update all the files together.` : null;
 }
-return { warningText, problemText, kinStateLine, visibleDream, automationStatus, changesToTell, seenAt, lookProblemText, versionMismatchText };
+return { warningText, problemText, kinStateLine, visibleDream, automationStatus, changesToTell, seenAt, SLOW_TEXT, lookProblemText, versionMismatchText };
 });
 
 __def("src/screen/views/automation.js", function () {
@@ -1251,7 +1275,7 @@ const { icon, spinner, poseIcon, hairIcon } = __req("src/screen/icons.js");
 const { warningOf, shownMakeup, AUTO } = __req("src/core/state.js");
 const { describeDream } = __req("src/core/dream.js");
 const { formatClock, formatRelative } = __req("src/core/format.js");
-const { warningText, problemText, visibleDream, seenAt } = __req("src/screen/texts.js");
+const { SLOW_TEXT, warningText, problemText, visibleDream, seenAt } = __req("src/screen/texts.js");
 const { avatar, renderKinList } = __req("src/screen/views/kinList.js");
 const { renderAutomation } = __req("src/screen/views/automation.js");
 
@@ -1266,7 +1290,7 @@ function renderCard(v) {
     h('div', { class: 'card-body' },
       h('h2', { class: 'section-title' }, 'Current status'),
       renderFacts(entry.reading, visibleDream(entry, v.now), v.now),
-      renderUpdate(v, entry.reading, busy),
+      renderUpdate(v, entry.reading, { busy, slow: v.S.slow[kin.id] }),
       renderBanner(v, { kin, entry, busy }),
       renderAutomation(v, entry, busy)));
 }
@@ -1312,10 +1336,12 @@ function renderFacts(r, dream, now) {
     dream ? fact({ iconName: 'moon', label: 'Last dream', testid: 'dream', value: describeDream(dream) }) : null);
 }
 
-function renderUpdate(v, r, busy) {
+function renderUpdate(v, r, { busy, slow }) {
+  const doing = busy === 'wake' ? 'Asking about the dream…' : 'Reading…';
   return [
     h('button', { type: 'button', class: 'btn primary block', 'data-key': 'update', 'aria-busy': String(Boolean(busy)), disabled: Boolean(v.S.settingsError), onClick: () => v.store.update('read') },
-      busy ? [spinner(), busy === 'wake' ? 'Asking about the dream…' : 'Reading…'] : [icon('refresh', { size: 18 }), 'Update status']),
+      busy ? [spinner(), slow ? 'Waiting for Kindroid…' : doing] : [icon('refresh', { size: 18 }), 'Update status']),
+    slow ? h('p', { class: 'meta', 'data-testid': 'slow' }, SLOW_TEXT) : null,
     h('p', { class: 'meta', 'data-testid': 'last-checked' }, 'Last read: ',
       r && r.at ? [h('time', { datetime: r.at }, formatClock(r.at, { now: v.now })), ' · ', h('span', { class: 'rel', 'data-iso': r.at }, formatRelative(r.at, v.now))] : 'never'),
   ];

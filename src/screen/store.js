@@ -2,9 +2,11 @@
 // and the program's action. No page here: `onChange` asks for a render, the announcer speaks.
 import { normalizeSettings, readSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } from '../core/state.js';
 import { deviceTimeZone } from '../core/time.js';
-import { changesToTell } from './texts.js';
+import { changesToTell, SLOW_TEXT } from './texts.js';
 /** @import { Settings, Status } from '../core/state.js' */
 /** @typedef {{ id: string, name: string }} Who */
+
+const SLOW_MS = 30000; // an action without an answer this long may be waiting for another run
 
 const RUN_WORDS = { [AUTO.RUNNING]: 'started', [AUTO.PAUSED]: 'paused', [AUTO.STOPPED]: 'stopped' };
 
@@ -17,7 +19,7 @@ const RUN_WORDS = { [AUTO.RUNNING]: 'started', [AUTO.PAUSED]: 'paused', [AUTO.ST
 export function initialState(kins) {
   /**
    * @type {{ kins: Who[], kinsKnown: boolean, settings: Settings, status: Status, statusText: string|null, loaded: boolean,
-   *   busy: Object<string, string>, error: { kinId: string, text: string }|null,
+   *   busy: Object<string, string>, slow: Object<string, boolean>, error: { kinId: string, text: string }|null,
    *   settingsUnreadable: boolean, savingSettings: boolean, settingsError: string|null,
    *   picking: boolean, settingsOpen: boolean }}
    */
@@ -29,6 +31,7 @@ export function initialState(kins) {
     statusText: null, // status.json as last read: an unchanged file is not rendered again
     loaded: false, // the first read of status.json is not announced (nothing changed: the screen just opened)
     busy: {}, // kin id -> 'read' | 'wake': the action running for that Kin
+    slow: {}, // kin id -> true: that action takes long, or waits for another Kin's
     error: null, // an action failed for this Kin
     settingsUnreadable: false,
     savingSettings: false,
@@ -169,9 +172,17 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
   return { loadStatus };
 }
 
+/** Says that the action of this Kin takes long: after `ms`, or at once behind another Kin's. Returns how to end it. */
+function watchSlow(S, kinId, { ms, onChange, announcer }) {
+  const slow = () => { S.slow[kinId] = true; announcer.announce(SLOW_TEXT); onChange(); };
+  const timer = setTimeout(slow, ms);
+  if (Object.keys(S.busy).some((id) => id !== kinId)) { clearTimeout(timer); slow(); }
+  return () => { clearTimeout(timer); delete S.slow[kinId]; };
+}
+
 /** The store: the state, the two files, and the program's action (Update status, Wake now). */
 export function createStore(deps) {
-  const { channel, clock, onChange, announcer } = deps;
+  const { channel, clock, onChange, announcer, slowMs = SLOW_MS } = deps;
   const S = initialState(deps.kins);
   const { saveSettings, retrySettings, loadSettings, syncSettings } = settingsActions(S, deps);
   const { loadStatus } = statusActions(S, deps);
@@ -184,12 +195,14 @@ export function createStore(deps) {
     announcer.forget(); // the same error after a new try is told again
     const ranBefore = entryOf(S, kin.id).lastRunAt;
     onChange();
+    const answered = watchSlow(S, kin.id, { ms: slowMs, onChange, announcer });
     try {
       const reply = await channel.action(ACTION, { kin: kin.id, op });
       if (!reply.ok) S.error = { kinId: kin.id, text: 'The update failed. Try again in a moment.' };
     } catch {
       if (!S.settingsError) S.error = { kinId: kin.id, text: 'Kindroid did not answer. Try again in a moment.' };
     }
+    answered();
     delete S.busy[kin.id];
     await loadStatus({ asked: true });
     // When the run recorded its own outcome, its words (friendlier, with the next try) replace the raw reply.

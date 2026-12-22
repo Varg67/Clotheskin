@@ -1,6 +1,6 @@
 # Communication
 
-A draft for the owner (22 Dec 2026). Nothing is built. Sources: Kindroid's Workshop guide (lines 122-141), the official `kin.mjs`, and KiStates (`src/core/communication/`, `needsTells.js`, `needsCommunication.js`).
+The contract of the module. Sources: Kindroid's Workshop guide (lines 122-141), the official `kin.mjs`, and KiStates (`src/core/communication/`, `needsTells.js`, `needsCommunication.js`).
 
 ## Two directions
 
@@ -19,20 +19,35 @@ A key is the label of a drawer that holds one fact.
 
 KiStates uses one key per subject (`needs.energy`) and a second one for a passing event (`needs.energy.event`), so both can be in place. It saves "may have been sent" before each tell, sends nothing while the same text is in place, renews before the end, and takes back what is no longer true.
 
-## Proposal
+## Asking, `src/core/communication/ask.js` (pure)
 
-- `ask(question, fields)`: sends a closed prompt and returns one checked value per field. Anything that is not the JSON, repeats the template or is not one of the options is `unknown`. Texts are kept as the Kin wrote them.
-- `tell(key, text, hours)` and `takeBack(key)`, with the notes in `state.json`: `told: { key: { text, until, sure } }`, saved before the call.
-- Stop takes back every key. Pause leaves them until they end.
-- The errors, time limits and second tries are those of the clock.
+- `closedPrompt({ title, lines, fields })`: the English text of a question. `fields` maps a name to its options (`['yes', 'no', 'unknown']`) or to `TEXT`. It ends with the rule ("Replace each [...] ... Answer only with the JSON on one line.") and the template, one line of JSON. No angle brackets anywhere: Kindroid removes what is between them. A saved text that goes into a question is put on one line, without brackets and without quotes that would break the template.
+- `readAnswer(reply, fields)`: one value per field, `null` when it is unknown. It finds the JSON in a reply with words or a code block around it, and passes over a repeated template. Options are matched without case and surrounding spaces, and `true`, `false` as yes and no; nothing else is guessed. A text is kept as the Kin wrote it, trimmed and at most 300 characters. A missing, extra, nested or unfilled field never makes another field wrong.
+- No word lists and no reading of free sentences.
+
+## Telling, `src/core/communication/notes.js` (pure)
+
+- `KEYS`: `clotheskin.sleep` and `clotheskin.dream`, nothing else (the owner's decision).
+- `planNotes(wanted, told, now)`: what to do now, takebacks first. `wanted` is `{ key: { text, hours } }`.
+  - The same text still in place: nothing. The guide wants tells to be rare, so there is no renewal before the end.
+  - Another text, or one of which the outcome is not known: tell. The key makes that safe.
+  - In place, or perhaps in place, but no longer wanted: take back. Ended: only forgotten.
+- Text at most 1,000 characters on one line, hours above 0 up to 168. Outside that it is a mistake of the calling module and throws.
+
+## In the run, `run/communicate.js`
+
+- `ask(...)` for a closed prompt, with the clock's time limits, second try and problems. A reply without a usable JSON is not a failed send: all its fields are unknown.
+- Notes are saved in `scene.json` as `told: { key: { text, until, sure } }`, with `sure: false` before the call and `true` after Kindroid accepted it. `until` counts from after the call at the latest, so a note is never forgotten too early.
+- Every start takes back what a Stop or a change of Kin left behind, for the Kin that was told, also when nothing is due. After a Pause the notes stay until they end.
+- A note that fails never fails a send, and waits for the next start. A send that is due comes before notes when time is short.
+- `scene.json`: `{ v: 1, kinId, told }`, later also outfit, place and sleep. A damaged one is copied to `scene.damaged.json` and starts over; the clock goes on.
+- Logs and `kin end` never carry a note's text.
+
+Until the first module brings a closed prompt, the clock's question stays as it is, and nothing is told. The module is proven with tests that play such a module.
 
 ## What must not happen
 
 A tell is seen by the Kin in the next ask, with `--no-chat` too. If the app tells "you wear a white shirt" and then asks "still the same outfit?", the Kin can answer yes because of the app and not because of the chat. So what is asked with yes or no should not also be told.
-
-## To decide
-
-Which subjects get a key. The owner decided that a confirmed outfit is only shown in the panel. Proposal: outfit and place without a key; sleep and dream with one (`clotheskin.sleep`, `clotheskin.dream`).
 
 ## Only the real Kindroid can prove
 

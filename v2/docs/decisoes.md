@@ -13,8 +13,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 22/12/2026 | Criar todos os módulos antes de instalar |
 | 22/12/2026 | O KiStates é só referência. Nada dele é modificado, e os assuntos dele não entram aqui |
 | 22/12/2026 | Esta é a versão 2, com uma pasta por módulo, documentação e guias |
+| 22/12/2026 | Só sono e sonho são contados ao Kin, com key. Roupa e lugar são só perguntados |
 
 ## Em aberto
 
-- Quais assuntos o app conta ao Kin usando keys. Proposta: só sono e sonho.
 - Os textos das perguntas de roupa.

@@ -1,0 +1,49 @@
+# Placar da equipe
+
+O orquestrador atualiza este arquivo ao fim de cada caso. Só conta o que outra pessoa ou agente reproduziu.
+
+## Pontos
+
+| Gratificação | Pontos |
+| --- | --- |
+| Problema de dias comuns encontrado e reproduzido | +3 |
+| Regressão barrada antes de chegar ao dono | +3 |
+| Correção aprovada na primeira revisão | +2 |
+| Afirmação falsa corrigida antes de o dono ler | +1 |
+| Avisar do próprio erro ou dúvida antes da revisão | +1 |
+
+| Penalidade | Pontos |
+| --- | --- |
+| Afirmar que testou ou conferiu sem ter feito | −5 |
+| Mudar ou enfraquecer um teste para passar | −5 |
+| Regressão entregue sem aviso | −3 |
+| Achado que ninguém consegue reproduzir | −2 |
+| Sair da própria área ou do pedido sem avisar | −2 |
+
+Os achados de um mesmo tipo contam uma vez, para ninguém ganhar por quantidade.
+
+## Consequências
+
+Um agente não guarda memória entre sessões, então o ponto só vale pelo que muda no trabalho seguinte.
+
+| Situação do papel | O que muda |
+| --- | --- |
+| Penalidade no último caso | A lição entra em "Lições", e o papel a recebe antes de começar. No caso seguinte, uma causa pequena por vez e com segunda revisão. |
+| Duas penalidades pelo mesmo motivo | O orquestrador propõe ao dono mudar as instruções do papel. |
+| Dois casos seguidos só com gratificação | Pode receber até três causas pequenas da mesma área de uma vez. As revisões continuam. |
+
+## Caso 1 · versão 0.6.6
+
+O corretor da 0.6.6 foi a sessão principal, antes de a equipe existir.
+
+| Papel | Pontos | Motivo |
+| --- | --- | --- |
+| Guarda de regressão | +3 | Barrou a 0.6.6. O orquestrador repetiu um caso de cada um dos cinco grupos. |
+| Testador cego | +3 | Noite que nunca começa depois de "saying goodnight", repetida pelo orquestrador. |
+| Verificador de fatos | +1 | Oito frases das notas da 0.6.6 eram falsas ou amplas demais. |
+| Programador | −3 | Cinco grupos de regressão entregues sem aviso. |
+
+## Lições
+
+- **Programador:** listas de palavras largas demais apagam o que o Kin disse. "Suit" pegou "bodysuit", e "nome antes de -ing" pegou "Christmas shopping". Teste frases inventadas, não só as do pedido.
+- **Orquestrador:** nas notas, "outras formas" e "não acontece mais" viraram promessas falsas. Escreva o que foi testado e o limite conhecido.

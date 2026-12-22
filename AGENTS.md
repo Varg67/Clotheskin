@@ -23,6 +23,6 @@ Install development tools once for a checkout. Add focused regression tests for 
 
 ## Agent team
 
-Behaviour changes and releases go through the team in `.claude/agents/`, in the order of the [team skill](.claude/skills/team/SKILL.md): investigator, owner's approval, fixer, regression-guard, blind-tester, fact-checker. Whoever writes a fix never approves it. `npm run compare -- <git ref>` runs the phrases of `tests/phrases/corpus.json` in an earlier revision and in the working tree and prints every result that changed. Add the phrases of each defect and their look-alikes there.
+Behaviour changes and releases go through the team in `.claude/agents/`, in the order of the [team skill](.claude/skills/team/SKILL.md): the orchestrator (main session) leads the investigator, three builders (programmer, backend-engineer, frontend-engineer) and four reviewers (workshop-specialist, regression-guard, blind-tester, fact-checker). The owner approves fixes and releases. Whoever writes a fix never approves it. Cases and the [score](docs/team/PLACAR.md) are in `docs/team/`. `npm run compare -- <git ref>` runs the phrases of `tests/phrases/corpus.json` in an earlier revision and in the working tree and prints every result that changed. Add the phrases of each defect and their look-alikes there.
 
 See [architecture](docs/refactoring/ARCHITECTURE.md), [decisions](docs/refactoring/ARCHITECTURAL_DECISIONS.md), [code standards](docs/refactoring/CODE_STANDARDS.md) and the [installation guide](COMO-INSTALAR.md).

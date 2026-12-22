@@ -1,4 +1,6 @@
-# Clotheskin 0.6.6 · candidata
+# Clotheskin 0.6.6 · bloqueada, não instalar
+
+A revisão da equipe encontrou regressões em relação à 0.6.5, e parte das frases abaixo e do changelog é ampla demais. Veja o [caso](../team/cases/2026-12-22-0.6.6.md).
 
 Revisão do aplicativo: [d5906c28383c2a596c22d7edfcd882fdce953f41](https://github.com/Varg67/Clotheskin/commit/d5906c28383c2a596c22d7edfcd882fdce953f41). As [mensagens de instalação](2026-12-22-workshop-0.6.6.txt) fixam os 33 arquivos dessa revisão e substituem as da 0.6.5 e da 0.6.4.
 

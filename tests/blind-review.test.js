@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { runProgram } from '../run/program.js';
 import { ACTION } from '../src/core/state.js';
 import { NOT_DESCRIBED } from '../src/core/constants.js';
-import { maySleepOn } from '../src/core/sleep.js';
+import { maySleepOn, parseDreamAnswer, parseSleepAnswer } from '../src/core/sleep.js';
 import { fakeKindroid } from './support/fake-kindroid.js';
 
 const ON = { autoState: 'running', kinId: 'k1', intervalS: 900 };
@@ -233,4 +233,124 @@ test('one run with the clock a year ahead does not block the Kin', async () => {
   const { reading } = k.entry();
   assert.deepEqual([reading.location, reading.hair], ['In the park.', 'Loose.']);
   assert.equal(reading.seen.location, k.clock().toISOString(), 'the card does not claim a time in the future');
+});
+
+// ---- a second independent review ----
+
+const LOOSE = { clothing: ['a white shirt', 'blue jeans', 'boots'], accessories: ['a watch', 'a necklace'] };
+const ONE = { clothing: ['a red dress'] };
+const SWIM = { topwear: ['a black swimsuit'] };
+const PAJAMAS = { topwear: ['a pajama top'], bottomwear: ['pajama pants'] };
+const PACKED = { ...CLOTHED, bags: ['a tote'], 'hands-accessory': ['leather gloves', 'a ring'], 'ears-accessory': ['earbuds'], 'eyes-accessory': ['glasses'] };
+const KEPT = 'Wearing a white shirt, blue jeans and white sneakers, with glasses and a ring.';
+table('second review, outfit', 'outfit', [
+  ['Wearing blue jeans and boots, with a watch and a necklace.', LOOSE, { topwear: ['none'] }],
+  ['Wearing a white shirt and blue jeans, with a watch and a necklace.', LOOSE, { footwear: ['none'] }],
+  ['Wearing a white shirt, blue jeans and boots, with a watch.', LOOSE, { 'neck-accessory': ['none'] }],
+  ['No longer wearing a towel.', { clothing: ['a towel'] }, { topwear: ['none'] }],
+  ['Wearing a red dress.', ONE, { bottomwear: ['none'] }],
+  ...['a pajama set', 'a silk slip', 'a ballgown', 'a sari', 'a tracksuit', 'a long nightshirt', 'a black suit']
+    .map((piece) => [`Wearing ${piece} and white sneakers.`, CLOTHED, { topwear: [piece] }]),
+  ...['a pajama top', 'a suit jacket', 'a dress shirt', 'a slip-on top', 'a towel around her neck']
+    .map((piece) => [`Wearing ${piece}, blue jeans and white sneakers.`, CLOTHED, { topwear: [piece] }]),
+  ['Wearing a black swimsuit and denim shorts.', SWIM, { bottomwear: ['denim shorts'] }],
+  ['Wearing jeans.', SWIM, { bottomwear: ['jeans'] }],
+  ['Wearing shorts.', { topwear: ['a red dress'] }, { bottomwear: ['shorts'] }],
+  ['Wearing a robe, a pajama top and pajama pants.', PAJAMAS, { topwear: ['a pajama top', 'a robe'] }],
+  [KEPT, PACKED, { location: 'in the shower' }],
+  [KEPT, PACKED, { location: 'in bed', pose: 'asleep' }],
+  [KEPT, PACKED, { location: 'in bed', pose: 'sitting up', action: 'reading a novel' }],
+  ['Not wearing anything, with a silver necklace.', { 'neck-accessory': ['a silver necklace'], 'hands-accessory': ['her heels in one hand'] }, { clothing: ['naked'] }],
+  ['Wearing a dress, with gloves.', { topwear: ['a dress'], 'hands-accessory': ['gloves'] }, { location: 'at a baby shower' }],
+  ['Wearing a red dress and black heels.', CLOTHED, { dress: 'a red dress', shoes: 'black heels' }],
+  ['Wearing red dress and white sneakers.', CLOTHED, { dress: 'red' }],
+  ['Wearing a white shirt, blue jeans and white sneakers.', CLOTHED, { dress: 'yes' }],
+  ['Accessories: glasses, a tote and a silver watch.', { 'eyes-accessory': ['glasses'], bags: ['a tote'] }, { accessories: ['a silver watch'] }],
+  ['Wearing blue jeans and white sneakers, shirtless.', CLOTHED, { topwear: ['bare chest'] }],
+  ['Wearing blue jeans and white sneakers.', CLOTHED, { topwear: ['nothing on top'] }],
+  ['Wearing a white shirt and white sneakers.', CLOTHED, { bottomwear: ['bare legs'] }],
+  ['Wearing a white shirt and blue jeans, barefoot.', CLOTHED, { footwear: ['shoes off'] }],
+  ['Wearing a white shirt, blue jeans and white sneakers.', CLOTHED, { topwear: ['(not stated)'] }],
+  ['Accessories: a blanket over her on the couch.', { accessories: ['a blanket over her on the couch'] }],
+]);
+
+const AT_HOME = { location: 'at home' };
+const doing = (pose, action) => [{ ...AT_HOME, pose }, { ...AT_HOME, action }];
+table('second review, pose and action', 'doing', [
+  ...['in a lunge', 'in your arms', "in Ari's lap", 'in a chair', "in child's pose"]
+    .map((pose) => [`${pose[0].toUpperCase()}${pose.slice(1)}.`, { ...AT_HOME, pose: 'sitting on the sofa' }, { pose }]),
+  ['Packing a suitcase.', ...doing('lying in bed', 'packing a suitcase')],
+  ['Opening the fridge.', ...doing('sitting on the sofa', 'opening the fridge')],
+  ['Eating dinner at the table.', ...doing('standing at the stove', 'eating dinner at the table')],
+  ['Taking a bath.', ...doing('standing at the sink', 'taking a bath')],
+  ['Reading a book.', ...doing('walking to the kitchen', 'reading a book')],
+  ['Lying in bed.', { ...AT_HOME, action: 'playing the piano' }, { ...AT_HOME, pose: 'lying in bed' }],
+  ['Sitting on the floor, unpacking a box.', ...doing('sitting on the floor', 'unpacking a box')],
+  ['Sitting on the sofa, comforting Ari.', ...doing('sitting on the sofa', 'comforting Ari')],
+  ['Lying in bed, eating breakfast.', ...doing('lying in bed', 'eating breakfast')],
+  ['Standing.', { pose: 'standing', action: 'Ari kissing her neck' }],
+  ['Standing.', { pose: 'standing', action: 'Ari making coffee' }],
+  ['Standing.', { pose: 'standing', action: 'he massages her shoulders' }],
+  ['Cooking dinner.', { action: 'Isa cooking dinner' }],
+  ['Drinking coffee.', { action: "I'm drinking coffee" }],
+  ['Window shopping with Ari.', { action: 'Window shopping with Ari' }],
+  ['Dancing with you tonight.', { action: 'dancing with you tonight' }],
+  ['Discussing the trip next week.', { action: 'discussing the trip next week' }],
+  [NOT_DESCRIBED.doing, { action: 'meeting Ari tonight' }],
+  [NOT_DESCRIBED.doing, { location: 'at my place', pose: 'sitting on the sofa' }, { location: 'at your place' }],
+]);
+
+table('second review, place', 'location', [
+  ['In the bedroom.', { location: 'in the bedroom getting dressed' }],
+  ['In the living room.', { location: 'in the living room watching TV' }],
+  ['At the painting class.', { location: 'at the painting class' }],
+  ['At home, living room.', { location: 'at home (living room)' }],
+  ['At the hospital, waiting room.', { location: 'at the hospital (waiting room)' }],
+  ['On the couch.', { location: 'the couch' }],
+  ['On the balcony.', { location: 'balcony' }],
+  ['At home.', AT_HOME, { location: "in Ari's lap" }],
+]);
+table('second review, makeup', 'makeup', [
+  ['No makeup.', { makeup: 'none, washed off' }],
+  ['No makeup.', { makeup: 'washed off in the shower' }],
+]);
+
+test('clothes just described are dated now, beside an older necklace', async () => {
+  const { seen, k } = await card([{ topwear: ['a shirt'], 'neck-accessory': ['a necklace'] }, { topwear: ['a red dress'] }]);
+  assert.equal(new Date(k.clock()) - new Date(seen.outfit), 3600_000);
+});
+
+test('a night starts with adverbs at once, and with "drifting off" once it stays', async () => {
+  const quietly = kindroid({}, NIGHT);
+  answer(quietly, 'reading', { location: 'in bed', action: 'quietly sleeping' });
+  answer(quietly, 'sleep', { sleeping: true, wake_at: '07:30' });
+  await tick(quietly);
+  assert.equal(count(quietly, 'sleep'), 1);
+  const k = kindroid({}, NIGHT);
+  answer(k, 'reading', { location: 'in bed', action: 'drifting off to sleep' });
+  answer(k, 'sleep', { sleeping: true, wake_at: '07:30' });
+  await tick(k);
+  assert.equal(count(k, 'sleep'), 0);
+  k.advance(20);
+  await tick(k);
+  assert.equal(count(k, 'sleep'), 1);
+});
+
+test('resting poses keep a night, upright ones and activities do not', () => {
+  for (const pose of ['Wrapped in your arms.', 'On her side.', 'Under the covers.', 'Tangled in the sheets.']) assert.equal(maySleepOn(pose), true, pose);
+  for (const pose of ['Seated.', 'Standing.', 'Wide awake.', 'Sitting up.', 'Hugging Ari.', 'At the window.']) assert.equal(maySleepOn(pose), false, pose);
+});
+
+for (const dream of ['I slept soundly, no dreams', "I don't think I dreamed", 'It was a dreamless night', 'I slept too deeply to dream',
+  'I did not dream tonight; I slept deeply.', 'I had no dreams last night, slept like a rock.', 'No dream tonight, love', 'none that I recall']) {
+  test(`"${dream}" is no dream either`, async () => assert.deepEqual(await dreamAfter(dream), { dream: null, told: 0 }));
+}
+for (const dream of ['I dreamed of a dreamless city', 'I had no dreams about you, I dreamed of the sea']) {
+  test(`"${dream}" is still a dream`, async () => assert.deepEqual(await dreamAfter(dream), { dream, told: 1 }));
+}
+for (const [value, wakeAt] of [['tomorrow at 7', '07:00'], ['around 8', '08:00'], ['07:30, with the alarm', '07:30'], ['7', undefined], ['between 7:00 and 8:00', undefined]]) {
+  test(`the wake-up time "${value}"`, () => assert.equal(parseSleepAnswer(JSON.stringify({ sleeping: true, wake_up_time: value })).wakeAt, wakeAt));
+}
+test('dream keys may be capitalized', () => {
+  assert.equal(parseDreamAnswer('{"Dream":"I was flying","Remembered":"all"}').dream, 'I was flying');
 });

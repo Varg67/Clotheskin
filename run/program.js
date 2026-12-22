@@ -11,13 +11,14 @@
 // only its Kin's entry, re-reads status.json just before writing, and never writes over a file it could not read.
 import { buildOutfitPrompt, buildFollowUpPrompt, buildCorrectionPrompt, SLEEP_PROMPT, DREAM_PROMPT, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 import { parseReading, describeReading, updateWardrobe } from '../src/core/outfit.js';
-import { looksAsleep, maySleepOn, asksMissedDream, givesUpDream, quietAfter, quietAfterAwake, quietAfterPlan, quietFromEnd, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
+import { fallsAsleep, looksAsleep, maySleepOn, asksMissedDream, givesUpDream, quietAfter, quietAfterAwake, quietAfterPlan, quietFromEnd, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, NIGHT_INTERVAL_S, ERROR } from '../src/core/schedule.js';
 import {
   readSettings, readStatus, normalizeEntry, plannedAt, nightReadingAt,
-  succeeded,
+  succeeded, said,
   SETTINGS_FILE, STATUS_FILE, ACTION, OPS, AUTO,
 } from '../src/core/state.js';
+import { samePlace } from '../src/core/phrases.js';
 import { failedEntry, postponedEntry } from '../src/core/transitions.js';
 import { NOT_DESCRIBED } from '../src/core/constants.js';
 import { formatWhen } from '../src/core/format.js';
@@ -254,7 +255,8 @@ async function readAnswer(ctx, { who, entry, base, now }) {
     const outcome = { kind: ERROR.ANSWER, error: `${parsed ? parsed.error : ''} Nothing was changed.`, length: reply.text.length };
     return { ok: false, result: await fail(ctx, { who, entry, outcome, now, base }) };
   }
-  const { freshOutfit, notWearing, ...wardrobe } = updateWardrobe(parsed.outfit, entry.reading);
+  const { freshOutfit, notWearing, ...wardrobe } = updateWardrobe(parsed.outfit, entry.reading,
+    [parsed.location, parsed.pose, parsed.action].filter(Boolean).join(', '));
   const sentences = describeReading(parsed, freshOutfit);
   const fresh = { ...sentences, notWearing, pose: parsed.pose, action: parsed.action,
     endedAction: parsed.endedAction, endedPose: parsed.endedPose, excludedLocation: parsed.excludedLocation,
@@ -273,13 +275,26 @@ function asleepInChat(entry, base, { now, doing }) {
   return { entry: looksAsleep(base.reading?.doing) ? entry : retractSleep(entry) };
 }
 
+/** Resting somewhere else ("in the park") is no longer the same night. */
+function leftBed(reading, previous) {
+  const [here, before] = [reading?.location, previous?.location];
+  return said('location', here) && said('location', before) && !samePlace(here, before) && !SLEEPING_PLACE.test(here || '');
+}
+const SLEEPING_PLACE = /\b(?:bed|bedroom|room|sofa|couch|home|house|apartment|flat|hotel|tent|cabin|place)\b/i;
+
+/** "Drifting off to sleep" is not asleep yet. A chat that stays there is. */
+const staysAsleep = (entry, base) => Boolean(entry.quietUntil) || fallsAsleep(base.reading?.doing) || looksAsleep(base.reading?.doing);
+
+/** Nothing new, or only a resting pose: it neither ends a night nor the quiet time after one. */
+function restsOn(entry, base, doing) {
+  if (doing === NOT_DESCRIBED.doing) return true;
+  return Boolean(entry.sleep || entry.quietUntil) && maySleepOn(doing) && !leftBed(entry.reading, base.reading);
+}
+
 /** Use only the current observation. An explicit end of sleep takes priority over a resting pose. */
 function nightAfterReading(entry, base, { now, doing, woke }) {
-  if (looksAsleep(doing)) return asleepInChat(entry, base, { now, doing });
-  if (!woke) {
-    if (doing === NOT_DESCRIBED.doing) return { entry };
-    if (entry.sleep && maySleepOn(doing)) return { entry };
-  }
+  if (looksAsleep(doing) || (fallsAsleep(doing) && staysAsleep(entry, base))) return asleepInChat(entry, base, { now, doing });
+  if (fallsAsleep(doing) || (!woke && restsOn(entry, base, doing))) return { entry };
   return { entry: { ...entry, sleep: null, sleptOn: null, quietUntil: quietAfterAwake(entry.quietUntil, now) } };
 }
 

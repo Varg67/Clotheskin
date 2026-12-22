@@ -65,7 +65,7 @@ export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
     const value = currentFact(field, fresh, told, now);
     if (!said(field, value) || !isPlainFact(value)) continue;
     const mark = sentenceMark(value);
-    const snapshot = field === 'outfit' ? outfitSnapshot : '';
+    const snapshot = field === 'outfit' && value === fresh.outfit ? outfitSnapshot : '';
     if (hasRecentLook(told?.[field], mark, snapshot, now) || isFlapping(told?.[field], mark, now)) continue;
     const sentence = value[0].toLowerCase() + value.slice(1);
     const fact = oneLine(`Your ${field} right now (${when}): ${sentence}`, LOOK_FACT_MAX);

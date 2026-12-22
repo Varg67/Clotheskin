@@ -36,8 +36,23 @@ function isName(subject, name) {
   return !subject.includes(' ') || isOwnName(subject, name) || subject.split(' ').every(word => /^\p{Lu}/u.test(word));
 }
 
-function clause(text, name) {
-  const value = text.replace(TEMPORAL, '');
+// "Ari making coffee": somebody named before an activity. "Window shopping" and "Quietly reading" are not.
+const NAMED_ACTIVITY = /^(\p{Lu}[\p{L}'’-]+)\s+(?=\p{Ll}+ing\s+\S)/u;
+const NOT_A_NAME = /['’](?:m|re|s|ve|ll|d)$|ing$|ly$|^(?:I|we|you|she|he|they|it|my|the|a|an)$|^(?:still|just|now|then|both|window|people|bird|dog|horse|rock|ice|grocery|food|clothes|book|house|bar|yoga|wine|tv|stress|binge|speed|slow|half|hard|busy|deep|mid|back|also|always|together)$/i;
+
+/** The Kin's part of "<Name> <activity>", or null when the name is somebody else's. */
+function namedActivity(value, name, field) {
+  const found = ['pose', 'action'].includes(field) && NAMED_ACTIVITY.exec(value);
+  if (!found || !name || NOT_A_NAME.test(found[1])) return value;
+  return isOwnName(found[1], name) ? value.slice(found[0].length) : null;
+}
+
+// "He massages her shoulders": of two people, and which one is the Kin stays open. It is left out.
+const BETWEEN_TWO = /^(?:he\s+\S+s\s+(?:.*\s)?(?:her|she)\b|she\s+\S+s\s+(?:.*\s)?(?:him|his|he)\b|(?:he|she|they)\s+\S+\s+(?:.*\s)?(?:me|my)\b)/i;
+
+function clause(text, name, field) {
+  const value = namedActivity(text.replace(TEMPORAL, ''), name, field);
+  if (value === null || (field === 'action' && BETWEEN_TWO.test(value))) return null;
   const possessive = value.match(POSSESSIVE);
   const subject = possessive || (ACTIVITY_OBJECT.test(value) ? null : value.match(SUBJECT));
   if (subject && /^(?:the|my|her|his|your|their) (?:baby|friend|sister|brother|mother|father|partner|child|dog|cat)$/i.test(subject[1])) return null;
@@ -71,10 +86,10 @@ function isDetail(part) {
 const IMPLICIT = /^(?:am|is|are)\s+now\s+/i;
 
 /** What a clause of its own says about the Kin, or null. A later pronoun belongs to the person named before it. */
-function ownClause(part, i, { parts, last, name }) {
+function ownClause(part, i, { parts, last, name, field }) {
   if (i && /^(?:she|he|they)\b/i.test(part)) return null;
   if (parts.length > 1 && IMPLICIT.test(part) && !last && !/^(?:I|we)\b/i.test(parts[0])) return null;
-  return clause(part.replace(IMPLICIT, ''), name);
+  return clause(part.replace(IMPLICIT, ''), name, field);
 }
 
 /** What surrounds an action or a place ("the TV is on") is not part of it. */
@@ -89,7 +104,7 @@ function currentClause(text, name, field) {
     const detail = i > 0 && isDetail(part);
     // Somebody else's clause has no details to add.
     if (detail && last && takesDetail(part, field) && clause(part, name)) last += pieces[2 * i - 1] + part;
-    if (!detail) last = ownClause(part, i, { parts, last, name }) || last;
+    if (!detail) last = ownClause(part, i, { parts, last, name, field }) || last;
   }
   return last;
 }

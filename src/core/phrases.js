@@ -6,7 +6,7 @@ import { cleanString, toSentence, clipWords, trimEndPunctuation, stripWrapping, 
 import { NOT_DESCRIBED } from './constants.js';
 
 // ---- shared first steps
-const CLOTHES_CLAUSE = /\s*[,;–—-]?\s*\b(wearing|dressed)\b.*$/i; // "…, wearing a robe"
+const CLOTHES_CLAUSE = /\s*[,;–—-]?\s*\b(?:(?:getting|being|fully|half|still|all)\s+)?(?:wearing|dressed|undressed)\b.*$/i; // "…, wearing a robe"
 // In a pose or an action "getting dressed" is something the Kin does, and "fully dressed" how it is.
 const CLOTHES_WORN = /\s*[,;–—-]?\s*\b(?:wearing\b|(?:(?:fully|still|half|nicely|casually|smartly)\s+)?(?<!\bget(?:s|ting)?\s)dressed (?:only )?in\b).*$/i;
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -35,6 +35,9 @@ const PT_PREP = 'em|na|no|nas|nos|numa|num|ao|à|aos|às|pra|para|de|da|do|das|d
 const STARTS_PLACE = new RegExp(`^(${EN_PREP}|${MOTION}|on the way)\\b`, 'i');
 const STARTS_PORTUGUESE = new RegExp(`^(${PT_PREP})(?=\\s|$)`, 'i'); // \b is unreliable with accents
 const IS_MOTION = new RegExp(`^(${MOTION})$`, 'i');
+// "in Ari's lap", "in a lunge", "in downward dog": how the Kin is held or placed, not where it is.
+const SEATED_IN = /^in (?:front of\b|(?:\S+ ){1,3}?(?:chair|armchair|recliner|hammock|splits)\b)/i;
+const HELD_POSE = /^in (?:(?!the\b)\S+ ){1,3}?(?:arms?|lap|embrace|hug|hold|lunge|plank|squat|splits?|crouch|cuddle|ball|handstand|headstand|(?:\S+ )?(?:pose|position|stance|stretch)|dog|cobra|warrior|lotus)\b/i;
 const NO_PLACE = nothingSaid({
   extra: ['nowhere', 'somewhere( else)?', 'elsewhere', 'unclear', 'unsure', 'unchanged', '(the )?same', 'no (specific |particular )?(place|location)'],
   notWords: NOT_STATED_OR_UNSURE,
@@ -46,6 +49,7 @@ const MAX_LOCATION = 80;
 const ING_PLACE = new Set(['building', 'wedding', 'meeting', 'landing', 'crossing', 'parking', 'clearing', 'gathering', 'evening', 'morning']);
 const ROOM_WORD = 'rooms?|area|hall|lot|garage|pool|mall|centre|center|alley|lane|rink|deck|booth|station';
 const PLACE_COMPOUND = new RegExp(`^(${ROOM_WORD})\\b`, 'i');
+const ROOM_NAME = new RegExp(`^\\s*[a-z]+ing (?:${ROOM_WORD})\\b`, 'i');
 // ", cooking dinner" (not ", Spring Street" and not ", living room")
 const ACTIVITY_CLAUSE = new RegExp(`\\s*[,;]\\s*(?![a-z]+ing (?:${ROOM_WORD})\\b)[a-z]+ing\\b.*$`);
 const WHILE_CLAUSE = new RegExp(`\\s+(while|as|and)\\s+(?![a-z]+ing (?:${ROOM_WORD})\\b)[a-z]+ing\\b.*$`, 'i');
@@ -104,7 +108,9 @@ const OWNERS = new Set(['her', 'his', 'their', 'our', 'your']);
 export function samePlace(one, other) {
   const [a, b] = [one, other].map((place) => PLACE_PARTS.exec(trimEndPunctuation(String(place ?? '')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()));
   if (!a || !b) return !a && !b;
-  const twoOwners = OWNERS.has(a[1]) && OWNERS.has(b[1]) && a[1] !== b[1]; // "her room" and "his room"
+  const owners = [a[1], b[1]];
+  // "her room" and "his room", "my place" and "your place"
+  const twoOwners = a[1] !== b[1] && (owners.every((owner) => OWNERS.has(owner)) || (owners.includes('my') && owners.includes('your')));
   return a[2] === b[2] && !twoOwners;
 }
 
@@ -117,17 +123,25 @@ function withoutCompany(s) {
   return TRAVEL_ROUTE.test(after) ? before + after : before;
 }
 
+// "in the living room watching TV": an activity right after the place. "at the painting class" and "a reading nook" stay.
+const BARE_ACTIVITY = /\s+([a-z]+ing)(?=$|\s+(?:a|an|the|my|her|his|their|your|some|with|on|at|to|for|dinner|breakfast|lunch|coffee|tea|tv|music|movies|clothes|dishes)\b).*$/i;
+function withoutActivity(match, verb, offset, place) {
+  const before = place.slice(0, offset).trim().split(/\s+/);
+  const isPlace = before.length > 1 && !/^(?:a|an|the|my|her|his|their|your|our|in|at|on|and|,)$/i.test(before[before.length - 1]);
+  return isPlace && ACTIVITIES.has(verb.toLowerCase()) ? '' : match;
+}
+
 /** The place alone: no label, brackets, subject, time words, clothes, activity or company around it. */
 function placeOnly(text) {
   // "in the kitchen (cooking)": an activity in brackets goes; any other bracket becomes a comma clause.
-  let s = text.replace(LABEL, '').replace(/\s*\(([^()]*)\)?/g, (m, inner) => (/^\s*[a-z]+ing\b/.test(inner) || !inner.trim() ? '' : `, ${inner.trim()}`));
+  let s = text.replace(LABEL, '').replace(/\s*\(([^()]*)\)?/g, (m, inner) => ((/^\s*[a-z]+ing\b/.test(inner) && !ROOM_NAME.test(inner)) || !inner.trim() ? '' : `, ${inner.trim()}`));
   s = s.replace(NAMED_PLACE_SUBJECT, '');
   // "I'm in the kitchen right now", "She is at the hospital": the subject and the time words go.
   s = s.replace(/^((currently|right now|still|now)\s+)?((i|she|he|they|we)\s+(am|is|are|['’]?m)|i['’]m|she['’]s|he['’]s|they['’]re|we['’]re)\s+((currently|still|now|just)\s+)?/i, '')
     .replace(/^(currently|right now|still|now)\s+(?=(in|at|on|inside|outside|near)\b)/i, '')
     .replace(/[\s,]+(right now|at the moment|currently|now|still)$/i, '');
   return withoutCompany(s.replace(PHONE_CALL, '')).replace(CLOTHES_CLAUSE, '') // clothes do not belong here
-    .replace(ACTIVITY_CLAUSE, '').replace(WHILE_CLAUSE, '')
+    .replace(ACTIVITY_CLAUSE, '').replace(WHILE_CLAUSE, '').replace(BARE_ACTIVITY, withoutActivity)
     .replace(/[.;,!?\s]+$/, '');                                             // the clauses above may leave a comma behind
 }
 
@@ -167,7 +181,7 @@ export function cleanLocation(v) {
   }
   if (notHere(place)) return null;
   const s = withoutLeadingPosture(withoutArrival(place));
-  if (!s || NO_PLACE.test(s) || NO_PLACE_START.test(s) || UNCHANGED.test(s.replace(/^(?:in|at|on|inside)\s+/i, ''))) return null;
+  if (!s || HELD_POSE.test(s) || NO_PLACE.test(s) || NO_PLACE_START.test(s) || UNCHANGED.test(s.replace(/^(?:in|at|on|inside)\s+/i, ''))) return null;
   return clipWords(s, MAX_LOCATION);
 }
 
@@ -185,10 +199,13 @@ const AT_PLACE = new Set(['home', 'work', 'school', 'college', 'university', 'un
 // Portuguese place words, shown as written (the question asks for English; this only keeps "Cozinha" from "in Cozinha").
 const PT_PLACE = new Set(['cozinha', 'sala', 'quarto', 'banheiro', 'varanda', 'jardim', 'escritório', 'carro', 'casa', 'garagem', 'quintal', 'corredor']);
 
+const ON_IT = /^(?:the |a )?(?:balcony|porch|terrace|rooftop|roof|patio|deck|beach|sofa|couch|stairs|steps|dock|pier|swing|lawn|grass|floor|(?:park )?bench)$/i;
+
 /** A place written bare gets its preposition: "kitchen" -> "in the kitchen", "home" -> "at home". */
 function withPreposition(v, first) {
   if (STARTS_PLACE.test(v) || STARTS_PORTUGUESE.test(v) || PT_PLACE.has(first)) return v;
   if (AT_PLACE.has(v.toLowerCase())) return `at ${v}`;
+  if (ON_IT.test(v)) return /^(?:the|a)\b/i.test(v) ? `on ${v}` : `on the ${v}`;
   if (/^bed$/i.test(v)) return 'in bed';
   if (COMMON_PLACE.has(first)) return `in the ${v}`;
   if (/^(the|a|an|my|our|his|her|their|your)\b/i.test(v) || /^[A-Z]/.test(v)) return `in ${v}`;
@@ -218,7 +235,7 @@ const PLANNED_VERBS = [
   'go', 'do', 'see', 'meet', 'visit', 'clean', 'wash', 'work', 'start', 'check', 'lie', 'sit', 'relax', 'rest', 'shower', 'bathe',
   'leave', 'head', 'text', 'ask', 'tell', 'order',
 ];
-const FUTURE_WORD = /\b(later|tomorrow|soon|tonight|afterwards|next (week|time)|in a (bit|moment|while)|in \d+ (minutes?|hours?))\b/i;
+const FUTURE_WORD = /\b(later|tomorrow|soon|afterwards|next (week|time)|in a (bit|moment|while)|in \d+ (minutes?|hours?))\b/i;
 // A state of mind is not an action. "Being hugged by Ari" is something that happens to the Kin.
 const FEELING = /^(?:feeling|seeming|being(?!\s+(?:\p{L}+ly\s+)?(?:\p{L}{2,}ed|held|fed|led|driven|shown|taught|given|taken|woken|hit|bitten|sung|read)\b))\b/iu;
 // A feeling is not an action: "happy", "a bit tired".
@@ -243,8 +260,33 @@ const ON_THE_MOVE = /^(?:(?:taking|having) (?:a|an|her|his|my|their) (?:[a-z]+ )
 const IN_WATER = /\b(?:shower|bath|bathtub|tub|water)\b/i;
 const LYING = /^(?:lying|laying|curled|reclining|stretched|snuggled|sprawled)\b/i;
 const SITTING = /^(?:sitting|seated|perched|lounging|slouching)\b/i;
-const isImpossible = (pose, action) => !IN_WATER.test(pose)
-  && ((LYING.test(pose) && (UPRIGHT.test(action) || ON_THE_MOVE.test(action))) || (SITTING.test(pose) && ON_THE_MOVE.test(action)));
+// Needs one's feet, so an older sitting or lying posture is over. Anything not listed keeps the posture.
+const ON_YOUR_FEET = new RegExp('^(?:packing (?!.*\\b(?:lunch|bowl)\\b)|opening (?:the|a) (?:\\S+ )?(?:fridge|refrigerator|door|window|curtains?|closet|cupboard|oven)|closing (?:the|a) (?:door|window|curtains?)'
+  + '|answering the door|decorating|hanging (?:up )?(?:the|a|her|his|my|their|some)|cleaning|tidying|dusting|scrubbing|loading|unloading|watering|setting (?:the|a) table|making (?:the|her|his|my|their) bed'
+  + '|carrying|grabbing|fetching|looking for|searching for|moving (?:the|a|furniture)|browsing (?:the )?(?:shelves|racks|aisles|stalls)|shopping|working out|exercising|lifting|doing (?:the )?(?:laundry|dishes|yoga|squats|chores)'
+  + '|trying on|getting ready|running (?!late|her|his|my|their|a )|wandering|exploring|serving|bartending|painting (?:the|a) (?:\\S+ )?(?:wall|room|fence)|playing (?:.* )?(?:basketball|tennis|football|soccer|volleyball)|cooking|baking)\\b', 'i');
+// Done sitting or standing, not lying down.
+const NOT_LYING = /^(?:playing (?:the )?(?:piano|drums|cello|violin)|driving|riding|sewing|(?:washing|brushing) (?:her|his|my|their) (?:hair|teeth)|typing at|working at (?:the|her|his|my|their) desk)\b/i;
+const FURNITURE = /\b(table|bed|sofa|couch|desk|stove|sink|counter|bathtub|window|door)\b/i;
+const WORK_SPOT = /\b(?:stove|sink|fridge|closet|wardrobe|dresser|ironing board)\b/i;
+const LEISURE = /^(?:watching|reading|eating|playing|studying|scrolling|gaming|taking a (?:bath|nap))\b/i;
+const WHILE_WALKING = /^(?:talking|chatting|holding|listening|looking|laughing|smiling|singing|humming|texting|whispering|admiring|drinking|sipping|eating (?:an? )?(?:ice cream|snack|apple)|carrying|walking|pushing|window|exploring|enjoying|calling|telling|teasing|thinking|kissing)\b/i;
+const spot = (s) => FURNITURE.exec(s)?.[1].toLowerCase().replace('couch', 'sofa');
+
+/** Whether an activity cannot be what somebody in this posture does. Words that are no -ing activity settle nothing. */
+function leavesPosture(pose, action) {
+  if (!/^(?:[a-z]+ly\s+)*[a-z]+ing\b/i.test(action)) return false;
+  if (IN_WATER.test(pose)) return false;
+  if (LYING.test(pose)) return ON_YOUR_FEET.test(action) || NOT_LYING.test(action);
+  if (SITTING.test(pose)) return ON_YOUR_FEET.test(action);
+  if (/^(?:walking|pacing)\b/i.test(pose)) return !WHILE_WALKING.test(action);
+  return WORK_SPOT.test(pose) && LEISURE.test(action);
+}
+const AT_A_SPOT = /\b(?:at|on|in|by) (?:the|her|his|my|their|a) \w+$/i;
+const twoSpots = (pose, action) => AT_A_SPOT.test(action) && Boolean(spot(pose) && spot(action)) && spot(pose) !== spot(action);
+
+const isImpossible = (pose, action) => leavesPosture(pose, action) || twoSpots(pose, action) || !IN_WATER.test(pose)
+  && (/^(?:taking a bath|bathing)\b/i.test(action) || (LYING.test(pose) && (UPRIGHT.test(action) || ON_THE_MOVE.test(action))) || (SITTING.test(pose) && ON_THE_MOVE.test(action)));
 const isStationaryPose = (pose) => STARTS_STATIONARY.test(pose);
 
 /** @type {Array<[string, RegExp]>} */
@@ -288,7 +330,8 @@ const DOING_LABEL = /^(pose|posture|position|action|activity|doing)\s*[:\-–—
 const NAME_SUBJECT = /^(?:[A-Z][\w'’-]*\s+){1,2}(?:is|was)\s+(?=[a-z]+ing\b|(?:seated|perched|curled|stretched)\b)|^[A-Z][\w'’-]*['’]s\s+(?=[a-z]+ing\b)/;
 
 /** A "pose" that is really a place ("in the kitchen") and names no posture. */
-export const isPlaceNotPose = (pose) => PLACE_ONLY_START.test(pose) && !POSTURE_WORD.test(pose);
+export const isPlaceNotPose = (pose) => PLACE_ONLY_START.test(pose)
+  && !HELD_POSE.test(pose) && !SEATED_IN.test(pose) && !POSTURE_WORD.test(pose);
 
 // Common verbs a Kin writes in another form than "-ing": "sits on the sofa", "cook dinner", "drinks coffee".
 const VERBS = new Set([
@@ -300,12 +343,15 @@ const VERBS = new Set([
   'relax', 'scroll', 'browse', 'shop', 'pick', 'carry', 'fix', 'adjust', 'check', 'open', 'close', 'think', 'wave', 'nod', 'sigh',
   'pace', 'tie', 'stroke', 'pet', 'feed',
 ]);
+const ACTIVITIES = new Set([...VERBS].filter((verb) => verb !== 'set').map(ingOf));
 const GOING_TO_VERB = new RegExp(`^going to (?:${[...new Set([...PLANNED_VERBS, ...VERBS])].join('|')})\\b`, 'i');
 
 // In "packing for tomorrow's trip", the time describes the trip. In "packing tomorrow" it dates the action.
 function scheduledAction(s) {
   const actionTime = s.replace(/\b(?:for|about|until|before)\s+(?:tomorrow|tonight|later|next (?:week|time))\b|\b(?:tomorrow|tonight)['’]s\b/gi, '');
-  return FUTURE_WORD.test(actionTime);
+  // "discussing the trip next week": the time belongs to the subject. "Meeting Ari tonight" is still to come.
+  if (/^(?:discussing|planning|talking|chatting|arguing|thinking|dreaming|texting|asking)\b/i.test(actionTime)) return false;
+  return FUTURE_WORD.test(actionTime) || /^(?:meeting|visiting|leaving|seeing|going|flying|moving|travell?ing|starting)\b.*\btonight\b/i.test(actionTime);
 }
 
 // Past forms only for postures ("sat on the sofa" is how many people say "sitting"); a past action may be over.
@@ -463,7 +509,7 @@ const MAX_LOOK = 100;
 // Saying "none" may mean "not mentioned"; only an explicit "no makeup" means a bare face.
 const BARE_FACE = /^(no make-?up( at all)?|without (any )?make-?up|make-?up[- ]free|bare[- ]?faced?|a bare face|natural,? no make-?up|((i|she|he)\s*(['’]m|am|is|['’]s)\s+)?not wearing (any )?make-?up( at all| today)?)$/i;
 // "washed off", "all makeup removed": the makeup itself is gone. "Lipstick wiped off" names one part, so it does not match.
-const MAKEUP_GONE = /^(?:(?:all|her|his|my|their|the)\s+)*(?:make-?up\s+)?(?:(?:is|was|has been)\s+)?(?:(?:all|completely|now|just|freshly)\s+)*(?:removed|gone|(?:washed|wiped|taken|cleaned) off)$/i;
+const MAKEUP_GONE = /^(?:(?:all|her|his|my|their|the)\s+)*(?:make-?up\s+)?(?:(?:is|was|has been)\s+)?(?:(?:all|completely|now|just|freshly)\s+)*(?:removed|gone|(?:washed|wiped|taken|cleaned) off)(?:\s+(?:in|with|by|before|after|at|for|during)\b.*)?$/i;
 // Hair written as an object ({"length":"long","color":"black","style":"ponytail"}): its words, in a natural order.
 const HAIR_ORDER = ['length', 'color', 'colour', 'texture', 'type', 'style', 'state'];
 // A list item that goes on the phrase before it: ["long black hair", "in a ponytail"] -> "long black hair in a ponytail".
@@ -542,7 +588,7 @@ export function cleanMakeup(v) {
     if (remaining) return remaining[1];
     if (/^(?:all (?:of )?)?(?:(?:my|her|his|their|the) )?make-?up$/i.test(rest)) return 'no makeup';
   }
-  return BARE_FACE.test(s) || MAKEUP_GONE.test(s) ? 'no makeup' : s;
+  return BARE_FACE.test(s) || MAKEUP_GONE.test(s.replace(/^none\s*[,;:-]?\s*/i, '')) ? 'no makeup' : s;
 }
 
 /** "Long black hair in a ponytail." */

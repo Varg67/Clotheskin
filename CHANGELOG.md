@@ -1,8 +1,8 @@
 # Changelog
 
-## Não lançado
+## 0.6.6 · candidata de 22 de dezembro de 2026
 
-Correções de uma revisão independente, feita sem conhecer as anteriores.
+Correções de duas revisões independentes, feitas sem conhecer as anteriores.
 
 - **Noite:** só um sinal claro de que o Kin acordou encerra a noite. "Fell asleep" e "finally asleep" iniciam uma. "8 o'clock" e "tomorrow at 7:30" são entendidos. Uma noite esquecida termina 12 horas depois da hora de acordar.
 - **Sonho:** "I had no dreams", "I can't remember what I dreamt" e o formato copiado da pergunta não viram sonho.
@@ -11,6 +11,15 @@ Correções de uma revisão independente, feita sem conhecer as anteriores.
 - **Pose, ação e lugar:** "holding hands", "getting dressed", "telling a story", "being hugged" e "at home, living room" aparecem inteiros. Uma pose e uma ação de momentos diferentes não se juntam quando são impossíveis, como cozinhar deitado.
 - **Quem é quem:** um Kin com sobrenome ou emoji no nome é reconhecido pelo primeiro nome. Uma resposta que diz ser de outra pessoa é perguntada de novo.
 - **Relógio:** uma execução com o relógio adiantado não trava mais o Kin.
+
+Da segunda revisão:
+
+- **Roupa:** "none" em um slot também retira a peça citada antes sem slot. Pijama, camisola, sári e terno substituem a calça. Shorts sobre maiô e robe sobre pijama mantêm as duas peças. Nomes de peças como chave ("dress", "shoes") são lidos. "Bare legs" e "shoes off" deixam de aparecer como roupa.
+- **Acessórios:** bolsa, luvas, fones e o que está na mão saem do cartão no banho, na piscina, na cama ou na nudez. Joias e óculos ficam. Uma lista de acessórios não apaga mais os que já tinham slot próprio.
+- **Hora da roupa:** um acessório antigo não atrasa mais a hora das roupas recém-descritas. Uma roupa antiga que continua no cartão ainda atrasa.
+- **Noite:** "quietly sleeping" inicia a noite. "Drifting off to sleep" só inicia quando se repete. Poses de descanso, como "wrapped in your arms", não encerram mais a noite. "Around 8" e "tomorrow at 7" são entendidos.
+- **Sonho:** "I slept soundly, no dreams" e outras formas de dizer que não sonhou deixam de virar sonho. "Dream" com maiúscula é lido.
+- **Pose, ação e lugar:** "in your arms" e "in a chair" são poses. Mais pares impossíveis deixam de se juntar, como deitado e fazendo a mala. O que outra pessoa faz não aparece como ação do Kin. "My place" e "your place" são lugares diferentes, e o cômodo entre parênteses é mantido.
 
 ## 0.6.5 · candidata de 22 de dezembro de 2026
 

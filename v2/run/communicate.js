@@ -7,19 +7,10 @@ import { readAnswer } from '../src/core/communication/ask.js';
 import { isGoodNote, isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
 import { STATUS } from '../src/core/kindroid.js';
 import { FILES } from '../src/core/saved.js';
-import { HOUR_MS, MINUTE_MS } from '../src/core/time.js';
+import { HOUR_MS } from '../src/core/time.js';
 import { openFile, read, write } from './files.js';
+import { ASK, ASK_AGAIN_MS, NOTE, NOTE_MARGIN_MS, QUICK_FAILURE_MS } from './limits.js';
 import { isBrief, twice } from './twice.js';
-
-// Time, counted from the start of the process. main.js ends a run that is still going at 100 s.
-const ASK_MAX_MS = 75000;
-const ASK_MIN_MS = 10000; // with less than this left, a question is not worth starting
-const ASK_UNTIL_MS = 80000; // the rest is for reading the settings again, saving and ending
-const QUICK_FAILURE_MS = 10000;
-const SECOND_TRY_WAIT_MS = 3000;
-// A note is read, saved, told and saved again, each at most 8 s: the latest start of it all, and of each second try.
-const NOTE_MS = { START: 65000, READ: 67000, SAVE: 75000, TELL: 83000 };
-const CALL_MARGIN_MS = MINUTE_MS; // a note may be in place this long after the moment its call was planned
 
 const failureOf = (fields) => Object.assign(new Error('the send failed'), fields);
 
@@ -27,8 +18,8 @@ const failureOf = (fields) => Object.assign(new Error('the send failed'), fields
 
 /** A question is asked again only after a quick failure of the connection or the server. */
 const askTwice = (attempt, io) => twice(attempt, io, {
-  until: ASK_UNTIL_MS - ASK_MIN_MS,
-  waitMs: SECOND_TRY_WAIT_MS,
+  until: ASK.UNTIL_MS - ASK.MIN_MS,
+  waitMs: ASK_AGAIN_MS,
   when: (failure, tookMs) => isBrief(failure) && failure.status !== STATUS.TOO_MANY && tookMs < QUICK_FAILURE_MS,
 });
 
@@ -45,8 +36,8 @@ export async function ask({ kinId, question, fields }, io) {
     if (!kinIds.includes(kinId)) throw failureOf({ noKin: true });
     const text = await askTwice(() => {
       startedAt = io.elapsed();
-      const timeoutMs = Math.min(ASK_MAX_MS, ASK_UNTIL_MS - startedAt);
-      if (timeoutMs < ASK_MIN_MS) throw failureOf({ timedOut: true });
+      const timeoutMs = Math.min(ASK.MAX_MS, ASK.UNTIL_MS - startedAt);
+      if (timeoutMs < ASK.MIN_MS) throw failureOf({ timedOut: true });
       return io.kin.ask(kinId, question, timeoutMs);
     }, io);
     if (!text) throw failureOf({ empty: true });
@@ -84,7 +75,7 @@ function withNote(scene, { kinId, key }, note) {
 
 /** A note is told only when the settings, read right before it, still say so. */
 async function isStillWanted(kinId, io) {
-  const settings = readSettings(await read(io, FILES.SETTINGS, NOTE_MS.READ));
+  const settings = readSettings(await read(io, FILES.SETTINGS, NOTE.READ_MS));
   return settings.run === RUN.RUNNING && settings.kinId === kinId;
 }
 
@@ -93,9 +84,9 @@ async function doStep(step, last, { save, io }) {
   const endOf = (marginMs) => new Date(io.now().getTime() + step.hours * HOUR_MS + marginMs).toISOString();
   /** Saves the note as not sure, calls, and after a failure saves when to try again. The key makes a second try harmless. */
   const call = async (note, what) => {
-    await save(note, NOTE_MS.SAVE);
+    await save(note, NOTE.SAVE_MS);
     try {
-      await twice(what, io, { until: NOTE_MS.TELL });
+      await twice(what, io, { until: NOTE.TELL_MS });
     } catch (failure) {
       const times = isSameCall(last, step) ? last.failed.times + 1 : 1;
       const next = plus(slotOf(io.now()), retryAfter(PROBLEM.FAILED, times));
@@ -110,17 +101,17 @@ async function doStep(step, last, { save, io }) {
   }
   if (step.do === 'tell' && await isStillWanted(step.kinId, io)) {
     const { text } = step;
-    const until = [endOf(CALL_MARGIN_MS), last?.until ?? ''].sort().at(-1); // until it is sure, the last one may be there instead
+    const until = [endOf(NOTE_MARGIN_MS), last?.until ?? ''].sort().at(-1); // until it is sure, the last one may be there instead
     await call({ text, until, sure: false }, () => io.kin.tell(step.kinId, step.key, text, step.hours));
     await save({ text, until: endOf(0), sure: true });
   }
 }
 
 async function openScene(kinId, io) {
-  const text = await read(io, FILES.SCENE, NOTE_MS.READ);
+  const text = await read(io, FILES.SCENE, NOTE.READ_MS);
   const scene = openFile(readScene, text);
   if (scene) return scene;
-  await write(io, FILES.SCENE_DAMAGED, text, NOTE_MS.SAVE);
+  await write(io, FILES.SCENE_DAMAGED, text, NOTE.SAVE_MS);
   const restarted = restartScene(kinId, io.now());
   await write(io, FILES.SCENE, JSON.stringify(restarted));
   return restarted;
@@ -132,7 +123,7 @@ async function openScene(kinId, io) {
  * did not ask for them.
  */
 export async function syncNotes({ settings, wantedNotes, attached }, io) {
-  const hasTime = () => io.elapsed() <= NOTE_MS.START;
+  const hasTime = () => io.elapsed() <= NOTE.START_MS;
   const wait = () => io.log('a note waits for a later start');
   if (!hasTime()) return;
   let scene;

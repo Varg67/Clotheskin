@@ -4,9 +4,10 @@ import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { STATUS } from '../src/core/kindroid.js';
+import { CALL_MAX_MS, RETRY_AFTER_MAX_MS, RETRY_MARGIN_MS } from './limits.js';
 
-const CALL_MAX_MS = 8000; // every call except a question
-const RETRY_AFTER_MAX_MS = 5000;
+const EXIT_TRY_LATER = 75; // for a 429, a 5xx, or no connection at all
+const SECOND_MS = 1000;
 
 /** Why a call failed, in the form classify() reads. It never carries what `kin` printed: that can be private. */
 class KinFailure extends Error {
@@ -15,9 +16,9 @@ class KinFailure extends Error {
     const status = /^kin: (\d{3})\b/m.exec(stderr)?.[1];
     this.timedOut = timedOut;
     this.status = status ? Number(status) : null;
-    this.offline = exitCode === 75 && !status; // kin exits 75 for a 429, a 5xx, or no connection at all
+    this.offline = exitCode === EXIT_TRY_LATER && !status;
     const seconds = /\bRetry-After:\s*(\d+)/i.exec(stderr)?.[1] ?? 1;
-    this.retryAfterMs = Math.min(RETRY_AFTER_MAX_MS, Number(seconds) * 1000 + 100);
+    this.retryAfterMs = Math.min(RETRY_AFTER_MAX_MS, Number(seconds) * SECOND_MS + RETRY_MARGIN_MS);
   }
 }
 

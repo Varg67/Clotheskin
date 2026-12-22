@@ -1,6 +1,6 @@
 # Rebuild, step 1: the clock
 
-The owner's decision (22 Dec 2026): go back to the base and rebuild the app one layer at a time. First the clock and the slider. A layer starts only after the one before it worked in the owner's real Kindroid. 0.6.8 stays as it is.
+The owner's decision (22 Dec 2026): go back to the base and rebuild the app one layer at a time. First the clock and the slider. A layer starts only after the one before it worked in the owner's real Kindroid. (Changed by the owner the same day: all modules are built first, then installed and tried in the real Kindroid together.) 0.6.8 stays as it is.
 
 ## What the owner asked for
 

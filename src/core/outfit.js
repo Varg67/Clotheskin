@@ -3,7 +3,7 @@
 import { ACCESSORY_SLOTS, BAG_SLOT, CLOTHING_SLOTS, NOT_DESCRIBED } from './constants.js';
 import { readingFieldOf, normalizeSlot, looseGroupOf, isPortugueseKey } from './vocabulary.js';
 import { cleanString, capitalizeFirst, describeDoing, joinNatural, nothingSaid, stripWrapping, trimEndPunctuation } from './text.js';
-import { cleanLocation, describeLocation, cleanPose, cleanAction, isPlaceNotPose, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
+import { cleanLocation, describeLocation, cleanPose, cleanAction, isPlaceNotPose, endedPosture, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
 import { currentObservation } from './scene.js';
 import { parseJsonObject } from './json.js';
 import { looksCopiedFromExample } from './prompt.js';
@@ -302,7 +302,8 @@ export function notEnglishKeys(doc) {
 /**
  * @typedef {Object<string, any>} Outfit  slot -> pieces, innermost first; also _states ("barefoot"...) and _naked (true)
  * @typedef {{ ok: true, outfit: Outfit, location: string|null, pose: string|null, action: string|null, hair: string|null,
- *   makeup: string|null, endedAction?: string, excludedLocation?: string, warnings: string[], notEnglish: string[] }} Reading
+ *   makeup: string|null, endedAction?: string, endedPose?: string, excludedLocation?: string,
+ *   warnings: string[], notEnglish: string[] }} Reading
  */
 
 /**
@@ -317,6 +318,7 @@ export function parseReading(text, name = '') {
   const { outfit, warnings, errors } = outfitFromObject(parsed.doc, name);
   const place = readLocation(parsed.locations, name, errors);
   let endedAction = null;
+  let endedPose = null;
   const read = (field, clean) => {
     const key = Object.keys(parsed.doc).find((k) => readingFieldOf(k) === field);
     if (!key || parsed.doc[key] === false) return null;
@@ -325,6 +327,7 @@ export function parseReading(text, name = '') {
       const end = value.replace(/^[*\s]+|[*.!\s]+$/g, '').match(/^(?:(?:I|she|he|they)\s+)?(?:just\s+)?(?:stopped|finished|no longer)\s+(.+)$/i);
       if (end) { endedAction = cleanAction(end[1]); return null; }
     }
+    if (field === 'pose' && (endedPose = endedPosture(value))) return null;
     const v = clean(value);
     if (v === undefined) errors.push(`"${field}" must be a text.`);
     return v ?? null;
@@ -343,6 +346,7 @@ export function parseReading(text, name = '') {
   // A model may copy the format example instead of describing itself. That is not a reading.
   if (looksCopiedFromExample(parsed.doc)) return { ok: false, error: 'The Kin copied the example from the question instead of describing itself.' };
   return { ok: true, outfit, location, pose, action, hair, makeup, ...(endedAction ? { endedAction } : {}),
+    ...(endedPose ? { endedPose } : {}),
     ...(place.excludedLocation ? { excludedLocation: place.excludedLocation } : {}), warnings, notEnglish: notEnglishKeys(parsed.doc) };
 }
 

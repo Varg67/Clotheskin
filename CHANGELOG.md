@@ -7,6 +7,8 @@
 - A pergunta ensina o Kin a responder "none" para uma peça que tirou. O app também aceita "no glasses" e "no jacket", e só tira do cartão o que já conhecia.
 - "Dress shirt" e "dress coat" deixam de contar como vestido. Roupa pendurada ou deixada em um móvel, planos e lembranças deixam de aparecer como roupa atual.
 - "Still wearing" não se repete na frase, e maquiagem "washed off" ou "removed" conta como sem maquiagem.
+- O mesmo lugar com outras palavras ("at the office", "in the office") mantém a pose e a ação. Planos e sonhos deixam de contar como lugar, e "just arrived at the airport" vira "At the airport".
+- Uma ação nova retira a pose que não combina com ela, e o contrário também: "Sitting on the sofa, dancing" deixa de aparecer. "No longer sitting" encerra a pose.
 - Ao mudar de lugar, a pose e a ação do lugar anterior saem do cartão até o Kin descrever outras.
 
 ## 0.6.3 · candidata de 13 de dezembro de 2026

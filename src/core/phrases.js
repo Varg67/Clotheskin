@@ -50,10 +50,13 @@ const COMPANY_PERSON = "(?:you|me|him|her|them|us|\\p{Lu}[\\p{L}'’-]*(?:\\s+\\
 const COMPANY = new RegExp(`\\s+(?:together\\s+)?with\\s+${COMPANY_PERSON}(?:(?:,\\s*|\\s+and\\s+)${COMPANY_PERSON})*(?=\\s|[,.;!?]|$)`, 'u');
 const TRAVEL_ROUTE = /^\s+(?:to|towards?|from|via|through|along|into|onto)\s+/i;
 const STARTS_TRAVEL = new RegExp(`^(?:${MOTION}|on the way)\\b`, 'i');
-const DIRECTION = /^\s+(?:up|down|across|around|out of|back)\b/i;
+const DIRECTION = /^\s+(?:up|down|across|around|out of|back|home|away|upstairs|downstairs|outside|inside)\b/i;
+// "leaving the office" is a departure; "leaving a message" is not.
+const DEPARTING = /^leaving(?!.*\b(?:messages?|notes?|voicemails?|comments?|reviews?|tips?|marks?|traces?|space|room for)\b)/i;
 
 /** A cleaned action supplies movement evidence when its travel verb is bare or followed by a route. */
-export function hasTravelMotion(action) {
+function hasTravelMotion(action) {
+  if (DEPARTING.test(action ?? '')) return true;
   const verb = STARTS_TRAVEL.exec(action ?? '');
   if (!verb) return false;
   const route = action.slice(verb[0].length);
@@ -64,7 +67,38 @@ export function hasTravelMotion(action) {
 const PHONE_CALL = /(?:^|\s+)(?:on the phone|on a (?:video |voice )?call)\s+with\b.*$/i;
 const DEPARTED = /^(?:I\s+)?(?:have\s+)?(?:just\s+)?left\s+(?!(?:wing|bank|field|side)\b)/i;
 const ARRIVAL_AFTER_DEPARTURE = /\band\s+(?:now\s+)?(?:I(?:['’]m| am)|am)\s+(?:now\s+)?(.+)$/i;
-const NONCURRENT_PLACE = /^(?:maybe|perhaps|possibly|not|no longer|if|I\s+(?:will|would|might|may|was|were)|(?:will|would|might|may)\s+(?:be|go|head)|was|were|(?:I['’]m\s+)?(?:planning|hoping) to)\b/i;
+const NONCURRENT_PLACE = /^(?:about to|maybe|perhaps|possibly|not|no longer|if|I\s+(?:will|would|might|may|was|were)|(?:will|would|might|may)\s+(?:be|go|head)|was|were|(?:I['’]m\s+)?(?:planning|hoping) to)\b/i;
+
+// "at the gym later", "at the beach, planned", "in her dream, on a beach": not where the Kin is.
+const PLANNED_PLACE = /(?<!\b(?:for|until|before)\s)\b(?:later|tomorrow|soon|afterwards)$|,\s*(?:planned|imagined|imaginary|hypothetical)$/i;
+const IMAGINED = '(?:a|an|the|my|her|his|their) (?:day)?(?:dreams?|nightmares?|imagination|memory|memories|fantasy)';
+const IMAGINED_PLACE = new RegExp(`^in ${IMAGINED}(?=$|\\s*,|\\s+(?:of|about|where|on|at|in)\\b)|,\\s*in ${IMAGINED}$`, 'i');
+const notHere = (place) => NONCURRENT_PLACE.test(place) || PLANNED_PLACE.test(place) || IMAGINED_PLACE.test(place)
+  || (STARTS_TRAVEL.test(place) && scheduledAction(place));
+
+// "just arrived at the airport", "moved to the balcony": the arrival goes and the place stays.
+const ARRIVED = /^(?:(?:just|finally|now|already)\s+)*(?:arrived|moved|stepped|got)\s+(?:(to|into|onto)\s+(.+)|((?:at|in|on|inside|outside)\s+\S.*|(?:back\s+)?home|outside|upstairs|downstairs))$/i;
+const SURFACE = /\b(?:balcony|porch|terrace|rooftop|roof|patio|deck|beach|street|bus|train|plane|sofa|couch)$/i;
+
+function withoutArrival(place) {
+  const arrival = ARRIVED.exec(place);
+  if (!arrival) return place;
+  const [, to, reached, whole] = arrival;
+  if (whole) return whole;
+  if (AT_PLACE.has(reached.toLowerCase())) return `at ${reached}`;
+  return `${/^onto$/i.test(to) || SURFACE.test(reached) ? 'on' : 'in'} ${reached}`;
+}
+
+const PLACE_PARTS = /^(?:(?:in|inside|at|on)\s+)?(?:(the|a|an|my|her|his|their|our|your)\s+)?(.+?)(?:\s+at home)?$/i;
+const OWNERS = new Set(['her', 'his', 'their', 'our', 'your']);
+
+/** The same place in other words: "at the café" and "in the cafe", "the living room" and "her living room at home". */
+export function samePlace(one, other) {
+  const [a, b] = [one, other].map((place) => PLACE_PARTS.exec(trimEndPunctuation(String(place ?? '')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()));
+  if (!a || !b) return !a && !b;
+  const twoOwners = OWNERS.has(a[1]) && OWNERS.has(b[1]) && a[1] !== b[1]; // "her room" and "his room"
+  return a[2] === b[2] && !twoOwners;
+}
 
 function withoutCompany(s) {
   const company = COMPANY.exec(s);
@@ -124,8 +158,8 @@ export function cleanLocation(v) {
     if (!STARTS_PLACE.test(arrival[1])) return null;
     place = arrival[1];
   }
-  if (NONCURRENT_PLACE.test(place) || (STARTS_TRAVEL.test(place) && scheduledAction(place))) return null;
-  const s = withoutLeadingPosture(place);
+  if (notHere(place)) return null;
+  const s = withoutLeadingPosture(withoutArrival(place));
   if (!s || NO_PLACE.test(s) || NO_PLACE_START.test(s)) return null;
   return clipWords(s, MAX_LOCATION);
 }
@@ -195,7 +229,41 @@ const STATIONARY_POSES = [
 const POSTURES = [...STATIONARY_POSES, 'walking', 'sleeping'];
 const POSTURE_WORD = new RegExp(`\\b(${POSTURES.join('|')})\\b`, 'i');
 const STARTS_STATIONARY = new RegExp(`^(?:${STATIONARY_POSES.join('|')})\\b`, 'i');
-export const isStationaryPose = (pose) => STARTS_STATIONARY.test(pose);
+const isStationaryPose = (pose) => STARTS_STATIONARY.test(pose);
+
+/** @type {Array<[string, RegExp]>} */
+const POSTURE_KINDS = [
+  ['stand', /^standing\b/i], ['sit', /^(?:sitting|seated|perched)\b/i], ['lie', /^(?:lying|laying)\b/i],
+  ['kneel', /^kneeling\b/i], ['crouch', /^(?:crouching|squatting)\b/i], ['walk', /^(?:walking|pacing)\b/i],
+];
+const postureKind = (s) => POSTURE_KINDS.find(([, re]) => re.test(s))?.[0];
+// Moving with the whole body, in any posture; "riding the bus" is done sitting.
+const MOVING = /^(?:swimming|climbing|crawling|hiking|skating|skiing|surfing|sprinting|strolling|wandering|pacing|chasing|walking (?:the|her|his|my|their) dogs?|following .*\b(?:upstairs|downstairs|inside|outside|to|into|out)|riding .*\b(?:bike|bicycle|horse|motorcycle|motorbike|scooter|skateboard))\b/i;
+const VEHICLE = /\b(bike|bicycle|horse|motorcycle|motorbike|scooter|saddle)\b/i;
+// Done on one's feet, so "standing by the stove, dancing" is fine.
+const ON_FEET = /^(?:dancing|jumping|skipping|twirling|getting (?:up|off|out of))\b(?!.*\b(?:seat|chair|place)\b)/i;
+// A change of posture is over once a new posture is described.
+const CHANGING_POSTURE = /^(?:getting (?:up|off|out of)|(?:standing|sitting|lying|laying|kneeling|crouching) (?:up|down))\b/i;
+
+/** Whether a posture and an action seen at different times cannot be true together ("lying in bed", "swimming"). */
+export function motionConflicts(pose, action) {
+  const kind = postureKind(pose);
+  const other = postureKind(action);
+  if (kind && other && kind !== other) return true;
+  const still = isStationaryPose(pose);
+  if (still && hasTravelMotion(action)) return true;
+  if ((still || kind === 'walk') && MOVING.test(action)) return !VEHICLE.test(pose);
+  return still && kind !== 'stand' && ON_FEET.test(action);
+}
+
+export const isPostureChange = (action) => CHANGING_POSTURE.test(action);
+
+/** The posture a Kin says it has left: "no longer sitting" -> "sitting", or null. */
+export function endedPosture(v) {
+  if (typeof v !== 'string') return null;
+  const end = v.replace(/^[*\s]+|[*.!\s]+$/g, '').match(/^(?:(?:I['’]m|(?:I|she|he|they) (?:am|is|are))\s+)?(?:no longer|not|stopped)\s+([a-z]+)\b([^,;]*)$/i);
+  return end && POSTURE_WORD.test(end[1]) && !/\b(?:but|and|still)\b/i.test(end[2]) ? end[1].toLowerCase() : null;
+}
 const MAX_DOING = 80;
 // "not mentioned in the chat", "the chat does not say", "same as before": nothing new (the last known one stays).
 const NO_VALUE_START = new RegExp(`^(unknown|unspecified|not (mentioned|specified|stated|known|described|clear|given|said)|${CHAT_SAYS_NOTHING}|(the )?same( as (before|earlier))?$|unchanged|as before)\\b`, 'i');

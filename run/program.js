@@ -52,7 +52,8 @@ const MIN_ASK_MS = 15000; // a question with less time than this left waits for 
  * @typedef {{ kind: 'look', fresh: Sentences } | { kind: 'dream', dream: import('../src/core/dream.js').Dream }} SharedDetail
  * @typedef {{ ok: boolean, notice: keyof typeof NOTICES, nextAt?: string|null, detail?: SharedDetail }} Step
  * @typedef {{ location: string, doing: string, outfit: string, hair: string|null, makeup: string|null,
- *   pose?: string|null, action?: string|null, endedAction?: string, excludedLocation?: string }} Sentences of one answer
+ *   pose?: string|null, action?: string|null, endedAction?: string, endedPose?: string,
+ *   excludedLocation?: string }} Sentences of one answer
  * @typedef {Omit<ReturnType<typeof updateWardrobe>, 'freshOutfit'>} WardrobeProjection
  * @typedef {{ clock?: () => Date, log?: (line: string) => void, retryAfterMs?: number, budgetMs?: number }} Options
  */
@@ -234,7 +235,7 @@ async function read(ctx, who, entry) {
   const withReading = { ...updated, reading, serverFailures: 0 };
   const look = await tellLook(ctx, { who, entry: withReading, fresh, now });
   const result = await afterReading(ctx, { who, entry: { ...withReading, ...look }, base: entry, now,
-    doing: fresh.doing, endedAction: fresh.endedAction });
+    doing: fresh.doing, endedAction: fresh.endedAction, endedPose: fresh.endedPose });
   return { ...result, detail: { kind: 'look', fresh } };
 }
 
@@ -256,13 +257,13 @@ async function readAnswer(ctx, { who, entry, base, now }) {
   const { freshOutfit, ...wardrobe } = updateWardrobe(parsed.outfit, entry.reading);
   const sentences = describeReading(parsed, freshOutfit);
   const fresh = { ...sentences, pose: parsed.pose, action: parsed.action,
-    endedAction: parsed.endedAction, excludedLocation: parsed.excludedLocation,
+    endedAction: parsed.endedAction, endedPose: parsed.endedPose, excludedLocation: parsed.excludedLocation,
     hair: parsed.hair ? sentences.hair : null, makeup: parsed.makeup ? sentences.makeup : null };
   return { ok: true, fresh, wardrobe };
 }
 
 /** Use only the current observation. An explicit end of sleep takes priority over a resting pose. */
-function nightAfterReading(entry, base, { now, doing, endedAction }) {
+function nightAfterReading(entry, base, { now, doing, woke }) {
   if (looksAsleep(doing)) {
     if (entry.sleep) return { entry };
     const mark = sentenceMark(doing);
@@ -273,15 +274,15 @@ function nightAfterReading(entry, base, { now, doing, endedAction }) {
     if (base.reading?.doing === confirmedAwake(doing)) return { entry: retractSleep(entry) };
     return { entry };
   }
-  if (!looksAsleep(endedAction)) {
+  if (!woke) {
     if (doing === NOT_DESCRIBED.doing) return { entry };
     if (entry.sleep && sleepCompatiblePosture(doing)) return { entry };
   }
   return { entry: { ...entry, sleep: null, sleptOn: null, sleptOnAt: null } };
 }
 
-async function afterReading(ctx, { who, entry, base, now, doing, endedAction }) {
-  const next = nightAfterReading(entry, base, { now, doing, endedAction });
+async function afterReading(ctx, { who, entry, base, now, doing, endedAction, endedPose }) {
+  const next = nightAfterReading(entry, base, { now, doing, woke: Boolean(endedPose) || looksAsleep(endedAction) });
   if (next.mark) {
     // Persist the observation before asking so an interrupted follow-up cannot lose it.
     await saveEntry(ctx, who.id, next.entry, base);

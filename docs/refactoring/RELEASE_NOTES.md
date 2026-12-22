@@ -1,4 +1,13 @@
-# Clotheskin 0.6.4 · candidata
+# Clotheskin 0.6.5 · candidata
+
+Revisão do aplicativo: [a4e7b7500e63fc9d2e57d7483f49bb1e6255e8c8](https://github.com/Varg67/Clotheskin/commit/a4e7b7500e63fc9d2e57d7483f49bb1e6255e8c8). As [mensagens de instalação](2026-12-22-workshop-0.6.5.txt) fixam os 32 arquivos dessa revisão e substituem as da 0.6.4.
+
+- **O que mudou:** tudo da 0.6.4 e a correção dos ciclos que se alimentavam sozinhos (notas repetidas, sono que oscila, pergunta do sonho que nunca funciona). A lista está no [changelog](../../CHANGELOG.md).
+- **Compatibilidade:** esquema `v: 1`, manifesto, permissões e cron sem alteração. O status ganhou os campos opcionais `dreamAskedAt` e `told.*.recent`. Dados da 0.6.3 foram lidos pela 0.6.5 e de volta.
+- **Evidência local** (22/12/2026, Linux, Kin e host simulados): 516 testes principais, 12 de desempenho e 26 verificações do painel. Os 32 arquivos baixados do GitHub coincidem com os SHA-256 das mensagens.
+- **Pendente:** instalação no Workshop e uma noite completa com um Kin real, pelo [roteiro](../real-kin-test-script.md).
+
+## Histórico da candidata 0.6.4
 
 Revisão do aplicativo: [4e470a0579b7979bea0f9371711821e7f1b2617e](https://github.com/Varg67/Clotheskin/commit/4e470a0579b7979bea0f9371711821e7f1b2617e). As [mensagens de instalação](2026-12-22-workshop.txt) fixam os 32 arquivos dessa revisão. Commits posteriores são só de documentação.
 

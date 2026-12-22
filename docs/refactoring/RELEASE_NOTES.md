@@ -1,4 +1,13 @@
-# Clotheskin 0.6.3 · candidata
+# Clotheskin 0.6.4 · candidata
+
+Revisão do aplicativo: [4e470a0579b7979bea0f9371711821e7f1b2617e](https://github.com/Varg67/Clotheskin/commit/4e470a0579b7979bea0f9371711821e7f1b2617e). As [mensagens de instalação](2026-12-22-workshop.txt) fixam os 32 arquivos dessa revisão. Commits posteriores são só de documentação.
+
+- **O que mudou:** ritmo da história, roupa, lugar e movimento, sono e sonho, e leitura de respostas quase certas. A lista está no [changelog](../../CHANGELOG.md).
+- **Compatibilidade:** esquema `v: 1`, manifesto, permissões, ação `update_status` e cron de 15 minutos sem alteração. O status ganhou o campo opcional `quietUntil`. Dados salvos pela 0.6.3 foram lidos pela 0.6.4 e de volta, com o Kin acordado, dormindo e após uma resposta inválida.
+- **Evidência local** (22/12/2026, Linux, Kin e host simulados): 495 testes principais, 12 de desempenho e 26 verificações do painel. Os 32 arquivos baixados do GitHub coincidem com os SHA-256 das mensagens.
+- **Pendente:** instalação no Workshop e uma noite completa com um Kin real, pelo [roteiro](../real-kin-test-script.md).
+
+## Histórico da candidata 0.6.3
 
 A [preparação de 13/12](2026-12-13-release.md) registra o SHA testado, compatibilidade, pendências e evidências. O [prompt de instalação](2026-12-13-workshop.txt) fixa os 31 arquivos da candidata.
 

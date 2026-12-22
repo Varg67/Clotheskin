@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DamagedFile } from '../../../src/core/saved.js';
-import { KEYS, isGoodNote, planNotes, readScene, restartScene } from '../../../src/core/communication/notes.js';
+import { KEYS } from '../../../src/core/communication/config.js';
+import { isGoodNote, planNotes, readScene, restartScene } from '../../../src/core/communication/notes.js';
 
 const now = new Date('2026-12-22T10:00:00.000Z');
 const { SLEEP, DREAM } = KEYS;

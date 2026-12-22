@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { STATUS } from '../src/core/kindroid.js';
 
 const CALL_MAX_MS = 8000; // every call except a question
 const RETRY_AFTER_MAX_MS = 5000;
@@ -53,7 +54,7 @@ export const kin = {
     try {
       return await call(['files', 'get', path]);
     } catch (failure) {
-      if (failure.status === 404) return null;
+      if (failure.status === STATUS.NOT_FOUND) return null;
       throw failure;
     }
   },

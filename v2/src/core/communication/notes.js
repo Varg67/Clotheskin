@@ -1,14 +1,10 @@
 // Notes: the few facts the Kin is told (`kin tell`). Each has a key, a drawer at Kindroid that holds one fact until it
 // ends, is replaced or is taken back.
+import { TELL_HOURS, TELL_LENGTH } from '../kindroid.js';
 import { hasShape, isCount, isIso, isObject, isOneOf, isText, read } from '../saved.js';
 import { HOUR_MS } from '../time.js';
 import { plainLine } from './ask.js';
-
-/** The only things the Kin is told: the owner's decision. */
-export const KEYS = { SLEEP: 'clotheskin.sleep', DREAM: 'clotheskin.dream' };
-
-const TEXT_MAX = 1000;
-const HOURS_MAX = 168;
+import { KEYS, NOTE_WAIT_MAX_MS } from './config.js';
 
 const everyValue = (check) => (v) => isObject(v) && Object.values(v).every(check);
 const isFailed = hasShape({ do: isOneOf(['tell', 'takeBack']), times: isCount, at: isIso });
@@ -25,15 +21,15 @@ export function readScene(text) {
 
 /** The scene after a damaged file: any note may still be in place with the selected Kin, for as long as one can last. */
 export function restartScene(kinId, now) {
-  const note = { text: 'not known', until: new Date(now.getTime() + HOURS_MAX * HOUR_MS).toISOString(), sure: false };
+  const note = { text: 'not known', until: new Date(now.getTime() + TELL_HOURS * HOUR_MS).toISOString(), sure: false };
   const scene = readScene(null);
   return kinId === null ? scene : { ...scene, told: { [kinId]: Object.fromEntries(Object.values(KEYS).map((key) => [key, note])) } };
 }
 
 function checkNote(key, note) {
   const { text, hours } = note ?? {};
-  const isLine = isText(text) && plainLine(text) !== '' && !/[\p{Cc}\u2028\u2029]/u.test(text) && text.length <= TEXT_MAX;
-  if (!Object.values(KEYS).includes(key) || !isLine || !(typeof hours === 'number' && hours > 0 && hours <= HOURS_MAX)) {
+  const isLine = isText(text) && plainLine(text) !== '' && !/[\p{Cc}\u2028\u2029]/u.test(text) && text.length <= TELL_LENGTH;
+  if (!Object.values(KEYS).includes(key) || !isLine || !(typeof hours === 'number' && hours > 0 && hours <= TELL_HOURS)) {
     throw new TypeError(`the note for ${key} is outside the limits`);
   }
 }
@@ -61,8 +57,8 @@ export function planNotes(wanted, told, now) {
     const last = told[step.key];
     return !(last && last.sure && last.text === step.text && !hasEnded(last));
   });
-  // After a failure only the same call waits, and never longer than an hour.
-  const latest = new Date(now.getTime() + HOUR_MS).toISOString();
+  // After a failure only the same call waits, and never longer than the longest wait.
+  const latest = new Date(now.getTime() + NOTE_WAIT_MAX_MS).toISOString();
   const isWaiting = (last, step) => isSameCall(last, step) && last.failed.at > now.toISOString() && last.failed.at <= latest;
   return [...over, ...tells].filter((step) => !isWaiting(told[step.key], step));
 }

@@ -1,4 +1,5 @@
 // What went wrong with a send, and how long to wait before the next try.
+import { STATUS } from '../kindroid.js';
 import { WAITS, WAITS_DENIED, WAITS_UPDATING } from './config.js';
 
 /** `state.problem`, and the result of that send in the log. */
@@ -14,13 +15,13 @@ export const PROBLEM = {
 };
 
 const PROBLEM_OF_STATUS = {
-  401: PROBLEM.DENIED,
-  403: PROBLEM.DENIED,
-  404: PROBLEM.NO_KIN,
-  429: PROBLEM.BUSY,
-  502: PROBLEM.UPDATING,
-  503: PROBLEM.UPDATING,
-  504: PROBLEM.SLOW,
+  [STATUS.NOT_SIGNED_IN]: PROBLEM.DENIED,
+  [STATUS.FORBIDDEN]: PROBLEM.DENIED,
+  [STATUS.NOT_FOUND]: PROBLEM.NO_KIN,
+  [STATUS.TOO_MANY]: PROBLEM.BUSY,
+  [STATUS.BAD_GATEWAY]: PROBLEM.UPDATING,
+  [STATUS.UNAVAILABLE]: PROBLEM.UPDATING,
+  [STATUS.GATEWAY_TIMEOUT]: PROBLEM.SLOW,
 };
 
 /**

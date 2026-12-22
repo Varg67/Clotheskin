@@ -1,7 +1,7 @@
 // Notes to the Kin through whole starts of the app, with a module that wants them, and closed questions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEYS } from '../../src/core/communication/notes.js';
+import { KEYS } from '../../src/core/communication/config.js';
 import { ask } from '../../run/communicate.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 

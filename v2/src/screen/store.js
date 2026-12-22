@@ -1,12 +1,10 @@
 // What the panel knows, and the saving of settings.json. No page elements here.
 import { RUN } from '../core/clock/config.js';
 import { readSettings, readState } from '../core/clock/records.js';
-import { DamagedFile } from '../core/saved.js';
+import { SAVE_EVERY_MS } from '../core/kindroid.js';
+import { DamagedFile, FILES } from '../core/saved.js';
 import { ANSWER_MS } from './bridge.js';
 
-const SETTINGS = 'settings.json';
-const STATE = 'state.json';
-const SAVE_EVERY_MS = 1100; // Kindroid refuses to write one file more than about once a second
 const READ_FIRST_MS = 3000; // how long a save waits to read what another device may have saved
 
 /** The contents of a file, or null when it is damaged. */
@@ -62,7 +60,7 @@ export class Store {
     this.triedAt = began;
     this.bridge.askKins();
     try {
-      const [settings, state] = await Promise.all([this.bridge.read(SETTINGS), this.bridge.read(STATE)]);
+      const [settings, state] = await Promise.all([this.bridge.read(FILES.SETTINGS), this.bridge.read(FILES.STATE)]);
       this.state = parse(readState, state);
       // A reading that crossed a save may hold the older settings.
       if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
@@ -136,7 +134,7 @@ export class Store {
   /** Another device may have saved since the last reading: only what was touched here is changed. */
   async readBeforeSave(patch) {
     try {
-      const settings = parse(readSettings, await this.bridge.read(SETTINGS, READ_FIRST_MS));
+      const settings = parse(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS));
       if (settings && this.pending === patch) this.saved = settings;
     } catch { /* what is known has to do */ }
   }
@@ -146,7 +144,7 @@ export class Store {
     this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
-    const answer = this.bridge.write(SETTINGS, JSON.stringify(settings)).then((ok) => {
+    const answer = this.bridge.write(FILES.SETTINGS, JSON.stringify(settings)).then((ok) => {
       if (!ok) return 'refused';
       if (order > this.confirmed) this.takeConfirmed(settings, order);
       else this.saveNewestAgain();

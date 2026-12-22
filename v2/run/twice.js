@@ -1,5 +1,7 @@
+import { SAVE_EVERY_MS, STATUS } from '../src/core/kindroid.js';
+
 /** A failure that a moment can mend: a lost connection, a server error or a save too soon after the last (429). */
-export const isBrief = (failure) => failure.offline || failure.status === 429 || failure.status >= 500;
+export const isBrief = (failure) => failure.offline || failure.status === STATUS.TOO_MANY || failure.status >= STATUS.SERVER_ERROR;
 
 /**
  * Makes an attempt, and one more after a failure, unless `when` says no or it could not start before `until`.
@@ -15,7 +17,7 @@ export async function twice(attempt, { elapsed, wait }, { until, when = isBrief,
   try {
     return await attempt();
   } catch (failure) {
-    const pauseMs = waitMs ?? failure.retryAfterMs ?? 1100; // an error that did not come from kin has none
+    const pauseMs = waitMs ?? failure.retryAfterMs ?? SAVE_EVERY_MS; // an error that did not come from kin has none
     if (!when(failure, elapsed() - startedAt) || elapsed() + pauseMs > until) throw failure;
     await wait(pauseMs);
     return attempt();

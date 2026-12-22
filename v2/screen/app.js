@@ -10,8 +10,39 @@ const VERSION = '2.0.0'; // the same as package.json
 const MINUTE_MS = 60000;
 const HOUR_MS = 60 * MINUTE_MS;
 
+// --- core/kindroid.js
+// What Kindroid allows and answers, as its developer guide says. None of it is a choice of the app.
+
+const SAVE_EVERY_MS = 1100; // it refuses to write one file more than about once a second
+
+const ASK_LENGTH = 8000; // characters in one question
+const TELL_LENGTH = 1000; // characters in one note
+const TELL_HOURS = 168; // the longest a note may last
+
+/** The HTTP statuses that `kin` reports and the app tells apart. */
+const STATUS = {
+  NOT_SIGNED_IN: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  TOO_MANY: 429, // or a file saved again too soon
+  SERVER_ERROR: 500, // and everything above it
+  BAD_GATEWAY: 502,
+  UNAVAILABLE: 503,
+  GATEWAY_TIMEOUT: 504,
+};
+
 // --- core/saved.js
-// Reading a file of the app: a JSON object with a version, which may be missing, old or damaged.
+// The saved files of the app: their names, and how one is read. Each is a JSON object with a version, which may be
+// missing, old or damaged.
+
+const FILES = {
+  SETTINGS: 'settings.json', // what the person chose; the panel writes it
+  STATE: 'state.json', // what the clock did; the run writes it
+  SCENE: 'scene.json', // what the Kin was told; the run writes it
+  // a copy of a file that could not be used, kept when it starts over
+  STATE_DAMAGED: 'state.damaged.json',
+  SCENE_DAMAGED: 'scene.damaged.json',
+};
 
 /** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
 class DamagedFile extends Error {}
@@ -76,13 +107,13 @@ const PROBLEM = {
 };
 
 const PROBLEM_OF_STATUS = {
-  401: PROBLEM.DENIED,
-  403: PROBLEM.DENIED,
-  404: PROBLEM.NO_KIN,
-  429: PROBLEM.BUSY,
-  502: PROBLEM.UPDATING,
-  503: PROBLEM.UPDATING,
-  504: PROBLEM.SLOW,
+  [STATUS.NOT_SIGNED_IN]: PROBLEM.DENIED,
+  [STATUS.FORBIDDEN]: PROBLEM.DENIED,
+  [STATUS.NOT_FOUND]: PROBLEM.NO_KIN,
+  [STATUS.TOO_MANY]: PROBLEM.BUSY,
+  [STATUS.BAD_GATEWAY]: PROBLEM.UPDATING,
+  [STATUS.UNAVAILABLE]: PROBLEM.UPDATING,
+  [STATUS.GATEWAY_TIMEOUT]: PROBLEM.SLOW,
 };
 
 /**
@@ -300,9 +331,6 @@ function connect(win, onKins) {
 // --- screen/store.js
 // What the panel knows, and the saving of settings.json. No page elements here.
 
-const SETTINGS = 'settings.json';
-const STATE = 'state.json';
-const SAVE_EVERY_MS = 1100; // Kindroid refuses to write one file more than about once a second
 const READ_FIRST_MS = 3000; // how long a save waits to read what another device may have saved
 
 /** The contents of a file, or null when it is damaged. */
@@ -358,7 +386,7 @@ class Store {
     this.triedAt = began;
     this.bridge.askKins();
     try {
-      const [settings, state] = await Promise.all([this.bridge.read(SETTINGS), this.bridge.read(STATE)]);
+      const [settings, state] = await Promise.all([this.bridge.read(FILES.SETTINGS), this.bridge.read(FILES.STATE)]);
       this.state = parse(readState, state);
       // A reading that crossed a save may hold the older settings.
       if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
@@ -432,7 +460,7 @@ class Store {
   /** Another device may have saved since the last reading: only what was touched here is changed. */
   async readBeforeSave(patch) {
     try {
-      const settings = parse(readSettings, await this.bridge.read(SETTINGS, READ_FIRST_MS));
+      const settings = parse(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS));
       if (settings && this.pending === patch) this.saved = settings;
     } catch { /* what is known has to do */ }
   }
@@ -442,7 +470,7 @@ class Store {
     this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
-    const answer = this.bridge.write(SETTINGS, JSON.stringify(settings)).then((ok) => {
+    const answer = this.bridge.write(FILES.SETTINGS, JSON.stringify(settings)).then((ok) => {
       if (!ok) return 'refused';
       if (order > this.confirmed) this.takeConfirmed(settings, order);
       else this.saveNewestAgain();

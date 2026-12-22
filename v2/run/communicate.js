@@ -5,6 +5,8 @@ import { RESULT, readSettings } from '../src/core/clock/records.js';
 import { plus, slotOf } from '../src/core/clock/schedule.js';
 import { readAnswer } from '../src/core/communication/ask.js';
 import { isGoodNote, isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
+import { STATUS } from '../src/core/kindroid.js';
+import { FILES } from '../src/core/saved.js';
 import { HOUR_MS, MINUTE_MS } from '../src/core/time.js';
 import { openFile, read, write } from './files.js';
 import { isBrief, twice } from './twice.js';
@@ -27,7 +29,7 @@ const failureOf = (fields) => Object.assign(new Error('the send failed'), fields
 const askTwice = (attempt, io) => twice(attempt, io, {
   until: ASK_UNTIL_MS - ASK_MIN_MS,
   waitMs: SECOND_TRY_WAIT_MS,
-  when: (failure, tookMs) => isBrief(failure) && failure.status !== 429 && tookMs < QUICK_FAILURE_MS,
+  when: (failure, tookMs) => isBrief(failure) && failure.status !== STATUS.TOO_MANY && tookMs < QUICK_FAILURE_MS,
 });
 
 /**
@@ -82,7 +84,7 @@ function withNote(scene, { kinId, key }, note) {
 
 /** A note is told only when the settings, read right before it, still say so. */
 async function isStillWanted(kinId, io) {
-  const settings = readSettings(await read(io, 'settings.json', NOTE_MS.READ));
+  const settings = readSettings(await read(io, FILES.SETTINGS, NOTE_MS.READ));
   return settings.run === RUN.RUNNING && settings.kinId === kinId;
 }
 
@@ -115,12 +117,12 @@ async function doStep(step, last, { save, io }) {
 }
 
 async function openScene(kinId, io) {
-  const text = await read(io, 'scene.json', NOTE_MS.READ);
+  const text = await read(io, FILES.SCENE, NOTE_MS.READ);
   const scene = openFile(readScene, text);
   if (scene) return scene;
-  await write(io, 'scene.damaged.json', text, NOTE_MS.SAVE);
+  await write(io, FILES.SCENE_DAMAGED, text, NOTE_MS.SAVE);
   const restarted = restartScene(kinId, io.now());
-  await write(io, 'scene.json', JSON.stringify(restarted));
+  await write(io, FILES.SCENE, JSON.stringify(restarted));
   return restarted;
 }
 
@@ -143,7 +145,7 @@ export async function syncNotes({ settings, wantedNotes, attached }, io) {
       if (attached && !attached.includes(kinId) && step.do !== 'forget') continue;
       const save = (note, until) => {
         scene = withNote(scene, { ...step, kinId }, note);
-        return write(io, 'scene.json', JSON.stringify(scene), until);
+        return write(io, FILES.SCENE, JSON.stringify(scene), until);
       };
       if (hasTime()) await doStep({ ...step, kinId }, scene.told[kinId]?.[step.key], { save, io }).catch(wait);
       else wait();

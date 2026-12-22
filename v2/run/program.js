@@ -5,6 +5,7 @@ import { PROBLEM } from '../src/core/clock/failures.js';
 import { QUESTION } from '../src/core/clock/question.js';
 import { RESULT, closeCutOff, readSettings, readState, withEntry, withFailure } from '../src/core/clock/records.js';
 import { isDue, missedSends, nextSlot, slotOf } from '../src/core/clock/schedule.js';
+import { FILES } from '../src/core/saved.js';
 import { VERSION } from '../src/core/version.js';
 import { ask, syncNotes } from './communicate.js';
 import { openFile, read, write } from './files.js';
@@ -29,7 +30,7 @@ function isTimeZone(tz) {
 /** Whether the settings now say paused, stopped or another Kin. Unreadable settings say nothing, so the reply is kept. */
 async function hasChangedMind(kinId, io) {
   try {
-    const settings = readSettings(await read(io, 'settings.json'));
+    const settings = readSettings(await read(io, FILES.SETTINGS));
     return settings.run !== RUN.RUNNING || settings.kinId !== kinId;
   } catch {
     return false;
@@ -56,7 +57,7 @@ async function send({ settings, state, save, slot, at, io }) {
 /** The state as this start finds it. A damaged one is copied, and then starts over. */
 async function openState(io, text) {
   const saved = openFile(readState, text);
-  if (!saved) await write(io, 'state.damaged.json', text);
+  if (!saved) await write(io, FILES.STATE_DAMAGED, text);
   const found = saved ?? readState(null);
   const tz = isTimeZone(io.tz) ? io.tz : found.tz; // the Workshop does not always set it: then the saved one stays
   const state = closeCutOff({ ...found, version: VERSION, tz });
@@ -67,7 +68,7 @@ async function openState(io, text) {
 async function tick({ settings, stateText, now, io }) {
   const at = now.toISOString();
   const { state, isNew, hasChanged } = await openState(io, stateText);
-  const save = (changed) => write(io, 'state.json', JSON.stringify({ ...changed, lastStartAt: at }));
+  const save = (changed) => write(io, FILES.STATE, JSON.stringify({ ...changed, lastStartAt: at }));
 
   if (!settings || !isDue(settings, state, now)) {
     if (hasChanged) await save(state);
@@ -81,7 +82,7 @@ async function tick({ settings, stateText, now, io }) {
 
 async function start(io, wantedNotes) {
   const now = io.now();
-  const [settingsText, stateText] = await Promise.all([read(io, 'settings.json'), read(io, 'state.json')]);
+  const [settingsText, stateText] = await Promise.all([read(io, FILES.SETTINGS), read(io, FILES.STATE)]);
   const settings = openFile(readSettings, settingsText);
   let attached = null;
   const kin = { ...io.kin, kinIds: async () => { attached = await io.kin.kinIds(); return attached; } };

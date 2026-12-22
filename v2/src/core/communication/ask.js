@@ -1,11 +1,9 @@
 // Closed questions: the Kin completes one line of JSON, and only what it clearly filled in counts.
+import { ASK_LENGTH } from '../kindroid.js';
+import { ANSWER_LENGTH, REPLY_LENGTH } from './config.js';
 
 /** A field that takes a short text instead of one of a list of options. */
 export const TEXT = 'text';
-
-const QUESTION_MAX = 8000; // characters in one `kin ask`
-const REPLY_MAX = 4000; // Kindroid promises about 1,900
-const TEXT_MAX = 300;
 
 const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
 
@@ -26,7 +24,7 @@ export function closedPrompt({ title, lines, fields }) {
     `Replace each [...] with ${how}. Answer only with the JSON on one line.`,
     JSON.stringify(template),
   ].join('\n');
-  if (prompt.length > QUESTION_MAX) throw new TypeError('the question is too long');
+  if (prompt.length > ASK_LENGTH) throw new TypeError('the question is too long');
   return prompt;
 }
 
@@ -81,7 +79,7 @@ const isUnfilled = (value, field) => typeof value === 'string' &&
 function understood(value, field) {
   if (field === TEXT) {
     const text = typeof value === 'string' ? value.trim() : 'unknown';
-    return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, TEXT_MAX).join('');
+    return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
   const said = String(value).trim().toLowerCase();
@@ -96,7 +94,7 @@ function understood(value, field) {
  * @param {Record<string, string[]|'text'>} fields the ones given to closedPrompt
  */
 export function readAnswer(reply, fields) {
-  const text = reply.slice(0, REPLY_MAX);
+  const text = reply.slice(0, REPLY_LENGTH);
   const objects = objectsIn(text);
   return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
     const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);

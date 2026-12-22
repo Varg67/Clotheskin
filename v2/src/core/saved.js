@@ -1,4 +1,14 @@
-// Reading a file of the app: a JSON object with a version, which may be missing, old or damaged.
+// The saved files of the app: their names, and how one is read. Each is a JSON object with a version, which may be
+// missing, old or damaged.
+
+export const FILES = {
+  SETTINGS: 'settings.json', // what the person chose; the panel writes it
+  STATE: 'state.json', // what the clock did; the run writes it
+  SCENE: 'scene.json', // what the Kin was told; the run writes it
+  // a copy of a file that could not be used, kept when it starts over
+  STATE_DAMAGED: 'state.damaged.json',
+  SCENE_DAMAGED: 'scene.damaged.json',
+};
 
 /** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
 export class DamagedFile extends Error {}

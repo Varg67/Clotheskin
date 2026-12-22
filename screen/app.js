@@ -7,7 +7,7 @@ function __def(p, f) { __defs[p] = f; }
 function __req(p) { if (!(p in __mods)) { if (!__defs[p]) throw new Error('missing module ' + p); __mods[p] = null; __mods[p] = __defs[p](); } return __mods[p]; }
 
 __def("src/core/constants.js", function () {
-const APP_VERSION = '0.6.2';
+const APP_VERSION = '0.6.3';
 
 
 const CLOTHING_SLOTS = [
@@ -148,7 +148,7 @@ function serviceProblem(error) {
   if (/\b(?:timed? ?out|timeout|ETIMEDOUT)\b/i.test(text)) return 'request timed out';
   if (/\b(?:unauthorized|forbidden|access denied|401|403)\b/i.test(text)) return 'access denied';
   if (/\b(?:429|rate limit(?:ed)?|busy)\b/i.test(text)) return 'service busy';
-  if (text === 'the kin command was not found' || text === 'status file is invalid') return text;
+  if (text === 'the kin command was not found' || text === 'status file is invalid' || text === 'settings file is invalid') return text;
   return 'service request failed';
 }
 
@@ -165,14 +165,14 @@ function startDueFor(at, now) {
   const q = TICK_S * 1000;
   return new Date(Math.ceil(from / q) * q);
 }
-return { TICK_S, INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
+return { INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
 });
 
 __def("src/core/state.js", function () {
-const { snapInterval, retryDelay, errorKind, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR, TICK_S } = __req("src/core/schedule.js");
+const { snapInterval, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
 const { safeTimeZone } = __req("src/core/time.js");
-const { REMEMBERED, DREAM_TTL_HOURS } = __req("src/core/dream.js");
-const { describeDoing, oneLine, isPlainFact, sentenceMark } = __req("src/core/text.js");
+const { REMEMBERED } = __req("src/core/dream.js");
+const { describeDoing, oneLine } = __req("src/core/text.js");
 const { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } = __req("src/core/constants.js");
 
 
@@ -209,6 +209,12 @@ const str = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, m
 const sentence = (v, max) => (typeof v === 'string' && v.trim() ? oneLine(v, max) : null); // cut with "…"
 const iso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
 const count = (v) => (Number.isInteger(v) && v > 0 ? Math.min(v, 99) : 0);
+
+function readSettings(raw) {
+  const document = raw === null ? {} : parse(raw, null);
+  if (!document || (document.v !== undefined && document.v !== 1)) throw new Error('settings file is invalid');
+  return normalizeSettings(document);
+}
 
 function normalizeSettings(raw) {
   const o = parse(raw);
@@ -299,30 +305,10 @@ function normalizeEntry(e = {}) {
   };
 }
 
-const LOOK_TTL_HOURS = 12;
 const LOOK_RETRY_HOURS = 1;
 const LOOK_FIELDS = ['outfit', 'hair', 'makeup'];
-const LOOK_FACT_MAX = 300;
-
-function lookSummary(fresh) {
-  return LOOK_FIELDS.filter((field) => said(field, fresh[field]) && isPlainFact(fresh[field])).map((field) => fresh[field]).join(' ');
-}
 const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && o[k] && /^[0-9a-f]{8}$/.test(o[k].mark) && iso(o[k].at))
   .map((k) => [k, { mark: String(o[k].mark), at: String(iso(o[k].at)) }]));
-
-function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
-  const out = [];
-  for (const field of LOOK_FIELDS) {
-    const v = fresh && fresh[field];
-    if (!said(field, v) || !isPlainFact(v)) continue;
-    const mark = sentenceMark(v);
-    const last = told && told[field];
-    const marks = field === 'outfit' && outfitSnapshot ? [mark, sentenceMark(outfitSnapshot)] : [mark];
-    if (last && marks.includes(last.mark) && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3) continue;
-    out.push({ field, key: `look-${field}`, fact: oneLine(`Your ${field} right now (${when}): ${v[0].toLowerCase()}${v.slice(1)}`, LOOK_FACT_MAX), mark });
-  }
-  return out;
-}
 
 function normalizeStatus(raw) {
   const o = parse(raw);
@@ -346,25 +332,14 @@ function normalizeStatus(raw) {
 
 function readStatus(raw) {
   const document = raw === null ? {} : parse(raw, null);
-  if (!document || (document.kins !== undefined && !record(document.kins))) throw new Error('status file is invalid');
+  if (!document || (document.v !== undefined && document.v !== 1)) throw new Error('status file is invalid');
+  if (document.kins !== undefined && !record(document.kins)) throw new Error('status file is invalid');
   return normalizeStatus(document);
 }
 
 function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
   return { ...succeeded(entry), sleep: null, sleptOn: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
-}
-
-function forgetOld(status, settings, now) {
-  const kins = {};
-  let changed = status.diagnosticsVersion === 0;
-  for (const [id, entry] of Object.entries(status.kins)) {
-    let e = afterStop(entry, settings);
-    if (e.dream && (!e.dream.at || now.getTime() - Date.parse(e.dream.at) >= DREAM_TTL_HOURS * 3600e3)) e = { ...e, dream: null };
-    if (e !== entry && JSON.stringify(e) !== JSON.stringify(entry)) changed = true;
-    kins[id] = e;
-  }
-  return { status: { ...status, diagnosticsVersion: 1, kins }, changed };
 }
 
 function plannedAt(entry, settings) {
@@ -378,45 +353,6 @@ function plannedAt(entry, settings) {
 
 function succeeded(entry) {
   return { ...entry, failures: 0, serverFailures: 0, errorKind: null, error: null, note: null, retryAt: null };
-}
-
-function failedEntry(entry, { kind: given, error, note = null, now, intervalS }) {
-  const kind = errorKind(error, given || ERROR.SERVER);
-  const failures = entry.failures + 1;
-  return {
-    ...entry,
-    failures,
-    serverFailures: kind === ERROR.ANSWER ? 0 : entry.serverFailures + 1,
-    errorKind: kind,
-    error: oneLine(error, 300),
-    note: note || null,
-    retryAt: new Date(now.getTime() + retryDelay(intervalS, failures, kind) * 1000).toISOString(),
-  };
-}
-
-function postponedEntry(entry, { now, note }) {
-  return { ...entry, retryAt: new Date(now.getTime() + TICK_S * 1000).toISOString(), note };
-}
-
-const nightOf = (x) => JSON.stringify([x.sleep, x.sleptOn]);
-const newer = (a, b) => (!a ? b : !b ? a : (a.at || '') >= (b.at || '') ? a : b);
-const runTime = (entry) => entry.lastRunAt || '';
-
-function mergeConcurrent({ current, start, next }) {
-  if (!current) return { entry: next, concurrent: false, theirs: false };
-  const older = runTime(next) < runTime(current);
-  if (!start || current.lastRunAt === start.lastRunAt) {
-    return { entry: older ? current : next, concurrent: false, theirs: false };
-  }
-  const theyChanged = nightOf(current) !== nightOf(start);
-  const weChanged = nightOf(next) !== nightOf(start);
-  const theirs = theyChanged && (!weChanged || runTime(current) >= runTime(next));
-  const night = theirs ? { sleep: current.sleep, sleptOn: current.sleptOn } : {};
-  const latest = older ? current : next;
-  const earlier = older ? next : current;
-  const entry = { ...latest, sleep: next.sleep, sleptOn: next.sleptOn, ...night,
-    dream: newer(latest.dream, earlier.dream), reading: newer(latest.reading, earlier.reading) };
-  return { entry, concurrent: true, theirs };
 }
 
 function readingText(reading) {
@@ -436,7 +372,7 @@ function warningOf(entry) {
   if (entry.errorKind !== ERROR.SERVER || entry.serverFailures < ERRORS_BEFORE_WARNING) return null;
   return { kind: ERROR.SERVER, failures: entry.serverFailures };
 }
-return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_TTL_HOURS, LOOK_RETRY_HOURS, lookSummary, lookFacts, normalizeStatus, readStatus, afterStop, forgetOld, plannedAt, succeeded, failedEntry, postponedEntry, mergeConcurrent, readingText, shownMakeup, versionMismatch, warningOf };
+return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, readSettings, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, normalizeStatus, readStatus, afterStop, plannedAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
 });
 
 __def("src/core/text.js", function () {
@@ -644,10 +580,10 @@ async function startApp({ root, channel, kins, clock = () => new Date() }) {
         h('header', { class: 'app-head' }, h('h1', {}, 'Clotheskin'), h('p', {}, 'Where your Kin is, what it is doing and what it is wearing')),
         ...(mismatch ? [h('div', { class: 'banner warn', role: 'alert', 'data-testid': 'version-mismatch' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, mismatch))] : []),
         ...(settingsError ? [h('div', { class: 'banner error', 'data-testid': 'banner' }, icon('alert', { size: 18 }), h('span', { class: 'banner-text' }, settingsError),
-          h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onClick: store.retrySettings }, 'Try again'))] : []),
+          ...(!channel.settingsReadExpired ? [h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onClick: store.retrySettings }, 'Try again')] : []))] : []),
         ...(store.S.savingSettings ? [h('p', { class: 'meta', role: 'status' }, 'Saving settings…')] : []),
-        renderCard(v),
-        ...(store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
+        ...(store.S.settingsUnreadable ? [] : [renderCard(v)]),
+        ...(!store.S.settingsUnreadable && store.selectedKin() ? [renderLook(v), renderDreams(v), renderSettings(v)] : []),
       );
     });
     if (hadFocus && !root.contains(document.activeElement)) {
@@ -677,6 +613,7 @@ class Channel {
     this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: 150000 };
     Object.assign(this.t, timeouts);
     this.waiting = {}; // "kind:key" -> [{ resolve, reject, timer }]
+    this.settingsReadExpired = false;
     this.reads = {}; // path -> the read in progress
     this.writes = {}; // path -> the last write (writes of one path go in order)
     this.actions = Promise.resolve();
@@ -708,6 +645,7 @@ class Channel {
         clearInterval(entry.resend);
         const i = queue.indexOf(entry);
         if (i >= 0) queue.splice(i, 1);
+        if (key === `files.read:${SETTINGS_FILE}`) this.settingsReadExpired = true;
         reject(new Error('Kindroid did not answer.'));
       }, timeout);
       this.post(message);
@@ -731,9 +669,14 @@ class Channel {
   }
 
   read(path) {
+    const settings = path === SETTINGS_FILE;
+    if (settings && this.settingsReadExpired) return Promise.reject(new Error('Reopen Clotheskin to read settings.'));
     if (!this.reads[path]) {
-      this.reads[path] = this.wait(`files.read:${path}`, { timeout: this.t.read, resend: this.t.readResend, message: { kin: 'files.read', path } })
-        .then((r) => (typeof r.body === 'string' ? r.body : r.body == null ? null : JSON.stringify(r.body)))
+      this.reads[path] = this.wait(`files.read:${path}`, { timeout: this.t.read, resend: settings ? 0 : this.t.readResend, message: { kin: 'files.read', path } })
+        .then((r) => {
+          if (r.ok === false || r.body === undefined) throw new Error('Could not read the file.');
+          return r.body === null || typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+        })
         .finally(() => { delete this.reads[path]; });
     }
     return this.reads[path];
@@ -787,7 +730,6 @@ function append(el, children) {
     if (c === null || c === undefined || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
-  return el;
 }
 
 function keepFocus(root, fn) {
@@ -854,7 +796,7 @@ const { frameChannel } = __req("src/screen/channel.js");
 const { startApp } = __req("src/screen/app.js");
 const { h } = __req("src/screen/dom.js");
 const { icon, spinner } = __req("src/screen/icons.js");
-const { SETTINGS_FILE } = __req("src/core/state.js");
+const { STATUS_FILE } = __req("src/core/state.js");
 
 const RETRY_EVERY_MS = 10000;
 const RETRY_FOR_MS = 5 * 60000;
@@ -865,8 +807,7 @@ function boot() {
   if (!root) return; // not the screen's page
   const channel = frameChannel(window);
   if (!channel) {
-    const none = { root, channel: null, connect: async () => null, start: async () => {}, isStarted: () => false };
-    notConnected(none, 'Clotheskin is a Kindroid app: open it from Apps in Kindroid. To try it on your computer, run npm start and open the page it prints.');
+    notConnected(root, null, 'Clotheskin is a Kindroid app: open it from Apps in Kindroid. To try it on your computer, run npm start and open the page it prints.');
     return;
   }
   let started = false;
@@ -875,7 +816,7 @@ function boot() {
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     channel.kins(timeout).then((kins) => finish({ kins }), () => { if (!channel.heard) finish(null); });
-    channel.read(SETTINGS_FILE).then(() => setTimeout(() => finish({ kins: null }), FILES_ONLY_AFTER_MS), () => finish(null));
+    channel.read(STATUS_FILE).then(() => setTimeout(() => finish({ kins: null }), FILES_ONLY_AFTER_MS), () => finish(null));
   });
 
   const start = async (kins) => {
@@ -889,29 +830,33 @@ function boot() {
     }
   };
 
-  const link = { root, channel, connect, start, isStarted: () => started };
+  const link = { connect, start, isStarted: () => started };
   connect().then((c) => {
     if (c) start(c.kins);
-    else notConnected(link, 'The page around Clotheskin did not answer. It keeps trying by itself for a few minutes; if it keeps failing, close and reopen the app. Kindroid may be busy or under maintenance.');
+    else notConnected(root, link, 'The page around Clotheskin did not answer. It keeps trying by itself for a few minutes; if it keeps failing, close and reopen the app. Kindroid may be busy or under maintenance.');
   });
 }
 
-function notConnected({ root, channel, connect, start, isStarted }, why) {
+function notConnected(root, link, why) {
+  const text = h('p', { class: 'muted' }, why);
+  const card = h('section', { class: 'card empty', role: 'alert', 'data-testid': 'not-connected' },
+    h('div', { class: 'empty-art' }, icon('alert', { size: 40 })),
+    h('h1', { class: 'not-connected-title' }, 'Could not reach Kindroid'),
+    text);
+  root.replaceChildren(card);
+  if (!link) return;
+
+  const { connect, start, isStarted } = link;
   let trying = false;
   let givenUp = false;
-  const text = h('p', { class: 'muted' }, why);
   const button = h('button', { type: 'button', class: 'btn primary', 'data-key': 'connect-retry', onClick: () => attempt() });
   const paint = () => {
     button.setAttribute('aria-busy', String(trying));
     button.replaceChildren(...(trying ? [spinner(), 'Trying…'] : [icon('refresh', { size: 18 }), 'Try again']));
     if (givenUp) text.textContent = 'Clotheskin stopped trying by itself. Press Try again, or close and reopen the app.';
   };
-  root.replaceChildren(h('section', { class: 'card empty', role: 'alert', 'data-testid': 'not-connected' },
-    h('div', { class: 'empty-art' }, icon('alert', { size: 40 })),
-    h('h1', { class: 'not-connected-title' }, 'Could not reach Kindroid'),
-    text, channel ? button : null));
   paint();
-  if (!channel) return;
+  card.append(button);
 
   async function attempt() {
     if (trying || isStarted()) return;
@@ -932,7 +877,7 @@ return { boot };
 });
 
 __def("src/screen/store.js", function () {
-const { normalizeSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } = __req("src/core/state.js");
+const { normalizeSettings, readSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } = __req("src/core/state.js");
 const { deviceTimeZone } = __req("src/core/time.js");
 const { changesToTell } = __req("src/screen/texts.js");
 
@@ -949,6 +894,7 @@ function initialState(kins) {
     loaded: false, // the first read of status.json is not announced (nothing changed: the screen just opened)
     busy: {}, // kin id -> 'read' | 'wake': the action running for that Kin
     error: null, // an action failed for this Kin
+    settingsUnreadable: false,
     savingSettings: false,
     settingsError: null,
     picking: false, // the Kin list is open on the card
@@ -993,6 +939,7 @@ function settingsActions(S, { channel, onChange, announcer }) {
   let requested = null;
 
   async function writeSettings(next) {
+    if (S.settingsUnreadable) return;
     requested = next;
     S.settings = next;
     S.settingsError = null;
@@ -1014,19 +961,34 @@ function settingsActions(S, { channel, onChange, announcer }) {
   }
 
   const saveSettings = (patch) => writeSettings(normalizeSettings({ ...(requested || S.settings), ...patch }));
-  function retrySettings() {
-    if (!S.settingsError || !requested) return;
+  async function retrySettings() {
+    if (!S.settingsError || S.savingSettings || channel.settingsReadExpired) return;
     announcer.forget();
-    return writeSettings(requested);
+    if (!S.settingsUnreadable) return requested ? writeSettings(requested) : undefined;
+    S.savingSettings = true;
+    await loadSettings();
+    S.savingSettings = false;
+    if (!S.settingsUnreadable) await syncSettings();
+    onChange();
   }
 
   async function loadSettings() {
-    try { S.settings = saved = normalizeSettings(await channel.read(SETTINGS_FILE)); } catch { /* defaults; saving will retry */ }
+    try {
+      S.settings = saved = readSettings(await channel.read(SETTINGS_FILE));
+      S.settingsUnreadable = false;
+      S.settingsError = null;
+    } catch {
+      S.settingsUnreadable = true;
+      S.settingsError = channel.settingsReadExpired
+        ? 'The settings request timed out. Close and reopen Clotheskin to load your saved preferences.'
+        : 'Could not read your settings. Nothing was saved. Try again to reload them.';
+      announcer.alertOnce(S.settingsError);
+    }
   }
   function syncSettings() {
     if (!S.kinsKnown) return;
     const fixes = settingsFixes(S, deviceTimeZone());
-    if (Object.keys(fixes).length) saveSettings(fixes);
+    if (Object.keys(fixes).length) return saveSettings(fixes);
   }
   return { saveSettings, retrySettings, loadSettings, syncSettings };
 }
@@ -1049,7 +1011,7 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
     S.statusText = body;
     S.status = status;
     if (errorAnswered(S, before)) S.error = null;
-    if (S.loaded || asked) tell(newsSince(S, before, { asked, now: clock() }));
+    if (!S.settingsUnreadable && (S.loaded || asked)) tell(newsSince(S, before, { asked, now: clock() }));
     S.loaded = true;
     onChange();
   }
@@ -1440,4 +1402,4 @@ return { dreamOptions, renderSettings };
 
 __req("src/screen/main.js").boot();
 })();
-// end of Clotheskin screen 0.6.2
+// end of Clotheskin screen 0.6.3

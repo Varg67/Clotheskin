@@ -24,7 +24,6 @@ function append(el, children) {
     if (c === null || c === undefined || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
-  return el;
 }
 
 /** Runs `fn` (which rebuilds the DOM inside `root`) and gives focus back to the control with the same data-key. */

@@ -1,0 +1,2183 @@
+{
+  "runtimeCommit": "4247cf91615d9b3e4dc3165d66d1b5a28bcd9883",
+  "testCommit": "b9176d6ad921d2b6ff90024ea27e75dbd450da59",
+  "simulation": {
+    "methodology": {
+      "engine": "Clotheskin run/program.js",
+      "boundaries": [
+        "in-memory Workshop storage",
+        "scripted Ask and Tell",
+        "manually advanced calendar"
+      ],
+      "seedAlgorithm": "LCG 32-bit, seeded per timeline. Workloads at different fault rates use paired scene variates.",
+      "fatalFaults": "Virtual-tick assignment. A 20/40/40 mix of maintenance / malformed that a correction rescues / malformed twice. Fault assignment is not an observed production rate.",
+      "replayHash": "sha256 over per-operation tick, trigger, success, ask types, card fields, write count, and tell keys.",
+      "limitations": "No vendor traffic, billing, latency, partial writes, host scheduling or Polaris. Wall clock budget remains real; synthetic Ask returns immediately. Prompt sizes are JavaScript UTF-16 character counts, not tokenizer estimates. RSS is checkpoint sampling of the entire Node process and includes the harness."
+    },
+    "scenarios": {
+      "S41": {
+        "status": "pass",
+        "checkpoints": {
+          "1h": {
+            "cron": 4,
+            "manual": 0,
+            "idleCron": 3,
+            "failures": 0,
+            "ask": {
+              "reading": 1,
+              "sleep": 1,
+              "dream": 0
+            },
+            "askChars": 3927,
+            "gets": 12,
+            "list": 1,
+            "puts": 2,
+            "tells": {
+              "look": 1,
+              "dream": 0
+            },
+            "readingRuns": 1,
+            "unchangedFreshReadings": 0,
+            "changedFreshReadings": 1,
+            "syntheticChanges": 1,
+            "failedReadingContinuityChecks": 0,
+            "manualRepeats": 0,
+            "successfulReadings": 1,
+            "injectedFaultOperations": 0,
+            "recoveryChecks": 0,
+            "statusBytesMax": 934,
+            "statusBytes": 934,
+            "bytesWritten": 1794,
+            "fileCount": 2,
+            "storedKins": 1
+          },
+          "6h": {
+            "cron": 24,
+            "manual": 0,
+            "idleCron": 23,
+            "failures": 0,
+            "ask": {
+              "reading": 1,
+              "sleep": 1,
+              "dream": 0
+            },
+            "askChars": 3927,
+            "gets": 52,
+            "list": 1,
+            "puts": 2,
+            "tells": {
+              "look": 1,
+              "dream": 0
+            },
+            "readingRuns": 1,
+            "unchangedFreshReadings": 0,
+            "changedFreshReadings": 1,
+            "syntheticChanges": 1,
+            "failedReadingContinuityChecks": 0,
+            "manualRepeats": 0,
+            "successfulReadings": 1,
+            "injectedFaultOperations": 0,
+            "recoveryChecks": 0,
+            "statusBytesMax": 934,
+            "statusBytes": 934,
+            "bytesWritten": 1794,
+            "fileCount": 2,
+            "storedKins": 1
+          },
+          "24h": {
+            "cron": 96,
+            "manual": 0,
+            "idleCron": 60,
+            "failures": 0,
+            "ask": {
+              "reading": 35,
+              "sleep": 2,
+              "dream": 1
+            },
+            "askChars": 107042,
+            "gets": 276,
+            "list": 36,
+            "puts": 38,
+            "tells": {
+              "look": 9,
+              "dream": 1
+            },
+            "readingRuns": 35,
+            "unchangedFreshReadings": 30,
+            "changedFreshReadings": 5,
+            "syntheticChanges": 5,
+            "failedReadingContinuityChecks": 0,
+            "manualRepeats": 0,
+            "successfulReadings": 35,
+            "injectedFaultOperations": 0,
+            "recoveryChecks": 0,
+            "statusBytesMax": 1242,
+            "statusBytes": 1242,
+            "bytesWritten": 44083,
+            "fileCount": 2,
+            "storedKins": 1
+          },
+          "7d": {
+            "cron": 672,
+            "manual": 0,
+            "idleCron": 426,
+            "failures": 0,
+            "ask": {
+              "reading": 239,
+              "sleep": 8,
+              "dream": 7
+            },
+            "askChars": 725720,
+            "gets": 1914,
+            "list": 246,
+            "puts": 260,
+            "tells": {
+              "look": 57,
+              "dream": 7
+            },
+            "readingRuns": 239,
+            "unchangedFreshReadings": 210,
+            "changedFreshReadings": 29,
+            "syntheticChanges": 29,
+            "failedReadingContinuityChecks": 0,
+            "manualRepeats": 0,
+            "successfulReadings": 239,
+            "injectedFaultOperations": 0,
+            "recoveryChecks": 0,
+            "statusBytesMax": 1242,
+            "statusBytes": 1242,
+            "bytesWritten": 306097,
+            "fileCount": 2,
+            "storedKins": 1
+          },
+          "30d": {
+            "cron": 2880,
+            "manual": 0,
+            "idleCron": 1829,
+            "failures": 0,
+            "ask": {
+              "reading": 1021,
+              "sleep": 31,
+              "dream": 30
+            },
+            "askChars": 3097325,
+            "gets": 8193,
+            "list": 1051,
+            "puts": 1111,
+            "tells": {
+              "look": 241,
+              "dream": 30
+            },
+            "readingRuns": 1021,
+            "unchangedFreshReadings": 900,
+            "changedFreshReadings": 121,
+            "syntheticChanges": 121,
+            "failedReadingContinuityChecks": 0,
+            "manualRepeats": 0,
+            "successfulReadings": 1021,
+            "injectedFaultOperations": 0,
+            "recoveryChecks": 0,
+            "statusBytesMax": 1242,
+            "statusBytes": 1242,
+            "bytesWritten": 1310484,
+            "fileCount": 2,
+            "storedKins": 1
+          },
+          "90d": {
+            "cron": 8640,
+            "manual": 0,
+            "idleCron": 5489,
+            "failures": 0,
+            "ask": {
+              "reading": 3061,
+              "sleep": 91,
+              "dream": 90
+            },
+            "askChars": 9284119,
+            "gets": 24573,
+            "list": 3151,
+            "puts": 3331,
+            "tells": {
+              "look": 721,
+              "dream": 90
+            },
+            "readingRuns": 3061,
+            "unchangedFreshReadings": 2700,
+            "changedFreshReadings": 361,
+            "syntheticChanges": 361,
+            "failedReadingContinuityChecks": 0,
+            "manualRepeats": 0,
+            "successfulReadings": 3061,
+            "injectedFaultOperations": 0,
+            "recoveryChecks": 0,
+            "statusBytesMax": 1242,
+            "statusBytes": 1242,
+            "bytesWritten": 3930624,
+            "fileCount": 2,
+            "storedKins": 1
+          },
+          "365d": {
+            "cron": 35040,
+            "manual": 0,
+            "idleCron": 22264,
+            "failures": 0,
+            "ask": {
+              "reading": 12411,
+              "sleep": 366,
+              "dream": 365
+            },
+            "askChars": 37640278,
+            "gets": 99648,
+            "list": 12776,
+            "puts": 13506,
+            "tells": {
+              "look": 2921,
+              "dream": 365
+            },
+            "readingRuns": 12411,
+            "unchangedFreshReadings": 10950,
+            "changedFreshReadings": 1461,
+            "syntheticChanges": 1461,
+            "failedReadingContinuityChecks": 0,
+            "manualRepeats": 0,
+            "successfulReadings": 12411,
+            "injectedFaultOperations": 0,
+            "recoveryChecks": 0,
+            "statusBytesMax": 1242,
+            "statusBytes": 1242,
+            "bytesWritten": 15939599,
+            "fileCount": 2,
+            "storedKins": 1
+          }
+        }
+      },
+      "S42": {
+        "status": "pass",
+        "profile": {
+          "cron": 672,
+          "manual": 0,
+          "idleCron": 336,
+          "failures": 0,
+          "ask": {
+            "reading": 336,
+            "sleep": 0,
+            "dream": 0
+          },
+          "askChars": 1001280,
+          "gets": 2287,
+          "list": 336,
+          "puts": 336,
+          "tells": {
+            "look": 0,
+            "dream": 0
+          },
+          "readingRuns": 336,
+          "unchangedFreshReadings": 246,
+          "changedFreshReadings": 90,
+          "syntheticChanges": 76,
+          "failedReadingContinuityChecks": 0,
+          "manualRepeats": 0,
+          "successfulReadings": 336,
+          "injectedFaultOperations": 0,
+          "recoveryChecks": 0,
+          "statusBytesMax": 913,
+          "bytesWritten": 301350,
+          "fileCount": 2,
+          "storedKins": 1,
+          "statusBytes": 911,
+          "replayHash": "3938126bc00da5c9f1ed0117c3ccd432695977382ea3e4837e4c8fcf7805e703"
+        }
+      },
+      "S43": {
+        "status": "pass",
+        "profile": {
+          "cron": 672,
+          "manual": 0,
+          "idleCron": 0,
+          "failures": 0,
+          "ask": {
+            "reading": 672,
+            "sleep": 0,
+            "dream": 0
+          },
+          "askChars": 2002560,
+          "gets": 3327,
+          "list": 672,
+          "puts": 672,
+          "tells": {
+            "look": 0,
+            "dream": 0
+          },
+          "readingRuns": 672,
+          "unchangedFreshReadings": 245,
+          "changedFreshReadings": 427,
+          "syntheticChanges": 420,
+          "failedReadingContinuityChecks": 0,
+          "manualRepeats": 0,
+          "successfulReadings": 672,
+          "injectedFaultOperations": 0,
+          "recoveryChecks": 0,
+          "statusBytesMax": 913,
+          "bytesWritten": 604336,
+          "fileCount": 2,
+          "storedKins": 1,
+          "statusBytes": 899,
+          "replayHash": "83abb887930b909627b0c7b0d00250102d76dcf627a6f3efb10e59aececa8984"
+        }
+      },
+      "S44": {
+        "status": "performance-observation",
+        "profile": {
+          "cron": 672,
+          "manual": 0,
+          "idleCron": 336,
+          "failures": 0,
+          "ask": {
+            "reading": 336,
+            "sleep": 0,
+            "dream": 0
+          },
+          "askChars": 1001280,
+          "gets": 2352,
+          "list": 336,
+          "puts": 336,
+          "tells": {
+            "look": 0,
+            "dream": 0
+          },
+          "readingRuns": 336,
+          "unchangedFreshReadings": 335,
+          "changedFreshReadings": 1,
+          "syntheticChanges": 0,
+          "failedReadingContinuityChecks": 0,
+          "manualRepeats": 0,
+          "successfulReadings": 336,
+          "injectedFaultOperations": 0,
+          "recoveryChecks": 0,
+          "statusBytesMax": 899,
+          "bytesWritten": 302064,
+          "fileCount": 2,
+          "storedKins": 1,
+          "statusBytes": 899,
+          "replayHash": "5f21ed2acc4ed2c3cdc47997a496de60155ff416f39dbb26c8da53096bb39158"
+        }
+      },
+      "S45": {
+        "status": "performance-observation",
+        "repeatedUpdateStatus": {
+          "cron": 4,
+          "manual": 40,
+          "idleCron": 3,
+          "failures": 0,
+          "ask": {
+            "reading": 41,
+            "sleep": 0,
+            "dream": 0
+          },
+          "askChars": 122180,
+          "gets": 173,
+          "list": 41,
+          "puts": 41,
+          "tells": {
+            "look": 3,
+            "dream": 0
+          },
+          "readingRuns": 41,
+          "unchangedFreshReadings": 40,
+          "changedFreshReadings": 1,
+          "syntheticChanges": 0,
+          "failedReadingContinuityChecks": 0,
+          "manualRepeats": 36,
+          "successfulReadings": 41,
+          "injectedFaultOperations": 0,
+          "recoveryChecks": 0,
+          "statusBytesMax": 1079,
+          "bytesWritten": 44239,
+          "fileCount": 2,
+          "storedKins": 1,
+          "statusBytes": 1079,
+          "replayHash": "ff668a40774e3ba3c3d3e361a905d4fb9771cba3a37ea41cbba22914d4e7794f"
+        }
+      },
+      "S46": {
+        "status": "pass",
+        "pausedWithNoUserInput": {
+          "cron": 672,
+          "asks": 0,
+          "writes": 0,
+          "originalAt": "2026-01-01T03:00:00.000Z"
+        },
+        "runningWithNoUserInput": {
+          "cron": 672,
+          "manual": 0,
+          "idleCron": 336,
+          "failures": 0,
+          "ask": {
+            "reading": 336,
+            "sleep": 0,
+            "dream": 0
+          },
+          "askChars": 1001280,
+          "gets": 2352,
+          "list": 336,
+          "puts": 336,
+          "tells": {
+            "look": 0,
+            "dream": 0
+          },
+          "readingRuns": 336,
+          "unchangedFreshReadings": 335,
+          "changedFreshReadings": 1,
+          "syntheticChanges": 0,
+          "failedReadingContinuityChecks": 0,
+          "manualRepeats": 0,
+          "successfulReadings": 336,
+          "injectedFaultOperations": 0,
+          "recoveryChecks": 0,
+          "statusBytesMax": 899,
+          "bytesWritten": 302064,
+          "fileCount": 2,
+          "storedKins": 1,
+          "statusBytes": 899,
+          "replayHash": "5f21ed2acc4ed2c3cdc47997a496de60155ff416f39dbb26c8da53096bb39158"
+        }
+      },
+      "S47": {
+        "status": "pass",
+        "intermittent": {
+          "cron": 672,
+          "manual": 0,
+          "idleCron": 343,
+          "failures": 38,
+          "ask": {
+            "reading": 385,
+            "sleep": 0,
+            "dream": 0
+          },
+          "askChars": 1159844,
+          "gets": 2255,
+          "list": 329,
+          "puts": 329,
+          "tells": {
+            "look": 0,
+            "dream": 0
+          },
+          "readingRuns": 329,
+          "unchangedFreshReadings": 290,
+          "changedFreshReadings": 1,
+          "syntheticChanges": 0,
+          "failedReadingContinuityChecks": 38,
+          "manualRepeats": 0,
+          "successfulReadings": 291,
+          "injectedFaultOperations": 70,
+          "recoveryChecks": 31,
+          "statusBytesMax": 973,
+          "bytesWritten": 298359,
+          "fileCount": 2,
+          "storedKins": 1,
+          "statusBytes": 899,
+          "replayHash": "ff0a6b65124faf9eb263f560eb84446f662e21e452208b692b9df94a04cfda0a"
+        }
+      },
+      "S48": {
+        "status": "retention-observation",
+        "accumulation": {
+          "regularOneKin": {
+            "stored": 1,
+            "start": 934,
+            "peak": 1242,
+            "end": 1242
+          },
+          "rollingAttachments": {
+            "attachedAtEnd": 1,
+            "retainedEntries": 96,
+            "bytesByKins": {
+              "1": 904,
+              "24": 20346,
+              "48": 40650,
+              "96": 81258
+            }
+          }
+        }
+      },
+      "S49": {
+        "status": "pass",
+        "permutations": {
+          "alphabet": [
+            "run-private",
+            "run-share-look",
+            "run-share-dream",
+            "pause",
+            "stop"
+          ],
+          "orderedTriples": 125,
+          "orderedPairs": 25,
+          "cron": 375
+        }
+      },
+      "S50": {
+        "status": "pass",
+        "longFaults": {
+          "cron": 35040,
+          "manual": 140,
+          "idleCron": 22034,
+          "failures": 977,
+          "ask": {
+            "reading": 14441,
+            "sleep": 0,
+            "dream": 0
+          },
+          "askChars": 43324260,
+          "gets": 101672,
+          "list": 13146,
+          "puts": 13146,
+          "tells": {
+            "look": 2753,
+            "dream": 0
+          },
+          "readingRuns": 13146,
+          "unchangedFreshReadings": 8089,
+          "changedFreshReadings": 4080,
+          "syntheticChanges": 4216,
+          "failedReadingContinuityChecks": 977,
+          "manualRepeats": 0,
+          "successfulReadings": 12169,
+          "injectedFaultOperations": 1619,
+          "recoveryChecks": 913,
+          "statusBytesMax": 1167,
+          "bytesWritten": 14198688,
+          "fileCount": 2,
+          "storedKins": 1,
+          "statusBytes": 1079,
+          "replayHash": "9ca857a0cb32ccca2fe251defe94f3997147dabe569e964cded13dafacc63c93"
+        },
+        "independentReplayIdentical": true
+      }
+    },
+    "combinatorics": {
+      "levels": {
+        "event": [
+          "cron",
+          "read",
+          "wake"
+        ],
+        "autoState": [
+          "running",
+          "paused",
+          "stopped"
+        ],
+        "tellLook": [
+          false,
+          true
+        ],
+        "tellDream": [
+          false,
+          true
+        ],
+        "reachOut": [
+          false,
+          true
+        ],
+        "nightPresent": [
+          false,
+          true
+        ],
+        "answerValid": [
+          false,
+          true
+        ],
+        "intervalS": [
+          900,
+          1800,
+          14400
+        ],
+        "elapsedMin": [
+          0,
+          15,
+          240
+        ]
+      },
+      "rows": 2592,
+      "exercised": {
+        "idle": 752,
+        "reading": 1360,
+        "dream": 480
+      },
+      "uniqueTuples": {
+        "2": 214,
+        "3": 1208,
+        "4": 4361
+      }
+    },
+    "monteCarlo": {
+      "seeds": [
+        8300,
+        8301,
+        8302,
+        8303,
+        8304,
+        8305,
+        8306,
+        8307,
+        8308,
+        8309,
+        8310,
+        8311,
+        8312,
+        8313,
+        8314,
+        8315,
+        8316,
+        8317,
+        8318,
+        8319,
+        8320,
+        8321,
+        8322,
+        8323,
+        8324,
+        8325,
+        8326,
+        8327,
+        8328,
+        8329,
+        8330,
+        8331
+      ],
+      "ticksPerRun": 672,
+      "runs": 96,
+      "bootstrapReplicates": 2000,
+      "treatments": [
+        {
+          "faultRate": 0,
+          "failures": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0
+          },
+          "asks": {
+            "mean": 336,
+            "p50": 336,
+            "p95": 336,
+            "min": 336,
+            "max": 336
+          },
+          "writes": {
+            "mean": 336,
+            "p50": 336,
+            "p95": 336,
+            "min": 336,
+            "max": 336
+          },
+          "unchanged": {
+            "mean": 251.0313,
+            "p50": 251,
+            "p95": 262,
+            "min": 236,
+            "max": 263
+          },
+          "changed": {
+            "mean": 84.9688,
+            "p50": 84,
+            "p95": 97,
+            "min": 73,
+            "max": 100
+          },
+          "recoveries": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0
+          },
+          "continuityChecks": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0
+          }
+        },
+        {
+          "faultRate": 0.05,
+          "failures": {
+            "mean": 10.4688,
+            "p50": 11,
+            "p95": 15,
+            "min": 5,
+            "max": 15
+          },
+          "asks": {
+            "mean": 348.9688,
+            "p50": 349,
+            "p95": 353,
+            "min": 341,
+            "max": 355
+          },
+          "writes": {
+            "mean": 335.7188,
+            "p50": 336,
+            "p95": 336,
+            "min": 335,
+            "max": 336
+          },
+          "unchanged": {
+            "mean": 241,
+            "p50": 240,
+            "p95": 251,
+            "min": 225,
+            "max": 254
+          },
+          "changed": {
+            "mean": 84.25,
+            "p50": 84,
+            "p95": 96,
+            "min": 72,
+            "max": 100
+          },
+          "recoveries": {
+            "mean": 10.125,
+            "p50": 10,
+            "p95": 15,
+            "min": 4,
+            "max": 15
+          },
+          "continuityChecks": {
+            "mean": 10.4063,
+            "p50": 11,
+            "p95": 15,
+            "min": 4,
+            "max": 15
+          }
+        },
+        {
+          "faultRate": 0.2,
+          "failures": {
+            "mean": 40.125,
+            "p50": 41,
+            "p95": 48,
+            "min": 31,
+            "max": 51
+          },
+          "asks": {
+            "mean": 384.5313,
+            "p50": 383,
+            "p95": 394,
+            "min": 374,
+            "max": 398
+          },
+          "writes": {
+            "mean": 331.4063,
+            "p50": 332,
+            "p95": 335,
+            "min": 327,
+            "max": 335
+          },
+          "unchanged": {
+            "mean": 210.4063,
+            "p50": 213,
+            "p95": 223,
+            "min": 188,
+            "max": 228
+          },
+          "changed": {
+            "mean": 80.875,
+            "p50": 80,
+            "p95": 91,
+            "min": 69,
+            "max": 97
+          },
+          "recoveries": {
+            "mean": 35.3125,
+            "p50": 36,
+            "p95": 41,
+            "min": 25,
+            "max": 43
+          },
+          "continuityChecks": {
+            "mean": 39.9375,
+            "p50": 40,
+            "p95": 48,
+            "min": 31,
+            "max": 51
+          }
+        }
+      ],
+      "highMinusControl": {
+        "failures": {
+          "averagePairedDifference": 40.125,
+          "percentile95": [
+            38.375,
+            41.75
+          ]
+        },
+        "asks": {
+          "averagePairedDifference": 48.5313,
+          "percentile95": [
+            46.5313,
+            50.6875
+          ]
+        },
+        "writes": {
+          "averagePairedDifference": -4.5938,
+          "percentile95": [
+            -5.3438,
+            -3.8438
+          ]
+        },
+        "unchanged": {
+          "averagePairedDifference": -40.625,
+          "percentile95": [
+            -42.9688,
+            -38.25
+          ]
+        },
+        "changed": {
+          "averagePairedDifference": -4.0938,
+          "percentile95": [
+            -5.0625,
+            -3.25
+          ]
+        }
+      },
+      "rows": [
+        {
+          "seed": 8300,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 261,
+          "changed": 75,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8300,
+          "faultRate": 0.05,
+          "failures": 13,
+          "asks": 352,
+          "writes": 335,
+          "unchanged": 249,
+          "changed": 73,
+          "recoveries": 12,
+          "continuityChecks": 13,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8300,
+          "faultRate": 0.2,
+          "failures": 42,
+          "asks": 392,
+          "writes": 330,
+          "unchanged": 217,
+          "changed": 71,
+          "recoveries": 36,
+          "continuityChecks": 42,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8301,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 248,
+          "changed": 88,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 76
+        },
+        {
+          "seed": 8301,
+          "faultRate": 0.05,
+          "failures": 10,
+          "asks": 350,
+          "writes": 336,
+          "unchanged": 238,
+          "changed": 88,
+          "recoveries": 10,
+          "continuityChecks": 10,
+          "syntheticChanges": 76
+        },
+        {
+          "seed": 8301,
+          "faultRate": 0.2,
+          "failures": 44,
+          "asks": 394,
+          "writes": 332,
+          "unchanged": 202,
+          "changed": 86,
+          "recoveries": 40,
+          "continuityChecks": 44,
+          "syntheticChanges": 76
+        },
+        {
+          "seed": 8302,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 236,
+          "changed": 100,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 93
+        },
+        {
+          "seed": 8302,
+          "faultRate": 0.05,
+          "failures": 11,
+          "asks": 346,
+          "writes": 336,
+          "unchanged": 225,
+          "changed": 100,
+          "recoveries": 11,
+          "continuityChecks": 11,
+          "syntheticChanges": 93
+        },
+        {
+          "seed": 8302,
+          "faultRate": 0.2,
+          "failures": 36,
+          "asks": 377,
+          "writes": 329,
+          "unchanged": 196,
+          "changed": 97,
+          "recoveries": 29,
+          "continuityChecks": 36,
+          "syntheticChanges": 93
+        },
+        {
+          "seed": 8303,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 237,
+          "changed": 99,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 87
+        },
+        {
+          "seed": 8303,
+          "faultRate": 0.05,
+          "failures": 5,
+          "asks": 341,
+          "writes": 336,
+          "unchanged": 233,
+          "changed": 98,
+          "recoveries": 5,
+          "continuityChecks": 4,
+          "syntheticChanges": 87
+        },
+        {
+          "seed": 8303,
+          "faultRate": 0.2,
+          "failures": 40,
+          "asks": 374,
+          "writes": 333,
+          "unchanged": 202,
+          "changed": 91,
+          "recoveries": 37,
+          "continuityChecks": 39,
+          "syntheticChanges": 87
+        },
+        {
+          "seed": 8304,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 250,
+          "changed": 86,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 78
+        },
+        {
+          "seed": 8304,
+          "faultRate": 0.05,
+          "failures": 11,
+          "asks": 347,
+          "writes": 335,
+          "unchanged": 238,
+          "changed": 86,
+          "recoveries": 10,
+          "continuityChecks": 11,
+          "syntheticChanges": 78
+        },
+        {
+          "seed": 8304,
+          "faultRate": 0.2,
+          "failures": 34,
+          "asks": 383,
+          "writes": 333,
+          "unchanged": 215,
+          "changed": 84,
+          "recoveries": 31,
+          "continuityChecks": 33,
+          "syntheticChanges": 78
+        },
+        {
+          "seed": 8305,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 253,
+          "changed": 83,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 74
+        },
+        {
+          "seed": 8305,
+          "faultRate": 0.05,
+          "failures": 9,
+          "asks": 345,
+          "writes": 336,
+          "unchanged": 245,
+          "changed": 82,
+          "recoveries": 9,
+          "continuityChecks": 9,
+          "syntheticChanges": 74
+        },
+        {
+          "seed": 8305,
+          "faultRate": 0.2,
+          "failures": 43,
+          "asks": 378,
+          "writes": 331,
+          "unchanged": 211,
+          "changed": 77,
+          "recoveries": 38,
+          "continuityChecks": 43,
+          "syntheticChanges": 74
+        },
+        {
+          "seed": 8306,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 261,
+          "changed": 75,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 73
+        },
+        {
+          "seed": 8306,
+          "faultRate": 0.05,
+          "failures": 8,
+          "asks": 345,
+          "writes": 336,
+          "unchanged": 254,
+          "changed": 74,
+          "recoveries": 8,
+          "continuityChecks": 8,
+          "syntheticChanges": 73
+        },
+        {
+          "seed": 8306,
+          "faultRate": 0.2,
+          "failures": 42,
+          "asks": 380,
+          "writes": 330,
+          "unchanged": 215,
+          "changed": 73,
+          "recoveries": 36,
+          "continuityChecks": 41,
+          "syntheticChanges": 73
+        },
+        {
+          "seed": 8307,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 245,
+          "changed": 91,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 93
+        },
+        {
+          "seed": 8307,
+          "faultRate": 0.05,
+          "failures": 9,
+          "asks": 346,
+          "writes": 336,
+          "unchanged": 237,
+          "changed": 90,
+          "recoveries": 9,
+          "continuityChecks": 9,
+          "syntheticChanges": 93
+        },
+        {
+          "seed": 8307,
+          "faultRate": 0.2,
+          "failures": 50,
+          "asks": 381,
+          "writes": 327,
+          "unchanged": 188,
+          "changed": 89,
+          "recoveries": 41,
+          "continuityChecks": 49,
+          "syntheticChanges": 93
+        },
+        {
+          "seed": 8308,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 252,
+          "changed": 84,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 73
+        },
+        {
+          "seed": 8308,
+          "faultRate": 0.05,
+          "failures": 15,
+          "asks": 351,
+          "writes": 336,
+          "unchanged": 237,
+          "changed": 84,
+          "recoveries": 15,
+          "continuityChecks": 15,
+          "syntheticChanges": 73
+        },
+        {
+          "seed": 8308,
+          "faultRate": 0.2,
+          "failures": 41,
+          "asks": 381,
+          "writes": 332,
+          "unchanged": 211,
+          "changed": 80,
+          "recoveries": 37,
+          "continuityChecks": 41,
+          "syntheticChanges": 73
+        },
+        {
+          "seed": 8309,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 246,
+          "changed": 90,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 83
+        },
+        {
+          "seed": 8309,
+          "faultRate": 0.05,
+          "failures": 13,
+          "asks": 350,
+          "writes": 335,
+          "unchanged": 232,
+          "changed": 90,
+          "recoveries": 12,
+          "continuityChecks": 13,
+          "syntheticChanges": 83
+        },
+        {
+          "seed": 8309,
+          "faultRate": 0.2,
+          "failures": 51,
+          "asks": 393,
+          "writes": 328,
+          "unchanged": 188,
+          "changed": 89,
+          "recoveries": 43,
+          "continuityChecks": 51,
+          "syntheticChanges": 83
+        },
+        {
+          "seed": 8310,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 254,
+          "changed": 82,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 81
+        },
+        {
+          "seed": 8310,
+          "faultRate": 0.05,
+          "failures": 11,
+          "asks": 351,
+          "writes": 335,
+          "unchanged": 244,
+          "changed": 80,
+          "recoveries": 10,
+          "continuityChecks": 11,
+          "syntheticChanges": 81
+        },
+        {
+          "seed": 8310,
+          "faultRate": 0.2,
+          "failures": 42,
+          "asks": 381,
+          "writes": 327,
+          "unchanged": 210,
+          "changed": 75,
+          "recoveries": 33,
+          "continuityChecks": 42,
+          "syntheticChanges": 81
+        },
+        {
+          "seed": 8311,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 242,
+          "changed": 94,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8311,
+          "faultRate": 0.05,
+          "failures": 9,
+          "asks": 351,
+          "writes": 336,
+          "unchanged": 233,
+          "changed": 94,
+          "recoveries": 9,
+          "continuityChecks": 9,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8311,
+          "faultRate": 0.2,
+          "failures": 39,
+          "asks": 388,
+          "writes": 332,
+          "unchanged": 205,
+          "changed": 88,
+          "recoveries": 35,
+          "continuityChecks": 39,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8312,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 244,
+          "changed": 92,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8312,
+          "faultRate": 0.05,
+          "failures": 6,
+          "asks": 347,
+          "writes": 336,
+          "unchanged": 238,
+          "changed": 92,
+          "recoveries": 6,
+          "continuityChecks": 6,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8312,
+          "faultRate": 0.2,
+          "failures": 35,
+          "asks": 388,
+          "writes": 332,
+          "unchanged": 209,
+          "changed": 88,
+          "recoveries": 30,
+          "continuityChecks": 35,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8313,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 246,
+          "changed": 90,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8313,
+          "faultRate": 0.05,
+          "failures": 13,
+          "asks": 355,
+          "writes": 336,
+          "unchanged": 234,
+          "changed": 89,
+          "recoveries": 13,
+          "continuityChecks": 13,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8313,
+          "faultRate": 0.2,
+          "failures": 44,
+          "asks": 394,
+          "writes": 331,
+          "unchanged": 202,
+          "changed": 85,
+          "recoveries": 39,
+          "continuityChecks": 44,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8314,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 254,
+          "changed": 82,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 75
+        },
+        {
+          "seed": 8314,
+          "faultRate": 0.05,
+          "failures": 14,
+          "asks": 353,
+          "writes": 335,
+          "unchanged": 242,
+          "changed": 79,
+          "recoveries": 13,
+          "continuityChecks": 14,
+          "syntheticChanges": 75
+        },
+        {
+          "seed": 8314,
+          "faultRate": 0.2,
+          "failures": 42,
+          "asks": 388,
+          "writes": 332,
+          "unchanged": 215,
+          "changed": 75,
+          "recoveries": 38,
+          "continuityChecks": 42,
+          "syntheticChanges": 75
+        },
+        {
+          "seed": 8315,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 249,
+          "changed": 87,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8315,
+          "faultRate": 0.05,
+          "failures": 13,
+          "asks": 348,
+          "writes": 335,
+          "unchanged": 238,
+          "changed": 84,
+          "recoveries": 12,
+          "continuityChecks": 13,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8315,
+          "faultRate": 0.2,
+          "failures": 37,
+          "asks": 387,
+          "writes": 335,
+          "unchanged": 219,
+          "changed": 79,
+          "recoveries": 36,
+          "continuityChecks": 37,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8316,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 247,
+          "changed": 89,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 82
+        },
+        {
+          "seed": 8316,
+          "faultRate": 0.05,
+          "failures": 9,
+          "asks": 347,
+          "writes": 336,
+          "unchanged": 239,
+          "changed": 88,
+          "recoveries": 9,
+          "continuityChecks": 9,
+          "syntheticChanges": 82
+        },
+        {
+          "seed": 8316,
+          "faultRate": 0.2,
+          "failures": 31,
+          "asks": 379,
+          "writes": 330,
+          "unchanged": 213,
+          "changed": 86,
+          "recoveries": 25,
+          "continuityChecks": 31,
+          "syntheticChanges": 82
+        },
+        {
+          "seed": 8317,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 258,
+          "changed": 78,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8317,
+          "faultRate": 0.05,
+          "failures": 7,
+          "asks": 343,
+          "writes": 336,
+          "unchanged": 251,
+          "changed": 78,
+          "recoveries": 7,
+          "continuityChecks": 7,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8317,
+          "faultRate": 0.2,
+          "failures": 33,
+          "asks": 386,
+          "writes": 335,
+          "unchanged": 228,
+          "changed": 74,
+          "recoveries": 31,
+          "continuityChecks": 33,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8318,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 255,
+          "changed": 81,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 76
+        },
+        {
+          "seed": 8318,
+          "faultRate": 0.05,
+          "failures": 6,
+          "asks": 349,
+          "writes": 336,
+          "unchanged": 249,
+          "changed": 81,
+          "recoveries": 6,
+          "continuityChecks": 6,
+          "syntheticChanges": 76
+        },
+        {
+          "seed": 8318,
+          "faultRate": 0.2,
+          "failures": 32,
+          "asks": 384,
+          "writes": 335,
+          "unchanged": 226,
+          "changed": 77,
+          "recoveries": 31,
+          "continuityChecks": 32,
+          "syntheticChanges": 76
+        },
+        {
+          "seed": 8319,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 239,
+          "changed": 97,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8319,
+          "faultRate": 0.05,
+          "failures": 11,
+          "asks": 346,
+          "writes": 335,
+          "unchanged": 228,
+          "changed": 96,
+          "recoveries": 10,
+          "continuityChecks": 11,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8319,
+          "faultRate": 0.2,
+          "failures": 44,
+          "asks": 388,
+          "writes": 332,
+          "unchanged": 197,
+          "changed": 91,
+          "recoveries": 40,
+          "continuityChecks": 44,
+          "syntheticChanges": 86
+        },
+        {
+          "seed": 8320,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 252,
+          "changed": 84,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 79
+        },
+        {
+          "seed": 8320,
+          "faultRate": 0.05,
+          "failures": 13,
+          "asks": 351,
+          "writes": 336,
+          "unchanged": 239,
+          "changed": 84,
+          "recoveries": 13,
+          "continuityChecks": 13,
+          "syntheticChanges": 79
+        },
+        {
+          "seed": 8320,
+          "faultRate": 0.2,
+          "failures": 34,
+          "asks": 385,
+          "writes": 333,
+          "unchanged": 216,
+          "changed": 83,
+          "recoveries": 30,
+          "continuityChecks": 34,
+          "syntheticChanges": 79
+        },
+        {
+          "seed": 8321,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 262,
+          "changed": 74,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 70
+        },
+        {
+          "seed": 8321,
+          "faultRate": 0.05,
+          "failures": 11,
+          "asks": 348,
+          "writes": 336,
+          "unchanged": 252,
+          "changed": 73,
+          "recoveries": 11,
+          "continuityChecks": 11,
+          "syntheticChanges": 70
+        },
+        {
+          "seed": 8321,
+          "faultRate": 0.2,
+          "failures": 39,
+          "asks": 379,
+          "writes": 333,
+          "unchanged": 223,
+          "changed": 71,
+          "recoveries": 36,
+          "continuityChecks": 39,
+          "syntheticChanges": 70
+        },
+        {
+          "seed": 8322,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 245,
+          "changed": 91,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 90
+        },
+        {
+          "seed": 8322,
+          "faultRate": 0.05,
+          "failures": 8,
+          "asks": 346,
+          "writes": 336,
+          "unchanged": 237,
+          "changed": 91,
+          "recoveries": 8,
+          "continuityChecks": 8,
+          "syntheticChanges": 90
+        },
+        {
+          "seed": 8322,
+          "faultRate": 0.2,
+          "failures": 48,
+          "asks": 381,
+          "writes": 329,
+          "unchanged": 194,
+          "changed": 87,
+          "recoveries": 41,
+          "continuityChecks": 48,
+          "syntheticChanges": 90
+        },
+        {
+          "seed": 8323,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 262,
+          "changed": 74,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 68
+        },
+        {
+          "seed": 8323,
+          "faultRate": 0.05,
+          "failures": 12,
+          "asks": 348,
+          "writes": 335,
+          "unchanged": 249,
+          "changed": 74,
+          "recoveries": 11,
+          "continuityChecks": 12,
+          "syntheticChanges": 68
+        },
+        {
+          "seed": 8323,
+          "faultRate": 0.2,
+          "failures": 40,
+          "asks": 381,
+          "writes": 333,
+          "unchanged": 219,
+          "changed": 74,
+          "recoveries": 37,
+          "continuityChecks": 40,
+          "syntheticChanges": 68
+        },
+        {
+          "seed": 8324,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 250,
+          "changed": 86,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 80
+        },
+        {
+          "seed": 8324,
+          "faultRate": 0.05,
+          "failures": 6,
+          "asks": 344,
+          "writes": 336,
+          "unchanged": 244,
+          "changed": 86,
+          "recoveries": 4,
+          "continuityChecks": 6,
+          "syntheticChanges": 80
+        },
+        {
+          "seed": 8324,
+          "faultRate": 0.2,
+          "failures": 35,
+          "asks": 388,
+          "writes": 332,
+          "unchanged": 216,
+          "changed": 81,
+          "recoveries": 29,
+          "continuityChecks": 35,
+          "syntheticChanges": 80
+        },
+        {
+          "seed": 8325,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 263,
+          "changed": 73,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8325,
+          "faultRate": 0.05,
+          "failures": 12,
+          "asks": 354,
+          "writes": 335,
+          "unchanged": 251,
+          "changed": 72,
+          "recoveries": 11,
+          "continuityChecks": 12,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8325,
+          "faultRate": 0.2,
+          "failures": 46,
+          "asks": 398,
+          "writes": 331,
+          "unchanged": 215,
+          "changed": 70,
+          "recoveries": 41,
+          "continuityChecks": 46,
+          "syntheticChanges": 71
+        },
+        {
+          "seed": 8326,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 251,
+          "changed": 85,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 82
+        },
+        {
+          "seed": 8326,
+          "faultRate": 0.05,
+          "failures": 8,
+          "asks": 351,
+          "writes": 336,
+          "unchanged": 241,
+          "changed": 87,
+          "recoveries": 8,
+          "continuityChecks": 8,
+          "syntheticChanges": 82
+        },
+        {
+          "seed": 8326,
+          "faultRate": 0.2,
+          "failures": 33,
+          "asks": 392,
+          "writes": 333,
+          "unchanged": 215,
+          "changed": 85,
+          "recoveries": 30,
+          "continuityChecks": 33,
+          "syntheticChanges": 82
+        },
+        {
+          "seed": 8327,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 250,
+          "changed": 86,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 83
+        },
+        {
+          "seed": 8327,
+          "faultRate": 0.05,
+          "failures": 9,
+          "asks": 353,
+          "writes": 336,
+          "unchanged": 240,
+          "changed": 87,
+          "recoveries": 9,
+          "continuityChecks": 9,
+          "syntheticChanges": 83
+        },
+        {
+          "seed": 8327,
+          "faultRate": 0.2,
+          "failures": 37,
+          "asks": 380,
+          "writes": 333,
+          "unchanged": 214,
+          "changed": 82,
+          "recoveries": 34,
+          "continuityChecks": 37,
+          "syntheticChanges": 83
+        },
+        {
+          "seed": 8328,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 252,
+          "changed": 84,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 75
+        },
+        {
+          "seed": 8328,
+          "faultRate": 0.05,
+          "failures": 8,
+          "asks": 351,
+          "writes": 336,
+          "unchanged": 244,
+          "changed": 84,
+          "recoveries": 8,
+          "continuityChecks": 8,
+          "syntheticChanges": 75
+        },
+        {
+          "seed": 8328,
+          "faultRate": 0.2,
+          "failures": 44,
+          "asks": 381,
+          "writes": 328,
+          "unchanged": 204,
+          "changed": 80,
+          "recoveries": 36,
+          "continuityChecks": 44,
+          "syntheticChanges": 75
+        },
+        {
+          "seed": 8329,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 254,
+          "changed": 82,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 74
+        },
+        {
+          "seed": 8329,
+          "faultRate": 0.05,
+          "failures": 15,
+          "asks": 353,
+          "writes": 336,
+          "unchanged": 243,
+          "changed": 78,
+          "recoveries": 15,
+          "continuityChecks": 15,
+          "syntheticChanges": 74
+        },
+        {
+          "seed": 8329,
+          "faultRate": 0.2,
+          "failures": 43,
+          "asks": 383,
+          "writes": 329,
+          "unchanged": 217,
+          "changed": 69,
+          "recoveries": 34,
+          "continuityChecks": 43,
+          "syntheticChanges": 74
+        },
+        {
+          "seed": 8330,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 255,
+          "changed": 81,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 79
+        },
+        {
+          "seed": 8330,
+          "faultRate": 0.05,
+          "failures": 15,
+          "asks": 353,
+          "writes": 336,
+          "unchanged": 242,
+          "changed": 79,
+          "recoveries": 15,
+          "continuityChecks": 14,
+          "syntheticChanges": 79
+        },
+        {
+          "seed": 8330,
+          "faultRate": 0.2,
+          "failures": 41,
+          "asks": 383,
+          "writes": 333,
+          "unchanged": 213,
+          "changed": 79,
+          "recoveries": 38,
+          "continuityChecks": 40,
+          "syntheticChanges": 79
+        },
+        {
+          "seed": 8331,
+          "faultRate": 0,
+          "failures": 0,
+          "asks": 336,
+          "writes": 336,
+          "unchanged": 260,
+          "changed": 76,
+          "recoveries": 0,
+          "continuityChecks": 0,
+          "syntheticChanges": 67
+        },
+        {
+          "seed": 8331,
+          "faultRate": 0.05,
+          "failures": 15,
+          "asks": 352,
+          "writes": 336,
+          "unchanged": 246,
+          "changed": 75,
+          "recoveries": 15,
+          "continuityChecks": 15,
+          "syntheticChanges": 67
+        },
+        {
+          "seed": 8331,
+          "faultRate": 0.2,
+          "failures": 42,
+          "asks": 378,
+          "writes": 332,
+          "unchanged": 218,
+          "changed": 72,
+          "recoveries": 38,
+          "continuityChecks": 41,
+          "syntheticChanges": 67
+        }
+      ]
+    },
+    "wallMs": 60488.911
+  },
+  "intervalSweep": {
+    "daysPerInterval": 7,
+    "cronStartsPerInterval": 672,
+    "sampledPeakProcessRssBytes": 75059200,
+    "peakProcessRssBytes": 75059200,
+    "node": "v24.24.0",
+    "platform": "linux",
+    "scope": "The virtual seven-day workload changes only the interval. No real network, real cron, provider billing or LLM. RSS includes the Node process and the harness including previous interval cases. Local wall time is one sequential measurement, with JIT and machine load uncontrolled.",
+    "outcomes": [
+      {
+        "intervalMin": 15,
+        "asks": 672,
+        "writes": 672,
+        "noAskCronStarts": 0,
+        "promptCharsUtf16": 2002560,
+        "asksPerDay": 96,
+        "statusBytes": 783,
+        "localWallMs": 421.5
+      },
+      {
+        "intervalMin": 30,
+        "asks": 336,
+        "writes": 336,
+        "noAskCronStarts": 336,
+        "promptCharsUtf16": 1001280,
+        "asksPerDay": 48,
+        "statusBytes": 783,
+        "localWallMs": 234.1
+      },
+      {
+        "intervalMin": 45,
+        "asks": 224,
+        "writes": 224,
+        "noAskCronStarts": 448,
+        "promptCharsUtf16": 667520,
+        "asksPerDay": 32,
+        "statusBytes": 783,
+        "localWallMs": 192.9
+      },
+      {
+        "intervalMin": 60,
+        "asks": 168,
+        "writes": 168,
+        "noAskCronStarts": 504,
+        "promptCharsUtf16": 500640,
+        "asksPerDay": 24,
+        "statusBytes": 783,
+        "localWallMs": 162.4
+      },
+      {
+        "intervalMin": 90,
+        "asks": 112,
+        "writes": 112,
+        "noAskCronStarts": 560,
+        "promptCharsUtf16": 333760,
+        "asksPerDay": 16,
+        "statusBytes": 783,
+        "localWallMs": 145.9
+      },
+      {
+        "intervalMin": 120,
+        "asks": 84,
+        "writes": 84,
+        "noAskCronStarts": 588,
+        "promptCharsUtf16": 250320,
+        "asksPerDay": 12,
+        "statusBytes": 783,
+        "localWallMs": 114.7
+      },
+      {
+        "intervalMin": 180,
+        "asks": 56,
+        "writes": 56,
+        "noAskCronStarts": 616,
+        "promptCharsUtf16": 166880,
+        "asksPerDay": 8,
+        "statusBytes": 783,
+        "localWallMs": 103.1
+      },
+      {
+        "intervalMin": 240,
+        "asks": 42,
+        "writes": 42,
+        "noAskCronStarts": 630,
+        "promptCharsUtf16": 125160,
+        "asksPerDay": 6,
+        "statusBytes": 783,
+        "localWallMs": 128.7
+      }
+    ]
+  },
+  "mutation": {
+    "commit": "4247cf91615d9b3e4dc3165d66d1b5a28bcd9883",
+    "results": [
+      {
+        "id": "missing-wardrobe-slot",
+        "test": "partial wardrobe updates",
+        "detected": true
+      },
+      {
+        "id": "schedule-boundary",
+        "test": "due: a reading planned",
+        "detected": true
+      },
+      {
+        "id": "sleep-wake-lead",
+        "test": "sleep plans are made",
+        "detected": true
+      },
+      {
+        "id": "sleep-merge-freshness",
+        "test": "two runs at once",
+        "detected": true
+      }
+    ]
+  },
+  "cliMock": [
+    {
+      "scenario": "idle",
+      "outcome": "done",
+      "summary": "Automatic update is stopped.",
+      "ask": 0,
+      "tell": 0,
+      "reads": 2,
+      "writes": 0
+    },
+    {
+      "scenario": "badKin",
+      "outcome": "failed",
+      "summary": "The selected Kin is not attached to Clotheskin any more.",
+      "ask": 0,
+      "tell": 0,
+      "reads": 2,
+      "writes": 0
+    },
+    {
+      "scenario": "due",
+      "outcome": "done",
+      "summary": "Status updated.",
+      "ask": 1,
+      "tell": 0,
+      "reads": 5,
+      "writes": 1
+    },
+    {
+      "scenario": "notDue",
+      "outcome": "done",
+      "summary": "Nothing to do yet: next update around 12:55 PM.",
+      "ask": 0,
+      "tell": 0,
+      "reads": 2,
+      "writes": 0
+    },
+    {
+      "scenario": "privateAction",
+      "outcome": "done",
+      "summary": "Status updated.",
+      "ask": 1,
+      "tell": 0,
+      "reads": 5,
+      "writes": 1
+    },
+    {
+      "scenario": "shareAction",
+      "outcome": "done",
+      "summary": "Wearing a grey hoodie and black leggings. In a bun.",
+      "ask": 1,
+      "tell": 2,
+      "reads": 6,
+      "writes": 1
+    },
+    {
+      "scenario": "shareAgain",
+      "outcome": "done",
+      "summary": "Wearing a grey hoodie and black leggings. In a bun.",
+      "ask": 1,
+      "tell": 0,
+      "reads": 4,
+      "writes": 1
+    }
+  ]
+}

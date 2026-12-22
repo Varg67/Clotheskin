@@ -17,6 +17,7 @@ export class Channel {
     this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: 150000 };
     Object.assign(this.t, timeouts);
     this.waiting = {}; // "kind:key" -> [{ resolve, reject, timer }]
+    this.settingsReadExpired = false;
     this.reads = {}; // path -> the read in progress
     this.writes = {}; // path -> the last write (writes of one path go in order)
     this.actions = Promise.resolve();
@@ -53,6 +54,7 @@ export class Channel {
         clearInterval(entry.resend);
         const i = queue.indexOf(entry);
         if (i >= 0) queue.splice(i, 1);
+        if (key === `files.read:${SETTINGS_FILE}`) this.settingsReadExpired = true;
         reject(new Error('Kindroid did not answer.'));
       }, timeout);
       this.post(message);
@@ -79,9 +81,15 @@ export class Channel {
 
   /** A file of the program's folder as text, or null when it does not exist yet. */
   read(path) {
+    // The host identifies replies by path. A late settings snapshot could restore revoked consent.
+    const settings = path === SETTINGS_FILE;
+    if (settings && this.settingsReadExpired) return Promise.reject(new Error('Reopen Clotheskin to read settings.'));
     if (!this.reads[path]) {
-      this.reads[path] = this.wait(`files.read:${path}`, { timeout: this.t.read, resend: this.t.readResend, message: { kin: 'files.read', path } })
-        .then((r) => (typeof r.body === 'string' ? r.body : r.body == null ? null : JSON.stringify(r.body)))
+      this.reads[path] = this.wait(`files.read:${path}`, { timeout: this.t.read, resend: settings ? 0 : this.t.readResend, message: { kin: 'files.read', path } })
+        .then((r) => {
+          if (r.ok === false || r.body === undefined) throw new Error('Could not read the file.');
+          return r.body === null || typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+        })
         .finally(() => { delete this.reads[path]; });
     }
     return this.reads[path];

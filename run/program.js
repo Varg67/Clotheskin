@@ -13,10 +13,11 @@ import { parseReading, describeReading, updateWardrobe } from '../src/core/outfi
 import { looksAsleep, sleepCompatiblePosture, confirmedAwake, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, ERROR } from '../src/core/schedule.js';
 import {
-  normalizeSettings, readStatus, normalizeEntry, plannedAt,
-  succeeded, failedEntry, postponedEntry,
+  readSettings, readStatus, normalizeEntry, plannedAt,
+  succeeded,
   SETTINGS_FILE, STATUS_FILE, ACTION, OPS, AUTO,
 } from '../src/core/state.js';
+import { failedEntry, postponedEntry } from '../src/core/transitions.js';
 import { NOT_DESCRIBED } from '../src/core/constants.js';
 import { formatWhen } from '../src/core/format.js';
 import { describeNow } from '../src/core/time.js';
@@ -78,6 +79,13 @@ const NOTICES = Object.freeze({
 /** @param {keyof typeof NOTICES} notice @returns {Step} */
 const stepNotice = (notice, success = true) => ({ ok: success, notice });
 
+// Reject unsupported events before any file access or expiry cleanup.
+function eventError(event) {
+  if (event?.trigger === 'schedule') return null;
+  if (event?.trigger !== 'action') return 'Unsupported Clotheskin trigger.';
+  return event.action === ACTION ? null : 'Unsupported Clotheskin action.';
+}
+
 /**
  * One run. `event` is the JSON Kindroid sends on stdin: {"trigger":"schedule"} or
  * {"trigger":"action","action":"update_status","input":{"kin":"<id>","op":"read"|"wake"}}.
@@ -89,11 +97,10 @@ const stepNotice = (notice, success = true) => ({ ok: success, notice });
  * @returns {Promise<Result>}
  */
 export async function runProgram({ event, kin, ...options }) {
-  const trigger = event && event.trigger;
-  const known = trigger === 'schedule' || (trigger === 'action' && event.action === ACTION);
-  if (!known) return failed(trigger === 'action' ? 'Unsupported Clotheskin action.' : 'Unsupported Clotheskin trigger.');
+  const error = eventError(event);
+  if (error) return failed(error);
   const [settings, statusFile] = await Promise.all([
-    readFile(kin, SETTINGS_FILE, normalizeSettings),
+    readFile(kin, SETTINGS_FILE, readSettings),
     readFile(kin, STATUS_FILE, readStatus),
   ]);
   if (!settings.ok) return cannotRead(settings.error);
@@ -101,10 +108,10 @@ export async function runProgram({ event, kin, ...options }) {
   const ctx = context(kin, settings.value, options);
   const status = await eraseOld(ctx, statusFile.value);
   if (!status.ok) return failed(`Could not erase an old dream from the app's files: ${status.error}`);
-  const idle = trigger === 'schedule' && idleReason(settings.value);
+  if (event.trigger === 'action') return outgoingResult(ctx, await onAction(ctx, status.value, event));
+  const idle = idleReason(settings.value);
   if (idle) return ok(idle);
-  const step = trigger === 'action' ? await onAction(ctx, status.value, event) : await scheduled(ctx, status.value);
-  return outgoingResult(ctx, step);
+  return outgoingResult(ctx, await scheduled(ctx, status.value));
 }
 
 /** Build the public contract after the last save, using only details from this operation.
@@ -163,13 +170,19 @@ async function scheduled(ctx, status) {
   return entry.sleep ? wake(ctx, who.kin, entry) : read(ctx, who.kin, entry);
 }
 
+// The host selection takes precedence over the Kin supplied by older panels.
+function actionKinId(hostKin, inputKin) {
+  if (typeof hostKin === 'string' && hostKin) return hostKin;
+  return typeof inputKin === 'string' ? inputKin : '';
+}
+
 async function onAction(ctx, status, event) {
   const input = event.input && typeof event.input === 'object' ? event.input : {};
-  const id = typeof event.kin === 'string' && event.kin ? event.kin : (typeof input.kin === 'string' ? input.kin : '');
+  const id = actionKinId(event.kin, input.kin);
   if (!id) return stepNotice('missingKin', false);
   const op = OPS.includes(input.op) ? input.op : 'read';
   const entry = status.kins[id] || normalizeEntry();
-  const who = await attachedKin(ctx, id, entry);
+  const who = await attachedKin(ctx, id, entry, op);
   if (!who.ok) return who.result;
   // Wake now asks about the dream at once; Update status reads, and if the Kin turns out awake its night ends.
   return op === 'wake' && entry.sleep ? wake(ctx, who.kin, entry) : read(ctx, who.kin, entry);
@@ -181,15 +194,17 @@ async function onAction(ctx, status, event) {
  * @param {Ctx} ctx
  * @param {string} id
  * @param {Entry} entry
+ * @param {string} [op] User action to resume if the lookup fails.
  * @returns {Promise<{ ok: true, kin: Who } | { ok: false, result: Step }>}
  */
-async function attachedKin(ctx, id, entry) {
+async function attachedKin(ctx, id, entry, op = 'read') {
   let kins;
   try { kins = await ctx.kin.kins(); } catch (e) {
     const who = { id, name: entry.name || id };
     const now = ctx.clock();
     const outcome = { kind: ERROR.SERVER, error: `Could not list the Kins: ${serviceProblem(e)}` };
-    await fail(ctx, { who, entry: { ...entry, lastRunAt: now.toISOString() }, outcome, now, base: entry });
+    const pending = op === 'wake' ? requestWake(entry, now) : entry;
+    await fail(ctx, { who, entry: { ...pending, lastRunAt: now.toISOString() }, outcome, now, base: entry });
     return { ok: false, result: stepNotice('listFailed', false) };
   }
   const kin = kins.find((k) => k.id === id);
@@ -239,36 +254,32 @@ async function readAnswer(ctx, { who, entry, base, now }) {
   return { ok: true, fresh, wardrobe };
 }
 
-/**
- * After a reading: awake ends any night; a new "asleep" sentence starts the sleep question. Sleep is read from what
- * the Kin said just now (`doing`), never from a pose kept from an earlier reading; an answer that says nothing about
- * the pose or action is not a sign of being awake: the night, if any, and its mark stay as they are.
- */
+/** Use only the current observation. An explicit end of sleep takes priority over a resting pose. */
+function nightAfterReading(entry, base, doing, endedAction) {
+  if (looksAsleep(doing)) {
+    if (entry.sleep) return { entry };
+    const mark = sentenceMark(doing);
+    if (entry.sleptOn !== mark) return { entry, mark };
+    // Repeated chat cannot override a newer denial of this same sleep claim.
+    if (base.reading?.doing === confirmedAwake(doing)) return { entry: retractSleep(entry) };
+    return { entry };
+  }
+  if (!looksAsleep(endedAction)) {
+    if (doing === NOT_DESCRIBED.doing) return { entry };
+    if (entry.sleep && sleepCompatiblePosture(doing)) return { entry };
+  }
+  return { entry: { ...entry, sleep: null, sleptOn: null } };
+}
+
 async function afterReading(ctx, { who, entry, base, now, doing, endedAction }) {
-  if (looksAsleep(endedAction) && !looksAsleep(doing)) {
-    await saveEntry(ctx, who.id, succeeded({ ...entry, sleep: null, sleptOn: null }), base);
-    return stepNotice('updated');
+  const next = nightAfterReading(entry, base, doing, endedAction);
+  if (next.mark) {
+    // Persist the observation before asking so an interrupted follow-up cannot lose it.
+    await saveEntry(ctx, who.id, next.entry, base);
+    return askSleep(ctx, { who, entry: next.entry, now, mark: next.mark });
   }
-  if (doing === NOT_DESCRIBED.doing) { await saveEntry(ctx, who.id, succeeded(entry), base); return stepNotice('updated'); }
-  if (entry.sleep && sleepCompatiblePosture(doing)) {
-    await saveEntry(ctx, who.id, succeeded(entry), base);
-    return stepNotice('updated');
-  }
-  if (!looksAsleep(doing)) {
-    await saveEntry(ctx, who.id, succeeded({ ...entry, sleep: null, sleptOn: null }), base); // awake: any night is over
-    return stepNotice('updated');
-  }
-  if (entry.sleep) { await saveEntry(ctx, who.id, succeeded(entry), base); return stepNotice('updated'); } // read by hand during the night
-  const mark = sentenceMark(doing); // a fingerprint, never the sentence: nothing about the scene in the night's data
-  if (entry.sleptOn === mark) {
-    // A repeated claim cannot undo a newer explicit denial. A previously confirmed night keeps its own mark.
-    if (base.reading?.doing === confirmedAwake(doing)) entry = retractSleep(entry);
-    await saveEntry(ctx, who.id, succeeded(entry), base);
-    return stepNotice('updated');
-  }
-  // The reading is kept before the sleep question: if the run is cut short, it is not lost.
-  await saveEntry(ctx, who.id, entry, base);
-  return askSleep(ctx, { who, entry, now, mark });
+  await saveEntry(ctx, who.id, succeeded(next.entry), base);
+  return stepNotice('updated');
 }
 
 /** Keep any independently described posture when the Kin denies sleeping. */
@@ -309,11 +320,23 @@ async function askSleep(ctx, { who, entry, now, mark }) {
   return stepNotice('updated');
 }
 
+/**
+ * Once a wake is requested, the dream question is due even if the original night ran longer.
+ * Keep the sleeping card and wakeAt until completion. retryAt still enforces service backoff.
+ * @param {Entry} entry
+ * @param {Date} now
+ * @returns {Entry}
+ */
+function requestWake(entry, now) {
+  if (!entry.sleep || entry.sleep.until <= now.toISOString()) return entry;
+  return { ...entry, sleep: { ...entry.sleep, until: now.toISOString() } };
+}
+
 /** The night is over: asks what the Kin dreamt and optionally shares it. @returns {Promise<Step>} */
 async function wake(ctx, who, entry) {
   const now = ctx.clock();
   if (entry.lastRunAt && now.toISOString() < entry.lastRunAt) return stepNotice('deferred');
-  const updated = { ...entry, name: who.name, lastRunAt: now.toISOString() };
+  const updated = { ...requestWake(entry, now), name: who.name, lastRunAt: now.toISOString() };
   const prompt = buildFollowUpPrompt(DREAM_PROMPT, { name: who.name, now: describeNow(now, ctx.settings.tz) });
   const { reply, parsed: dream } = await askAndParse(ctx, who, prompt, parseDreamAnswer);
   // the night goes on in both cases below
@@ -409,10 +432,7 @@ async function fail(ctx, { who, entry, outcome, now, note = null, base }) {
 }
 
 /**
- * The run's own time ran out before a question could be asked: nothing failed (no error is counted, nothing slows
- * down), the step is tried again at the next start of the program.
- */
-/**
+ * A short run budget defers the question to the next cron boundary without counting a service failure.
  * @param {Ctx} ctx
  * @param {{ who: Who, entry: Entry, now: Date, note: string, base?: Entry|null }} later
  * @returns {Promise<Step>}

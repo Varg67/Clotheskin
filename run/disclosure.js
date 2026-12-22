@@ -2,11 +2,11 @@
  * Outbound sharing policy for a run. A persisted reading may carry older facts for the screen.
  * Only evidence from this observation may leave the app, and consent is reread at each boundary.
  */
-import { normalizeSettings, lookFacts, lookSummary, SETTINGS_FILE, LOOK_TTL_HOURS, LOOK_RETRY_HOURS } from '../src/core/state.js';
+import { readSettings, said, LOOK_FIELDS, SETTINGS_FILE, LOOK_RETRY_HOURS } from '../src/core/state.js';
 import { describeDream, DREAM_TTL_HOURS } from '../src/core/dream.js';
 import { dreamFact } from '../src/core/sleep.js';
 import { serviceProblem } from '../src/core/schedule.js';
-import { isPlainFact } from '../src/core/text.js';
+import { isPlainFact, oneLine, sentenceMark } from '../src/core/text.js';
 import { describeNow } from '../src/core/time.js';
 import { readFile, RESERVE_MS } from './storage.js';
 
@@ -15,9 +15,41 @@ import { readFile, RESERVE_MS } from './storage.js';
 /** @import { Dream } from '../src/core/dream.js' */
 const TELL_TIMEOUT_MS = 15000;
 
+/** How long a told look lasts in the Kin (kin tell --ttl): a look older than that is no longer true anyway. */
+export const LOOK_TTL_HOURS = 12;
+const LOOK_FACT_MAX = 300;
+
+/** Only fields named by the Current look control can appear in an action result. */
+function lookSummary(fresh) {
+  return LOOK_FIELDS.filter((field) => said(field, fresh[field]) && isPlainFact(fresh[field])).map((field) => fresh[field]).join(' ');
+}
+
+// Refresh a matching note one hour before expiry. A partial outfit can match the complete saved look.
+function hasRecentLook(last, mark, snapshot, now) {
+  if (!last) return false;
+  const matches = last.mark === mark || (snapshot && last.mark === sentenceMark(snapshot));
+  return matches && now.getTime() - Date.parse(last.at) < (LOOK_TTL_HOURS - 1) * 3600e3;
+}
+
+/** Share only facts from this observation, never details carried forward for the card. */
+export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
+  const facts = [];
+  for (const field of LOOK_FIELDS) {
+    const value = fresh?.[field];
+    if (!said(field, value) || !isPlainFact(value)) continue;
+    const mark = sentenceMark(value);
+    const snapshot = field === 'outfit' ? outfitSnapshot : '';
+    if (hasRecentLook(told?.[field], mark, snapshot, now)) continue;
+    const sentence = value[0].toLowerCase() + value.slice(1);
+    const fact = oneLine(`Your ${field} right now (${when}): ${sentence}`, LOOK_FACT_MAX);
+    facts.push({ field, key: `look-${field}`, fact, mark });
+  }
+  return facts;
+}
+
 /** A settings read failure at a disclosure boundary grants no permission. */
 async function currentSharing(kin) {
-  const settings = await readFile(kin, SETTINGS_FILE, normalizeSettings);
+  const settings = await readFile(kin, SETTINGS_FILE, readSettings);
   return settings.ok ? settings.value : null;
 }
 

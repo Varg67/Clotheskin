@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createStore } from '../src/screen/store.js';
+import { deviceTimeZone } from '../src/core/time.js';
 import { Channel } from '../src/screen/channel.js';
 import { buildScreen, stripCommentLines } from '../scripts/build-screen.mjs';
 
@@ -120,4 +122,60 @@ test('a screen action waits for a pending preference write and will not use a re
   const outcomes = await Promise.allSettled([offline.channel.write('settings.json', '{}'), offline.channel.action('update_status', {})]);
   assert.ok(outcomes.every(r => r.status === 'rejected'));
   assert.deepEqual(offline.posted.map(m => m.kin), ['files.write']);
+});
+
+test('the classic screen excludes run-only status transitions and outbound look policy', () => {
+  const bundle = buildScreen();
+  const runOnly = ['failedEntry', 'postponedEntry', 'mergeConcurrent', 'forgetOld', 'lookFacts', 'lookSummary'];
+  assert.deepEqual(runOnly.filter((name) => bundle.includes('function ' + name + '(')), []);
+});
+
+test('a rejected read or missing reply body is not an absent file', async () => {
+  for (const extra of [{ ok: false, body: null }, {}]) {
+    const channel = new Channel({
+      post: (message) => setTimeout(() => channel.onMessage({ ...message, ...extra })),
+      subscribe() {},
+    });
+    await assert.rejects(channel.read('settings.json'), /Could not read/);
+  }
+});
+
+test('a late settings reply cannot restore consent after a timeout', async () => {
+  const deviceTz = deviceTimeZone();
+  const otherTz = deviceTz === 'UTC' ? 'Pacific/Auckland' : 'UTC';
+  let settings = { v: 1, kinId: 'k1', tz: otherTz, autoState: 'paused', tellLook: true };
+  const firstReply = JSON.stringify(settings);
+  const requests = [];
+  const writes = [];
+  let receive;
+  const channel = new Channel({
+    timeouts: { read: 25, readResend: 3 },
+    subscribe(callback) { receive = callback; },
+    post(message) {
+      requests.push(message.kin);
+      if (message.kin === 'files.write') {
+        settings = JSON.parse(message.body);
+        writes.push(settings);
+        setTimeout(() => receive({ kin: 'files.write', path: message.path, ok: true }));
+      }
+    },
+  });
+  const fakeKin = { id: 'k1', name: 'Synthetic' };
+  const store = createStore({
+    kins: [fakeKin], clock: () => new Date('2026-12-12T01:00:00Z'), channel,
+    announcer: { alertOnce() {}, forget() {}, announce() {} }, onChange() {},
+  });
+  await store.loadSettings();
+  assert.equal(store.S.settingsUnreadable, true);
+  settings = { ...settings, tellLook: false }; // Already saved by a second panel.
+  const secondReply = JSON.stringify(settings);
+  const recovery = store.retrySettings();
+  receive({ kin: 'files.read', path: 'settings.json', body: firstReply });
+  receive({ kin: 'files.read', path: 'settings.json', body: secondReply });
+  await recovery;
+  assert.equal(settings.tellLook, false);
+  assert.equal(store.S.settingsUnreadable, true);
+  assert.match(store.S.settingsError, /Close and reopen/);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(requests, ['files.read']);
 });

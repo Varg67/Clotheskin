@@ -50,6 +50,25 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
 - A stored time in the future (a clock that jumped) never blocks sending for more than an hour.
 
+## Parts (planned, after the communication module)
+
+`clock.js` is one file of 186 lines with four subjects. It is split without changing behaviour:
+
+| File in `src/core/clock/` | Subject |
+|---|---|
+| `config.js` | Every number and option: the intervals, the quarter hour, the waits after a failure, how far ahead a phone may be, the length of the log |
+| `schedule.js` | When: `slotOf`, `nextSlot`, `isDue`, `missedSends` |
+| `failures.js` | What went wrong and how long to wait: `PROBLEM`, `classify`, `retryAfter` |
+| `records.js` | The shape of `settings.json` and `state.json`, and the changes of the state |
+
+They depend on each other in one direction only: `config` <- `failures`, `schedule` <- `records`.
+
+In `run/`: `limits.js` holds the time limits of a run, now spread over `main.js`, `program.js` and `kin.js`, with a test that they fit into each other. `send.js` takes the sending of one question out of `program.js`, which keeps the order of a start.
+
+In the panel, the slider takes its first, last and step from `config.js`. Today 15 and 45 are written again in `main.js`, `draw.js` and `index.html`.
+
+A number that decides something has a name and one place. A file has one subject, and is looked at again when it passes about 150 lines.
+
 ## Pause and Stop (the owner's decision)
 
 - Pause keeps the rhythm. Last send 10:00, every hour, paused at 10:20: Play at 10:40 sends at 11:00, Play at 12:40 sends at 12:45. A retry that was waiting keeps its time in the same way. Sends that fall in a pause are not missed sends.

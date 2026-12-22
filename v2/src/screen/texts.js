@@ -3,12 +3,12 @@ import { RUN, SLOT_MIN, SLOT_MS } from '../core/clock/config.js';
 import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT } from '../core/clock/records.js';
 import { slotOf } from '../core/clock/schedule.js';
-import { START_DELAY_MS } from '../core/kindroid.js';
+import { START_DELAY_MS } from '../core/connection/config.js';
 import { CUT_OFF_MS, LATE_MS, RUN_ENDS_MS } from './config.js';
 import { everyText, minutesText, took } from './times.js';
-import { nextSend, problemNow } from './view.js';
+import { hasNoSign, nextSend, problemNow } from './view.js';
 
-const PROBLEM_TEXT = {
+export const PROBLEM_TEXT = {
   [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
   [PROBLEM.UPDATING]: ['Kindroid is updating', 'It could not take the question.'],
   [PROBLEM.BUSY]: ['Kindroid is busy', 'It asked to wait.'],
@@ -57,15 +57,15 @@ function problemText(problem, { state, times }) {
 }
 
 function plannedText(view) {
-  const { settings, kin, readAt, now, times } = view;
+  const { settings, kin, now, times } = view;
   const next = nextSend(view);
   const due = Date.parse(next);
   const slot = times.when(next, now);
   if (now > due + LATE_MS) {
     // Only a record read after that moment can tell that nothing started.
-    return readAt < due + LATE_MS
-      ? said('wait', 'Checking', `Looking up whether the ${slot} send went out.`)
-      : said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`);
+    return hasNoSign(view, next)
+      ? said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`)
+      : said('wait', 'Checking', `Looking up whether the ${slot} send went out.`);
   }
   const problem = problemNow(view);
   if (problem) {

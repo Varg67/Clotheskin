@@ -25,12 +25,12 @@ const STATE = {
 };
 
 // The page around the frame. Like Kindroid it refuses to write a file twice within a second.
-// `host.save` and `host.read`: 'ok', 'refuse', 'never' or a delay in ms.
+// `host.save`, `host.read` and `host.act`: 'ok', 'refuse', 'never' or a delay in ms. `host.summary`: how the action ends.
 const HOST = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><script>
-  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', heard: [], wroteAt: 0, refusals: 0 };
+  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', act: 'ok', summary: '', heard: [], wroteAt: 0, refusals: 0 };
   addEventListener('message', ({ source, data }) => {
     host.heard.push(data);
-    const answer = (extra) => source?.postMessage({ kin: data.kin, path: data.path, id: data.id, ...extra }, '*');
+    const answer = (extra) => source?.postMessage({ kin: data.kin, path: data.path, name: data.name, id: data.id, ...extra }, '*');
     const by = (how, done, extra) => {
       if (how === 'never') return;
       if (how === 'refuse') answer({ ok: false });
@@ -39,6 +39,7 @@ const HOST = `<!doctype html><meta name="viewport" content="width=device-width, 
     };
     if (data.kin === 'kins') { if (host.kins) source?.postMessage({ kin: 'kins', ...host.kins }, '*'); }
     if (data.kin === 'files.read') { const body = host.files[data.path] ?? null; by(host.read, () => {}, () => ({ body })); }
+    if (data.kin === 'action') by(host.act, () => {}, () => ({ summary: host.summary }));
     if (data.kin === 'files.write') {
       const tooSoon = Date.now() - host.wroteAt < 1000;
       if (!tooSoon) host.wroteAt = Date.now();
@@ -50,7 +51,7 @@ const HOST = `<!doctype html><meta name="viewport" content="width=device-width, 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const server = http.createServer((request, response) => {
   if (request.url === '/') return response.setHeader('content-type', 'text/html').end(HOST);
-  const file = path.join(SCREEN, path.basename(request.url));
+  const file = path.join(SCREEN, path.basename(request.url.split('?')[0]));
   if (!fs.existsSync(file)) return response.writeHead(404).end();
   return response.setHeader('content-type', TYPES[path.extname(file)]).end(fs.readFileSync(file));
 });
@@ -81,6 +82,9 @@ async function open({ settings = SETTINGS, state = STATE, kins = [ISA], host = {
     host: (fn, arg) => page.evaluate(fn, arg),
     saved: async () => { await panel.pass(1.2); return JSON.parse(await page.evaluate(() => window.host.files['settings.json'])); },
     writes: () => page.evaluate(() => window.host.heard.filter((m) => m.kin === 'files.write').map((m) => JSON.parse(m.body))),
+    steps: async (seconds, each = 1) => { for (let i = 0; i < Math.round(seconds / each); i += 1) await panel.pass(each); },
+    tests: () => page.evaluate(() => window.host.heard.filter((m) => m.kin === 'action')),
+    light: () => frame.locator('#light').getAttribute('data-light'),
     reads: () => page.evaluate(() => window.host.heard.filter((m) => m.path === 'state.json').length),
     pass: async (seconds) => { await page.waitForTimeout(30); await page.clock.runFor(seconds * 1000); await page.waitForTimeout(30); },
     state: (value) => page.evaluate((body) => { window.host.files['state.json'] = body; }, JSON.stringify(value)),
@@ -641,6 +645,176 @@ const tests = {
     assert.equal(await p.text('title'), 'No sign of a start');
     assert.equal(await p.text('time'), '13:05');
     await p.close();
+  },
+  async 'the light: good, with the ping and the usual time, and no reads of its own'() {
+    const p = await open({ host: { read: 120 } });
+    assert.equal(await p.light(), 'none');
+    await p.pass(0.12);
+    assert.equal(await p.light(), 'green');
+    assert.equal(await p.text('light-title'), 'Connection good');
+    assert.equal(await p.text('ping'), '120 ms');
+    assert.equal(await p.text('reply-time'), '9 s');
+    await p.shot('light-green');
+    const reads = await p.reads();
+    await p.steps(120);
+    assert.equal(await p.reads() - reads, 2, 'one a minute, as before');
+    assert.deepEqual(await p.tests(), []);
+    await p.close();
+  },
+  async 'the light: a slow panel, a failure that is tried again, three in a row'() {
+    const slow = await open({ host: { read: 3000 } });
+    await slow.steps(3);
+    assert.deepEqual([await slow.light(), await slow.text('light-title')], ['yellow', 'This panel is slow']);
+    assert.equal(await slow.text('ping'), '3.0 s');
+    await slow.close();
+    const failed = (failures) => ({ ...STATE, problem: 'updating', failures, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'updating' }, ...LOG.slice(1)] });
+    const p = await open({ state: failed(1), host: { read: 140 } });
+    await p.pass(0.14);
+    assert.deepEqual([await p.light(), await p.text('light-title')], ['yellow', 'The last send failed']);
+    assert.equal(await p.text('light-sentence'), 'Kindroid is in maintenance or updating a model. The app tries again at 10:30.');
+    assert.equal(await p.text('reply-time'), 'Failed');
+    await p.shot('light-yellow');
+    await p.state(failed(3));
+    await p.steps(59);
+    await p.steps(1.4, 0.1);
+    assert.deepEqual([await p.light(), await p.text('light-title')], ['red', 'Sends are failing']);
+    await p.shot('light-red');
+    await p.close();
+  },
+  async 'the panel offline while the app goes on, and back again'() {
+    const p = await open();
+    await p.host(() => { window.host.read = 'never'; });
+    await p.pass(70);
+    assert.deepEqual([await p.light(), await p.text('light-title')], ['red', 'This panel is offline']);
+    assert.match(await p.text('light-sentence'), /does not need this panel/);
+    assert.equal(await p.text('ping'), 'No answer');
+    assert.match(await p.text('ping-note'), /last one at 10:05/);
+    assert.equal(await p.text('reply-time'), '9 s', 'the way to the Kin is told apart');
+    await p.shot('panel-offline');
+    await p.host(() => { window.host.read = 'ok'; });
+    await p.pass(60);
+    assert.equal(await p.light(), 'green');
+    await p.close();
+  },
+  async 'a screen reader hears the light when it changes, not at every reading or second'() {
+    const p = await open({ host: { read: 100 } });
+    await p.pass(1);
+    await p.frame.locator('body').evaluate((body) => {
+      window.heard = [];
+      new window.MutationObserver((changes) => changes.forEach(({ target }) => {
+        const region = (target.nodeType === 1 ? target : target.parentElement).closest('[role=status],[role=alert]');
+        if (region && !region.closest('#status')) window.heard.push(region.innerText);
+      })).observe(body, { childList: true, characterData: true, subtree: true });
+    });
+    const heard = () => p.frame.locator('body').evaluate(() => window.heard);
+    await p.host(() => { window.host.read = 300; });
+    await p.steps(65);
+    assert.equal(await p.text('ping'), '1.0 s', 'there was a new reading');
+    assert.deepEqual(await heard(), []);
+    await p.host(() => { window.host.read = 'refuse'; });
+    await p.steps(65);
+    assert.deepEqual((await heard()).filter((text) => /offline/.test(text)), ['This panel is offline']);
+    await p.close();
+  },
+  async 'during a send: the seconds so far, as of the last reading, beside the usual time'() {
+    const log = [...LOG, ...['08:30', '08:00'].map((time) => ({ slot: at(time), at: at(time), ms: 8000, result: 'ok' }))];
+    const p = await open({ settings: { ...SETTINGS, since: at('07:00') }, now: at('10:30:30'), state: { ...STATE, log, lastSlot: at('10:30'), sending: { slot: at('10:30'), at: at('10:30:20') } } });
+    assert.equal(await p.text('reply-time'), '11 s so far');
+    await p.pass(5);
+    assert.equal(await p.text('reply-time'), '16 s so far');
+    assert.equal(await p.text('reply-time-note'), 'no reply by 10:30, usually 8 s');
+    await p.close();
+  },
+  async 'test connection: three reads one after another, the middle time; both buttons wait'() {
+    const p = await open();
+    await p.host(() => { window.host.read = 500; });
+    const before = await p.host(() => window.host.heard.filter((m) => m.kin === 'files.read').length);
+    const reads = async () => await p.host(() => window.host.heard.filter((m) => m.kin === 'files.read').length) - before;
+    await p.$('test-panel').dblclick();
+    await p.pass(0.2);
+    assert.equal(await reads(), 1);
+    await p.pass(0.3);
+    assert.equal(await p.$('test-kin').getAttribute('aria-disabled'), 'true');
+    await p.steps(1, 0.5);
+    assert.equal(await reads(), 3);
+    assert.match(await p.text('test-panel-result'), /^10:05: Good\. Of three reads, the middle one took 500 ms/);
+    assert.equal(await p.$('test-panel').getAttribute('aria-disabled'), 'false');
+    await p.host(() => { window.host.read = 'never'; });
+    await p.$('test-panel').click();
+    await p.pass(9);
+    assert.match(await p.text('test-panel-result'), /Failed\. Kindroid did not answer this panel/);
+    await p.close();
+  },
+  async 'test Kin: asked once at a double tap, its result, and nothing saved'() {
+    const summary = JSON.stringify({ result: 'ok', ms: 4000, ready: true });
+    const p = await open({ now: at('10:20'), host: { act: 20000, summary } });
+    await p.$('test-kin').dblclick();
+    await p.steps(12);
+    assert.deepEqual((await p.tests()).map(({ kin, name, input }) => [kin, name, input]), [['action', 'test_kin', { kinId: 'k1' }]]);
+    assert.equal(await p.text('test-kin-result'), 'Testing.');
+    assert.match(await p.text('test-kin-seconds'), /^1\d s so far$/);
+    await p.shot('test-running');
+    await p.$('stop').click();
+    await p.page.waitForTimeout(50); // the clock of the page stands still
+    assert.deepEqual((await p.writes()).map(({ run }) => run), ['stopped'], 'Stop is saved in the tap itself');
+    await p.steps(9);
+    assert.match(await p.text('test-kin-result'), /Good\. The Kin replied in 4 s\. With the start of the app it took 20 s/);
+    assert.equal((await p.writes()).length, 1);
+    await p.host(() => { window.host.act = 'ok'; window.host.summary = JSON.stringify({ result: 'ok', ms: 4000, ready: false }); });
+    await p.$('test-kin').click();
+    await p.pass(1);
+    assert.match(await p.text('test-kin-result'), /Works\. .*not in the form that was asked for/);
+    await p.close();
+  },
+  async 'test Kin: refused, detached, damaged, never answered, and answered late'() {
+    const p = await open({ now: at('10:17:10'), kins: [], host: { act: 'refuse' } });
+    const result = async (seconds = 1) => { await p.$('test-kin').click(); await p.pass(seconds); return p.text('test-kin-result'); };
+    assert.match(await result(), /Not done\. The app did not start the test/);
+    await p.host(() => { window.host.act = 'ok'; window.host.summary = 'Sending is off.'; });
+    assert.equal(await result(), '10:17: Not done. The app did not start the test. Try again later.', 'never the text as it came');
+    await p.host(() => { window.host.summary = JSON.stringify({ result: 'no_kin', ms: 300, ready: false }); });
+    assert.match(await result(), /Failed\. The app cannot ask a Kin it is not attached to/);
+    await p.host(() => { window.host.act = 215000; window.host.summary = JSON.stringify({ result: 'ok', ms: 5000, ready: true }); });
+    assert.match(await result(211), /No answer in 3\.5 minutes/);
+    assert.equal(await p.$('test-kin').getAttribute('aria-disabled'), 'false');
+    await p.pass(12);
+    assert.match(await p.text('test-kin-result'), /Good\. The Kin replied in 5 s/, 'late, but nothing newer was asked');
+    await p.close();
+  },
+  async 'test Kin: a late answer does not speak for a newer test, and a reopened panel starts free'() {
+    const p = await open({ now: at('10:17:10'), host: { act: 215000, summary: JSON.stringify({ result: 'ok', ms: 5000, ready: true }) } });
+    await p.$('test-kin').click();
+    await p.pass(211);
+    await p.host(() => { window.host.act = 'never'; });
+    await p.$('test-kin').click();
+    await p.pass(10);
+    assert.equal(await p.text('test-kin-result'), 'Testing.');
+    await p.host(() => { window.host.act = 'ok'; document.querySelector('iframe').src += '?again'; });
+    await p.page.waitForTimeout(300);
+    await p.pass(1);
+    assert.equal(await p.text('test-kin-result'), '');
+    assert.equal(await p.$('test-kin').getAttribute('aria-disabled'), 'false');
+    await p.close();
+  },
+  async 'test Kin is closed around every start, also when stopped, and before a Kin was saved'() {
+    const p = await open({ now: at('10:12:50'), settings: { ...SETTINGS, run: 'stopped' } });
+    const closed = () => p.$('test-kin').getAttribute('aria-disabled');
+    assert.equal(await closed(), 'false');
+    await p.pass(12);
+    assert.equal(await closed(), 'true');
+    assert.match(await p.text('test-kin-closed'), /^Closed until 10:17: /);
+    await p.shot('test-closed');
+    assert.equal(await p.text('light-title'), 'Sending is off');
+    await p.$('test-kin').click({ force: true });
+    await p.pass(200);
+    assert.equal(await closed(), 'true', 'a start may come two minutes late');
+    await p.pass(45);
+    assert.equal(await closed(), 'false');
+    assert.deepEqual(await p.tests(), []);
+    await p.close();
+    const first = await open({ settings: null, state: null, kins: [ISA, BEA] });
+    assert.equal(await first.text('test-kin-closed'), 'Choose a Kin first.');
+    await first.close();
   },
   async 'opened outside Kindroid it says where to open it'() {
     const page = await browser.newPage();

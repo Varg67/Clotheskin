@@ -74,11 +74,6 @@ test('a state, a file name and a key are written only at home', () => {
 const WITHOUT_USER = [
   'run/limits.js RUN_MAX_MS', // compared with kin.json
   'src/core/communication/ask.js TEXT', // waits for the first module that asks for a text
-  'src/core/connection/config.js START_DELAY_MS', // these five wait for the panel's traffic light and tests
-  'src/core/connection/config.js TEST_GAP_MS',
-  'src/core/connection/light.js lightOf',
-  'src/core/connection/light.js lightOfRead',
-  'src/core/connection/light.js lightOfTest',
   'src/screen/main.js start', // called by the script that build-screen.mjs makes
 ];
 

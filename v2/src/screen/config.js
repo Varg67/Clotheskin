@@ -16,5 +16,9 @@ export const CUT_OFF_MS = RUN_ENDS_MS + MINUTE_MS; // no run lives this long, so
 export const READ_EVERY_MS = MINUTE_MS;
 export const AFTER_SEND_MS = [30 * SECOND_MS, 2 * MINUTE_MS, LATE_MS]; // extra readings after a planned send
 
+// The two tests
+export const TEST_READS = 3;
+export const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of the clock; then the button is free again
+
 export const LOG_LINES = 6; // of the list of sends
 export const MOVED_PX = 8; // a finger that moved less than this is a tap

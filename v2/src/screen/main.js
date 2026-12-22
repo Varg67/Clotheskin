@@ -6,6 +6,8 @@ import { connect } from './bridge.js';
 import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS } from './config.js';
 import { Store } from './store.js';
 import { $, draw, drawClock, drawFixed, drawInterval, setText } from './draw.js';
+import { drawLight } from './light.js';
+import { Tester, drawTests, listenToTests } from './tester.js';
 import { timesIn } from './times.js';
 import { nextSend, stateNow } from './view.js';
 
@@ -21,12 +23,12 @@ let times = timesIn(null);
 function viewOf(store) {
   const now = Date.now();
   const state = stateNow(store.state, { readAt: store.readAt, now });
-  const { kins, failed, settingsDamaged, readFailed, readAt } = store;
+  const { kins, failed, settingsDamaged, readFailed, readAt, ping } = store;
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const settings = store.settings();
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, now, times };
+  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -131,9 +133,17 @@ export function start() {
     setText('sentence', 'This panel works only inside Kindroid. Open it from Apps.');
     return;
   }
-  const redraw = () => draw(viewOf(store), held);
+  let tester = null;
+  const redraw = () => {
+    const view = viewOf(store);
+    draw(view, held);
+    drawLight(view);
+    drawTests(view, tester);
+  };
   store = new Store({ bridge, now: Date.now, changed: redraw });
+  tester = new Tester({ bridge, now: Date.now, changed: redraw });
   listenToButtons(store);
+  listenToTests(tester, () => viewOf(store));
   listenToSlider(store, (on) => { held = on; });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.refresh(); });
   setInterval(() => {

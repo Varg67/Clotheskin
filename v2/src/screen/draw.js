@@ -22,7 +22,7 @@ const STEP = INTERVALS[1] - INTERVALS[0];
 export const $ = (id) => document.getElementById(id);
 // Only real changes are written: a screen reader reads a changed text aloud, and a rebuilt list closes under the finger.
 export const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-const setAttribute = (id, name, value) => { if ($(id).getAttribute(name) !== value) $(id).setAttribute(name, value); };
+export const setAttribute = (id, name, value) => { if ($(id).getAttribute(name) !== value) $(id).setAttribute(name, value); };
 function setChildren(id, items, create) {
   const key = JSON.stringify(items);
   if ($(id).dataset.items === key) return;

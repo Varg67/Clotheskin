@@ -156,6 +156,7 @@ button, input, select { font: inherit; color: inherit; }
   flex: 1;
 }
 .name {
+  margin: 0;
   font-weight: 700;
   font-size: 1.1rem;
   overflow-wrap: anywhere;
@@ -300,6 +301,9 @@ button, input, select { font: inherit; color: inherit; }
   display: inline-block;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}
 
 .banner {
   display: flex;

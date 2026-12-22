@@ -65,7 +65,12 @@ function getFile(filePath) {
     const out = String(r.stdout || '').trim();
     return out ? out : null;
   }
-  if (!r.error && /\b404\b/.test(String(r.stderr || ''))) return null;
+  if (!r.error) {
+    const stderr = String(r.stderr || '');
+    const isNotFound = !/\b5\d\d\b/.test(stderr)
+      && /(?:^\s*404\b|\bhttp(?:\/[\d.]+)?\s*404\b|\bstatus(?:\s*code)?[:=\s]+404\b|\b404\s+not\s+found\b|\bnot\s+found\b)/i.test(stderr);
+    if (isNotFound) return null;
+  }
   const why = String(r.stderr || '').trim().split('\n').pop() || (r.error ? r.error.message : `exit ${r.status}`);
   throw new Error(`kin files get ${filePath} failed: ${why}`);
 }
@@ -92,18 +97,37 @@ function listKins() {
     });
 }
 
+function isSafeKinId(id) {
+  return typeof id === 'string' && id.length > 0 && !id.startsWith('-') && !/[\x00-\x1f\x7f]/.test(id);
+}
+
 function askKin(kinId, prompt) {
-  const useKinFlag = kinId && kinId !== 'default' && kinId !== 'auto';
+  const useKinFlag = isSafeKinId(kinId) && kinId !== 'default' && kinId !== 'auto';
   const args = ['ask', ...(useKinFlag ? ['--kin', kinId] : []), prompt];
   return callKin(args, 90000);
 }
 
 // ---------------------------------------------------------------- helpers
 
+function safeSlice(str, max) {
+  if (str.length <= max) return str;
+  if (max <= 0) return '';
+  let end = max;
+  const code = str.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return str.slice(0, end);
+}
+
 function oneLine(s, max = 500) {
-  const clean = String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = String(s ?? '')
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x00/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (clean.length <= max) return clean;
-  return `${clean.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+  return `${safeSlice(clean, Math.max(1, max - 1)).trimEnd()}…`;
 }
 
 function capFirst(s) {
@@ -127,6 +151,7 @@ function sentenceMark(text) {
 }
 
 function snapInterval(v) {
+  if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return DEFAULT_INTERVAL_S;
   const n = Number(v);
   if (!Number.isFinite(n)) return DEFAULT_INTERVAL_S;
   let best = INTERVAL_STEPS[0];
@@ -136,18 +161,39 @@ function snapInterval(v) {
   return best;
 }
 
+function hasOwn(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function parseStoredJson(raw, label) {
+  if (raw === null || raw === undefined) return {};
+  if (typeof raw === 'object') return raw;
+  const str = String(raw).trim();
+  if (!str) return {};
+  try {
+    return JSON.parse(str);
+  } catch (e) {
+    throw new Error(`Invalid JSON in ${label}: ${e.message}`);
+  }
+}
+
+function parseIsoOrNull(v) {
+  if (typeof v !== 'string') return null;
+  const ms = Date.parse(v);
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
 function normalizeSettings(raw) {
-  let o = {};
-  try { o = raw && typeof raw === 'object' ? raw : JSON.parse(String(raw || '{}')); } catch {}
+  let o = parseStoredJson(raw, SETTINGS_FILE);
   if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
   return {
     v: 1,
-    kinId: typeof o.kinId === 'string' && o.kinId.trim() ? o.kinId.trim().slice(0, 120) : null,
+    kinId: typeof o.kinId === 'string' && o.kinId.trim() ? safeSlice(o.kinId.trim(), 120) : null,
     autoState: ['running', 'paused', 'stopped'].includes(o.autoState) ? o.autoState : 'stopped',
     intervalS: snapInterval(o.intervalS),
     tz: typeof o.tz === 'string' && o.tz.trim() ? o.tz.trim() : 'UTC',
     theme: o.theme === 'sage' ? 'sage' : 'warm',
-    stoppedAt: typeof o.stoppedAt === 'string' && !Number.isNaN(Date.parse(o.stoppedAt)) ? new Date(o.stoppedAt).toISOString() : null,
+    stoppedAt: parseIsoOrNull(o.stoppedAt),
   };
 }
 
@@ -159,34 +205,37 @@ function normalizeEntry(e = {}) {
         location: oneLine(r.location || 'Location not specified.', 240),
         doing: oneLine(r.doing || 'No pose or action specified.', 240),
         outfit: oneLine(r.outfit || 'No outfit described in recent chat.', 500),
-        at: typeof r.at === 'string' && !Number.isNaN(Date.parse(r.at)) ? new Date(r.at).toISOString() : new Date().toISOString(),
+        at: parseIsoOrNull(r.at) || new Date().toISOString(),
       }
     : null;
   const s = e.sleep && typeof e.sleep === 'object' ? e.sleep : null;
-  const sleep = s && typeof s.wakeAt === 'string' && typeof s.until === 'string'
-    ? { wakeAt: s.wakeAt, until: s.until, label: typeof s.label === 'string' ? s.label : '' }
+  const wakeAtIso = s ? parseIsoOrNull(s.wakeAt) : null;
+  const untilIso = s ? parseIsoOrNull(s.until) : null;
+  const sleep = wakeAtIso && untilIso
+    ? { wakeAt: wakeAtIso, until: untilIso, label: typeof s.label === 'string' ? oneLine(s.label, 20) : '' }
     : null;
   return {
-    name: typeof e.name === 'string' && e.name.trim() ? e.name.trim().slice(0, 120) : null,
+    name: typeof e.name === 'string' && e.name.trim() ? safeSlice(e.name.trim(), 120) : null,
     reading,
-    lastRunAt: typeof e.lastRunAt === 'string' && !Number.isNaN(Date.parse(e.lastRunAt)) ? new Date(e.lastRunAt).toISOString() : null,
-    retryAt: typeof e.retryAt === 'string' && !Number.isNaN(Date.parse(e.retryAt)) ? new Date(e.retryAt).toISOString() : null,
+    lastRunAt: parseIsoOrNull(e.lastRunAt),
+    retryAt: parseIsoOrNull(e.retryAt),
     failures: Number.isInteger(e.failures) && e.failures > 0 ? Math.min(e.failures, 99) : 0,
     serverFailures: Number.isInteger(e.serverFailures) && e.serverFailures > 0 ? Math.min(e.serverFailures, 99) : 0,
     errorKind: ['server', 'maintenance', 'answer'].includes(e.errorKind) ? e.errorKind : null,
-    error: typeof e.error === 'string' && e.error.trim() ? e.error.trim().slice(0, 400) : null,
+    error: typeof e.error === 'string' && e.error.trim() ? oneLine(e.error.trim(), 400) : null,
     sleep,
     sleptOn: typeof e.sleptOn === 'string' ? e.sleptOn : null,
   };
 }
 
 function normalizeStatus(raw) {
-  let o = {};
-  try { o = raw && typeof raw === 'object' ? raw : JSON.parse(String(raw || '{}')); } catch {}
+  const o = parseStoredJson(raw, STATUS_FILE);
   const kins = {};
-  if (o && o.kins && typeof o.kins === 'object') {
+  if (o && typeof o === 'object' && o.kins && typeof o.kins === 'object' && !Array.isArray(o.kins)) {
     for (const [id, entry] of Object.entries(o.kins)) {
-      if (id && typeof id === 'string') kins[id] = normalizeEntry(entry);
+      if (id && typeof id === 'string' && id !== '__proto__' && id !== 'prototype') {
+        kins[id] = normalizeEntry(entry);
+      }
     }
   }
   return { v: 1, kins };
@@ -242,18 +291,121 @@ function buildPrompt(name) {
 
 const PLACEHOLDER_RE = /^(unknown|unspecified|undefined|null|none|nothing|n\/?a|not (mentioned|specified|stated|known|applicable|wearing|worn)|no makeup|barefaced|-+)$/i;
 
-function cleanField(v, maxLen = 220) {
+function normKey(k) {
+  return String(k ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '');
+}
+
+const LOCATION_ALIASES = ['location', 'place', 'where', 'room', 'local', 'localizacao'];
+const POSE_ALIASES = ['pose', 'position', 'posture', 'stance', 'posicao', 'postura'];
+const ACTION_ALIASES = ['action', 'activity', 'doing', 'currentaction', 'acao', 'fazendo'];
+const OUTFIT_ALIASES = ['outfit', 'clothes', 'clothing', 'wearing', 'attire', 'dress', 'roupa', 'roupas'];
+const SLOT_ALIASES = ['headwear', 'topwear', 'bottomwear', 'footwear', 'footunderwear', 'topunderwear', 'bottomunderwear', 'accessories', 'bags', 'top', 'bottom', 'shoes', 'jacket', 'dress'];
+const MAKEUP_ALIASES = ['makeup', 'cosmetics', 'maquiagem'];
+const SLEEP_ALIASES = ['sleeping', 'asleep', 'issleeping'];
+const WAKE_ALIASES = ['wakeat', 'wake', 'waketime', 'wakeup', 'until'];
+const KNOWN_SCENE_KEYS = new Set([
+  ...LOCATION_ALIASES,
+  ...POSE_ALIASES,
+  ...ACTION_ALIASES,
+  ...OUTFIT_ALIASES,
+  ...SLOT_ALIASES,
+  ...MAKEUP_ALIASES,
+  ...SLEEP_ALIASES,
+  ...WAKE_ALIASES,
+]);
+
+function hasSceneKey(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+  for (const k of Object.keys(obj)) {
+    const n = normKey(k);
+    if (KNOWN_SCENE_KEYS.has(n) || n.endsWith('accessory')) return true;
+  }
+  return false;
+}
+
+function cleanField(v, maxLen = 220, depth = 0) {
+  if (depth > 4) return '';
   if (Array.isArray(v)) {
-    const items = v.map((x) => cleanField(x, 80)).filter(Boolean);
-    return items.join(', ').slice(0, maxLen);
+    const items = v.map((x) => cleanField(x, 80, depth + 1)).filter(Boolean);
+    return safeSlice(items.join(', '), maxLen);
+  }
+  if (v && typeof v === 'object') {
+    const items = Object.values(v).map((x) => cleanField(x, 80, depth + 1)).filter(Boolean);
+    return safeSlice(items.join(', '), maxLen);
   }
   if (typeof v !== 'string') return '';
   const s = oneLine(v, maxLen)
     .replace(/^["'“”]+|["'“”]+$/g, '')
-    .replace(/[.!;:,]+$/, '')
+    .replace(/[.;:,]+$/, '')
     .trim();
   if (!s || PLACEHOLDER_RE.test(s)) return '';
   return s;
+}
+
+function findJsonObjectCandidates(text) {
+  const results = [];
+  const len = text.length;
+  let i = 0;
+  while (i < len) {
+    if (text[i] !== '{') {
+      i++;
+      continue;
+    }
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    let end = -1;
+    for (let j = i; j < len; j++) {
+      const ch = text[j];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+      } else {
+        if (ch === '"') inStr = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            end = j;
+            break;
+          }
+        }
+      }
+    }
+    if (end > i) {
+      try {
+        const parsed = JSON.parse(text.slice(i, end + 1));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          results.push(parsed);
+          if (results.length >= 8) break;
+        }
+      } catch {}
+      i = end + 1;
+    } else {
+      i++;
+    }
+  }
+  return results;
+}
+
+function parseKeyValueLine(line) {
+  let s = line.trim();
+  if (!s) return null;
+  if (s[0] === '-' || s[0] === '*') {
+    s = s.slice(1).trim();
+  }
+  const colon = s.indexOf(':');
+  if (colon <= 0) return null;
+  const rawKey = s.slice(0, colon).trim().replace(/^["']|["']$/g, '').trim();
+  if (!rawKey || rawKey.length > 40 || !/^[a-zA-ZÀ-ÿ_ ]+$/.test(rawKey)) return null;
+  const rawVal = s.slice(colon + 1).trim().replace(/,$/, '').replace(/^["']|["']$/g, '');
+  if (!rawVal) return null;
+  return [rawKey.toLowerCase().replace(/\s+/g, '_'), rawVal];
 }
 
 function extractJsonObject(text) {
@@ -264,33 +416,53 @@ function extractJsonObject(text) {
     const parsed = JSON.parse(stripped);
     if (parsed && typeof parsed === 'object') return Array.isArray(parsed) ? parsed[0] : parsed;
   } catch {}
-  const first = stripped.indexOf('{');
-  const last = stripped.lastIndexOf('}');
-  if (first >= 0 && last > first) {
-    try {
-      const parsed = JSON.parse(stripped.slice(first, last + 1));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-    } catch {}
+
+  const candidates = findJsonObjectCandidates(stripped);
+  if (candidates.length > 0) {
+    const preferred = candidates.find((c) => {
+      if (hasSceneKey(c)) return true;
+      const ks = Object.keys(c);
+      return ks.length === 1 && hasSceneKey(c[ks[0]]);
+    });
+    return preferred || candidates[0];
   }
-  // Fallback for key: value lines if the model did not output strict JSON
+
+  // Linear fallback for key: value lines (no backtracking regex)
   const out = {};
   for (const line of stripped.split('\n')) {
-    const m = line.match(/^\s*[-*]?\s*"?([a-zA-Z_ ]+)"?\s*:\s*(.+)$/);
-    if (m) {
-      const k = m[1].trim().toLowerCase().replace(/\s+/g, '_');
-      const val = m[2].trim().replace(/,$/, '').replace(/^["']|["']$/g, '');
-      out[k] = val;
-    }
+    const kv = parseKeyValueLine(line);
+    if (kv) out[kv[0]] = kv[1];
   }
   return Object.keys(out).length ? out : null;
 }
 
 const ASLEEP_RE = /\b(sleeping|asleep|napping|dozing|slumbering|fast asleep|sound asleep)\b(?!\s+(bag|pill|pills|mask|wear|shirt|quarters)\b)/i;
-const NOT_ASLEEP_RE = /\b(not|never|no longer|barely|almost|going to|about to|trying to)\s+(sleeping|asleep|napping|dozing)\b|\bawake\b/i;
+const NOT_ASLEEP_RE = /\b(not|never|no longer|barely|almost|going to|about to|trying to)\s+(sleeping|asleep|napping|dozing)\b|\b(awake|woke\s+up|waking\s+up|awakened|watching|petting)\b/i;
 
 function looksAsleep(text) {
   const s = String(text ?? '');
   return ASLEEP_RE.test(s) && !NOT_ASLEEP_RE.test(s);
+}
+
+function isAsciiWordCode(c) {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+}
+
+function hasWholePhrase(haystack, needle) {
+  const h = String(haystack ?? '').toLowerCase();
+  const n = String(needle ?? '').toLowerCase().trim();
+  if (!n) return false;
+  let from = 0;
+  while (from <= h.length - n.length) {
+    const idx = h.indexOf(n, from);
+    if (idx < 0) return false;
+    const beforeOk = idx === 0 || !isAsciiWordCode(h.charCodeAt(idx - 1));
+    const afterIdx = idx + n.length;
+    const afterOk = afterIdx >= h.length || !isAsciiWordCode(h.charCodeAt(afterIdx));
+    if (beforeOk && afterOk) return true;
+    from = idx + 1;
+  }
+  return false;
 }
 
 function formatLocation(loc) {
@@ -317,11 +489,16 @@ function formatPoseAndAction(pose, action) {
 }
 
 function formatOutfitAndMakeup(outfit, makeup) {
-  let o = outfit.replace(/^(currently\s+)?(wearing|dressed in|in)\s+/i, '').trim();
-  let m = makeup.replace(/^(currently\s+)?(wearing|with)\s+/i, '').replace(/\s+makeup$/i, ' makeup').trim();
+  let o = outfit
+    .replace(/^(currently\s+)?(?:(?:i am|i'm|she is|he is|they are|is)\s+)?(?:wearing|dressed in|in)(?:\s+|$)/i, '')
+    .trim();
+  let m = makeup
+    .replace(/^(currently\s+)?(?:(?:i am|i'm|she is|he is|they are|is)\s+)?(?:wearing|with)(?:\s+|$)/i, '')
+    .replace(/\s+makeup$/i, ' makeup')
+    .trim();
 
   if (o && m) {
-    const oHasMakeup = o.toLowerCase().includes(m.toLowerCase());
+    const oHasMakeup = hasWholePhrase(o, m);
     const combined = oHasMakeup ? `Wearing ${o}` : `Wearing ${o}, with ${m}`;
     return ensurePeriod(combined);
   }
@@ -342,47 +519,53 @@ function parseReading(rawText) {
     ? doc[keys[0]]
     : doc;
 
+  if (!hasSceneKey(obj)) {
+    return { ok: false, error: 'The Kin did not answer with recognized scene fields.' };
+  }
+
   const getByAliases = (aliases) => {
     for (const [k, v] of Object.entries(obj)) {
-      const norm = k.toLowerCase().replace(/[\s_-]+/g, '');
-      if (aliases.includes(norm)) return v;
+      if (aliases.includes(normKey(k))) return v;
     }
     return undefined;
   };
 
-  const locRaw = cleanField(getByAliases(['location', 'place', 'where', 'room', 'local', 'localizacao']), 160);
-  const poseRaw = cleanField(getByAliases(['pose', 'position', 'posture', 'stance', 'posicao', 'postura']), 140);
-  const actRaw = cleanField(getByAliases(['action', 'activity', 'doing', 'currentaction', 'acao', 'fazendo']), 140);
+  const locRaw = cleanField(getByAliases(LOCATION_ALIASES), 160);
+  const poseRaw = cleanField(getByAliases(POSE_ALIASES), 140);
+  const actRaw = cleanField(getByAliases(ACTION_ALIASES), 140);
 
   // Collect outfit either from direct "outfit"/"clothes" or any slot keys if the Kin used slots
   let outfitParts = [];
-  const directOutfit = cleanField(getByAliases(['outfit', 'clothes', 'clothing', 'wearing', 'attire', 'dress', 'roupa', 'roupas']), 320);
+  const directOutfit = cleanField(getByAliases(OUTFIT_ALIASES), 320);
   if (directOutfit) outfitParts.push(directOutfit);
 
-  const slotAliases = ['headwear', 'topwear', 'bottomwear', 'footwear', 'footunderwear', 'topunderwear', 'bottomunderwear', 'accessories', 'bags', 'top', 'bottom', 'shoes', 'jacket', 'dress'];
+  let outfitLen = directOutfit ? directOutfit.length : 0;
   for (const [k, v] of Object.entries(obj)) {
-    const norm = k.toLowerCase().replace(/[\s_-]+/g, '');
-    if (slotAliases.includes(norm) || norm.endsWith('accessory')) {
+    if (outfitLen > 520) break;
+    const norm = normKey(k);
+    if (SLOT_ALIASES.includes(norm) || norm.endsWith('accessory')) {
       const piece = cleanField(v, 140);
-      if (piece && !outfitParts.some((p) => p.toLowerCase().includes(piece.toLowerCase()))) {
+      if (piece && !outfitParts.some((p) => hasWholePhrase(p, piece))) {
         outfitParts.push(piece);
+        outfitLen += piece.length + 2;
       }
     }
   }
 
-  const makeupRaw = cleanField(getByAliases(['makeup', 'cosmetics', 'maquiagem']), 140);
+  const makeupRaw = cleanField(getByAliases(MAKEUP_ALIASES), 140);
   const outfitJoined = outfitParts.join(', ');
 
   const location = formatLocation(locRaw);
   const doing = formatPoseAndAction(poseRaw, actRaw);
   const outfit = formatOutfitAndMakeup(outfitJoined, makeupRaw);
 
-  const sleepingFlag = getByAliases(['sleeping', 'asleep', 'issleeping']);
-  const isSleeping = sleepingFlag === true
-    || /^(true|yes|asleep|sleeping)$/i.test(String(sleepingFlag || '').trim())
-    || looksAsleep(doing);
+  const sleepingFlag = getByAliases(SLEEP_ALIASES);
+  const sleepStr = typeof sleepingFlag === 'string' ? sleepingFlag.trim() : '';
+  const explicitSleepTrue = sleepingFlag === true || /^(true|yes|asleep|sleeping)$/i.test(sleepStr);
+  const explicitSleepFalse = sleepingFlag === false || /^(false|no|awake)$/i.test(sleepStr);
+  const isSleeping = explicitSleepTrue ? true : explicitSleepFalse ? false : looksAsleep(doing);
 
-  const wakeRaw = cleanField(getByAliases(['wakeat', 'wake', 'waketime', 'wakeup', 'until']), 20);
+  const wakeRaw = cleanField(getByAliases(WAKE_ALIASES), 20);
 
   return {
     ok: true,
@@ -392,26 +575,85 @@ function parseReading(rawText) {
   };
 }
 
-function planSleepPause(wakeText, nowDate) {
-  // Parse HH:MM (default 07:30) and pause automatic checks to preserve scene continuity while sleeping
+function getZoneParts(date, timeZone) {
+  let fmt;
+  try {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: timeZone || 'UTC',
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  }
+  const map = {};
+  for (const part of fmt.formatToParts(date)) {
+    if (part.type !== 'literal') map[part.type] = Number(part.value);
+  }
+  if (map.hour === 24) map.hour = 0;
+  return map;
+}
+
+function zonedLocalToUtcMs(y, m, d, h, min, timeZone) {
+  const targetAsUtc = Date.UTC(y, m - 1, d, h, min, 0, 0);
+  let guess = targetAsUtc;
+  for (let i = 0; i < 2; i++) {
+    const p = getZoneParts(new Date(guess), timeZone);
+    const localAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second || 0, 0);
+    guess += targetAsUtc - localAsUtc;
+  }
+  return guess;
+}
+
+function planSleepPause(wakeText, nowDate, timeZone) {
+  // Parse HH:MM (default 07:30) in the user's configured timezone
   const m = String(wakeText || '07:30').trim().match(/^(\d{1,2})[:.h](\d{2})$/);
   const h = m ? Math.min(23, Math.max(0, Number(m[1]))) : 7;
   const min = m ? Math.min(59, Math.max(0, Number(m[2]))) : 30;
   const label = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 
-  const next = new Date(nowDate.getTime());
-  next.setUTCHours(h, min, 0, 0);
-  if (next.getTime() <= nowDate.getTime() + 15 * 60 * 1000) {
-    next.setUTCDate(next.getUTCDate() + 1);
+  const tz = typeof timeZone === 'string' && timeZone.trim() ? timeZone.trim() : 'UTC';
+  const nowParts = getZoneParts(nowDate, tz);
+  let targetMs = zonedLocalToUtcMs(nowParts.year, nowParts.month, nowParts.day, h, min, tz);
+  if (targetMs <= nowDate.getTime()) {
+    const nextDay = new Date(Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day + 1));
+    targetMs = zonedLocalToUtcMs(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate(), h, min, tz);
   }
-  const diffS = (next.getTime() - nowDate.getTime()) / 1000;
-  const clampedMs = Math.min(12 * 3600 * 1000, Math.max(30 * 60 * 1000, diffS * 1000));
+  const diffMs = targetMs - nowDate.getTime();
+  const clampedMs = Math.min(12 * 3600 * 1000, Math.max(30 * 60 * 1000, diffMs));
   const wakeAtIso = new Date(nowDate.getTime() + clampedMs).toISOString();
   return {
     wakeAt: wakeAtIso,
     until: wakeAtIso,
     label,
   };
+}
+
+function computeRetryDelayS({ intervalS, failures, isMaint, isPermanent }) {
+  const base = Math.max(TICK_S, intervalS);
+  if (isPermanent && failures >= 5) {
+    return Math.max(base, 6 * 3600);
+  }
+  if (isMaint) {
+    const maintBase = Math.max(1800, base);
+    return Math.min(Math.max(7200, base), maintBase * Math.pow(2, Math.min(3, Math.max(0, failures - 1))));
+  }
+  const cap = Math.max(3600, base);
+  return Math.min(cap, base * Math.pow(2, Math.min(4, Math.max(0, failures - 1))));
 }
 
 // ---------------------------------------------------------------- state persistence
@@ -435,6 +677,10 @@ function main() {
     endRun('Clotheskin received invalid JSON on stdin.', true);
   }
 
+  if (!event || typeof event !== 'object' || Array.isArray(event)) {
+    endRun('Clotheskin received invalid event JSON on stdin.', true);
+  }
+
   let settings;
   let status;
   try {
@@ -449,7 +695,8 @@ function main() {
   const isAction = event.trigger === 'action' && (!event.action || event.action === ACTION);
 
   if (!isSchedule && !isAction) {
-    endRun(`Nothing to do for trigger "${event.trigger || 'unknown'}".`);
+    const triggerLabel = typeof event.trigger === 'string' && event.trigger.trim() ? event.trigger.trim() : 'unknown';
+    endRun(`Nothing to do for trigger "${triggerLabel}".`);
   }
 
   if (isSchedule) {
@@ -463,32 +710,38 @@ function main() {
     roster = listKins();
   } catch {}
 
-  const input = event.input && typeof event.input === 'object' ? event.input : {};
-  const requestedId = (typeof event.kin === 'string' && event.kin.trim())
-    || (typeof input.kin === 'string' && input.kin.trim() && input.kin !== 'auto' ? input.kin.trim() : '')
+  const input = event.input && typeof event.input === 'object' && !Array.isArray(event.input) ? event.input : {};
+  const explicitEventKin = typeof event.kin === 'string' ? event.kin.trim() : '';
+  const explicitInputKin = typeof input.kin === 'string' ? input.kin.trim() : '';
+  if (explicitEventKin.startsWith('-') || explicitInputKin.startsWith('-')) {
+    endRun('Invalid Kin id.', true);
+  }
+  const requestedId = explicitEventKin
+    || (explicitInputKin && explicitInputKin !== 'auto' ? explicitInputKin : '')
     || settings.kinId
     || '';
 
   let who = requestedId ? roster.find((k) => k.id === requestedId) : null;
-  if (!who && roster.length === 1) {
-    who = roster[0];
-  } else if (!who && roster.length > 0) {
+  if (!who && roster.length > 0) {
     who = roster[0];
   } else if (!who) {
-    const fallbackId = requestedId || 'default';
-    const existingName = status.kins[fallbackId] && status.kins[fallbackId].name;
+    const fallbackId = isSafeKinId(requestedId) ? requestedId : 'default';
+    const existingName = hasOwn(status.kins, fallbackId) && status.kins[fallbackId].name;
     who = { id: fallbackId, name: existingName || 'Companion' };
   }
 
-  // Persist selected Kin in settings.json if none was stored yet
-  if (settings.kinId !== who.id && (!settings.kinId || roster.length === 1)) {
+  // Persist selected Kin in settings.json only when resolved from a real roster
+  // (never poison settings.kinId with synthetic "default", and heal detached IDs).
+  const settingsKinInRoster = settings.kinId && roster.some((k) => k.id === settings.kinId);
+  if (roster.length > 0 && settings.kinId !== who.id && (!settings.kinId || roster.length === 1 || !settingsKinInRoster)) {
     try {
       settings.kinId = who.id;
       putFile(SETTINGS_FILE, settings);
     } catch {}
   }
 
-  const prevEntry = afterStop(status.kins[who.id] || normalizeEntry({ name: who.name }), settings);
+  const existingEntry = hasOwn(status.kins, who.id) ? status.kins[who.id] : normalizeEntry({ name: who.name });
+  const prevEntry = afterStop(existingEntry, settings);
   const op = input.op === 'wake' ? 'wake' : 'read';
 
   // On schedule, check if paused in scene (sleeping) or not due yet
@@ -512,7 +765,13 @@ function main() {
     const failures = (baseEntry.failures || 0) + 1;
     const serverFailures = (baseEntry.serverFailures || 0) + 1;
     const isMaint = /maintenance|downtime|outage/i.test(e.message);
-    const delayS = isMaint ? 1800 : Math.min(3600, settings.intervalS * Math.pow(2, Math.min(4, failures - 1)));
+    const isPermanent = /\b(401|403)\b|unauthorized|forbidden|missing.*grant|revoked/i.test(e.message);
+    const delayS = computeRetryDelayS({
+      intervalS: settings.intervalS,
+      failures,
+      isMaint,
+      isPermanent,
+    });
     const nextEntry = {
       ...baseEntry,
       name: who.name,
@@ -523,14 +782,24 @@ function main() {
       error: e.message,
       retryAt: new Date(now.getTime() + delayS * 1000).toISOString(),
     };
-    try { saveKinEntry(who.id, nextEntry); } catch {}
-    endRun(`Could not ask ${who.name}: ${e.message}`, true);
+    let persistNote = '';
+    try {
+      saveKinEntry(who.id, nextEntry);
+    } catch (saveErr) {
+      persistNote = ` (could not save status.json: ${saveErr.message})`;
+    }
+    endRun(`Could not ask ${who.name}: ${e.message}${persistNote}`, true);
   }
 
   const parsed = parseReading(rawAnswer);
   if (!parsed.ok) {
     const failures = (baseEntry.failures || 0) + 1;
-    const delayS = Math.min(3600, Math.max(TICK_S, settings.intervalS));
+    const delayS = computeRetryDelayS({
+      intervalS: settings.intervalS,
+      failures,
+      isMaint: false,
+      isPermanent: false,
+    });
     const nextEntry = {
       ...baseEntry,
       name: who.name,
@@ -541,8 +810,13 @@ function main() {
       error: parsed.error,
       retryAt: new Date(now.getTime() + delayS * 1000).toISOString(),
     };
-    try { saveKinEntry(who.id, nextEntry); } catch {}
-    endRun(`${who.name}'s answer could not be parsed.`, true);
+    let persistNote = '';
+    try {
+      saveKinEntry(who.id, nextEntry);
+    } catch (saveErr) {
+      persistNote = ` (could not save status.json: ${saveErr.message})`;
+    }
+    endRun(`${who.name}'s answer could not be parsed.${persistNote}`, true);
   }
 
   const reading = {
@@ -551,19 +825,28 @@ function main() {
   };
 
   const mark = sentenceMark(reading.doing);
+  const activeBaseSleep = baseEntry.sleep && Date.parse(baseEntry.sleep.until) > now.getTime()
+    ? baseEntry.sleep
+    : null;
   let sleep = null;
   let sleptOn = baseEntry.sleptOn;
 
   if (parsed.sleeping && op !== 'wake') {
-    if (baseEntry.sleep) {
-      sleep = baseEntry.sleep;
+    if (activeBaseSleep) {
+      sleep = activeBaseSleep;
+    } else if (baseEntry.sleep) {
+      // Previous sleep window already expired while Kin is still sleeping:
+      // clear sleep and follow normal intervalS instead of polling every 15m.
+      sleep = null;
+      sleptOn = mark;
     } else if (baseEntry.sleptOn !== mark) {
-      sleep = planSleepPause(parsed.wakeAtText, now);
+      sleep = planSleepPause(parsed.wakeAtText, now, settings.tz);
       sleptOn = mark;
     }
   } else {
     sleep = null;
-    if (!parsed.sleeping) sleptOn = null;
+    if (parsed.sleeping && op === 'wake') sleptOn = mark;
+    else if (!parsed.sleeping) sleptOn = null;
   }
 
   const nextEntry = {

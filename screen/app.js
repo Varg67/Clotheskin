@@ -71,6 +71,7 @@
   }
 
   function snapInterval(v) {
+    if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return DEFAULT_INTERVAL_S;
     var n = Number(v);
     if (!Number.isFinite(n)) return DEFAULT_INTERVAL_S;
     var best = INTERVAL_STEPS[0];
@@ -78,6 +79,22 @@
       if (Math.abs(INTERVAL_STEPS[i] - n) < Math.abs(best - n)) best = INTERVAL_STEPS[i];
     }
     return best;
+  }
+
+  function hasOwn(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
+  function parseIsoOrNull(v) {
+    if (typeof v !== 'string') return null;
+    var ms = Date.parse(v);
+    return isNaN(ms) ? null : new Date(ms).toISOString();
+  }
+
+  function hasActiveSleep(entry) {
+    if (!entry || !entry.sleep || typeof entry.sleep.until !== 'string') return false;
+    var untilMs = Date.parse(entry.sleep.until);
+    return !isNaN(untilMs) && untilMs > Date.now();
   }
 
   function formatInterval(s) {
@@ -91,7 +108,7 @@
     if (!iso) return '';
     var d = new Date(iso);
     if (isNaN(d.getTime())) return '';
-    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
   function formatRelative(iso) {
@@ -127,7 +144,7 @@
       intervalS: snapInterval(o.intervalS),
       tz: typeof o.tz === 'string' && o.tz.trim() ? o.tz.trim() : deviceTimeZone(),
       theme: o.theme === 'sage' ? 'sage' : 'warm',
-      stoppedAt: typeof o.stoppedAt === 'string' && !isNaN(Date.parse(o.stoppedAt)) ? o.stoppedAt : null
+      stoppedAt: parseIsoOrNull(o.stoppedAt)
     };
   }
 
@@ -135,19 +152,24 @@
     var o = {};
     try { o = raw && typeof raw === 'object' ? raw : JSON.parse(String(raw || '{}')); } catch (_) {}
     var kins = {};
-    if (o && o.kins && typeof o.kins === 'object') {
+    if (o && o.kins && typeof o.kins === 'object' && !Array.isArray(o.kins)) {
       Object.keys(o.kins).forEach(function (id) {
-        var e = o.kins[id] || {};
+        if (id === '__proto__' || id === 'prototype') return;
+        var e = o.kins[id] && typeof o.kins[id] === 'object' ? o.kins[id] : {};
+        var s = e.sleep && typeof e.sleep === 'object' ? e.sleep : null;
+        var wakeAt = s ? parseIsoOrNull(s.wakeAt) : null;
+        var until = s ? parseIsoOrNull(s.until) : null;
+        var r = e.reading && typeof e.reading === 'object' ? e.reading : null;
         kins[id] = {
           name: typeof e.name === 'string' && e.name.trim() ? e.name.trim() : id,
-          reading: e.reading && typeof e.reading === 'object' ? e.reading : null,
-          lastRunAt: typeof e.lastRunAt === 'string' ? e.lastRunAt : null,
-          retryAt: typeof e.retryAt === 'string' ? e.retryAt : null,
+          reading: r ? { location: r.location, doing: r.doing, outfit: r.outfit, at: parseIsoOrNull(r.at) } : null,
+          lastRunAt: parseIsoOrNull(e.lastRunAt),
+          retryAt: parseIsoOrNull(e.retryAt),
           failures: Number(e.failures) || 0,
           serverFailures: Number(e.serverFailures) || 0,
           errorKind: e.errorKind || null,
           error: typeof e.error === 'string' ? e.error : null,
-          sleep: e.sleep && typeof e.sleep === 'object' ? e.sleep : null,
+          sleep: wakeAt && until ? { wakeAt: wakeAt, until: until, label: typeof s.label === 'string' ? s.label : '' } : null,
           sleptOn: e.sleptOn || null
         };
       });
@@ -157,7 +179,9 @@
 
   function afterStop(entry, settings) {
     if (!entry) return {};
-    if (!settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
+    var stoppedMs = settings.stoppedAt ? Date.parse(settings.stoppedAt) : NaN;
+    var lastRunMs = entry.lastRunAt ? Date.parse(entry.lastRunAt) : NaN;
+    if (isNaN(stoppedMs) || (!isNaN(lastRunMs) && lastRunMs > stoppedMs)) return entry;
     return {
       name: entry.name,
       reading: entry.reading,
@@ -175,8 +199,10 @@
   // ---------------------------------------------------------------- postMessage bridge
 
   var inFrame = typeof window !== 'undefined' && window.parent && window.parent !== window;
-  var readCallbacks = {};
-  var writeCallbacks = {};
+  var readCallbacks = Object.create(null);
+  var inFlightReads = Object.create(null);
+  var writeCallbacks = Object.create(null);
+  var writeTimers = Object.create(null);
   var actionCallback = null;
 
   function sendToHost(msg) {
@@ -185,41 +211,64 @@
   }
 
   function requestFile(path) {
-    return new Promise(function (resolve) {
-      if (!inFrame) { resolve(null); return; }
+    if (!inFrame) return Promise.resolve(null);
+    if (inFlightReads[path]) return inFlightReads[path];
+    var timer = null;
+    var settled = false;
+    var finishFn = null;
+    var p = new Promise(function (resolve) {
       var attempts = 0;
-      readCallbacks[path] = function (body) {
-        clearInterval(timer);
-        resolve(body);
+      finishFn = function finish(val) {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) clearInterval(timer);
+        delete readCallbacks[path];
+        if (inFlightReads[path] === p) delete inFlightReads[path];
+        resolve(val);
       };
-      sendToHost({ kin: 'files.read', path: path });
-      var timer = setInterval(function () {
-        if (!readCallbacks[path]) { clearInterval(timer); return; }
+      readCallbacks[path] = finishFn;
+      timer = setInterval(function () {
+        if (settled) { clearInterval(timer); return; }
         attempts++;
         if (attempts >= 8) {
-          clearInterval(timer);
-          delete readCallbacks[path];
-          resolve(null);
+          finishFn(null);
         } else {
           sendToHost({ kin: 'files.read', path: path });
         }
       }, 1500);
     });
+    inFlightReads[path] = p;
+    sendToHost({ kin: 'files.read', path: path });
+    return p;
   }
 
   function writeFile(path, bodyStr) {
     return new Promise(function (resolve) {
       if (!inFrame) { resolve(false); return; }
-      writeCallbacks[path] = function (ok) {
-        clearTimeout(timer);
-        resolve(Boolean(ok));
-      };
-      sendToHost({ kin: 'files.write', path: path, body: bodyStr });
-      var timer = setTimeout(function () {
-        if (writeCallbacks[path]) {
-          delete writeCallbacks[path];
-          resolve(false);
+      if (writeTimers[path]) {
+        clearTimeout(writeTimers[path]);
+        delete writeTimers[path];
+      }
+      if (writeCallbacks[path]) {
+        var prevCb = writeCallbacks[path];
+        delete writeCallbacks[path];
+        prevCb(true);
+      }
+      var settled = false;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        if (writeTimers[path]) {
+          clearTimeout(writeTimers[path]);
+          delete writeTimers[path];
         }
+        delete writeCallbacks[path];
+        resolve(Boolean(ok));
+      }
+      writeCallbacks[path] = finish;
+      sendToHost({ kin: 'files.write', path: path, body: bodyStr });
+      writeTimers[path] = setTimeout(function () {
+        finish(false);
       }, 10000);
     });
   }
@@ -255,9 +304,12 @@
     busy: false,
     busyOp: 'read',
     notice: null,
+    noticeKind: null,
     picking: false,
     settingsOpen: false,
-    dragging: false
+    dragging: false,
+    settingsLoaded: false,
+    saveSeq: 0
   };
 
   function applyTheme(theme) {
@@ -266,7 +318,7 @@
   }
 
   function allKnownKins() {
-    var map = {};
+    var map = Object.create(null);
     var list = [];
     for (var i = 0; i < S.kins.length; i++) {
       var k = S.kins[i];
@@ -276,7 +328,7 @@
       }
     }
     Object.keys(S.status.kins).forEach(function (id) {
-      if (!map[id]) {
+      if (!map[id] && hasOwn(S.status.kins, id)) {
         map[id] = true;
         list.push({ id: id, name: S.status.kins[id].name || id });
       }
@@ -301,13 +353,32 @@
   }
 
   function saveSettings(patch) {
+    var prev = S.settings;
     var next = {};
     Object.keys(S.settings).forEach(function (k) { next[k] = S.settings[k]; });
     Object.keys(patch).forEach(function (k) { next[k] = patch[k]; });
     S.settings = normalizeSettings(next);
+    if (S.noticeKind === 'settings' || patch.autoState === 'stopped') {
+      S.notice = null;
+      S.noticeKind = null;
+    }
     applyTheme(S.settings.theme);
     render();
-    writeFile(SETTINGS_FILE, JSON.stringify(S.settings));
+    var seq = ++S.saveSeq;
+    writeFile(SETTINGS_FILE, JSON.stringify(S.settings)).then(function (ok) {
+      if (seq !== S.saveSeq) return;
+      if (!ok) {
+        S.settings = prev;
+        S.notice = 'Could not save settings. Please try again.';
+        S.noticeKind = 'settings';
+        applyTheme(S.settings.theme);
+        render();
+      } else if (S.noticeKind === 'settings') {
+        S.notice = null;
+        S.noticeKind = null;
+        render();
+      }
+    });
   }
 
   async function triggerUpdate(op) {
@@ -317,6 +388,7 @@
     S.busy = true;
     S.busyOp = op || 'read';
     S.notice = null;
+    S.noticeKind = null;
     render();
 
     var res = await runAction(ACTION, { kin: targetId, op: S.busyOp });
@@ -328,6 +400,7 @@
     S.busy = false;
     if (!res || res.ok === false) {
       S.notice = (res && res.summary) ? res.summary : 'Could not update right now. Make sure a Kin is ticked in Clotheskin settings -> Kins.';
+      S.noticeKind = 'read';
     }
     render();
   }
@@ -348,8 +421,8 @@
   function renderPicker(list, current) {
     return h('ul', { class: 'profile-list', role: 'list' },
       list.map(function (k) {
-        var e = afterStop(S.status.kins[k.id], S.settings);
-        var sub = e.sleep
+        var e = afterStop(hasOwn(S.status.kins, k.id) ? S.status.kins[k.id] : null, S.settings);
+        var sub = hasActiveSleep(e)
           ? 'Sleeping in scene (paused until ' + (e.sleep.label || formatTime(e.sleep.wakeAt)) + ')'
           : (e.reading && e.reading.location ? e.reading.location : 'Not read yet');
         var isSel = current && current.id === k.id;
@@ -360,6 +433,7 @@
             onClick: function () {
               S.picking = false;
               S.notice = null;
+              S.noticeKind = null;
               saveSettings({ kinId: k.id });
             }
           },
@@ -384,13 +458,24 @@
     var statusLine = '';
     if (run === 'stopped') {
       statusLine = 'Stopped. Press Start to update automatically.';
-    } else if (entry && entry.sleep) {
+    } else if (hasActiveSleep(entry)) {
       statusLine = 'Paused in scene while sleeping (until ' + (entry.sleep.label || formatTime(entry.sleep.wakeAt)) + ').';
     } else if (run === 'paused') {
       statusLine = 'Paused. Nothing is asked until you press Resume.';
-    } else if (entry && entry.lastRunAt) {
-      var nextIso = new Date(Date.parse(entry.lastRunAt) + val * 1000).toISOString();
-      statusLine = 'Next automatic check around ' + formatTime(nextIso) + '.';
+    } else if (entry && (entry.retryAt || entry.lastRunAt)) {
+      var lastMs = entry.lastRunAt ? Date.parse(entry.lastRunAt) : NaN;
+      var retryMs = entry.retryAt ? Date.parse(entry.retryAt) : NaN;
+      var baseNextMs = isNaN(lastMs) ? NaN : lastMs + val * 1000;
+      var nextMs = isNaN(retryMs) ? baseNextMs : (isNaN(baseNextMs) ? retryMs : Math.max(retryMs, baseNextMs));
+      if (!isNaN(nextMs)) {
+        if (nextMs <= Date.now()) {
+          statusLine = 'Due on the next 15-minute schedule.';
+        } else {
+          statusLine = 'Next automatic check around ' + formatTime(new Date(nextMs).toISOString()) + '.';
+        }
+      } else {
+        statusLine = 'Automatic checks run on the 15-minute schedule when due.';
+      }
     } else {
       statusLine = 'Automatic checks run on the 15-minute schedule when due.';
     }
@@ -430,11 +515,14 @@
         max: INTERVAL_STEPS.length - 1,
         step: 1,
         value: idx,
-        onPointerdown: function () { S.dragging = true; },
         onInput: function (ev) {
+          S.dragging = true;
           var stepS = INTERVAL_STEPS[Number(ev.target.value)] || DEFAULT_INTERVAL_S;
           outLabel.textContent = 'Every ' + formatInterval(stepS);
         },
+        onPointerup: function () { S.dragging = false; },
+        onPointercancel: function () { S.dragging = false; },
+        onBlur: function () { S.dragging = false; },
         onChange: function (ev) {
           S.dragging = false;
           var stepS = INTERVAL_STEPS[Number(ev.target.value)] || DEFAULT_INTERVAL_S;
@@ -442,7 +530,7 @@
         }
       }),
       h('div', { class: 'ruler-ends muted' }, h('span', null, '15 min'), h('span', null, '4 hours')),
-      h('p', { class: 'meta auto-status' }, statusLine)
+      h('p', { class: 'meta auto-status', 'aria-live': 'polite' }, statusLine)
     );
   }
 
@@ -450,16 +538,17 @@
     if (S.dragging) return;
     var list = allKnownKins();
     var kin = activeKin();
-    var entry = kin ? afterStop(S.status.kins[kin.id], S.settings) : {};
+    var entry = kin && hasOwn(S.status.kins, kin.id) ? afterStop(S.status.kins[kin.id], S.settings) : {};
     var r = entry.reading || null;
     var problem = S.notice || entry.error || null;
+    var sleepingNow = hasActiveSleep(entry);
 
     var card = h('section', { class: 'card' },
       h('div', { class: 'card-top' },
         h('div', { class: 'who-row' },
           h('span', { class: 'avatar' }, makeIcon('person', 24)),
           h('span', { class: 'who' },
-            h('span', { class: 'name' }, kin ? kin.name : 'Clotheskin'),
+            h('h1', { class: 'name' }, kin ? kin.name : 'Clotheskin'),
             h('span', { class: 'muted small' },
               kin
                 ? (list.length > 1 ? 'Following this Kin · ' + (list.length - 1) + ' other attached' : 'Current roleplay scene')
@@ -472,6 +561,7 @@
               type: 'button',
               class: 'icon-btn',
               'aria-label': S.picking ? 'Close Kin list' : 'Switch Kin',
+              'aria-expanded': S.picking ? 'true' : 'false',
               onClick: function () { S.picking = !S.picking; render(); }
             }, makeIcon(S.picking ? 'close' : 'users', 19))
           : null
@@ -486,8 +576,8 @@
           renderFact('person', 'Pose & action', r && r.doing, 'No pose or action read yet.'),
           renderFact('hanger', 'Outfit & makeup', r && r.outfit, 'No outfit or makeup read yet. Press Update status.')
         ),
-        entry.sleep
-          ? h('div', { class: 'banner sleep' },
+        sleepingNow
+          ? h('div', { class: 'banner sleep', role: 'status', 'aria-live': 'polite' },
               h('div', { class: 'banner-main' },
                 makeIcon('moon', 18),
                 h('span', { class: 'banner-text' },
@@ -507,6 +597,7 @@
           class: 'btn primary block',
           style: 'margin-top: 10px',
           disabled: S.busy,
+          'aria-busy': S.busy ? 'true' : undefined,
           onClick: function () { triggerUpdate('read'); }
         },
           S.busy
@@ -518,16 +609,22 @@
           r && r.at ? (formatTime(r.at) + ' · ' + formatRelative(r.at)) : 'never'
         ),
         problem && !S.busy
-          ? h('div', { class: 'banner error' },
+          ? h('div', { class: 'banner error', role: 'alert', 'aria-live': 'assertive' },
               h('div', { class: 'banner-main' },
                 makeIcon('alert', 18),
                 h('span', { class: 'banner-text' }, problem)
               ),
-              h('button', {
-                type: 'button',
-                class: 'btn small',
-                onClick: function () { triggerUpdate('read'); }
-              }, 'Try again')
+              S.notice && S.noticeKind === 'settings'
+                ? h('button', {
+                    type: 'button',
+                    class: 'btn small',
+                    onClick: function () { S.notice = null; S.noticeKind = null; render(); }
+                  }, 'Dismiss')
+                : h('button', {
+                    type: 'button',
+                    class: 'btn small',
+                    onClick: function () { triggerUpdate('read'); }
+                  }, 'Try again')
             )
           : null,
         renderAutomation(entry)
@@ -561,17 +658,29 @@
 
   // ---------------------------------------------------------------- host listener & boot
 
+  function syncKinAndTzIfNeeded() {
+    if (!S.settingsLoaded) { render(); return; }
+    var desiredKinId = S.settings.kinId;
+    if (!desiredKinId && S.currentKinId) desiredKinId = S.currentKinId;
+    else if (!desiredKinId && S.kins.length === 1) desiredKinId = S.kins[0].id;
+    var tz = deviceTimeZone();
+    var patch = {};
+    if (desiredKinId && desiredKinId !== S.settings.kinId) patch.kinId = desiredKinId;
+    if (tz && tz !== S.settings.tz) patch.tz = tz;
+    if (Object.keys(patch).length) saveSettings(patch);
+    else render();
+  }
+
   window.addEventListener('message', function (e) {
+    if (inFrame && e.source && e.source !== window.parent) return;
     var d = e.data;
     if (!d || typeof d !== 'object' || typeof d.kin !== 'string') return;
 
-    if (d.kin === 'files.read' && typeof d.path === 'string' && readCallbacks[d.path]) {
+    if (d.kin === 'files.read' && typeof d.path === 'string' && hasOwn(readCallbacks, d.path)) {
       var cb = readCallbacks[d.path];
-      delete readCallbacks[d.path];
       cb(typeof d.body === 'string' ? d.body : (d.body == null ? null : JSON.stringify(d.body)));
-    } else if (d.kin === 'files.write' && typeof d.path === 'string' && writeCallbacks[d.path]) {
+    } else if (d.kin === 'files.write' && typeof d.path === 'string' && hasOwn(writeCallbacks, d.path)) {
       var wcb = writeCallbacks[d.path];
-      delete writeCallbacks[d.path];
       wcb(d.ok !== false);
     } else if (d.kin === 'action' && actionCallback) {
       var acb = actionCallback;
@@ -586,16 +695,7 @@
       if (typeof d.current === 'string' && d.current.trim()) {
         S.currentKinId = d.current.trim();
       }
-      // Auto-select current Kin or sole attached Kin if none saved yet
-      var desiredKinId = S.settings.kinId;
-      if (!desiredKinId && S.currentKinId) desiredKinId = S.currentKinId;
-      else if (!desiredKinId && S.kins.length === 1) desiredKinId = S.kins[0].id;
-      var tz = deviceTimeZone();
-      var patch = {};
-      if (desiredKinId && desiredKinId !== S.settings.kinId) patch.kinId = desiredKinId;
-      if (tz && tz !== S.settings.tz) patch.tz = tz;
-      if (Object.keys(patch).length) saveSettings(patch);
-      else render();
+      syncKinAndTzIfNeeded();
     }
   });
 
@@ -614,8 +714,9 @@
     if (rawSettings !== null) {
       S.settings = normalizeSettings(rawSettings);
       applyTheme(S.settings.theme);
-      render();
     }
+    S.settingsLoaded = true;
+    syncKinAndTzIfNeeded();
 
     var rawStatus = await requestFile(STATUS_FILE);
     if (rawStatus !== null) {

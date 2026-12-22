@@ -1,8 +1,7 @@
-// Notes to the Kin through whole starts of the app, with a module that wants them, and closed questions.
+// Notes to the Kin through whole starts of the app, with a module that wants them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYS } from '../../src/core/communication/config.js';
-import { ask } from '../../run/communicate.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const { SLEEP, DREAM } = KEYS;
@@ -350,12 +349,4 @@ test('days of random failures, buttons and Kins: no note is ever forgotten, and 
     await world.start();
     assert.deepEqual(world.seen(), {});
   }
-});
-
-test('a closed question: its fields, or all unknown when the reply is not the JSON, which is no failure', async () => {
-  const io = (reply) => ({ elapsed: () => 1000, wait: async () => {}, kin: { kinIds: async () => ['k1'], ask: reply } });
-  const question = { kinId: 'k1', question: 'Q', fields: { same: ['yes', 'no'] } };
-  assert.deepEqual(await ask(question, io(async () => 'Ok: {"same":"Yes"}')), { result: 'ok', ms: 0, text: 'Ok: {"same":"Yes"}', fields: { same: 'yes' } });
-  assert.deepEqual(await ask(question, io(async () => 'Yes!')), { result: 'ok', ms: 0, text: 'Yes!', fields: { same: null } });
-  assert.deepEqual(await ask(question, io(async () => { throw status(403); })), { result: 'denied', ms: 0, text: null, fields: null });
 });

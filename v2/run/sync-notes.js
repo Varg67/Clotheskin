@@ -1,53 +1,15 @@
-// Talking with the Kin: a question and its answer, and the notes it is told.
+// Brings the notes at Kindroid in line with what the Kin should know now. What to do for each is decided in
+// src/core/communication/notes.js.
 import { RUN } from '../src/core/clock/config.js';
-import { PROBLEM, classify, retryAfter } from '../src/core/clock/failures.js';
-import { RESULT, readSettings } from '../src/core/clock/records.js';
+import { PROBLEM, retryAfter } from '../src/core/clock/failures.js';
+import { readSettings } from '../src/core/clock/records.js';
 import { plus, slotOf } from '../src/core/clock/schedule.js';
-import { readAnswer } from '../src/core/communication/ask.js';
 import { isGoodNote, isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
-import { STATUS } from '../src/core/kindroid.js';
 import { FILES } from '../src/core/saved.js';
 import { HOUR_MS } from '../src/core/time.js';
 import { openFile, read, write } from './files.js';
-import { ASK, ASK_AGAIN_MS, NOTE, NOTE_MARGIN_MS, QUICK_FAILURE_MS } from './limits.js';
-import { isBrief, twice } from './twice.js';
-
-const failureOf = (fields) => Object.assign(new Error('the send failed'), fields);
-
-// Asking
-
-/** A question is asked again only after a quick failure of the connection or the server. */
-const askTwice = (attempt, io) => twice(attempt, io, {
-  until: ASK.UNTIL_MS - ASK.MIN_MS,
-  waitMs: ASK_AGAIN_MS,
-  when: (failure, tookMs) => isBrief(failure) && failure.status !== STATUS.TOO_MANY && tookMs < QUICK_FAILURE_MS,
-});
-
-/**
- * Asks the Kin. Returns { result, ms, text }; `ms` is the time of the last call made. With the `fields` of a closed
- * question it returns them too; a reply that is not the JSON is no failure, only all of them unknown.
- * @param {{ kinId: string|null, question: string, fields?: Record<string, string[]|'text'> }} what
- */
-export async function ask({ kinId, question, fields }, io) {
-  let startedAt = io.elapsed();
-  const took = () => Math.round(io.elapsed() - startedAt);
-  try {
-    const kinIds = await askTwice(() => { startedAt = io.elapsed(); return io.kin.kinIds(); }, io);
-    if (!kinIds.includes(kinId)) throw failureOf({ noKin: true });
-    const text = await askTwice(() => {
-      startedAt = io.elapsed();
-      const timeoutMs = Math.min(ASK.MAX_MS, ASK.UNTIL_MS - startedAt);
-      if (timeoutMs < ASK.MIN_MS) throw failureOf({ timedOut: true });
-      return io.kin.ask(kinId, question, timeoutMs);
-    }, io);
-    if (!text) throw failureOf({ empty: true });
-    return { result: RESULT.OK, ms: took(), text, ...(fields && { fields: readAnswer(text, fields) }) };
-  } catch (failure) {
-    return { result: classify(failure), ms: took(), text: null, ...(fields && { fields: null }) };
-  }
-}
-
-// Notes
+import { NOTE, NOTE_MARGIN_MS } from './limits.js';
+import { twice } from './twice.js';
 
 /** The notes a module wants, without those outside the limits: one mistake stops no other note and no takeback. */
 function goodNotes(wantedNotes, io) {

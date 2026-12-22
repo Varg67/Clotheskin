@@ -1,13 +1,13 @@
-// One start of the app, every 15 minutes: read the two files, send when it is time (send.js), then the notes (communicate.js).
+// One start of the app, every 15 minutes: read the two files, send when it is time (send.js), then the notes (sync-notes.js).
 // When to send is decided in src/core/clock/schedule.js.
 import { RUN } from '../src/core/clock/config.js';
 import { RESULT, closeCutOff, readSettings, readState, withEntry } from '../src/core/clock/records.js';
 import { isDue, missedSends, nextSlot, slotOf } from '../src/core/clock/schedule.js';
 import { FILES } from '../src/core/saved.js';
 import { VERSION } from '../src/core/version.js';
-import { syncNotes } from './communicate.js';
 import { openFile, read, write } from './files.js';
 import { send } from './send.js';
+import { syncNotes } from './sync-notes.js';
 
 function isTimeZone(tz) {
   try { return Boolean(tz && new Intl.DateTimeFormat('en', { timeZone: tz })); } catch { return false; }

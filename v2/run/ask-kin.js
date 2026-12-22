@@ -1,0 +1,40 @@
+// Asks the Kin one question. How a question is written and an answer is read is in src/core/communication/ask.js.
+import { classify } from '../src/core/clock/failures.js';
+import { RESULT } from '../src/core/clock/records.js';
+import { readAnswer } from '../src/core/communication/ask.js';
+import { STATUS } from '../src/core/kindroid.js';
+import { ASK, ASK_AGAIN_MS, QUICK_FAILURE_MS } from './limits.js';
+import { isBrief, twice } from './twice.js';
+
+const failureOf = (fields) => Object.assign(new Error('the send failed'), fields);
+
+/** A question is asked again only after a quick failure of the connection or the server. */
+const askTwice = (attempt, io) => twice(attempt, io, {
+  until: ASK.UNTIL_MS - ASK.MIN_MS,
+  waitMs: ASK_AGAIN_MS,
+  when: (failure, tookMs) => isBrief(failure) && failure.status !== STATUS.TOO_MANY && tookMs < QUICK_FAILURE_MS,
+});
+
+/**
+ * Asks the Kin. Returns { result, ms, text }; `ms` is the time of the last call made. With the `fields` of a closed
+ * question it returns them too; a reply that is not the JSON is no failure, only all of them unknown.
+ * @param {{ kinId: string|null, question: string, fields?: Record<string, string[]|'text'> }} what
+ */
+export async function ask({ kinId, question, fields }, io) {
+  let startedAt = io.elapsed();
+  const took = () => Math.round(io.elapsed() - startedAt);
+  try {
+    const kinIds = await askTwice(() => { startedAt = io.elapsed(); return io.kin.kinIds(); }, io);
+    if (!kinIds.includes(kinId)) throw failureOf({ noKin: true });
+    const text = await askTwice(() => {
+      startedAt = io.elapsed();
+      const timeoutMs = Math.min(ASK.MAX_MS, ASK.UNTIL_MS - startedAt);
+      if (timeoutMs < ASK.MIN_MS) throw failureOf({ timedOut: true });
+      return io.kin.ask(kinId, question, timeoutMs);
+    }, io);
+    if (!text) throw failureOf({ empty: true });
+    return { result: RESULT.OK, ms: took(), text, ...(fields && { fields: readAnswer(text, fields) }) };
+  } catch (failure) {
+    return { result: classify(failure), ms: took(), text: null, ...(fields && { fields: null }) };
+  }
+}

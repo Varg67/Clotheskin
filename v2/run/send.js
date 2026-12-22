@@ -4,7 +4,7 @@ import { PROBLEM } from '../src/core/clock/failures.js';
 import { QUESTION } from '../src/core/clock/question.js';
 import { RESULT, readSettings, withEntry, withFailure } from '../src/core/clock/records.js';
 import { FILES } from '../src/core/saved.js';
-import { ask } from './communicate.js';
+import { ask } from './ask-kin.js';
 import { read } from './files.js';
 
 const ENDINGS = {

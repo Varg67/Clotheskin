@@ -4,7 +4,7 @@ The owner's idea (22 Dec 2026). A draft: nothing is built, and the templates are
 
 1. Nothing saved yet: ask what the Kin is wearing (question 2) and save the answer.
 2. Something saved: ask question 1, "still the same outfit?", with the saved outfit in the question.
-3. Yes: the saved outfit stays, word for word. The owner's example then says it back: "Name, you are wearing a white shirt, jeans and All Star shoes." Open: said to the Kin, or only shown in the panel?
+3. Yes: the saved outfit stays, word for word, and the panel shows it. Nothing is sent to the Kin (the owner's decision).
 4. No: ask question 2. The answer replaces the whole outfit, never a part of it.
 5. No clear yes or no: the saved outfit stays, marked as not confirmed, and the next send asks again.
 

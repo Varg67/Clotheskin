@@ -436,6 +436,25 @@ const tests = {
     assert.equal((await p.writes()).length, 1);
     await p.close();
   },
+  async 'the slider and its ticks are the intervals of the clock, each tick under its place'() {
+    const { INTERVALS } = await import('../../src/core/clock/config.js');
+    const p = await open({ touch: true });
+    const ticks = p.frame.locator('#ticks span');
+    assert.deepEqual((await ticks.allInnerTexts()).map((text) => (text === '1 h' ? 60 : Number(text))), INTERVALS);
+    for (const [i, minutes] of INTERVALS.entries()) {
+      const tick = await ticks.nth(i).boundingBox();
+      const box = await p.$('interval').boundingBox();
+      await p.page.touchscreen.tap(tick.x + tick.width / 2, box.y + box.height / 2);
+      assert.equal(await p.$('interval').inputValue(), String(minutes));
+    }
+    await p.$('interval').press('Home');
+    for (const minutes of INTERVALS) {
+      assert.match(await p.$('interval').getAttribute('aria-valuetext'), minutes === 60 ? /^1 hour$/ : new RegExp(`^${minutes} minutes$`));
+      await p.$('interval').press('ArrowRight');
+    }
+    assert.equal(await p.$('interval').inputValue(), String(INTERVALS.at(-1)));
+    await p.close();
+  },
   async 'the slider by touch: one drag, one save'() {
     const p = await open({ touch: true });
     const box = await p.$('interval').boundingBox();

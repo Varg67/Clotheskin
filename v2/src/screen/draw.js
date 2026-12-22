@@ -1,10 +1,20 @@
 // Puts one view on the page. Everything goes in as text, never as HTML.
 /* global document, Option */
-import { RUN } from '../core/clock/config.js';
+import { FIRST_INTERVAL, INTERVALS, RUN } from '../core/clock/config.js';
 import { RESULT } from '../core/clock/records.js';
-import { countdownText, describe, everyText, logLine, nextSend, noticeText, replyNote } from './texts.js';
+import { LOG_LINES } from './config.js';
+import { countdownText, describe, everyText, logLine, nextSend, noticeText, replyNote, tickText } from './texts.js';
 
-const LINES = 6; // of the list of sends
+// The dial: how far a hand goes in one of its steps. The minute and the second hand both have 60.
+const DIAL_HOURS = 12;
+const DIAL_MINUTES = 60;
+const HOUR_DEG = 360 / DIAL_HOURS;
+const MINUTE_DEG = 360 / DIAL_MINUTES;
+
+// The slider runs from the first interval to the last. It has one step, so the intervals are evenly spaced.
+const SHORTEST = INTERVALS[0];
+const LONGEST = INTERVALS[INTERVALS.length - 1];
+const STEP = INTERVALS[1] - INTERVALS[0];
 
 /** @type {(id: string) => any} */
 export const $ = (id) => document.getElementById(id);
@@ -19,14 +29,15 @@ function setChildren(id, items, create) {
 }
 
 export function drawClock({ now, times }) {
-  const [hours, minutes, seconds] = times.seconds(now).split(':').map(Number);
+  const clock = times.seconds(now);
+  const [hours, minutes, seconds] = clock.split(':').map(Number);
   setText('date', times.date(now));
   setText('time', times.time(now));
-  setText('seconds', times.seconds(now).slice(5));
+  setText('seconds', clock.slice(times.time(now).length));
   setText('zone', times.zone);
-  $('hour-hand').style.setProperty('--angle', `${(hours % 12) * 30 + minutes / 2}deg`);
-  $('minute-hand').style.setProperty('--angle', `${minutes * 6 + seconds / 10}deg`);
-  $('second-hand').style.setProperty('--angle', `${seconds * 6}deg`);
+  $('hour-hand').style.setProperty('--angle', `${(hours % DIAL_HOURS) * HOUR_DEG + (minutes * HOUR_DEG) / DIAL_MINUTES}deg`);
+  $('minute-hand').style.setProperty('--angle', `${minutes * MINUTE_DEG + (seconds * MINUTE_DEG) / DIAL_MINUTES}deg`);
+  $('second-hand').style.setProperty('--angle', `${seconds * MINUTE_DEG}deg`);
 }
 
 function drawStatus(view) {
@@ -49,13 +60,23 @@ function drawButtons({ settings, kin }) {
   });
 }
 
+/** What the slider offers. Until this is done, clock.css keeps its place free. */
+export function drawScale() {
+  Object.assign($('interval'), { min: SHORTEST, max: LONGEST, step: STEP, value: FIRST_INTERVAL });
+  setChildren('ticks', INTERVALS, (minutes) => {
+    const tick = document.createElement('span');
+    tick.textContent = tickText(minutes);
+    return tick;
+  });
+}
+
 /** The words and the coloured part of the slider follow the thumb. */
 export function drawInterval() {
   const slider = $('interval');
   const text = everyText(Number(slider.value));
   setText('interval-value', slider.disabled ? '' : text);
   setAttribute('interval', 'aria-valuetext', text);
-  slider.style.setProperty('--fill', `${((slider.value - 15) / 45) * 100}%`);
+  slider.style.setProperty('--fill', String((slider.value - SHORTEST) / (LONGEST - SHORTEST)));
 }
 
 function drawKin({ settings, kins, kinId, kin }) {
@@ -90,7 +111,7 @@ function drawSends(view) {
   setText('reply-note', reply ? replyNote(reply, view) : '');
 
   $('history').hidden = !log.length;
-  setChildren('log', log.slice(0, LINES).map((entry) => logLine(entry, view)), (parts) => {
+  setChildren('log', log.slice(0, LOG_LINES).map((entry) => logLine(entry, view)), (parts) => {
     const line = document.createElement('li');
     parts.forEach((part) => { line.appendChild(document.createElement('span')).textContent = part; });
     return line;

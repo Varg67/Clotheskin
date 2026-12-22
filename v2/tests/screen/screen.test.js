@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { INTERVALS } from '../../src/core/clock/config.js';
 import { PROBLEM } from '../../src/core/clock/failures.js';
 import { readSettings, readState } from '../../src/core/clock/records.js';
 import { slotOf } from '../../src/core/clock/schedule.js';
@@ -24,6 +25,11 @@ const said = (...args) => { const { title, sentence } = describe(view(...args));
 
 test('screen/app.js is what the sources give', () => {
   execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/build-screen.mjs', import.meta.url)), '--check']);
+});
+
+test('the slider can offer every interval: it has one step', () => {
+  const steps = INTERVALS.slice(1).map((minutes, i) => minutes - INTERVALS[i]);
+  assert.ok(steps[0] > 0 && steps.every((step) => step === steps[0]), INTERVALS.join());
 });
 
 test('running says when it asks next and how often', () => {

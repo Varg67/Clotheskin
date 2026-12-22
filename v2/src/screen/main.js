@@ -1,14 +1,12 @@
 // Joins the page, the store and Kindroid: taps, the slider and when to read again.
 /* global document, window */
-import { RUN } from '../core/clock/config.js';
+import { INTERVALS, RUN } from '../core/clock/config.js';
+import { SECOND_MS } from '../core/time.js';
 import { connect } from './bridge.js';
+import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS } from './config.js';
 import { Store } from './store.js';
-import { LATE_MS, nextSend, stateNow, timesIn } from './texts.js';
-import { $, draw, drawClock, drawInterval, setText } from './draw.js';
-
-const READ_EVERY_MS = 60000;
-const MOVED_PX = 8; // a finger that moved less than this is a tap
-const AFTER_SEND_MS = [30000, 2 * 60000, LATE_MS]; // extra readings after a planned send
+import { nextSend, stateNow, timesIn } from './texts.js';
+import { $, draw, drawClock, drawInterval, drawScale, setText } from './draw.js';
 
 /** The Kin a send would ask: the chosen one or, before any choice, the one of this chat or the only one. */
 function kinToAsk({ kins, current }, settings) {
@@ -54,11 +52,12 @@ function listenToButtons(store) {
   });
 }
 
-/** The interval under a finger. The centre of the thumb runs from 18px to 18px before the end. */
+/** The interval under a finger. The centre of the thumb runs from half its width to half its width before the end. */
 function intervalAt(x) {
   const { left, width } = $('interval').getBoundingClientRect();
-  const share = Math.min(1, Math.max(0, (x - left - 18) / (width - 36)));
-  return 15 + 15 * Math.round(share * 3);
+  const thumb = parseFloat(window.getComputedStyle($('interval')).getPropertyValue('--thumb'));
+  const share = Math.min(1, Math.max(0, (x - left - thumb / 2) / (width - thumb)));
+  return INTERVALS[Math.round(share * (INTERVALS.length - 1))];
 }
 
 const showInterval = (value) => { $('interval').value = value; drawInterval(); };
@@ -123,6 +122,7 @@ function listenToSlider(store, hold) {
 export function start() {
   let held = false;
   let store = null;
+  drawScale();
   const bridge = connect(window, (kins, current) => store.setKins(kins, current));
   if (!bridge) {
     drawClock({ now: Date.now(), times });
@@ -139,7 +139,7 @@ export function start() {
     if (document.hidden) return;
     redraw();
     if (readingDue(store, viewOf(store))) store.refresh();
-  }, 1000);
+  }, SECOND_MS);
   redraw();
   store.refresh();
 }

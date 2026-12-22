@@ -16,7 +16,19 @@
   --danger: #8e251e;
   --danger-tint: #f9e8e4;
   --danger-line: #d6a19a;
+  --card-line: rgba(255, 255, 255, .85);
+  --white: white;
   --shadow: 0 1px 2px rgba(43, 43, 43, .05), 0 10px 28px rgba(155, 68, 49, .09);
+  --thumb-shadow: 0 2px 6px rgba(43, 43, 43, .25);
+  --small: .88rem;
+  --large: 1.35rem;
+  --strong: 650;
+  --box-radius: 18px;
+  --box-padding: .8rem 1rem;
+  --dial: clamp(4.6rem, 25vw, 9rem);
+  --thumb: 36px; /* of the slider; src/screen/main.js reads it too, so in px */
+  --rail: 12px;
+  --tick: 44px;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -30,16 +42,16 @@ body {
 }
 h1, h2, h3, p, dl, dd, ul, blockquote { margin: 0; padding: 0; }
 h1 { font-size: 1.2rem; letter-spacing: -.03em; padding-inline: .3rem; }
-h2 { font-size: 1.35rem; letter-spacing: -.025em; }
-h3 { font-size: .88rem; font-weight: 400; color: var(--muted); }
+h2 { font-size: var(--large); letter-spacing: -.025em; }
+h3 { font-size: var(--small); font-weight: 400; color: var(--muted); }
 main { max-width: 44rem; margin-inline: auto; padding: clamp(.75rem, 4vw, 2rem); display: grid; gap: .9rem; }
 main > * { min-width: 0; }
 main > p { padding-inline: .3rem; }
 .muted, dt { color: var(--muted); }
-.small, dt { font-size: .88rem; }
+.small, dt { font-size: var(--small); }
 .card {
   display: grid; gap: 1.1rem; padding: clamp(1rem, 4.5vw, 1.65rem);
-  border: 1px solid rgba(255, 255, 255, .85); border-radius: 28px; background: var(--card); box-shadow: var(--shadow);
+  border: 1px solid var(--card-line); border-radius: 28px; background: var(--card); box-shadow: var(--shadow);
 }
 .card > * { min-width: 0; }
 
@@ -49,7 +61,7 @@ main > p { padding-inline: .3rem; }
   line-height: 1.14; letter-spacing: -.08em; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 #seconds { color: var(--accent-deep); font-size: .34em; letter-spacing: -.035em; }
-.dial { position: relative; width: clamp(4.6rem, 25vw, 9rem); height: clamp(4.6rem, 25vw, 9rem); border-radius: 50%; background: var(--card); box-shadow: var(--shadow); }
+.dial { position: relative; width: var(--dial); height: var(--dial); border-radius: 50%; background: var(--card); box-shadow: var(--shadow); }
 .dial-face { position: absolute; inset: 5%; border: 1px solid var(--line); border-radius: 50%; color: var(--muted); font-size: clamp(.6rem, 2vw, .75rem); }
 .dial-face span { position: absolute; line-height: 1; }
 .n12, .n6 { left: 50%; transform: translateX(-50%); }
@@ -65,49 +77,51 @@ main > p { padding-inline: .3rem; }
 .pin { position: absolute; top: 50%; left: 50%; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-deep); transform: translate(-50%, -50%); }
 
 /* Room for two lines, so the buttons stay where the thumb expects them. */
-.status { min-height: 6.6rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 18px; background: var(--solid); }
+.status { min-height: 6.6rem; padding: var(--box-padding); border: 1px solid var(--line); border-radius: var(--box-radius); background: var(--solid); }
 .status[data-tone="ok"] { background: var(--ok-tint); }
 .status[data-tone="ok"] h2 { color: var(--ok); }
 .status[data-tone="wait"] { background: var(--accent-tint); }
 .status[data-tone="wait"] h2 { color: var(--accent-deep); }
 .status[data-tone="problem"], .notice { background: var(--danger-tint); border-color: var(--danger-line); }
 .status[data-tone="problem"] h2, .notice { color: var(--danger); }
-.notice { display: grid; gap: .6rem; padding: .8rem 1rem; border: 1px solid var(--danger-line); border-radius: 18px; }
+.notice { display: grid; gap: .6rem; padding: var(--box-padding); border: 1px solid var(--danger-line); border-radius: var(--box-radius); }
 
-button, select { min-height: 48px; border: 1px solid var(--line); background: var(--solid); color: var(--text); font: inherit; font-weight: 650; }
+button, select { min-height: 48px; border: 1px solid var(--line); background: var(--solid); color: var(--text); font: inherit; font-weight: var(--strong); }
 button { border-radius: 999px; padding: .45rem 1.1rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 select { border-radius: 14px; padding: .45rem .7rem; max-width: 100%; text-overflow: ellipsis; }
 :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 .buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
 .buttons button { display: grid; justify-items: center; gap: .1rem; min-height: 80px; padding: .6rem .2rem; border-radius: 22px; }
 .buttons svg { width: 30px; height: 30px; fill: currentColor; }
-.buttons [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: white; }
+.buttons [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--white); }
 .buttons [aria-disabled="true"] { background: transparent; border-style: dashed; color: var(--muted); cursor: default; }
 
 .row { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .row > * { min-width: 0; }
 .row label { color: var(--muted); flex: none; }
-output { font-size: 1.35rem; font-weight: 650; letter-spacing: -.025em; }
-#kin-name { font-weight: 650; text-align: right; }
+output { font-size: var(--large); font-weight: var(--strong); letter-spacing: -.025em; }
+#kin-name { font-weight: var(--strong); text-align: right; }
 .kin { align-items: center; padding-top: .9rem; border-top: 1px solid var(--line); }
 
 /* The box hears the finger (src/screen/main.js): sideways it moves the thumb, up and down it scrolls the page. */
 #track { touch-action: pan-y; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 #track input { pointer-events: none; }
-/* The thumb is 36px wide: its centre runs from 18px to 18px before the end, and so do the ticks. */
+/* The centre of the thumb runs from half its width to half its width before the end, and so do the ticks. */
 input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 56px; margin: 0; background: transparent; cursor: pointer; border-radius: 28px; }
-input[type="range"]::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--fill, 0%) 100% no-repeat, var(--line); }
-input[type="range"]::-moz-range-track { height: 12px; border-radius: 6px; background: var(--line); }
-input[type="range"]::-moz-range-progress { height: 12px; border-radius: 6px; background: var(--accent); }
-input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 36px; height: 36px; margin-top: -12px; border: 3px solid var(--accent); border-radius: 50%; background: white; box-shadow: 0 2px 6px rgba(43, 43, 43, .25); }
-input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: 36px; height: 36px; border: 3px solid var(--accent); border-radius: 50%; background: white; }
+input[type="range"]::-webkit-slider-runnable-track { height: var(--rail); border-radius: calc(var(--rail) / 2); background: linear-gradient(var(--accent), var(--accent)) 0 / calc(var(--fill, 0) * 100%) 100% no-repeat, var(--line); }
+input[type="range"]::-moz-range-track { height: var(--rail); border-radius: calc(var(--rail) / 2); background: var(--line); }
+input[type="range"]::-moz-range-progress { height: var(--rail); border-radius: calc(var(--rail) / 2); background: var(--accent); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc((var(--rail) - var(--thumb)) / 2); border: 3px solid var(--accent); border-radius: 50%; background: var(--white); box-shadow: var(--thumb-shadow); }
+input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: var(--thumb); height: var(--thumb); border: 3px solid var(--accent); border-radius: 50%; background: var(--white); }
 input[type="range"]:disabled { opacity: .5; cursor: default; }
-.ticks { display: flex; justify-content: space-between; margin-inline: -4px; color: var(--muted); font-size: .88rem; }
-.ticks span { width: 44px; text-align: center; }
+/* Before the script gave the slider its scale, it would show a wrong place. */
+input[type="range"]:not([max]) { visibility: hidden; }
+.ticks { display: flex; justify-content: space-between; min-height: 1lh; margin-inline: calc((var(--thumb) - var(--tick)) / 2); color: var(--muted); font-size: var(--small); }
+.ticks span { width: var(--tick); text-align: center; }
 
 dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
 dd { font-variant-numeric: tabular-nums; }
-#last, #next { font-size: 1.13rem; font-weight: 650; }
+#last, #next { font-size: 1.13rem; font-weight: var(--strong); }
 blockquote { margin-block: .2rem; font-size: 1.05rem; white-space: pre-wrap; }
 #log { list-style: none; }
 #log li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding-block: .45rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }

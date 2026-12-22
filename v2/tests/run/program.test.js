@@ -1,8 +1,8 @@
 // One run: the files it must not lose, what it saves, its time and what it says about itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { VERSION } from '../src/clock.js';
-import { OFFLINE, createKindroid, failure } from './fake-kindroid.js';
+import { VERSION } from '../../src/core/version.js';
+import { OFFLINE, createKindroid, failure } from '../helpers/fake-kindroid.js';
 
 const at = (time) => `2026-12-22T${time}:00.000Z`;
 const playing = () => {

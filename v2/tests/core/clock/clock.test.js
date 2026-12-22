@@ -1,11 +1,13 @@
-// The rules of the clock, one by one. Whole days of them are in days.test.js.
+// The rules of the clock, one by one. Whole days of them are in tests/run/days.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DamagedFile, INTERVALS, PROBLEM, VERSION, classify, closeCutOff, isDue, missedSends, nextSlot, readSettings, readState,
+  INTERVALS, PROBLEM, classify, closeCutOff, isDue, missedSends, nextSlot, readSettings, readState,
   retryAfter, slotOf,
-} from '../src/clock.js';
+} from '../../../src/core/clock/clock.js';
+import { DamagedFile } from '../../../src/core/saved.js';
+import { VERSION } from '../../../src/core/version.js';
 
 const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
 const settings = (fields) => ({ ...readSettings(null), run: 'running', kinId: 'k1', since: at('09:50'), ...fields });
@@ -14,7 +16,7 @@ const next = (s, st, time) => nextSlot(s, st, new Date(at(time)));
 const due = (s, st, time) => isDue(s, st, new Date(at(time)));
 
 test('the version is the one of package.json', () => {
-  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, VERSION);
+  assert.equal(JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).version, VERSION);
 });
 
 test('a start belongs to the quarter hour before it', () => {

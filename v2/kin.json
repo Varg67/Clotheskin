@@ -1,6 +1,6 @@
 {
   "kin": 1,
-  "name": "Clotheskin Clock",
+  "name": "Clotheskin 2",
   "purpose": "Pergunta ao seu Kin onde ele está e o que está fazendo, a cada 15 minutos a 1 hora, como você escolher, e mostra a resposta.",
   "triggers": [
     {
@@ -17,7 +17,7 @@
     {
       "slot": "panel",
       "entry": "screen/index.html",
-      "title": "Clock"
+      "title": "Clotheskin 2"
     }
   ],
   "grants": [

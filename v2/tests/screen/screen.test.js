@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PROBLEM, readSettings, readState, slotOf } from '../src/clock.js';
-import { OFFLINE, createKindroid, failure, status } from './fake-kindroid.js';
-import { countdownText, describe, logLine, nextSend, noticeText, stateNow, timesIn } from '../src/screen/texts.js';
+import { PROBLEM, readSettings, readState, slotOf } from '../../src/core/clock/clock.js';
+import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
+import { countdownText, describe, logLine, nextSend, noticeText, stateNow, timesIn } from '../../src/screen/texts.js';
 
 const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
 const ms = (time) => Date.parse(at(time));
@@ -21,7 +21,7 @@ function view(time, { settings, state, ...rest } = {}) {
 const said = (...args) => { const { title, sentence } = describe(view(...args)); return `${title}: ${sentence}`; };
 
 test('screen/app.js is what the sources give', () => {
-  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/build-screen.mjs', import.meta.url)), '--check']);
+  execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/build-screen.mjs', import.meta.url)), '--check']);
 });
 
 test('running says when it asks next and how often', () => {

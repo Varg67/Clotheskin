@@ -1,6 +1,6 @@
 // Puts one view on the page. Everything goes in as text, never as HTML.
 /* global document, Option */
-import { RESULT } from '../clock.js';
+import { RESULT } from '../core/clock/clock.js';
 import { countdownText, describe, everyText, logLine, nextSend, noticeText, replyNote } from './texts.js';
 
 const LINES = 6; // of the list of sends

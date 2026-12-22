@@ -3,14 +3,42 @@
 (() => {
 'use strict';
 
-// --- clock.js
+// --- core/version.js
+const VERSION = '2.0.0'; // the same as package.json
+
+// --- core/saved.js
+// Reading a file of the app: a JSON object with a version, which may be missing, old or damaged.
+
+/** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
+class DamagedFile extends Error {}
+
+// The checks a shape is made of
+
+const isText = (v) => typeof v === 'string' && v !== '';
+const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
+const isIso = (v) => isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+const isOneOf = (values) => (v) => values.includes(v);
+const orNull = (check) => (v) => v === null || check(v);
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const hasShape = (shape) => (v) => isObject(v) && Object.entries(shape).every(([key, check]) => check(v[key]));
+
+/** Missing fields get their defaults, except the version: without it the file is not one of ours. */
+function read(text, defaults, isValid) {
+  if (text === null) return defaults;
+  let saved;
+  try { saved = JSON.parse(text); } catch { throw new DamagedFile('not JSON'); }
+  const value = isObject(saved) ? { ...defaults, ...saved, v: saved.v } : null;
+  if (!isValid(value)) throw new DamagedFile('not in the expected form');
+  return value;
+}
+
+// --- core/clock/clock.js
 // The clock: when the next question goes out. Pure, with no Node and no browser in it: the run (run/program.js)
 // and the panel (screen/) both decide with these functions, so what the panel promises is what the run does.
 //
 // Every time is an ISO string in UTC, exactly as Date.toISOString() writes it, so times compare as text. A quarter
 // hour is the same instant in every time zone of today, so daylight saving changes nothing here.
 
-const VERSION = '1.0.0'; // the same as package.json
 const INTERVALS = [15, 30, 45, 60];
 const MINUTE_MS = 60000;
 const SLOT_MS = 15 * MINUTE_MS;
@@ -36,9 +64,6 @@ const RESULT = {
   MISSED: 'missed', // `count` sends that never went out, because the app was not started; `slot` is the first
 };
 
-/** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
-class DamagedFile extends Error {}
-
 const plus = (iso, minutes) => new Date(new Date(iso).getTime() + minutes * MINUTE_MS).toISOString();
 
 /** The quarter hour a moment (a Date or an ISO string) belongs to, as an ISO string. */
@@ -50,14 +75,7 @@ const later = (a, b) => (b !== null && b > a ? b : a);
 
 // Reading the two files
 
-const isText = (v) => typeof v === 'string' && v !== '';
-const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
-const isIso = (v) => isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 const isSlot = (v) => isIso(v) && slotOf(v) === v;
-const isOneOf = (values) => (v) => values.includes(v);
-const orNull = (check) => (v) => v === null || check(v);
-const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const hasShape = (shape) => (v) => isObject(v) && Object.entries(shape).every(([key, check]) => check(v[key]));
 
 const isSettings = hasShape({
   v: isOneOf([1]),
@@ -82,16 +100,6 @@ const isState = hasShape({
   reply: orNull(hasShape({ kinId: isText, at: isIso, ms: isCount, text: isText })),
   log: (v) => Array.isArray(v) && v.every(isLogEntry),
 });
-
-/** Missing fields get their defaults, except the version: without it the file is not one of ours. */
-function read(text, defaults, isValid) {
-  if (text === null) return defaults;
-  let saved;
-  try { saved = JSON.parse(text); } catch { throw new DamagedFile('not JSON'); }
-  const value = isObject(saved) ? { ...defaults, ...saved, v: saved.v } : null;
-  if (!isValid(value)) throw new DamagedFile('not in the expected form');
-  return value;
-}
 
 /** settings.json as text (null: no file yet). Throws DamagedFile. */
 function readSettings(text) {

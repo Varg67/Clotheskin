@@ -1,6 +1,6 @@
 // A Kindroid in memory with a clock of its own: files, one Kin, and starts every quarter hour. Days pass in milliseconds.
-import { runProgram } from '../run/program.js';
-import { readState } from '../src/clock.js';
+import { runProgram } from '../../run/program.js';
+import { readState } from '../../src/core/clock/clock.js';
 
 const MINUTE = 60000;
 export const failure = (fields) => Object.assign(new Error('PRIVATE raw error'), { timedOut: false, offline: false, status: null, retryAfterMs: 1100, ...fields });

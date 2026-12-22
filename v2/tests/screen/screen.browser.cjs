@@ -1,5 +1,5 @@
 // The real panel (v2/screen/) in Chromium, inside a stand-in for the Workshop frame, with a controlled clock.
-//   node v2/tests/screen.browser.cjs [folder for screenshots, or ''] [part of a test's name]
+//   node v2/tests/screen/screen.browser.cjs [folder for screenshots, or ''] [part of a test's name]
 /* global window, document */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,7 +7,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const SCREEN = path.join(__dirname, '../screen');
+const SCREEN = path.join(__dirname, '../../screen');
 const [, , SHOTS, ONLY = ''] = process.argv;
 const NOW = '2026-12-22T10:05:00Z';
 const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;

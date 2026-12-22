@@ -102,6 +102,17 @@ const safeDream = (dream) => dream.dream === null || isPlainFact(dream.dream);
  */
 const mayHaveArrived = (err) => serviceProblem(err) === 'request timed out' || err?.unanswered === true || /^kin:\s*5\d\d\b/i.test(err?.message);
 
+const REFUSALS_PER_KIN = 2; // one key can fail by itself; two mean the Kin (it may be detached), so its others wait
+const START_MS = 900e3;
+
+/** Each start begins one note further, so notes that always fail cannot keep the others from being tried. */
+function inTurn(notes, now) {
+  if (!notes.length) return notes;
+  const oldest = Math.min(...notes.map(({ at }) => Date.parse(at)));
+  const first = Math.max(0, Math.floor((now.getTime() - oldest) / START_MS)) % notes.length;
+  return [...notes.slice(first), ...notes.slice(0, first)];
+}
+
 /**
  * Takes back the notes whose choice is off, or that are from before Stop (transitions.js says which). It costs nothing
  * when there are none. The saved choice is reread before each call, and settings that cannot be read take nothing back.
@@ -113,9 +124,10 @@ const mayHaveArrived = (err) => serviceProblem(err) === 'request timed out' || e
 export async function takeBackNotes(ctx, status) {
   const until = Math.min(Date.now() + TAKE_BACK_MS, ctx.deadline - READING_MS);
   const taken = [];
-  let refused = ''; // the Kin whose note was refused (it may be detached): its other notes wait too
-  for (const note of notesToTakeBack(status, ctx.settings, ctx.clock())) {
-    if (note.id === refused) continue;
+  /** @type {Object<string, number>} */
+  const refusals = {};
+  for (const note of inTurn(notesToTakeBack(status, ctx.settings, ctx.clock()), ctx.clock())) {
+    if (refusals[note.id] >= REFUSALS_PER_KIN) continue;
     const settings = await currentSharing(ctx.kin);
     const timeoutMs = until - Date.now();
     if (!settings || timeoutMs < MIN_CALL_MS) { ctx.log('notes are left to take back: at a later start'); break; }
@@ -127,7 +139,7 @@ export async function takeBackNotes(ctx, status) {
       const problem = serviceProblem(err);
       ctx.log(`taking back a note (${note.key}) failed: ${problem}`);
       if (WHOLE_SERVICE.includes(problem)) break;
-      refused = note.id;
+      refusals[note.id] = (refusals[note.id] || 0) + 1;
     }
   }
   return taken;

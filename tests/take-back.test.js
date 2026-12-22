@@ -102,7 +102,7 @@ test('Stop while Kindroid refuses: the record of what was told is erased, and th
   k.calls.length = 0;
   k.advance(15);
   await tick(k);
-  assert.deepEqual(k.takenBack(), ALL);
+  assert.deepEqual(k.takenBack().sort(), [...ALL].sort());
 });
 
 test('a look asked for with Update status after Stop stays: the person wants it', async () => {
@@ -132,7 +132,7 @@ test('a Kin that is no longer selected loses its notes too, and one that refuses
   k.calls.length = 0;
   k.onTakeBack = ({ kin }) => { if (kin === 'k1') throw new Error('kin: 403 not attached'); };
   await tick(k);
-  assert.deepEqual(k.takenBack(), ['k1 look-outfit', ...KEYS.map((key) => `k2 ${key}`)]);
+  assert.deepEqual(k.takenBack(), ['k1 look-outfit', 'k1 look-hair', ...KEYS.map((key) => `k2 ${key}`)]);
   assert.deepEqual([Object.keys(k.entry('k1').notes).length, k.entry('k2').notes], [3, undefined]);
   k.calls.length = 0;
   k.advance(12 * 60 + 3);
@@ -201,7 +201,7 @@ test('a throttled call ends the round, keeps what worked and lets the reading go
   k.onTakeBack = () => {};
   k.calls.length = 0;
   await tick(k);
-  assert.deepEqual(k.takenBack(), ALL.slice(1));
+  assert.deepEqual(k.takenBack().sort(), ALL.slice(1).sort());
 });
 
 test('time: a call never gets more than 15 seconds, and a short run keeps its time for the reading', async () => {
@@ -227,7 +227,7 @@ test('the record cannot be saved: the reading still runs, and the notes are take
   assert.equal(Object.keys(k.entry().notes).length, 3);
   k.calls.length = 0;
   await tick(k);
-  assert.deepEqual(k.takenBack(), ALL.slice(0, 3));
+  assert.deepEqual(k.takenBack().sort(), ALL.slice(0, 3).sort());
 });
 
 test('a refused note was never told; one that timed out may have arrived and is taken back', async () => {
@@ -241,6 +241,25 @@ test('a refused note was never told; one that timed out may have arrived and is 
     await tick(k);
     assert.deepEqual(k.takenBack(), expected);
   }
+});
+
+for (const [broken, starts] of [[['look-outfit'], 1], [['look-outfit', 'look-hair'], 2], [['look-hair', 'look-makeup'], 3]]) {
+  test(`${broken.join(' and ')} always fail: the other notes are gone after ${starts} start(s)`, async () => {
+    const k = await told();
+    k.settings({ tellLook: false, tellDream: false });
+    k.onTakeBack = ({ key }) => { if (broken.includes(key)) throw new Error('kin: 500'); };
+    for (let i = 0; i < starts; i += 1) { await tick(k); k.advance(15); }
+    assert.deepEqual(Object.keys(k.entry().notes), broken);
+  });
+}
+
+test('a note that always times out does not keep the others, or another Kin, from their turn', async () => {
+  const k = await told({ kins: [{ id: 'k1', name: 'Isa' }, { id: 'k2', name: 'Bia' }] });
+  await press(k, 'read', 'k2');
+  k.settings({ tellLook: false, tellDream: false });
+  k.onTakeBack = ({ kin, key }) => { if (kin === 'k1' && key === 'look-outfit') throw new Error('timeout'); };
+  for (let i = 0; i < 8; i += 1) { await tick(k); k.advance(15); }
+  assert.deepEqual([Object.keys(k.entry('k1').notes), k.entry('k2').notes], [['look-outfit'], undefined]);
 });
 
 test('a tell answered with 502 may have arrived: it is taken back, and the look is told again when it would have been', async () => {

@@ -52,4 +52,6 @@ Consulte [decisões arquiteturais](ARCHITECTURAL_DECISIONS.md) e [instalação p
 
 The panel owns settings.json. A settings read timeout closes the read channel for that file for the lifetime of the frame. The panel asks the user to close and reopen it so a late reply cannot supply an obsolete consent value to a later request. A completed read with malformed content can be retried in the same frame after the host returns a valid file.
 
+Reads, writes and actions carry an id, and the panel drops a late reply whose id no longer waits. A reply without an id answers the oldest request for that path or action. An action waits up to 5 minutes for its reply, enough for a run already going on and its own. After 30 seconds, or at once behind another Kin's action, the button says "Waiting for Kindroid…".
+
 The run owns status.json. It reads v1 and legacy unversioned documents. An unknown explicit version stops processing before a model call or a write. An early manual wake keeps the current sleep reading until the dream step finishes. A deferral records the next cron boundary, and a service failure uses the retry schedule. The host serializes runs in the documented deployment model. Overlapping external writers can lose a status update or duplicate a note.

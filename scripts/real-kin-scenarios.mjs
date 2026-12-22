@@ -173,7 +173,7 @@ export const STEPS = [
     id: 'F1', title: 'App enviado, mas ainda sem o Allow',
     provoke: 'Envie o app e **não** clique em **Allow** em Apps → Waiting for you. Abra o app e aperte **Update status**.',
     expectText: 'Não se sabe se o Kindroid chega a executar um app sem o Allow. Se executar, o cartão mostra um erro com uma categoria de diagnóstico.',
-    checks: ['Não fica em "Reading…" para sempre (no máximo uns 2,5 minutos).', 'Depois do **Allow**, funciona sem reenviar.'],
+    checks: ['O botão não fica ocupado para sempre: depois de uns 30 segundos em "Reading…" ele passa a "Waiting for Kindroid…", e volta ao normal em no máximo uns 5 minutos.', 'Depois do **Allow**, funciona sem reenviar.'],
     record: 'A categoria exibida no cartão.',
   },
   {
@@ -185,9 +185,9 @@ export const STEPS = [
   },
   {
     id: 'F3', title: 'Internet do PC desligada durante a leitura',
-    provoke: 'Aperte **Update status** e desligue o Wi-Fi do PC. Espere uns 3 minutos, religue e aperte **Try again**.',
-    expectText: 'O botão volta ao normal e aparece "Kindroid did not answer. Try again in a moment." (ou, se a execução já tiver gravado, a leitura nova). As frases anteriores continuam.',
-    checks: ['O botão não fica preso em "Reading…".', '**Try again** funciona depois de religar.'],
+    provoke: 'Aperte **Update status** e desligue o Wi-Fi do PC. Espere uns 6 minutos, religue e aperte **Try again**.',
+    expectText: 'Depois de uns 30 segundos o botão passa de "Reading…" para "Waiting for Kindroid…". Em uns 5 minutos ele volta ao normal e aparece "Kindroid did not answer. Try again in a moment." (ou, se a execução já tiver gravado, a leitura nova). As frases anteriores continuam.',
+    checks: ['O botão não fica preso em "Reading…" nem em "Waiting for Kindroid…".', '**Try again** funciona depois de religar.'],
     record: 'Quanto tempo levou até o botão voltar.',
   },
   {

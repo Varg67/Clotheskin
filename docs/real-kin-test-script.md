@@ -369,7 +369,7 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 **O que esperar:** Não se sabe se o Kindroid chega a executar um app sem o Allow. Se executar, o cartão mostra um erro com uma categoria de diagnóstico.
 
 **Confira:**
-- Não fica em "Reading…" para sempre (no máximo uns 2,5 minutos).
+- O botão não fica ocupado para sempre: depois de uns 30 segundos em "Reading…" ele passa a "Waiting for Kindroid…", e volta ao normal em no máximo uns 5 minutos.
 - Depois do **Allow**, funciona sem reenviar.
 
 **Anote:** A categoria exibida no cartão.
@@ -388,12 +388,12 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 
 ### F3. Internet do PC desligada durante a leitura
 
-**Como provocar:** Aperte **Update status** e desligue o Wi-Fi do PC. Espere uns 3 minutos, religue e aperte **Try again**.
+**Como provocar:** Aperte **Update status** e desligue o Wi-Fi do PC. Espere uns 6 minutos, religue e aperte **Try again**.
 
-**O que esperar:** O botão volta ao normal e aparece "Kindroid did not answer. Try again in a moment." (ou, se a execução já tiver gravado, a leitura nova). As frases anteriores continuam.
+**O que esperar:** Depois de uns 30 segundos o botão passa de "Reading…" para "Waiting for Kindroid…". Em uns 5 minutos ele volta ao normal e aparece "Kindroid did not answer. Try again in a moment." (ou, se a execução já tiver gravado, a leitura nova). As frases anteriores continuam.
 
 **Confira:**
-- O botão não fica preso em "Reading…".
+- O botão não fica preso em "Reading…" nem em "Waiting for Kindroid…".
 - **Try again** funciona depois de religar.
 
 **Anote:** Quanto tempo levou até o botão voltar.

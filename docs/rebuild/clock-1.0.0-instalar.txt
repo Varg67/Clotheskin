@@ -5,7 +5,7 @@ Abra um chat NOVO no Workshop: este é um app separado, não uma atualização d
 
 Open this raw GitHub file: https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/kin.json. What are the exact values of name, run.timeout and the schedule trigger's cron? Then look at this Workshop project, without changing it: does it already have a kin.json, and what is the name in it? Only read for now.
 
---> Resposta certa: Clotheskin Clock, 2m e */15 * * * *, e o projeto ainda não tem kin.json. Se ele achar o Clotheskin antigo, pare: você está no chat errado.
+--> Resposta certa: Clotheskin Clock, 2m e */15 * * * *, e o projeto ainda não tem kin.json. Se ele achar o Clotheskin antigo, pare: você está no chat errado. Se achar um kin.json com outro nome, pare e me mostre a resposta.
 
 ===== Mensagem 2: copiar
 
@@ -44,3 +44,9 @@ Read the 10 files again from the Workshop project, not from GitHub. Compare the 
 | screen/clock.css | 7227 | 458ede4cdb1994e40ff83bcfded95e02435bdce7de615cc855c89a39908c13e9 |
 
 --> Resposta certa: os 10 arquivos iguais, e a última linha })();
+
+===== Mensagem 4: enviar para a sua aprovação (só se os 10 arquivos estiverem iguais)
+
+If all 10 files match, submit this project for my approval as a new, separate app named Clotheskin Clock, with exactly the permissions in kin.json. Do not update any other app, change any file, start a run or ask my Kin. Tell me whether it is waiting for my approval or already live.
+
+--> Depois: em Apps, abra "Waiting for you", confira que o nome é Clotheskin Clock e aperte Allow. Nas configurações do app, em Kins, marque o seu Kin.

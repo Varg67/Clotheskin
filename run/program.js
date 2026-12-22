@@ -316,6 +316,11 @@ function restsOn(entry, base, doing) {
  */
 const saysAwake = (entry, asleep) => asleep === false && Boolean(entry.sleptOn || !(entry.sleep || entry.quietUntil));
 
+/** The sentence this night (or the quiet time after it) was confirmed with, now without its key: the chat stands still.
+ * @param {Entry} entry @param {Scene} scene */
+const keyLeftOut = (entry, { now, doing, asleep, woke }) => asleep === undefined && !woke
+  && Boolean(entry.sleep || (entry.quietUntil && entry.quietUntil > now.toISOString())) && entry.sleptOn === sentenceMark(doing);
+
 /**
  * Use only the current observation. The key decides, but sleep words against a false one still count as sleep. Without
  * a key the words decide, and an explicit end of sleep takes priority over a resting pose.
@@ -332,7 +337,7 @@ function nightAfterReading(entry, base, scene) {
 }
 
 async function afterReading(ctx, { who, entry, base, now, scene }) {
-  const next = nightAfterReading(entry, base, scene);
+  const next = nightAfterReading(entry, base, keyLeftOut(entry, scene) ? { ...scene, asleep: true } : scene);
   if (next.mark) {
     // Persist the observation before asking so an interrupted follow-up cannot lose it.
     await saveEntry(ctx, who.id, next.entry, base);

@@ -220,3 +220,37 @@ test('without the key "saying goodnight" asks nothing, as before', async () => {
   assert.equal((await scene(GOODNIGHT, 3 * 60)).reading.doing, 'Lying in bed, saying goodnight.');
   assert.deepEqual(questions(), [0, 0]);
 });
+
+// ---- the key left out of one answer
+test('the same sentence without the key keeps the night the key started, and the card says sleeping', async () => {
+  const { scene, questions } = story('20T23:00');
+  await scene(yes(GOODNIGHT), 180);
+  const entry = await scene(GOODNIGHT, 60);
+  assert.ok(entry.sleep);
+  assert.equal(entry.reading.doing, 'Lying in bed, sleeping.');
+  await scene(yes(GOODNIGHT), 60);
+  assert.deepEqual(questions(), [1, 0]);
+});
+
+test('after the night the same sentence without the key does not start a second one', async () => {
+  const { scene, questions } = story('20T23:00');
+  await scene(yes(GOODNIGHT), 9 * 60);
+  await scene(GOODNIGHT, 60);
+  const entry = await scene(yes(GOODNIGHT), 60);
+  assert.equal(entry.sleep, null);
+  assert.deepEqual(questions(), [1, 1]);
+});
+
+test('another sentence without the key, or the same one with false, still ends the night', async () => {
+  for (const awake of [UP, { ...BED, action: 'talking with Ari' }, no(GOODNIGHT)]) {
+    const { scene } = story('20T23:00');
+    await scene(yes(GOODNIGHT), 60);
+    assert.equal((await scene(awake, 60)).sleep, null, JSON.stringify(awake));
+  }
+});
+
+test('without any key, goodnight starts no night', async () => {
+  const { scene, questions } = story('20T23:00');
+  assert.equal((await scene(GOODNIGHT, 120)).sleep, null);
+  assert.deepEqual(questions(), [0, 0]);
+});

@@ -34,6 +34,7 @@ Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois 
 - [CHANGELOG.md](CHANGELOG.md): o que mudou, em português.
 - [docs/decisoes.md](docs/decisoes.md): o que foi decidido e por quê.
 - [docs/modules/](docs/modules/): o contrato de cada módulo, em inglês, para quem programa.
+- [docs/guides/organizacao.md](docs/guides/organizacao.md): onde fica cada valor e as regras do código.
 - [docs/guides/testar.md](docs/guides/testar.md): o dia de teste no Kindroid.
 - [docs/guides/commits.md](docs/guides/commits.md): como se salva o trabalho no GitHub.
 - O guia de instalação é gerado no fim, com os endereços da versão aprovada.

@@ -34,7 +34,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
   - In place, or perhaps in place, but no longer wanted: take back. Ended: only forgotten.
 - Text at most 1,000 characters on one line, hours above 0 up to 168. Outside that it is a mistake of the calling module and throws.
 
-## In the run, `run/communicate.js`
+## In the run, `run/ask-kin.js` and `run/sync-notes.js`
 
 - `ask(...)` for a closed prompt, with the clock's time limits, second try and problems. A reply without a usable JSON is not a failed send: all its fields are unknown.
 - Notes are saved in `scene.json` as `told: { kinId: { key: { text, until, sure } } }`, per Kin so that another Kin's note is never forgotten, with `sure: false` before the call and `true` after Kindroid accepted it. `until` counts from after the call at the latest, so a note is never forgotten too early.

@@ -28,13 +28,13 @@ Abra um chat NOVO no Workshop: este é um app separado, não uma atualização d
 
 ===== Mensagem 1: conferir que ele lê o arquivo certo
 
-Open this raw GitHub file: ${address('kin.json')}. What are the exact values of name, run.timeout and the schedule trigger's cron? Only read the file for now.
+Open this raw GitHub file: ${address('kin.json')}. What are the exact values of name, run.timeout and the schedule trigger's cron? Then look at this Workshop project, without changing it: does it already have a kin.json, and what is the name in it? Only read for now.
 
---> Resposta certa: Clotheskin Clock, 2m e */15 * * * *
+--> Resposta certa: Clotheskin Clock, 2m e */15 * * * *, e o projeto ainda não tem kin.json. Se ele achar o Clotheskin antigo, pare: você está no chat errado.
 
 ===== Mensagem 2: copiar
 
-Create a new, separate app in this Workshop project from the raw GitHub files below. Do not change any other app of mine. Copy exactly these ${FILES.length} files, each to the path in the list, exactly as downloaded: do not rewrite, shorten or improve anything. kin.json goes in the project root. The addresses contain a v2 folder, the project must not.
+Create a new, separate app in this Workshop project from the raw GitHub files below. Do not change any other app of mine: if this project already has a kin.json whose name is not Clotheskin Clock, stop, change nothing and tell me. Copy exactly these ${FILES.length} files, each to the path in the list, exactly as downloaded: do not rewrite, shorten or improve anything. kin.json goes in the project root. The addresses contain a v2 folder, the project must not.
 
 ${FILES.map((path) => `${path} <- ${address(path)}`).join('\n')}
 

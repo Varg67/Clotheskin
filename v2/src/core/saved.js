@@ -10,7 +10,7 @@ export const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
 export const isIso = (v) => isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 export const isOneOf = (values) => (v) => values.includes(v);
 export const orNull = (check) => (v) => v === null || check(v);
-const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const hasShape = (shape) => (v) => isObject(v) && Object.entries(shape).every(([key, check]) => check(v[key]));
 
 /** Missing fields get their defaults, except the version: without it the file is not one of ours. */

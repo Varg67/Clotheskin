@@ -33,19 +33,20 @@ function runMain(dir, env = {}, input = EVENT) {
   });
 }
 
-function run({ settings = PLAYING, state, fail = {}, env, input, script = fakeKin } = {}) {
+function run({ settings = PLAYING, state, scene, fail = {}, env, input, script = fakeKin } = {}) {
   const dir = folderWith(script);
   chmodSync(fakeKin, 0o755);
   writeFileSync(join(dir, 'fail.json'), JSON.stringify(fail));
   if (settings) writeFileSync(join(dir, 'files', 'settings.json'), settings);
   if (state) writeFileSync(join(dir, 'files', 'state.json'), state);
+  if (scene) writeFileSync(join(dir, 'files', 'scene.json'), scene);
   const result = runMain(dir, { FAKE_KIN: dir, ...env }, input);
   const callsPath = join(dir, 'calls.jsonl');
   const calls = existsSync(callsPath) ? readFileSync(callsPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
   const saved = join(dir, 'files', 'state.json');
   assert.doesNotMatch(result.stderr + JSON.stringify(calls.filter((c) => c[0] === 'end')), /PRIVATE|café/, 'nothing private in what it says');
   return {
-    ...result, calls, leftovers: readdirSync(join(dir, 'tmp')), state: existsSync(saved) ? JSON.parse(readFileSync(saved, 'utf8')) : null,
+    ...result, calls, leftovers: readdirSync(join(dir, 'tmp')), scene: scene && JSON.parse(readFileSync(join(dir, 'files', 'scene.json'), 'utf8')), state: existsSync(saved) ? JSON.parse(readFileSync(saved, 'utf8')) : null,
     ends: calls.filter((c) => c[0] === 'end'), count: (name) => calls.filter((c) => c.includes(name)).length,
   };
 }
@@ -133,6 +134,14 @@ test('kin end failing, or no kin command at all: exit code 1 and one plain line'
   const without = run({ script: null });
   assert.equal(without.status, 1);
   assert.equal(without.stderr, '[clock] the files could not be read or saved\n[clock] kin end failed\n');
+});
+
+test('notes on the command line: what a stopped app left is taken back', () => {
+  const note = { text: 'x', until: '2999-01-01T00:00:00.000Z', sure: true };
+  const r = run({ settings: null, scene: JSON.stringify({ v: 1, told: { k1: { 'clotheskin.sleep': note } } }) });
+  assert.deepEqual(r.calls.filter((c) => c[0] === 'tell'), [['tell', '--kin', 'k1', '--key', 'clotheskin.sleep', '--ttl', '0']]);
+  assert.deepEqual(r.scene, { v: 1, told: {} });
+  assert.deepEqual(r.ends, [['end', 'Sending is off.']]);
 });
 
 test('the manifest asks for what the app uses and nothing else', () => {

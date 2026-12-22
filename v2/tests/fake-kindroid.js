@@ -1,0 +1,77 @@
+// A Kindroid in memory with a clock of its own: files, one Kin, and starts every quarter hour. Days pass in milliseconds.
+import { runProgram } from '../run/program.js';
+import { readState } from '../src/clock.js';
+
+const MINUTE = 60000;
+export const failure = (fields) => Object.assign(new Error('PRIVATE raw error'), { timedOut: false, offline: false, status: null, ...fields });
+export const OFFLINE = failure({ offline: true });
+export const status = (code) => failure({ status: code });
+
+function fakeKin(world) {
+  const check = (call, path) => {
+    world.pass(world.callMs);
+    const problem = world.broken(call, path);
+    if (problem) throw problem;
+  };
+  return {
+    async read(path) { check('read', path); return world.files.get(path) ?? null; },
+    async write(path, text) { check('write', path); world.files.set(path, text); world.writes.push(path); },
+    async kinIds() { check('kinIds'); return world.kinIds; },
+    async ask(kinId, question, timeoutMs) {
+      world.asks.push({ kinId, question, timeoutMs, at: new Date(world.now()).toISOString() });
+      world.during();
+      if (world.replyMs > timeoutMs) { world.pass(timeoutMs); throw failure({ timedOut: true }); }
+      world.pass(world.replyMs);
+      return world.reply();
+    },
+  };
+}
+
+export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
+  let time = Date.parse(startIso);
+  const world = {
+    tz,
+    files: new Map(),
+    kinIds: ['k1', 'k2'],
+    reply: () => 'At home.', // may throw a failure
+    replyMs: 4000,
+    callMs: 300, // every other call
+    during: () => {}, // what the person does while the Kin is replying
+    broken: () => null, // (call, path) => a failure, for every other call
+    asks: [], writes: [], ends: [], lines: [],
+    now: () => time,
+    pass: (ms) => { time += ms; },
+    jumpTo: (iso) => { time = Date.parse(iso); },
+    settings: () => JSON.parse(world.files.get('settings.json')),
+    set: (fields) => world.files.set('settings.json', JSON.stringify({
+      v: 1, kinId: 'k1', run: 'stopped', intervalMin: 30, since: null, changedAt: null,
+      ...(world.files.has('settings.json') ? world.settings() : {}), ...fields,
+    })),
+    play: (fields) => world.set({ run: 'running', since: new Date(time).toISOString(), ...fields }),
+    slide: (intervalMin) => world.set({ intervalMin, changedAt: new Date(time).toISOString() }),
+    state: () => readState(world.files.get('state.json') ?? null), // reading it also checks its form
+  };
+  const kin = fakeKin(world);
+  /** One start of the app. Returns what it would tell `kin end`. */
+  world.start = async () => {
+    const startedAt = time;
+    const result = await runProgram({
+      kin, tz: world.tz, now: () => new Date(time), elapsed: () => time - startedAt + 500,
+      wait: async (ms) => { time += ms; }, log: (line) => world.lines.push(line),
+    });
+    world.ends.push({ ...result, ms: time - startedAt });
+    return result;
+  };
+  /** The schedule from now until `iso`: a start at every quarter hour, delayed by 0 to 2 minutes, unless `skip(slot)`. */
+  world.runUntil = async (iso, { skip = () => false, before = () => {} } = {}) => {
+    const quarter = 15 * MINUTE;
+    for (let slot = Math.ceil(time / quarter) * quarter, n = 0; slot < Date.parse(iso); slot += quarter, n += 1) {
+      const slotIso = new Date(slot).toISOString();
+      time = Math.max(time, slot + ((n * 37) % 121) * 1000);
+      before(slotIso);
+      if (!skip(slotIso)) await world.start();
+    }
+    time = Math.max(time, Date.parse(iso));
+  };
+  return world;
+}

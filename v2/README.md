@@ -20,7 +20,7 @@ Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois 
 
 | Pasta | O que tem |
 |---|---|
-| `src/core/` | As regras, uma pasta por módulo. Não falam com o Kindroid e não chamam o módulo vizinho |
+| `src/core/` | As regras, uma pasta por módulo. Um arquivo só se divide quando fica grande ou trata de dois assuntos; não há pastas dentro de um módulo. Não falam com o Kindroid e não chamam o módulo vizinho |
 | `src/screen/` | O código da tela |
 | `run/` | A execução: chama os módulos, fala com o Kindroid e salva |
 | `screen/` | A tela que o Kindroid recebe. `app.js` é gerado: não se edita à mão |

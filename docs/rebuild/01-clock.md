@@ -20,7 +20,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 ## Files of the app (one writer each)
 
 `settings.json`, written by the panel only:
-`{ v: 1, kinId, run: "running"|"paused"|"stopped", intervalMin: 15|30|45|60, since, changedAt }`. `since` is the ISO time of the last Play or Resume, or of the choice of another Kin while running (so the wait after a failure of the old Kin does not hold back the new one), `changedAt` of the last change of the interval. Defaults: null, stopped, 30, null, null. A file without `changedAt` is valid.
+`{ v: 1, kinId, run: "running"|"paused"|"stopped", intervalMin: 15|30|45|60, since, changedAt }`. `since` is the ISO time of the last Play after a Stop, or of the choice of another Kin while running or paused (so the wait after a failure of the old Kin does not hold back the new one), `changedAt` of the last change of the interval or the last Play after a Pause. Defaults: null, stopped, 30, null, null. A file without `changedAt` is valid.
 
 `state.json`, written by the run only:
 
@@ -41,13 +41,20 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
   - Not running: null.
   - No attempt since `since`: the first quarter hour after `since`.
   - `retrySlot` set: that one.
-  - Otherwise `lastSlot` + interval, but after a change of the interval never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45).
+  - Otherwise `lastSlot` + interval.
+  - In every case never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45).
   - `since`, `changedAt`, `lastSlot` or `retrySlot` too far in the future are ignored. A phone that is up to 15 minutes ahead is normal: its `since` and `changedAt` count as they are.
 - `closeCutOff(state)`: the state after a send that was cut off. The run saves it at its next start; the panel uses it to show the right next send before that.
 - `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
 - `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; access denied is 60.
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
 - A stored time in the future (a clock that jumped) never blocks sending for more than an hour.
+
+## Pause and Stop (the owner's decision)
+
+- Pause keeps the rhythm. Last send 10:00, every hour, paused at 10:20: Play at 10:40 sends at 11:00, Play at 12:40 sends at 12:45. A retry that was waiting keeps its time in the same way. Sends that fall in a pause are not missed sends.
+- Stop ends the count. Play after it sends at the next quarter hour, and a waiting retry is forgotten.
+- Pause and then Stop is a Stop. The panel says in one sentence what Play will do in each state, with the time that a Pause keeps.
 
 ## Run, `v2/run/program.js` and `v2/run/kin.js`
 

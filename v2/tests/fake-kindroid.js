@@ -48,6 +48,7 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
       ...(world.files.has('settings.json') ? world.settings() : {}), ...fields,
     })),
     play: (fields) => world.set({ run: 'running', since: new Date(time).toISOString(), ...fields }),
+    resume: () => world.set({ run: 'running', changedAt: new Date(time).toISOString() }), // Play after a Pause
     slide: (intervalMin) => world.set({ intervalMin, changedAt: new Date(time).toISOString() }),
     state: () => readState(world.files.get('state.json') ?? null), // reading it also checks its form
   };

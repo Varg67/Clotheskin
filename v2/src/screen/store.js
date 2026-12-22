@@ -89,9 +89,10 @@ export class Store {
     const at = new Date(this.now()).toISOString();
     this.failed = null;
     this.pending = { ...this.pending, ...patch };
-    // Another Kin starts afresh, so a retry waiting for the old one does not hold it back.
-    if (patch.run === 'running' || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
-    if (patch.intervalMin && patch.intervalMin !== old.intervalMin) this.pending.changedAt = at;
+    // `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
+    const plays = patch.run === 'running';
+    if ((plays && old.run === 'stopped') || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
+    if ((plays && old.run !== 'stopped') || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
     this.changed();
     this.save();
   }
@@ -118,7 +119,7 @@ export class Store {
       }
       await this.readBeforeSave();
       if (this.pending !== patch) continue;
-      const result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
+      const result = await this.write(this.merge(patch), ANSWER_MS - (this.now() - began));
       if (this.pending !== patch) continue;
       if (result === 'refused' && !refused) {
         refused = true; // once more before saying so
@@ -145,6 +146,13 @@ export class Store {
     try {
       this.saved = parse(readSettings, await this.bridge.read(SETTINGS, READ_FIRST_MS)) || this.saved;
     } catch { /* what is known has to do */ }
+  }
+
+  /** The settings to save. A Stop from another device ended the count, although this panel did not show it yet. */
+  merge(patch) {
+    const settings = { ...this.saved, ...patch };
+    const missedStop = this.saved.run === 'stopped' && settings.run !== 'stopped' && !patch.since;
+    return missedStop ? { ...settings, since: new Date(this.now()).toISOString() } : settings;
   }
 
   /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */

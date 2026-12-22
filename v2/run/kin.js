@@ -66,9 +66,9 @@ export const kin = {
   async kinIds() {
     return JSON.parse(await call(['kins', '--json'])).map(({ id }) => id);
   },
-  /** Asks the Kin and returns its reply, which can be empty. */
-  async ask(kinId, question, timeoutMs) {
-    const reply = (await call(['ask', '--kin', kinId, question], { timeoutMs })).trim();
+  /** Asks the Kin and returns its reply, which can be empty. With `noChat` it answers without the recent chat. */
+  async ask(kinId, question, timeoutMs, { noChat = false } = {}) {
+    const reply = (await call(['ask', ...(noChat ? ['--no-chat'] : []), '--kin', kinId, question], { timeoutMs })).trim();
     return reply === 'undefined' || reply === 'null' ? '' : reply; // what kin prints for an answer without text
   },
   /** Tells the Kin a fact for some hours. The same key replaces what was told under it. */

@@ -3,11 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  ASK, CALL_MAX_MS, LAST_END_MS, LAST_READ_MS, LAST_SAVE_MS, NOTE, NOTE_MARGIN_MS, RETRY_AFTER_MAX_MS, RUN_MAX_MS, WATCHDOG_MS,
+  ASK, CALL_MAX_MS, EVENT_MAX_MS, LAST_END_MS, LAST_END_TEST_MS, LAST_READ_MS, LAST_SAVE_MS, NOTE, NOTE_MARGIN_MS,
+  RETRY_AFTER_MAX_MS, RUN_MAX_MS, TEST, WATCHDOG_MS, WATCHDOG_TEST_MS,
 } from '../../run/limits.js';
 import { INTERVALS, SLOT_MIN, WAITS, WAITS_DENIED, WAITS_UPDATING } from '../../src/core/clock/config.js';
 import { NOTE_WAIT_MAX_MS } from '../../src/core/communication/config.js';
 import { SAVE_EVERY_MS } from '../../src/core/kindroid.js';
+import { SLOW_REPLY_MS, TEST_GAP_MS } from '../../src/core/connection/config.js';
 import { MINUTE_MS } from '../../src/core/time.js';
 import { CUT_OFF_MS } from '../../src/screen/config.js';
 
@@ -42,4 +44,12 @@ test('whatever starts at the latest moment still ends before the next one', () =
 
 test('the panel calls a send cut off only when no run can still be alive', () => {
   assert.ok(CUT_OFF_MS > RUN_MAX_MS);
+});
+
+test('the test with the Kin is over within its minute, so long before the next start', () => {
+  assert.ok(EVENT_MAX_MS + 2 * (CALL_MAX_MS + SAVE_EVERY_MS) + TEST.MIN_MS < TEST.UNTIL_MS, 'also after a slow list of Kins, twice');
+  assert.ok(TEST.MAX_MS <= TEST.UNTIL_MS && TEST.UNTIL_MS < WATCHDOG_TEST_MS);
+  assert.ok(WATCHDOG_TEST_MS + SAVE_EVERY_MS <= LAST_END_TEST_MS, 'a second kin end');
+  assert.ok(LAST_END_TEST_MS + CALL_MAX_MS <= MINUTE_MS && MINUTE_MS < TEST_GAP_MS);
+  assert.ok(SLOW_REPLY_MS < TEST.UNTIL_MS, 'a slow reply is still a reply');
 });

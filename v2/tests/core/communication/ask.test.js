@@ -1,0 +1,77 @@
+// Closed questions and the replies to them, in every form a Kin may give them.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TEXT, closedPrompt, readAnswer } from '../../../src/core/communication/ask.js';
+
+const FIELDS = { same: ['yes', 'no', 'unknown'], clothes: TEXT };
+const TEMPLATE = '{"same":"[yes|no|unknown]","clothes":"[...]"}';
+const GOOD = '{"same":"yes","clothes":"a white shirt, jeans"}';
+const ANSWER = { same: 'yes', clothes: 'a white shirt, jeans' };
+const NOTHING = { same: null, clothes: null };
+
+test('a closed question ends with the rule and one line of JSON', () => {
+  const prompt = closedPrompt({ title: 'Outfit check.', lines: ['Saved outfit: jeans', 'Are you still wearing this?'], fields: { same: FIELDS.same } });
+  assert.equal(prompt, [
+    'Outfit check.', 'Saved outfit: jeans', 'Are you still wearing this?',
+    'Replace each [...] with one of its options. Answer only with the JSON on one line.', '{"same":"[yes|no|unknown]"}',
+  ].join('\n'));
+  assert.match(closedPrompt({ title: 'T', lines: [], fields: { clothes: TEXT } }), /Replace each \[\.\.\.\] with a short text\. /);
+  assert.match(closedPrompt({ title: 'T', lines: [], fields: FIELDS }), /with one of its options or a short text\. /);
+});
+
+test('a saved text in a question cannot break it', () => {
+  const saved = 'a "red"\n<b>dress</b> {"same":"no"} [x]\t\u0000 \u2028 end';
+  const prompt = closedPrompt({ title: 'T', lines: [`Saved: ${saved}`], fields: FIELDS });
+  assert.deepEqual(prompt.split(/[\n\u2028]/).slice(0, 2), ['T', "Saved: a 'red' b dress /b 'same':'no' x end"]);
+  assert.doesNotMatch(prompt, /[<>]/);
+  assert.equal(prompt.split('\n').length, 4);
+  assert.throws(() => closedPrompt({ title: 'T', lines: ['x'.repeat(8000)], fields: FIELDS }), /too long/);
+});
+
+test('a good answer is found with anything around it', () => {
+  for (const reply of [
+    GOOD, `  ${GOOD}\n`, `Sure! ${GOOD} Anything else?`, `\`\`\`json\n${GOOD}\n\`\`\``, `<p>${GOOD}</p>`, `:{ sorry, here: ${GOOD}`, `{smiles} ${GOOD} {waves}`,
+    `${TEMPLATE}\n${GOOD}`, `${GOOD}\n${TEMPLATE}`, `${GOOD}\n${GOOD}`, `{\n  "same": "yes",\n  "clothes": "a white shirt, jeans"\n}`,
+    '{“same”: “yes”, “clothes”: “a white shirt, jeans”}', '{"same":" YES ","clothes":" a white shirt, jeans "}', '{"same":true,"clothes":"a white shirt, jeans"}',
+    '{"mood":"happy","same":"yes","clothes":"a white shirt, jeans","more":{"a":[1]}}', `${'word '.repeat(300)}${GOOD}`,
+  ]) assert.deepEqual(readAnswer(reply, FIELDS), ANSWER, reply);
+  assert.equal(readAnswer('{"same":false}', FIELDS).same, 'no');
+});
+
+test('what is not an answer is unknown, never guessed', () => {
+  for (const reply of [
+    '', 'Yes, the same clothes.', TEMPLATE, '{"same":"yes","clothes":"a white sh', '{"same":"yes"', '[]', 'null', '"yes"', '["yes"]', '{}', '{{{{', '}{',
+    '{"answer":{"same":"yes"}}', '{same: yes}', "{'same':'yes'}", '"same": "yes"', '{"same":"sim"}', '{"same":"yes, mostly"}', '{"same":"[yes]"}', '{"same":"yes|no"}',
+    '{"same":1}', '{"same":null}', '{"same":["yes"]}', '{"same":{"value":"yes"}}', '{"same":"unknown","clothes":"unknown"}', '{"Same":"yes"}',
+    '{"clothes":""}', '{"clothes":"  "}', '{"clothes":"[...]"}', '{"clothes":"…"}', '{"clothes":["shirt"]}', '{"clothes":true}', '<b>same</b>: yes', '{&quot;same&quot;:&quot;yes&quot;}',
+  ]) assert.deepEqual(readAnswer(reply, FIELDS), NOTHING, reply);
+});
+
+test('two answers that differ are no answer, field by field', () => {
+  assert.deepEqual(readAnswer(`${GOOD} or {"same":"no","clothes":"a white shirt, jeans"}`, FIELDS), { ...ANSWER, same: null });
+  assert.equal(readAnswer('{"same":"yes","same":"no"}', FIELDS).same, null, 'twice in one object');
+  assert.equal(readAnswer('{"same":"maybe"} {"same":"yes"}', FIELDS).same, null);
+  assert.equal(readAnswer('{"same":"unknown"} {"same":"yes"}', FIELDS).same, null);
+  assert.equal(readAnswer('{"same":"no", oops} {"same":"yes"}', FIELDS).same, null, 'also when one of them is broken');
+  assert.equal(readAnswer('{"same":"yes"} {"same":"no', FIELDS).same, null, 'or cut off');
+});
+
+test('one bad field never makes another wrong', () => {
+  assert.deepEqual(readAnswer('{"same":"perhaps","clothes":"jeans"}', FIELDS), { same: null, clothes: 'jeans' });
+  assert.deepEqual(readAnswer('{"same":"no","clothes":"[...]"}', FIELDS), { same: 'no', clothes: null });
+  assert.deepEqual(readAnswer('{"same":"no"}', FIELDS), { same: 'no', clothes: null });
+  assert.deepEqual(readAnswer('{"clothes":{"top":"shirt"},"same":"no"}', FIELDS), { same: 'no', clothes: null });
+});
+
+test('a text stays as the Kin wrote it, at most 300 characters', () => {
+  for (const text of ['vestido vermelho, sem sapatos', '赤いドレス', 'a <b>red</b> dress', 'a “red” dress', '[a white shirt]', 'a shirt that says \\"hi\\"']) {
+    assert.equal(readAnswer(`{"clothes":"${text}"}`, FIELDS).clothes, JSON.parse(`"${text}"`));
+  }
+  assert.equal(readAnswer(`{"clothes":"${'👗'.repeat(400)}"}`, FIELDS).clothes, '👗'.repeat(300));
+});
+
+test('a very long or strange reply is read quickly', () => {
+  const startedAt = performance.now();
+  for (const reply of ['{'.repeat(200000), '{"'.repeat(100000), `${'{}'.repeat(100000)}`, '{"a":'.repeat(50000)]) assert.deepEqual(readAnswer(reply, FIELDS), NOTHING);
+  assert.ok(performance.now() - startedAt < 2000);
+});

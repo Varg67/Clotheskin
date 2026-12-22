@@ -69,6 +69,14 @@ export const kin = {
     const reply = (await call(['ask', '--kin', kinId, question], { timeoutMs })).trim();
     return reply === 'undefined' || reply === 'null' ? '' : reply; // what kin prints for an answer without text
   },
+  /** Tells the Kin a fact for some hours. The same key replaces what was told under it. */
+  async tell(kinId, key, text, hours) {
+    await call(['tell', '--kin', kinId, '--key', key, '--ttl', String(hours), text]);
+  },
+  /** Takes back what was told under a key. */
+  async takeBack(kinId, key) {
+    await call(['tell', '--kin', kinId, '--key', key, '--ttl', '0']);
+  },
   async end(message, ok) {
     await call(['end', ...(ok ? [] : ['--failed']), message]);
   },

@@ -1,6 +1,7 @@
 // A Kindroid in memory with a clock of its own: files, one Kin, and starts every quarter hour. Days pass in milliseconds.
 import { runProgram } from '../../run/program.js';
 import { readState } from '../../src/core/clock/clock.js';
+import { readScene } from '../../src/core/communication/notes.js';
 
 const MINUTE = 60000;
 export const failure = (fields) => Object.assign(new Error('PRIVATE raw error'), { timedOut: false, offline: false, status: null, retryAfterMs: 1100, ...fields });
@@ -8,13 +9,13 @@ export const OFFLINE = failure({ offline: true });
 export const status = (code) => failure({ status: code });
 
 function fakeKin(world) {
-  const check = (call, path) => {
-    world.pass(world.callMs);
+  const check = (call, path, tookMs = world.callMs) => {
+    world.pass(tookMs);
     const problem = world.broken(call, path);
     if (problem) throw problem;
   };
   return {
-    async read(path) { check('read', path); return world.files.get(path) ?? null; },
+    async read(path) { world.reads.push(path); check('read', path); return world.files.get(path) ?? null; },
     async write(path, text) { check('write', path); world.files.set(path, text); world.writes.push(path); },
     async kinIds() { check('kinIds'); return world.kinIds; },
     async ask(kinId, question, timeoutMs) {
@@ -23,6 +24,18 @@ function fakeKin(world) {
       if (world.replyMs > timeoutMs) { world.pass(timeoutMs); throw failure({ timedOut: true }); }
       world.pass(world.replyMs);
       return world.reply();
+    },
+    async tell(kinId, key, text, hours) {
+      check('tell', key);
+      world.tells.push({ kinId, key, text, hours });
+      world.drawers.set(`${kinId} ${key}`, { text, until: world.now() + hours * 60 * MINUTE });
+      check('told', key, 0);
+    },
+    async takeBack(kinId, key) {
+      check('takeBack', key);
+      world.tells.push({ kinId, key, text: null });
+      world.drawers.delete(`${kinId} ${key}`);
+      check('takenBack', key, 0);
     },
   };
 }
@@ -37,8 +50,13 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
     replyMs: 4000,
     callMs: 300, // every other call
     during: () => {}, // what the person does while the Kin is replying
-    broken: () => null, // (call, path) => a failure, for every other call
-    asks: [], writes: [], ends: [], lines: [],
+    broken: () => null, // (call, path) => a failure, for every other call; `told` and `takenBack` fail after they worked
+    wantedNotes: () => ({}), // what a module wants the Kin to know
+    drawers: new Map(), // what Kindroid holds, by Kin and key
+    /** What the Kin sees now, as { '<kin> <key>': text }. */
+    seen: () => Object.fromEntries([...world.drawers].filter(([, { until }]) => until > time).map(([where, { text }]) => [where, text])),
+    scene: () => readScene(world.files.get('scene.json') ?? null),
+    asks: [], reads: [], tells: [], writes: [], ends: [], lines: [],
     now: () => time,
     pass: (ms) => { time += ms; },
     jumpTo: (iso) => { time = Date.parse(iso); },
@@ -59,7 +77,7 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
     const result = await runProgram({
       kin, tz: world.tz, now: () => new Date(time), elapsed: () => time - startedAt + 500,
       wait: async (ms) => { time += ms; }, log: (line) => world.lines.push(line),
-    });
+    }, world.wantedNotes);
     world.ends.push({ ...result, ms: time - startedAt });
     return result;
   };

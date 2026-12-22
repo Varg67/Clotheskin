@@ -26,7 +26,7 @@ import { describeNow } from '../src/core/time.js';
 import { oneLine, sentenceMark } from '../src/core/text.js';
 import { carryOver, retractSleepReading } from '../src/core/reading.js';
 import { readFile, eraseOld, saveEntry, RESERVE_MS } from './storage.js';
-import { authorizedDetail, tellDream, tellLook } from './disclosure.js';
+import { authorizedDetail, takeBackNotes, tellDream, tellLook } from './disclosure.js';
 
 const RETRY_AFTER_MS = 3000; // a fast Kindroid failure (a 502, a dropped connection) is tried once more
 const ASK_TIMEOUT_MS = 90000; // one question to the Kin never waits longer than this
@@ -38,6 +38,7 @@ const MIN_ASK_MS = 15000; // a question with less time than this left waits for 
  * @typedef {object} KinApi
  * @property {(prompt: string, options: { kin?: string, timeoutMs?: number }) => Promise<string>} ask
  * @property {(fact: string, options: TellOptions) => Promise<void>} tell
+ * @property {(options: { kin: string, key: string, timeoutMs?: number }) => Promise<void>} takeBack end what was told under a key
  * @property {(path: string) => Promise<string|null>} get a file of the program's folder, or null when there is none yet
  * @property {(path: string, text: string) => Promise<void>} put
  * @property {() => Promise<Who[]>} kins the Kins attached to the program
@@ -109,7 +110,7 @@ export async function runProgram({ event, kin, ...options }) {
   if (!settings.ok) return cannotRead(settings.error);
   if (!statusFile.ok) return cannotRead(statusFile.error);
   const ctx = context(kin, settings.value, options);
-  const status = await eraseOld(ctx, statusFile.value);
+  const status = await eraseOld(ctx, statusFile.value, await takeBackNotes(ctx, statusFile.value));
   if (!status.ok) return failed(`Could not erase an old dream from the app's files: ${status.error}`);
   if (event.trigger === 'action') return outgoingResult(ctx, await onAction(ctx, status.value, event));
   const idle = idleReason(settings.value);
@@ -320,8 +321,9 @@ async function askMissedDream(ctx, { who, entry, now }) {
     await saveEntry(ctx, who.id, asked, entry);
     return;
   }
-  await tellDream(ctx, who, dream);
-  await saveEntry(ctx, who.id, { ...asked, dream: { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() } }, entry);
+  const notes = await tellDream(ctx, { who, entry, dream, now });
+  const kept = { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() };
+  await saveEntry(ctx, who.id, { ...asked, ...notes, dream: kept }, entry);
 }
 
 const askDream = (ctx, who, now) => askAndParse(ctx, who,
@@ -404,8 +406,9 @@ async function wake(ctx, who, entry) {
     return stepNotice('updated');
   }
   updated.dream = { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() };
-  await tellDream(ctx, who, dream);
-  await saveEntry(ctx, who.id, succeeded(endNight(updated, now)), entry); // sleptOn stays: the still chat does not start a new night
+  const notes = await tellDream(ctx, { who, entry, dream, now });
+  // sleptOn stays: the still chat does not start a new night
+  await saveEntry(ctx, who.id, succeeded(endNight({ ...updated, ...notes }, now)), entry);
   return { ...stepNotice('updated'), detail: { kind: 'dream', dream } };
 }
 

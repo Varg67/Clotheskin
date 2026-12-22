@@ -7,7 +7,7 @@
 // The screen can keep showing its last status if stored status is malformed, and the run cannot overwrite it.
 import { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } from './schedule.js';
 import { safeTimeZone } from './time.js';
-import { REMEMBERED } from './dream.js';
+import { REMEMBERED, DREAM_TTL_HOURS } from './dream.js';
 import { describeDoing, oneLine } from './text.js';
 import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './constants.js';
 
@@ -51,6 +51,8 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {string|null} dreamAskedAt when the last dream question was asked; absent in older files
  * @property {Object<string, Note & { recent?: Note[] }>} told what the Kin was told of its look, per field: a
  *   fingerprint and when (never the sentence)
+ * @property {Object<string, string>} [notes] what the Kin was told and may still know: kin tell's key and when. Unlike
+ *   `told` it survives Stop, so the notes can be taken back. Absent in older files and when there are none
  * @property {string|null} lookFailedAt telling the look failed: not tried again for LOOK_RETRY_HOURS
  * @property {string|null} lookError why, shown on the Current look card
  *
@@ -193,6 +195,8 @@ function normalizeDream(given) {
  * @returns {Entry}
  */
 export function normalizeEntry(e = {}) {
+  const told = toldOf(e.told);
+  const notes = notesOf(e.notes, told);
   return {
     name: str(e.name, 120),
     reading: normalizeReading(e.reading),
@@ -208,7 +212,8 @@ export function normalizeEntry(e = {}) {
     quietUntil: iso(e.quietUntil),
     dream: normalizeDream(e.dream),
     dreamAskedAt: iso(e.dreamAskedAt),
-    told: toldOf(e.told),
+    told,
+    ...(Object.keys(notes).length ? { notes } : {}),
     lookFailedAt: iso(e.lookFailedAt),
     lookError: str(e.lookError, 300),
   };
@@ -229,6 +234,28 @@ const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && noteOf(o
   const note = /** @type {Note} */ (noteOf(o[k]));
   return [k, recent.length ? { ...note, recent } : note];
 }));
+
+/** How long a told look lasts in the Kin (kin tell --ttl): a look older than that is no longer true anyway. */
+export const LOOK_TTL_HOURS = 12;
+/** The key of a look field's note in the Kin. */
+export const lookKey = (field) => `look-${field}`;
+/** Every key the run tells the Kin under, and how many hours such a note lasts. */
+export const NOTE_HOURS = Object.freeze({
+  ...Object.fromEntries(LOOK_FIELDS.map((k) => [lookKey(k), LOOK_TTL_HOURS])), dream: DREAM_TTL_HOURS,
+});
+
+/** When each note was told. Older files have no list, but `told` still says when the look was. A dream left no trace there. */
+function notesOf(raw, told) {
+  const saved = record(raw) ? raw : {};
+  /** @type {Object<string, string>} */
+  const notes = {};
+  for (const key of Object.keys(NOTE_HOURS)) {
+    const at = iso(saved[key]);
+    if (at) notes[key] = at;
+  }
+  for (const [field, note] of Object.entries(told)) notes[lookKey(field)] ||= note.at;
+  return notes;
+}
 
 /**
  * status.json (text or object) -> { v, runVersion, kins: { id: entry } }.
@@ -269,7 +296,7 @@ export function readStatus(raw) {
 /**
  * Stop forgets the sleep cycle and any slowing down (the last reading stays). Stop only writes settings.stoppedAt, so
  * both the run and the screen apply it the same way, at once: what a Kin's entry holds from before that moment
- * (it last ran before Stop) is set aside.
+ * (it last ran before Stop) is set aside. `notes` stays: the Kin still knows those until a run takes them back.
  */
 export function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;

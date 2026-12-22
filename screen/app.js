@@ -172,7 +172,7 @@ return { INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING,
 __def("src/core/state.js", function () {
 const { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
 const { safeTimeZone } = __req("src/core/time.js");
-const { REMEMBERED } = __req("src/core/dream.js");
+const { REMEMBERED, DREAM_TTL_HOURS } = __req("src/core/dream.js");
 const { describeDoing, oneLine } = __req("src/core/text.js");
 const { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } = __req("src/core/constants.js");
 
@@ -287,6 +287,8 @@ function normalizeDream(given) {
 }
 
 function normalizeEntry(e = {}) {
+  const told = toldOf(e.told);
+  const notes = notesOf(e.notes, told);
   return {
     name: str(e.name, 120),
     reading: normalizeReading(e.reading),
@@ -302,7 +304,8 @@ function normalizeEntry(e = {}) {
     quietUntil: iso(e.quietUntil),
     dream: normalizeDream(e.dream),
     dreamAskedAt: iso(e.dreamAskedAt),
-    told: toldOf(e.told),
+    told,
+    ...(Object.keys(notes).length ? { notes } : {}),
     lookFailedAt: iso(e.lookFailedAt),
     lookError: str(e.lookError, 300),
   };
@@ -317,6 +320,23 @@ const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && noteOf(o
   const note = /** @type {Note} */ (noteOf(o[k]));
   return [k, recent.length ? { ...note, recent } : note];
 }));
+
+const LOOK_TTL_HOURS = 12;
+const lookKey = (field) => `look-${field}`;
+const NOTE_HOURS = Object.freeze({
+  ...Object.fromEntries(LOOK_FIELDS.map((k) => [lookKey(k), LOOK_TTL_HOURS])), dream: DREAM_TTL_HOURS,
+});
+
+function notesOf(raw, told) {
+  const saved = record(raw) ? raw : {};
+  const notes = {};
+  for (const key of Object.keys(NOTE_HOURS)) {
+    const at = iso(saved[key]);
+    if (at) notes[key] = at;
+  }
+  for (const [field, note] of Object.entries(told)) notes[lookKey(field)] ||= note.at;
+  return notes;
+}
 
 function normalizeStatus(raw) {
   const o = parse(raw);
@@ -388,7 +408,7 @@ function warningOf(entry) {
   if (entry.errorKind !== ERROR.SERVER || entry.serverFailures < ERRORS_BEFORE_WARNING) return null;
   return { kind: ERROR.SERVER, failures: entry.serverFailures };
 }
-return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, readSettings, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, normalizeStatus, readStatus, afterStop, plannedAt, nightReadingAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
+return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, readSettings, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, LOOK_TTL_HOURS, lookKey, NOTE_HOURS, normalizeStatus, readStatus, afterStop, plannedAt, nightReadingAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
 });
 
 __def("src/core/text.js", function () {
@@ -1374,7 +1394,7 @@ function renderLook(v) {
   return h('section', { class: 'card', 'aria-labelledby': 'look-title' },
     h('div', { class: 'card-body' },
       h('h2', { class: 'section-title', id: 'look-title' }, 'Current look'),
-      h('p', { class: 'help' }, 'Clotheskin can tell your Kin its outfit, hair and makeup when they change, so it stays consistent in your roleplay. Each note lasts 12 hours. Turning this on also includes the reported look in action results. Location, pose and activity stay on your card.'),
+      h('p', { class: 'help' }, 'Clotheskin can tell your Kin its outfit, hair and makeup when they change, so it stays consistent in your roleplay. Each note lasts 12 hours. Turning this off takes the notes back at the next start, within about 15 minutes. Turning this on also includes the reported look in action results. Location, pose and activity stay on your card.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-key': 'tell-look', checked: v.S.settings.tellLook || undefined, onChange: (ev) => v.store.saveSettings({ tellLook: ev.target.checked }) }),
         h('span', {}, 'Tell my Kin its current look')),
       problem ? h('p', { class: 'help', role: 'status', 'data-testid': 'look-problem' }, problem) : null));
@@ -1384,7 +1404,7 @@ function renderDreams(v) {
   return h('section', { class: 'card', 'aria-labelledby': 'dreams-title' },
     h('div', { class: 'card-body' },
       h('h2', { class: 'section-title', id: 'dreams-title' }, 'Dreams'),
-      h('p', { class: 'help' }, 'When your Kin wakes up, Clotheskin asks what it dreamt and shows it here for a day. Turn this on to share the dream in the wake-up result and send a memory note.'),
+      h('p', { class: 'help' }, 'When your Kin wakes up, Clotheskin asks what it dreamt and shows it here for a day. Turn this on to share the dream in the wake-up result and send a memory note, which lasts 24 hours. Turning it off takes the note back at the next start.'),
       dreamOptions(v)));
 }
 return { renderLook, renderDreams };
@@ -1421,7 +1441,7 @@ const { h } = __req("src/screen/dom.js");
 const { THEMES } = __req("src/core/state.js");
 const { APP_VERSION } = __req("src/core/constants.js");
 
-const HOW_IT_WORKS = 'Your Kin looks at its recent chat with you and says where it is, how it is positioned, what it is doing, what it is wearing, and its hair and makeup; Clotheskin shows that as short sentences. When it is asleep, Clotheskin asks when it will wake up, lets it sleep, and asks about its dream in the morning. Kept in the app’s files: your settings, the latest reading and outfit by item for each tracked Kin, observation and update times, retry and delivery status, the night’s times, the last dream, and when your Kin was last told its look (a fingerprint, not the words). The dream is erased after a day, and Stop erases the night, the dream and what was told within 15 minutes. The chat is never kept.';
+const HOW_IT_WORKS = 'Your Kin looks at its recent chat with you and says where it is, how it is positioned, what it is doing, what it is wearing, and its hair and makeup; Clotheskin shows that as short sentences. When it is asleep, Clotheskin asks when it will wake up, lets it sleep, and asks about its dream in the morning. Kept in the app’s files: your settings, the latest reading and outfit by item for each tracked Kin, observation and update times, retry and delivery status, the night’s times, the last dream, when your Kin was last told its look (a fingerprint, not the words), and when it was told a dream. The dream is erased after a day, and Stop erases the night and the dream within 15 minutes. Turning a choice off takes its notes back from your Kin at the next start, and so does Stop, unless you press Start first. If Kindroid refuses, Clotheskin tries again until the note ends by itself (12 hours for the look, 24 for a dream). What your Kin already said in the chat stays there. The chat is never kept.';
 
 function dreamOptions(v) {
   const settings = v.S.settings;

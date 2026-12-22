@@ -25,11 +25,14 @@ export function fakeKindroid({ kins = [{ id: 'k1', name: 'Isa' }], settings = nu
       return typeof a === 'function' ? a(prompt) : a;
     },
     async tell(fact, opts) { calls.push(['tell', fact, opts]); if (fake.tellFails) throw new Error('kin tell failed: busy'); },
+    async takeBack(opts) { calls.push(['take back', opts]); fake.onTakeBack(opts); },
   };
   const fake = {
     kin, files, calls, answers, kins,
     unreadable: null,
     tellFails: false,
+    /** @type {(opts: any) => void} */
+    onTakeBack: () => {},
     clock: () => clock,
     at: (iso) => { clock = new Date(iso); },
     advance: (minutes) => { clock = new Date(clock.getTime() + minutes * 60000); },
@@ -38,6 +41,7 @@ export function fakeKindroid({ kins = [{ id: 'k1', name: 'Isa' }], settings = nu
     entry: (id = 'k1') => fake.status().kins[id],
     asks: () => calls.filter((c) => c[0] === 'ask').map((c) => c[1]),
     tells: () => calls.filter((c) => c[0] === 'tell'),
+    takenBack: () => calls.filter((c) => c[0] === 'take back').map(([, { kin: id, key }]) => `${id} ${key}`),
     puts: () => calls.filter((c) => c[0] === 'put').length,
   };
   return fake;

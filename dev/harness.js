@@ -47,6 +47,7 @@ const kin = {
     return $(`a-${kind}`).value;
   },
   async tell(fact, opts) { log('kin tell', fact, opts); },
+  async takeBack(opts) { log('kin tell --ttl 0', opts); },
 };
 
 async function run(event) {

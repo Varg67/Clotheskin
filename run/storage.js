@@ -3,12 +3,13 @@
  * A rejected read must never become an empty document. The screen owns settings and only the run writes status.
  */
 import { readStatus, normalizeEntry, STATUS_FILE } from '../src/core/state.js';
-import { forgetOld, mergeConcurrent } from '../src/core/transitions.js';
+import { forgetOld, mergeConcurrent, withoutNotes } from '../src/core/transitions.js';
 import { serviceProblem } from '../src/core/schedule.js';
 import { APP_VERSION } from '../src/core/constants.js';
 
 /** @import { Ctx, KinApi } from './program.js' */
 /** @import { Entry, Status } from '../src/core/state.js' */
+/** @import { ToldNote } from '../src/core/transitions.js' */
 
 export const RESERVE_MS = 10000; // Reserved for status storage and the final Workshop reply.
 const WRITE_RETRY_MS = 1100; // Workshop accepts same-file writes roughly once per second.
@@ -57,21 +58,27 @@ async function writeStatus(ctx, update) {
   }
 }
 
-/** Remove expired private data even when automation is idle. Clean documents need no additional read or write.
+/** Remove expired private data and the record of notes just taken back, even when automation is idle, in one write.
+ * Clean documents need no additional read or write.
  * @param {Ctx} ctx
  * @param {Status} status
+ * @param {ToldNote[]} [taken]
  * @returns {Promise<{ ok: true, value: Status } | { ok: false, error: string }>}
  */
-export async function eraseOld(ctx, status) {
-  if (!forgetOld(status, ctx.settings, ctx.clock()).changed) return { ok: true, value: status };
+export async function eraseOld(ctx, status, taken = []) {
+  const old = forgetOld(status, ctx.settings, ctx.clock()).changed;
+  if (!old && !taken.length) return { ok: true, value: status };
   try {
     const value = await writeStatus(ctx, (latest) => {
-      const cleaned = forgetOld(latest, ctx.settings, ctx.clock());
-      return cleaned.changed ? cleaned.status : null;
+      const cleaned = forgetOld(withoutNotes(latest, taken), ctx.settings, ctx.clock());
+      return cleaned.changed || taken.length ? cleaned.status : null;
     });
     return { ok: true, value };
   } catch (error) {
-    return { ok: false, error: serviceProblem(error) };
+    if (old) return { ok: false, error: serviceProblem(error) };
+    // Nothing private is overdue: the reading goes on, and a later run takes the same notes back again.
+    ctx.log(`the notes taken back could not be recorded: ${serviceProblem(error)}`);
+    return { ok: true, value: status };
   }
 }
 

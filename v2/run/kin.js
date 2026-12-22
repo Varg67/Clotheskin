@@ -1,0 +1,75 @@
+// The `kin` command inside a run. The only file that starts it; everything else gets these functions.
+import { spawn } from 'node:child_process';
+import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const CALL_MAX_MS = 8000; // every call except a question
+const RETRY_AFTER_MAX_MS = 5000;
+
+/** Why a call failed, in the form classify() reads. It never carries what `kin` printed: that can be private. */
+class KinFailure extends Error {
+  constructor({ timedOut = false, exitCode = null, stderr = '' }) {
+    super('a kin call failed');
+    const status = /^kin: (\d{3})\b/m.exec(stderr)?.[1];
+    this.timedOut = timedOut;
+    this.status = status ? Number(status) : null;
+    this.offline = exitCode === 75 && !status; // kin exits 75 for a 429, a 5xx, or no connection at all
+    const seconds = /\bRetry-After:\s*(\d+)/i.exec(stderr)?.[1] ?? 1;
+    this.retryAfterMs = Math.min(RETRY_AFTER_MAX_MS, Number(seconds) * 1000 + 100);
+  }
+}
+
+function finished(child, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    child.once('error', (error) => { clearTimeout(timer); reject(error); }); // there is no kin command
+    child.once('exit', (exitCode) => { clearTimeout(timer); resolve({ exitCode, timedOut }); });
+  });
+}
+
+/** Runs `kin` and returns what it printed. Its output goes through files: a pipe can lose the end of it (seen in KiStates). */
+async function call(args, { timeoutMs = CALL_MAX_MS, input = '' } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'clotheskin-clock-'));
+  const path = (name) => join(dir, name);
+  const files = [];
+  try {
+    await writeFile(path('in'), input);
+    files.push(await open(path('in'), 'r'), await open(path('out'), 'w'), await open(path('err'), 'w'));
+    const child = spawn('kin', args, { stdio: files.map((file) => file.fd) });
+    const { exitCode, timedOut } = await finished(child, timeoutMs).catch(() => ({ exitCode: null, timedOut: false }));
+    if (exitCode !== 0) throw new KinFailure({ timedOut, exitCode, stderr: await readFile(path('err'), 'utf8') });
+    return await readFile(path('out'), 'utf8');
+  } finally {
+    await Promise.allSettled(files.map((file) => file.close()));
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+export const kin = {
+  /** A file of the app as text, or null when it is not there yet. Any other failure throws. */
+  async read(path) {
+    try {
+      return await call(['files', 'get', path]);
+    } catch (failure) {
+      if (failure.status === 404) return null;
+      throw failure;
+    }
+  },
+  async write(path, text) {
+    await call(['files', 'put', path], { input: text });
+  },
+  /** The ids of the Kins attached to the app. */
+  async kinIds() {
+    return JSON.parse(await call(['kins', '--json'])).map(({ id }) => id);
+  },
+  /** Asks the Kin and returns its reply, which can be empty. */
+  async ask(kinId, question, timeoutMs) {
+    const reply = (await call(['ask', '--kin', kinId, question], { timeoutMs })).trim();
+    return reply === 'undefined' || reply === 'null' ? '' : reply; // what kin prints for an answer without text
+  },
+  async end(message, ok) {
+    await call(['end', ...(ok ? [] : ['--failed']), message]);
+  },
+};

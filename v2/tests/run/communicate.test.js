@@ -294,6 +294,21 @@ test('a call that keeps being refused is spaced: 15, 30, then 60 minutes', async
   }
 });
 
+test('another text does not wait for the one that was refused, and starts a count of its own', async () => {
+  const world = await telling({});
+  const refuse = (call) => (call === 'tell' ? status(403) : null);
+  world.wantedNotes = () => ASLEEP;
+  world.broken = refuse;
+  await world.runUntil(at('11:10')); // the next try would be an hour after the third
+  world.wantedNotes = () => ({ [SLEEP]: AWAKE[DREAM] });
+  await world.runUntil(at('11:20'));
+  assert.equal(world.scene().told.k1[SLEEP].failed.times, 1);
+  world.wantedNotes = () => ASLEEP;
+  world.broken = () => null;
+  await world.runUntil(at('11:40'));
+  assert.deepEqual(world.seen(), seen(ASLEEP));
+});
+
 test('a Kin that the list of this start does not hold is not called', async () => {
   const world = await telling();
   world.kinIds = ['k2'];

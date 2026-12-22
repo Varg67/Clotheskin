@@ -68,6 +68,12 @@ test('after a refusal the same call waits, the opposite one does not', () => {
   assert.deepEqual(planNotes(want(), failed('tell', '22:00'), now), [tell()], 'a clock that was wrong blocks nothing');
 });
 
+test('a wait belongs to its text: another text is told at once', () => {
+  const told = { [SLEEP]: note({ sure: false, failed: { do: 'tell', times: 3, at: '2026-12-22T10:45:00.000Z' } }) };
+  assert.deepEqual(planNotes(want(), told, now), []);
+  assert.deepEqual(planNotes(want('You are awake.'), told, now), [tell('You are awake.')]);
+});
+
 test('starting over after damage: both keys may be in place for the selected Kin', () => {
   const { told } = restartScene('k1', now);
   assert.deepEqual(Object.keys(told.k1), [SLEEP, DREAM]);

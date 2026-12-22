@@ -1,7 +1,7 @@
 // Talking with the Kin: a question and its answer, and the notes it is told.
 import { PROBLEM, RESULT, classify, readSettings, retryAfter, slotOf } from '../src/core/clock/clock.js';
 import { readAnswer } from '../src/core/communication/ask.js';
-import { isGoodNote, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
+import { isGoodNote, isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
 import { openFile, read, write } from './files.js';
 import { isBrief, twice } from './twice.js';
 
@@ -92,7 +92,7 @@ async function doStep(step, last, { save, io }) {
     try {
       await twice(what, io, { until: NOTE_MS.TELL });
     } catch (failure) {
-      const times = last?.failed?.do === step.do ? last.failed.times + 1 : 1;
+      const times = isSameCall(last, step) ? last.failed.times + 1 : 1;
       const next = Date.parse(slotOf(io.now())) + retryAfter(PROBLEM.FAILED, times) * 60000;
       await save({ ...note, failed: { do: step.do, times, at: new Date(next).toISOString() } });
       throw failure;

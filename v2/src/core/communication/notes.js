@@ -44,6 +44,9 @@ export function isGoodNote([key, note]) {
   return true;
 }
 
+/** Whether a step is the call that failed last. A wait belongs to its text: another text is a new call. */
+export const isSameCall = (last, step) => last?.failed?.do === step.do && (step.do === 'takeBack' || step.text === last.text);
+
 /**
  * What to do now for one Kin, takebacks first. A note outside the limits is a mistake of the module, and throws.
  * @param {Record<string, { text: string, hours: number }>} wanted by key
@@ -60,6 +63,6 @@ export function planNotes(wanted, told, now) {
   });
   // After a failure only the same call waits, and never longer than an hour.
   const latest = new Date(now.getTime() + HOUR_MS).toISOString();
-  const isWaiting = ({ failed }, step) => failed?.do === step.do && failed.at > now.toISOString() && failed.at <= latest;
-  return [...over, ...tells].filter((step) => !(told[step.key] && isWaiting(told[step.key], step)));
+  const isWaiting = (last, step) => isSameCall(last, step) && last.failed.at > now.toISOString() && last.failed.at <= latest;
+  return [...over, ...tells].filter((step) => !isWaiting(told[step.key], step));
 }

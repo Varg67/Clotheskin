@@ -1,8 +1,12 @@
 // Generates docs/real-kin-test-script.md, the plan for the first test with a real Kin (in Portuguese, for the person
 // running it). `node scripts/build-test-script.mjs` writes it; `--check` compares (a test runs it).
 import { isMainModule, writeOrCheck } from './lib/generated.mjs';
-import { SCENARIOS, expected, STEPS, SHORTEST_INTERVAL } from './real-kin-scenarios.mjs';
+import { SCENARIOS, CARDS, STEPS, SHORTEST_INTERVAL } from './real-kin-scenarios.mjs';
 import { CHAT_DAYS } from './build-manifest.mjs';
+
+/** F1 only makes sense before the permission is given, so it is part of the setup. */
+const BEFORE_ALLOW = STEPS.filter((s) => s.id === 'F1');
+const LATER = STEPS.filter((s) => s.id !== 'F1');
 
 const intro = () => `# Roteiro do primeiro teste com um Kin de verdade
 
@@ -11,14 +15,15 @@ Este arquivo é gerado por \`node scripts/build-test-script.mjs\`. As frases "O 
 ## Antes de começar
 
 1. **Ensaio sem tocar em nada real** (opcional, 1 minuto): \`curl -fsSO https://downloads.kinusercontent.com/workshop/kin.mjs\` e \`npm run try\`. Isso roda a execução de verdade com o \`kin\` oficial em modo simulação (\`KIN_MOCK\`) e lista cada chamada.
-2. Instale o app pelo \`COMO-INSTALAR.md\` (as mensagens para o agente do Workshop, com o commit desta versão: \`npm run install-prompt\`). No Kindroid, em **Apps → Waiting for you**, clique em **Allow**.
+2. Instale o app pelo \`COMO-INSTALAR.md\` (as mensagens para o agente do Workshop, com o commit desta versão: \`npm run install-prompt\`). **Antes de dar a permissão, faça o passo F1**, logo abaixo desta lista. Depois, no Kindroid, em **Apps → Waiting for you**, clique em **Allow**. Se o app não estiver lá (a permissão já foi dada), pule o F1.
 3. Nas configurações do app, em **Kins**, marque o Kin do teste (de preferência um que você conheça bem).
 4. Abra o app e escolha o Kin. Em cada passo: escreva a fala no chat, deixe o Kin responder, aperte **Update status** e compare.
-5. Anote tudo na tabela do final: cole a resposta do Kin (se aparecer) e as frases do cartão.
+5. Anote tudo na tabela do final: cole a resposta do Kin (se aparecer) e as frases do cartão. Siga a ordem: as frases esperadas contam com os passos anteriores.
+${BEFORE_ALLOW.map(stepSection).join('\n')}
 
 ## Três coisas que valem para todos os passos
 
-- **O Kin vê o chat dos últimos ${CHAT_DAYS} dias** (\`chat:read:${CHAT_DAYS}\`). O cartão descreve o estado *no fim do chat recente*, então **não zera** entre um passo e outro: cada passo parte do que os anteriores deixaram. Só um chat novo começa em branco (passo S13).
+- **O Kin vê o chat dos últimos ${CHAT_DAYS} dias** (\`chat:read:${CHAT_DAYS}\`). O cartão descreve o estado *no fim do chat recente*, então **não zera** entre um passo e outro: cada passo parte do que os anteriores deixaram. O cartão também guarda o que o Kin não repete: roupas, óculos e mochila ficam até ele dizer que tirou, mesmo num chat novo (passo S13).
 - **Erro em vermelho** no cartão: aperte **Try again** uma vez e anote o texto. Anote a categoria exibida pelo Clotheskin.
 - **A automação roda na nuvem do Kindroid**, não no seu PC: o Kindroid inicia o app a cada 15 minutos. Fechar o painel ou desligar o PC não para as leituras; só impede você de vê-las até reabrir.
 
@@ -26,7 +31,7 @@ Este arquivo é gerado por \`node scripts/build-test-script.mjs\`. As frases "O 
 
 /** One reading step: what to write, what the Kin should do, and the card's sentences computed by the app's code. */
 function scenarioSection(s) {
-  const e = expected(s);
+  const e = CARDS[s.id];
   const rows = [['Location', e.location], ['Pose and action', e.doing], ['Outfit', e.outfit], ...(e.hair ? [['Hair', e.hair]] : []), ...(e.makeup ? [['Makeup', e.makeup]] : [])];
   return `
 ### ${s.id}. ${s.title}
@@ -67,6 +72,19 @@ ${f.checks.map((c) => `- ${c}`).join('\n')}
 
 **Anote:** ${f.record}`;
 
+const dayAndNight = () => `
+## Um dia e uma noite
+
+Faça por último, em **outro dia** que não o do passo N1, para uma noite não atrapalhar a outra.
+
+1. De manhã, aperte **Start** e deixe a régua em **Every 30 min**. Deixe desmarcadas as opções **Tell my Kin its current look** e **Tell my Kin its dream…**.
+2. Converse como num dia comum. Olhe o cartão umas três vezes, sem apertar nada: ele deve acompanhar a conversa.
+3. À noite, combine a hora de acordar, dê boa noite e feche o app. **Não aperte Wake now.**
+4. De manhã, depois da hora combinada e antes de escrever no chat, abra o app. Deve haver a linha **Last dream** (se o Kin sonhou), o cartão não deve mais dizer "sleeping", e "Last read" deve ter um horário da madrugada ou da manhã.
+5. Dê bom dia no chat. Na leitura seguinte, o cartão deve mostrar o Kin acordado.
+6. Se algo estiver estranho, copie o texto do cartão e, no log do Workshop, a linha que começa com "Your Kin said" daquele horário. Ela mostra o que o Kin respondeu.
+7. Se deu tudo certo, repita outra noite com as duas opções marcadas.`;
+
 const closing = () => `
 ## Medidas a anotar (uma vez)
 
@@ -93,7 +111,7 @@ ${[...SCENARIOS, ...STEPS].map((s) => `| ${s.id} |  |  |  |  |`).join('\n')}
 `;
 
 export function renderScript() {
-  return `${[intro(), ...SCENARIOS.map(scenarioSection), stepsIntro(), ...STEPS.map(stepSection), closing()].join('\n')}\n`;
+  return `${[intro(), ...SCENARIOS.map(scenarioSection), stepsIntro(), ...LATER.map(stepSection), dayAndNight(), closing()].join('\n')}\n`;
 }
 
 if (isMainModule(import.meta.url)) writeOrCheck('docs/real-kin-test-script.md', renderScript());

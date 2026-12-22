@@ -1,4 +1,14 @@
-# Clotheskin 0.6.7 · candidata
+# Clotheskin 0.6.8 · candidata
+
+Revisão do aplicativo: [a5aa8d23861c29809214e0053945225d3ad6cf28](https://github.com/Varg67/Clotheskin/commit/a5aa8d23861c29809214e0053945225d3ad6cf28). As [mensagens de instalação](2026-12-22-workshop-0.6.8.txt) fixam os 34 arquivos dessa revisão e substituem todas as anteriores.
+
+- **O que mudou:** correções do sono. A lista, com os limites, está no [changelog](../../CHANGELOG.md).
+- **Compatibilidade:** esquema `v: 1`, manifesto, permissões e cron sem alteração. O status ganhou dois campos opcionais, `doubtAt` e `awakeAt`, que versões antigas descartam. Dados da 0.6.7, da 0.6.5 e da 0.6.3 foram lidos pela 0.6.8 e de volta em simulação. Ao voltar à 0.6.5 no meio de uma noite iniciada só pela resposta nova, ela termina antes da hora.
+- **Evidência local** (22/12/2026, Linux, Kin e host simulados): 1.625 testes principais, 12 de desempenho e 28 verificações do painel. Os 34 arquivos baixados do GitHub coincidem com os SHA-256 das mensagens.
+- **Revisões da equipe:** o guarda de regressão barrou a primeira versão da parte da noite e liberou a corrigida. O especialista em Workshop não achou incompatibilidade com o guia. O testador cego a recomenda para um dia e uma noite com um Kin real. Depois dele mudou uma linha, no erro que ele achou. O registro está no [caso](../team/cases/2026-12-22-sleep.md).
+- **Pendente:** instalação no Workshop e o [roteiro](../real-kin-test-script.md) com um Kin real.
+
+## Histórico da 0.6.7 · substituída pela 0.6.8
 
 Revisão do aplicativo: [095e5bc9576de441e736c88106e7a21d354e97f2](https://github.com/Varg67/Clotheskin/commit/095e5bc9576de441e736c88106e7a21d354e97f2). As [mensagens de instalação](2026-12-22-workshop-0.6.7.txt) fixam os 33 arquivos dessa revisão e substituem todas as anteriores.
 

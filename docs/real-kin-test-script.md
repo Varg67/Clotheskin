@@ -518,7 +518,7 @@ Faça por último, em **outro dia** que não o do passo N1, para uma noite não 
 2. Converse como num dia comum. Olhe o cartão umas três vezes, sem apertar nada: ele deve acompanhar a conversa.
 3. À noite, combine a hora de acordar, dê boa noite e feche o app. **Não aperte Wake now.**
 4. De manhã, depois da hora combinada e antes de escrever no chat, abra o app. Deve haver a linha **Last dream** (se o Kin sonhou), o cartão não deve mais dizer "sleeping", e "Last read" deve ter um horário da madrugada ou da manhã.
-5. Dê bom dia no chat. Na leitura seguinte, o cartão deve mostrar o Kin acordado.
+5. Dê bom dia no chat. Na leitura seguinte, o cartão deve mostrar o Kin acordado. Se ainda parecer dormindo, espere mais uma leitura.
 6. Se algo estiver estranho, copie o texto do cartão e, no log do Workshop, a linha que começa com "Your Kin said" daquele horário. Ela mostra o que o Kin respondeu.
 7. Se deu tudo certo, repita outra noite com as duas opções marcadas.
 

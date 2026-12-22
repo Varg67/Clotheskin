@@ -64,8 +64,12 @@ O corretor da 0.6.6 foi a sessão principal, antes de a equipe existir.
 | Guarda de regressão | +3 | Barrou o cochilo que apareceria como acordado. |
 | Programador | +3 | Parte R aprovada na primeira revisão (+2), e parou para perguntar sobre um teste em conflito (+1). |
 | Back-end | +1 | Avisou que quem dorme às 17h15 apareceria acordado. A parte N foi barrada na primeira revisão e não pontua. |
+| Testador cego | +3 | Achou "fast asleep" mostrado como "awake", um erro da 0.6.7, repetido pelo orquestrador. |
+| Verificador de fatos | +3 | Achou a noite aberta de dia ao apertar Start de manhã, que o guarda e o orquestrador não tinham visto. |
+| Orquestrador | −1 | Cinco frases falsas ou amplas demais no rascunho da 0.6.8. |
 
 ## Lições
 
 - **Programador:** listas de palavras largas demais apagam o que o Kin disse. "Suit" pegou "bodysuit", e "nome antes de -ing" pegou "Christmas shopping". Teste frases inventadas, não só as do pedido.
 - **Orquestrador:** nas notas, "outras formas" e "não acontece mais" viraram promessas falsas. Escreva o que foi testado e o limite conhecido. Aconteceu de novo na 0.6.7: antes de escrever, peça a prova de cada frase.
+- Duas partes aprovadas em separado podem criar um erro juntas. Teste a combinação, começando pelo primeiro passo que o dono vai fazer.

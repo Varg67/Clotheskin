@@ -1,0 +1,46 @@
+Clotheskin Clock 1.0.0, commit 9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608
+Abra um chat NOVO no Workshop: este é um app separado, não uma atualização do Clotheskin. Envie uma mensagem por vez.
+
+===== Mensagem 1: conferir que ele lê o arquivo certo
+
+Open this raw GitHub file: https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/kin.json. What are the exact values of name, run.timeout and the schedule trigger's cron? Only read the file for now.
+
+--> Resposta certa: Clotheskin Clock, 2m e */15 * * * *
+
+===== Mensagem 2: copiar
+
+Create a new, separate app in this Workshop project from the raw GitHub files below. Do not change any other app of mine. Copy exactly these 10 files, each to the path in the list, exactly as downloaded: do not rewrite, shorten or improve anything. kin.json goes in the project root. The addresses contain a v2 folder, the project must not.
+
+kin.json <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/kin.json
+package.json <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/package.json
+main.js <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/main.js
+run/kin.js <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/run/kin.js
+run/program.js <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/run/program.js
+run/twice.js <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/run/twice.js
+src/clock.js <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/src/clock.js
+screen/index.html <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/screen/index.html
+screen/app.js <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/screen/app.js
+screen/clock.css <- https://raw.githubusercontent.com/Varg67/Clotheskin/9d0525ae1d6b2ab63b0cf14c2b2f1218d33ee608/v2/screen/clock.css
+
+Do not start a run and do not ask my Kin anything. If a file fails to copy, report its path and the exact error.
+
+--> Resposta certa: copiou os 10 arquivos.
+
+===== Mensagem 3: conferir a cópia
+
+Read the 10 files again from the Workshop project, not from GitHub. Compare the size in bytes and the full SHA-256 of each with this table, and name every file that is missing or different. Also tell me the exact last line of screen/app.js. Do not repair anything by rewriting it: copy that file again from its address.
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| kin.json | 527 | c58bdaade856793f6379b51b01935b78c651e1600589d1efb8b99eafbfca5492 |
+| package.json | 317 | 6d149bbb30eefad59f4b1fede6ed7d765e2f4b89e5367c515b0cea0c9176ea71 |
+| main.js | 1360 | 6dc0202cdbedd5dd63a01ee7af44423a274db6d11797045eba9bf6053cdcca74 |
+| run/kin.js | 3394 | cf063e5727347960af76cc17b3af548c0400c8b685e4568567dda079b500cff7 |
+| run/program.js | 7029 | 5d74ef9be262d278b173189b47fc5f4c587550a1991f63080508b0b83603deb8 |
+| run/twice.js | 1143 | 137f22b779f69f297f33d430bdbeff5635d9df83c4a631107eb616a88a09f0b6 |
+| src/clock.js | 8190 | cb342efe60d700a83103fdbaba1e749c9e4deea8066c96a77d5695653e1c776c |
+| screen/index.html | 3288 | f6a73a0b50c79cc8a8c1e3dfff34b6c548b82a8cb45ae7fa904e6c87a9c3315d |
+| screen/app.js | 37637 | 8120af62f9b5ecfe95f500905c3a4d5f2d0c1c04020b39bba66c99121a8bb81b |
+| screen/clock.css | 7227 | 458ede4cdb1994e40ff83bcfded95e02435bdce7de615cc855c89a39908c13e9 |
+
+--> Resposta certa: os 10 arquivos iguais, e a última linha })();

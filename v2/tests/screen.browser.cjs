@@ -24,9 +24,10 @@ const STATE = {
   reply: { kinId: 'k1', at: at('10:01'), ms: 9200, text: 'I am in the kitchen, making coffee and humming to myself.' }, log: LOG,
 };
 
-// The page around the frame. `host.save` and `host.read`: 'ok', 'refuse', 'never' or a delay in ms.
+// The page around the frame. Like Kindroid it refuses to write a file twice within a second.
+// `host.save` and `host.read`: 'ok', 'refuse', 'never' or a delay in ms.
 const HOST = `<!doctype html><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><script>
-  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', heard: [] };
+  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', heard: [], wroteAt: 0, refusals: 0 };
   addEventListener('message', ({ source, data }) => {
     host.heard.push(data);
     const answer = (extra) => source.postMessage({ kin: data.kin, path: data.path, id: data.id, ...extra }, '*');
@@ -38,7 +39,11 @@ const HOST = `<!doctype html><style>body{margin:0}iframe{border:0;width:100vw;he
     };
     if (data.kin === 'kins') { if (host.kins) source.postMessage({ kin: 'kins', ...host.kins }, '*'); }
     if (data.kin === 'files.read') { const body = host.files[data.path] ?? null; by(host.read, () => {}, () => ({ body })); }
-    if (data.kin === 'files.write') by(host.save, () => { host.files[data.path] = data.body; }, () => ({}));
+    if (data.kin === 'files.write') {
+      const tooSoon = Date.now() - host.wroteAt < 1000;
+      if (!tooSoon) host.wroteAt = Date.now();
+      by(tooSoon || host.refusals-- > 0 ? 'refuse' : host.save, () => { host.files[data.path] = data.body; }, () => ({}));
+    }
   });
 </script><iframe src="/index.html"></iframe>`;
 
@@ -74,7 +79,7 @@ async function open({ settings = SETTINGS, state = STATE, kins = [ISA], host = {
     $: (id) => frame.locator(`#${id}`),
     text: (id) => frame.locator(`#${id}`).innerText(),
     host: (fn, arg) => page.evaluate(fn, arg),
-    saved: async () => { await page.waitForTimeout(30); return JSON.parse(await page.evaluate(() => window.host.files['settings.json'])); },
+    saved: async () => { await panel.pass(1.2); return JSON.parse(await page.evaluate(() => window.host.files['settings.json'])); },
     writes: () => page.evaluate(() => window.host.heard.filter((m) => m.kin === 'files.write').map((m) => JSON.parse(m.body))),
     reads: () => page.evaluate(() => window.host.heard.filter((m) => m.path === 'state.json').length),
     pass: async (seconds) => { await page.waitForTimeout(30); await page.clock.runFor(seconds * 1000); await page.waitForTimeout(30); },
@@ -157,13 +162,16 @@ const tests = {
   async 'a refused save goes back, and Try again saves it'() {
     const p = await open({ host: { save: 'refuse' } });
     await p.$('stop').click();
-    await p.pass(0);
+    await p.pass(1);
+    assert.equal(await pressed(p), 'stop', 'it is tried once more first');
+    await p.pass(0.2);
     assert.equal(await pressed(p), 'play');
     assert.match(await p.text('notice-text'), /^Stop was not saved: Kindroid refused it/);
+    assert.equal((await p.writes()).length, 2);
     await p.shot('not-saved');
     await p.host(() => { window.host.save = 'ok'; });
     await p.$('retry').click();
-    await p.pass(0);
+    await p.pass(1.2);
     assert.equal(await pressed(p), 'stop');
     assert.equal(await p.$('notice').isVisible(), false);
     assert.equal((await p.saved()).run, 'stopped');
@@ -207,6 +215,29 @@ const tests = {
     assert.equal((await p.saved()).run, 'stopped');
     assert.equal(await pressed(p), 'stop');
     assert.equal((await p.writes()).length, 2);
+    await p.close();
+  },
+  async 'saves of one file start at least 1.1 s apart, and only the newest choice is written'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'stopped' } });
+    await p.$('play').click();
+    await p.pass(0.4);
+    await p.$('interval').focus();
+    await p.page.keyboard.press('ArrowRight');
+    await p.page.keyboard.press('ArrowRight');
+    assert.equal(await p.text('interval-value'), '1 hour', 'at once');
+    await p.pass(0.6);
+    assert.equal((await p.writes()).length, 1);
+    await p.pass(0.2);
+    assert.deepEqual((await p.writes()).map((w) => [w.run, w.intervalMin]), [['running', 30], ['running', 60]]);
+    assert.equal((await p.saved()).intervalMin, 60);
+    assert.equal(await p.$('notice').isVisible(), false);
+    await p.close();
+  },
+  async 'one refusal is mended without a word'() {
+    const p = await open({ host: { refusals: 1 } });
+    await p.$('pause').click();
+    assert.equal((await p.saved()).run, 'paused');
+    assert.equal(await p.$('notice').isVisible(), false);
     await p.close();
   },
   async 'a reading that began before a save does not undo it'() {
@@ -357,12 +388,27 @@ const tests = {
     await p.close();
   },
   async 'the page around the frame starts to listen late'() {
+    const p = await open({ settings: null, kins: null });
+    assert.match(await p.text('sentence'), /Looking up which Kins are attached/);
+    assert.equal(await p.$('play').getAttribute('aria-disabled'), 'true');
+    await p.host((kins) => { window.host.kins = { ok: true, kins }; }, [ISA]);
+    await p.pass(1.5);
+    assert.equal(await p.$('play').getAttribute('aria-disabled'), 'false');
+    assert.match(await p.text('sentence'), /Press Play/);
+    const asked = () => p.host(() => window.host.heard.filter((m) => m.kin === 'kins').length);
+    const before = await asked();
+    await p.pass(70);
+    assert.equal(await asked(), before, 'answered: not asked again');
+    await p.close();
+  },
+  async 'the files are read late, and a list of Kins that never comes is not asked for without end'() {
     const p = await open({ kins: null, host: { read: 'never' } });
-    assert.equal(await p.text('title'), 'Loading');
+    await p.pass(30);
+    const asked = await p.host(() => window.host.heard.filter((m) => m.kin === 'kins').length);
+    assert.ok(asked >= 4 && asked <= 7, String(asked));
     await p.host((kins) => { Object.assign(window.host, { read: 'ok', kins: { ok: true, kins } }); }, [ISA]);
-    await p.pass(2);
+    await p.pass(40);
     assert.equal(await p.text('title'), 'Running');
-    await p.pass(60);
     assert.equal(await p.text('kin-name'), 'Isa');
     await p.close();
   },

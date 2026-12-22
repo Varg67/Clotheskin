@@ -70,6 +70,7 @@ test('paused and stopped promise nothing, and say so when a question is still ou
   const stopped = { settings: { run: 'stopped' }, kin: null };
   assert.equal(said('10:05', { ...stopped, kins: [] }), 'Stopped: Nothing is sent. Attach a Kin to this app first, then press Play.');
   assert.equal(said('10:05', { ...stopped, kins: [KIN] }), 'Stopped: Nothing is sent. Choose a Kin below, then press Play.');
+  assert.equal(said('10:05', { ...stopped, kins: null }), 'Stopped: Nothing is sent. Looking up which Kins are attached.');
   const sending = { slot: at('10:00'), at: at('10:01') };
   assert.match(said('10:02', { settings: { run: 'paused' }, state: { sending } }), /sent at 10:01 is still out, and its reply will not be kept/);
 });

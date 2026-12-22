@@ -76,7 +76,8 @@ function idleText({ settings, state, kins, kin, now, times }) {
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
   const title = settings.run === 'paused' ? 'Paused' : 'Stopped';
   let start = `Press Play to send every ${everyText(settings.intervalMin)}.`;
-  if (kins && !kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
+  if (!kins) start = 'Looking up which Kins are attached.';
+  else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
   return said('idle', title, `Nothing is sent. ${start}${left}`);
 }
 

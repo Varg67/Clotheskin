@@ -10,11 +10,13 @@ export function connect(win, onKins) {
   const waiting = new Map();
   const opened = `clock-${Date.now()}-`;
   let lastId = 0;
+  let askingKins = null;
 
   win.addEventListener('message', ({ source, data }) => {
     if (source !== page || !data || typeof data !== 'object') return;
     if (data.kin === 'kins') {
       if (data.ok === false || !Array.isArray(data.kins)) return;
+      clearInterval(askingKins);
       const kins = data.kins.filter((kin) => kin && typeof kin.id === 'string')
         .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' }));
       onKins(kins, typeof data.current === 'string' ? data.current : null);
@@ -29,7 +31,13 @@ export function connect(win, onKins) {
   const send = (message) => page.postMessage(message, '*');
 
   return {
-    askKins: () => send({ kin: 'kins' }),
+    /** Asks for the list of Kins until it comes, for as long as a file is waited for. */
+    askKins() {
+      clearInterval(askingKins);
+      const until = Date.now() + ANSWER_MS;
+      askingKins = setInterval(() => (Date.now() < until ? send({ kin: 'kins' }) : clearInterval(askingKins)), RESEND_MS);
+      send({ kin: 'kins' });
+    },
 
     /** The text of a file, null when it does not exist yet. Rejects when it could not be read. */
     read: (path) => new Promise((resolve, reject) => {

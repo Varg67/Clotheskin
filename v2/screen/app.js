@@ -179,11 +179,13 @@ function connect(win, onKins) {
   const waiting = new Map();
   const opened = `clock-${Date.now()}-`;
   let lastId = 0;
+  let askingKins = null;
 
   win.addEventListener('message', ({ source, data }) => {
     if (source !== page || !data || typeof data !== 'object') return;
     if (data.kin === 'kins') {
       if (data.ok === false || !Array.isArray(data.kins)) return;
+      clearInterval(askingKins);
       const kins = data.kins.filter((kin) => kin && typeof kin.id === 'string')
         .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' }));
       onKins(kins, typeof data.current === 'string' ? data.current : null);
@@ -198,7 +200,13 @@ function connect(win, onKins) {
   const send = (message) => page.postMessage(message, '*');
 
   return {
-    askKins: () => send({ kin: 'kins' }),
+    /** Asks for the list of Kins until it comes, for as long as a file is waited for. */
+    askKins() {
+      clearInterval(askingKins);
+      const until = Date.now() + ANSWER_MS;
+      askingKins = setInterval(() => (Date.now() < until ? send({ kin: 'kins' }) : clearInterval(askingKins)), RESEND_MS);
+      send({ kin: 'kins' });
+    },
 
     /** The text of a file, null when it does not exist yet. Rejects when it could not be read. */
     read: (path) => new Promise((resolve, reject) => {
@@ -230,6 +238,7 @@ function connect(win, onKins) {
 
 const SETTINGS = 'settings.json';
 const STATE = 'state.json';
+const SAVE_EVERY_MS = 1100; // Kindroid refuses to write one file more than about once a second
 
 /** The contents of a file, or null when it is damaged. */
 function parse(readFile, text) {
@@ -257,6 +266,7 @@ class Store {
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
     this.saving = false;
+    this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
     this.confirmed = 0;
   }
@@ -325,14 +335,20 @@ class Store {
     else this.refresh();
   }
 
-  /** One save at a time, so the last tap is also the last one written. */
+  /** One save at a time and always the newest choice, so the last tap is also the last one written. */
   async save() {
     if (this.saving) return;
     this.saving = true;
+    let refused = null;
     while (this.pending) {
+      await this.waitToSave();
       const patch = this.pending;
       const result = await this.write({ ...this.saved, ...patch });
       if (this.pending !== patch) continue; // tapped again meanwhile: the newer change holds this one too
+      if (result === 'refused' && refused !== patch) {
+        refused = patch; // once more before saying so
+        continue;
+      }
       this.pending = null;
       if (result !== 'saved') {
         this.failed = { patch, refused: result === 'refused', order: this.sent };
@@ -343,8 +359,15 @@ class Store {
     this.saving = false;
   }
 
+  /** Resolves when the next save may begin. A clock that jumped never makes it wait longer. */
+  waitToSave() {
+    const passed = Math.max(0, this.now() - this.savedAt);
+    return new Promise((resolve) => { if (passed < SAVE_EVERY_MS) setTimeout(resolve, SAVE_EVERY_MS - passed); else resolve(); });
+  }
+
   /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
   write(settings) {
+    this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
     const answer = this.bridge.write(SETTINGS, JSON.stringify(settings)).then((ok) => {
@@ -442,7 +465,8 @@ function idleText({ settings, state, kins, kin, now, times }) {
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
   const title = settings.run === 'paused' ? 'Paused' : 'Stopped';
   let start = `Press Play to send every ${everyText(settings.intervalMin)}.`;
-  if (kins && !kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
+  if (!kins) start = 'Looking up which Kins are attached.';
+  else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
   return said('idle', title, `Nothing is sent. ${start}${left}`);
 }
 

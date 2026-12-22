@@ -43,10 +43,11 @@ test('confirmation, a compatible pose, then waking up', async () => {
   assert.equal(k.entry().reading.doing, 'Lying in bed, sleeping.');
   await read(k, { pose: 'curled up on the couch' });
   assert.deepEqual(k.entry().sleep, night);
+  k.answers.dream.push('{"dream":"","remembered":"nothing"}');
   await read(k, { pose: 'lying in bed', action: 'watching a sleeping baby' });
   assert.equal(k.entry().sleep, null);
   assert.equal(k.entry().reading.doing, 'Lying in bed, watching a sleeping baby.');
-  assert.deepEqual(k.asks(), ['reading', 'sleep', 'reading', 'reading']);
+  assert.deepEqual(k.asks(), ['reading', 'sleep', 'reading', 'reading', 'dream']);
 });
 
 test('a denied sleep claim keeps the posture even if the same claim returns', async () => {

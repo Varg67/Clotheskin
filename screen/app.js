@@ -299,7 +299,7 @@ function normalizeEntry(e = {}) {
     note: str(e.note, 500),
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
-    sleptOnAt: iso(e.sleptOnAt),
+    quietUntil: iso(e.quietUntil),
     dream: normalizeDream(e.dream),
     told: toldOf(e.told),
     lookFailedAt: iso(e.lookFailedAt),
@@ -341,7 +341,7 @@ function readStatus(raw) {
 
 function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  return { ...succeeded(entry), sleep: null, sleptOn: null, sleptOnAt: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
+  return { ...succeeded(entry), sleep: null, sleptOn: null, quietUntil: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
 }
 
 function plannedAt(entry, settings) {

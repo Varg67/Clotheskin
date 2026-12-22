@@ -175,9 +175,11 @@ test('Update status (the action): reads now, whatever the schedule; read during 
   assert.equal(r.message, 'Status updated.');
   assert.ok(k.entry().sleep, 'still asleep: the night goes on');
   k.answers.reading.length = 0; k.answers.reading.push(AWAKE);
+  k.answers.dream.push('{"dream":"I was flying","remembered":"some"}');
   r = await press(k);
   assert.equal(k.entry().sleep, null, 'awake in the chat: the person woke it up');
-  assert.deepEqual(k.asks(), ['reading', 'reading']);
+  assert.equal(k.entry().dream.dream, 'I was flying');
+  assert.deepEqual(k.asks(), ['reading', 'reading', 'dream']);
 });
 
 test('Wake now (the action with op "wake") asks the dream question at once', async () => {

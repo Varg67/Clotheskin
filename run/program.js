@@ -11,7 +11,7 @@
 // only its Kin's entry, re-reads status.json just before writing, and never writes over a file it could not read.
 import { buildOutfitPrompt, buildFollowUpPrompt, buildCorrectionPrompt, SLEEP_PROMPT, DREAM_PROMPT, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 import { parseReading, describeReading, updateWardrobe } from '../src/core/outfit.js';
-import { looksAsleep, sleepCompatiblePosture, confirmedAwake, sleepMarkExpired, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
+import { looksAsleep, sleepCompatiblePosture, quietAfter, quietAfterPlan, quietFromEnd, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, NIGHT_INTERVAL_S, ERROR } from '../src/core/schedule.js';
 import {
   readSettings, readStatus, normalizeEntry, plannedAt, nightReadingAt,
@@ -262,23 +262,25 @@ async function readAnswer(ctx, { who, entry, base, now }) {
   return { ok: true, fresh, wardrobe };
 }
 
+/** The chat says the Kin sleeps: the night goes on, a new one is confirmed (`mark`), or its words are still quiet. */
+function asleepInChat(entry, base, { now, doing }) {
+  if (entry.sleep) return { entry };
+  const mark = sentenceMark(doing);
+  // Older files have no quiet time: the same words are quiet for a night from this reading.
+  if (!entry.quietUntil && entry.sleptOn === mark) entry = { ...entry, quietUntil: quietFromEnd(entry, now) };
+  if (!entry.quietUntil || entry.quietUntil <= now.toISOString()) return { entry, mark };
+  // Repeated chat, even in other words, cannot override a newer denial or the end of the night.
+  return { entry: looksAsleep(base.reading?.doing) ? entry : retractSleep(entry) };
+}
+
 /** Use only the current observation. An explicit end of sleep takes priority over a resting pose. */
 function nightAfterReading(entry, base, { now, doing, woke }) {
-  if (looksAsleep(doing)) {
-    if (entry.sleep) return { entry };
-    const mark = sentenceMark(doing);
-    if (entry.sleptOn !== mark || sleepMarkExpired(entry.sleptOnAt, now)) return { entry, mark };
-    // Older files have no time for the mark: it counts from this reading.
-    if (!entry.sleptOnAt) entry = { ...entry, sleptOnAt: now.toISOString() };
-    // Repeated chat cannot override a newer denial of this same sleep claim.
-    if (base.reading?.doing === confirmedAwake(doing)) return { entry: retractSleep(entry) };
-    return { entry };
-  }
+  if (looksAsleep(doing)) return asleepInChat(entry, base, { now, doing });
   if (!woke) {
     if (doing === NOT_DESCRIBED.doing) return { entry };
     if (entry.sleep && sleepCompatiblePosture(doing)) return { entry };
   }
-  return { entry: { ...entry, sleep: null, sleptOn: null, sleptOnAt: null } };
+  return { entry: { ...entry, sleep: null, sleptOn: null, quietUntil: null } };
 }
 
 async function afterReading(ctx, { who, entry, base, now, doing, endedAction, endedPose }) {
@@ -288,9 +290,22 @@ async function afterReading(ctx, { who, entry, base, now, doing, endedAction, en
     await saveEntry(ctx, who.id, next.entry, base);
     return askSleep(ctx, { who, entry: next.entry, now, mark: next.mark });
   }
-  await saveEntry(ctx, who.id, succeeded(next.entry), base);
+  const saved = succeeded(next.entry);
+  await saveEntry(ctx, who.id, saved, base);
+  // The night ended before its time: the reading is safe, and the dream is asked now or not at all.
+  if (entry.sleep && !saved.sleep) await askMissedDream(ctx, { who, entry: saved, now });
   return stepNotice('updated');
 }
+
+async function askMissedDream(ctx, { who, entry, now }) {
+  const { reply, parsed: dream } = await askDream(ctx, who, now);
+  if (!reply.ok || !dream || !dream.ok) { ctx.log('the dream of a night that ended early could not be read'); return; }
+  await tellDream(ctx, who, dream);
+  await saveEntry(ctx, who.id, { ...entry, dream: { dream: dream.dream, remembered: dream.remembered, at: now.toISOString() } }, entry);
+}
+
+const askDream = (ctx, who, now) => askAndParse(ctx, who,
+  buildFollowUpPrompt(DREAM_PROMPT, { name: who.name, now: describeNow(now, ctx.settings.tz) }), parseDreamAnswer);
 
 /** Keep any independently described posture when the Kin denies sleeping. */
 function retractSleep(entry) {
@@ -302,7 +317,16 @@ function retractSleep(entry) {
  * clear `sleep` use this; a postponed or failed dream question keeps the night and its sleeping card.
  */
 function endNight(entry, now) {
-  return { ...retractSleep(entry), sleep: null, sleptOnAt: now.toISOString() };
+  return { ...retractSleep(entry), sleep: null, quietUntil: quietFromEnd(entry, now) };
+}
+
+/** Awake, asleep until a believable time, or asleep without one: then there is no night to follow, and the readings go on. */
+function afterSleepAnswer(entry, answer, now, tz) {
+  if (answer.ok && !answer.sleeping) return { ...retractSleep(entry), quietUntil: quietAfter('denied', now), sleep: null };
+  const plan = answer.ok ? planSleep(answer.wakeAt, now, tz) : null;
+  if (!plan) return { ...entry, quietUntil: quietAfter('unplanned', now), sleep: null };
+  const sleep = { wakeAt: plan.wakeAt.toISOString(), until: plan.until.toISOString() };
+  return { ...entry, quietUntil: quietAfterPlan(plan, now, tz), sleep };
 }
 
 /** Asks whether the Kin is asleep and until when; a believable wake-up time starts the night. */
@@ -317,16 +341,12 @@ async function askSleep(ctx, { who, entry, now, mark }) {
     const note = `The sleep question could not be asked (${reply.error}). It is asked again at the next update.`;
     return fail(ctx, { who, entry, outcome: reply, now, note, base: entry });
   }
-  if (!answer || !answer.ok) {
+  if (!answer || !(answer.ok || answer.asleep)) {
     const error = answer ? answer.error : 'The answer is not valid JSON.';
     const note = `The sleep question did not get a clear answer (${error}) It is asked again at the next update.`;
     return fail(ctx, { who, entry, outcome: { kind: ERROR.ANSWER, error }, now, note, base: entry });
   }
-  const plan = answer.sleeping ? planSleep(answer.wakeAt, now, ctx.settings.tz) : null;
-  const sleep = plan ? { wakeAt: plan.wakeAt.toISOString(), until: plan.until.toISOString() } : null;
-  const beforeConfirmation = entry;
-  if (!answer.sleeping) entry = retractSleep(entry);
-  await saveEntry(ctx, who.id, succeeded({ ...entry, sleptOn: mark, sleptOnAt: now.toISOString(), sleep }), beforeConfirmation);
+  await saveEntry(ctx, who.id, succeeded({ ...afterSleepAnswer(entry, answer, now, ctx.settings.tz), sleptOn: mark }), entry);
   return stepNotice('updated');
 }
 
@@ -347,8 +367,7 @@ async function wake(ctx, who, entry) {
   const now = ctx.clock();
   if (entry.lastRunAt && now.toISOString() < entry.lastRunAt) return stepNotice('deferred');
   const updated = { ...requestWake(entry, now), name: who.name, lastRunAt: now.toISOString() };
-  const prompt = buildFollowUpPrompt(DREAM_PROMPT, { name: who.name, now: describeNow(now, ctx.settings.tz) });
-  const { reply, parsed: dream } = await askAndParse(ctx, who, prompt, parseDreamAnswer);
+  const { reply, parsed: dream } = await askDream(ctx, who, now);
   // the night goes on in both cases below
   if (!reply.ok && reply.kind === ERROR.TIME) return postpone(ctx, { who, entry: updated, now, base: entry, note: 'The dream question waits for the next start of the app.' });
   if (!reply.ok) {

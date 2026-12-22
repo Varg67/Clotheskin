@@ -139,11 +139,11 @@ test('a sleep mark from an older file counts from its next reading', async () =>
   const { k, scene } = story('20T22:00');
   await scene(ASLEEP, 10 * 60);
   const status = k.status();
-  delete status.kins.k1.sleptOnAt;
+  delete status.kins.k1.quietUntil;
   k.files.set('status.json', JSON.stringify(status));
   await scene(ASLEEP, 60);
   assert.equal(k.entry().sleep, null);
-  assert.ok(k.entry().sleptOnAt);
+  assert.ok(k.entry().quietUntil);
   await scene(ASLEEP, 12 * 60);
   assert.ok(k.entry().sleep);
 });

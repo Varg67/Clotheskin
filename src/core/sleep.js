@@ -1,8 +1,7 @@
 // Runtime-only sleep decisions and parsing of follow-up answers. The panel reads the resulting state.
-import { REMEMBERED } from './dream.js';
-import { cleanString, toSentence } from './text.js';
+import { cleanString, toSentence, trimEndPunctuation } from './text.js';
 import { parseJsonObject } from './json.js';
-import { nextWallTime, clockText } from './time.js';
+import { nextWallTime, clockText, zonedParts } from './time.js';
 /** @import { Dream } from './dream.js' */
 /** @import { Failure } from './json.js' */
 
@@ -10,15 +9,39 @@ export const WAKE_LEAD_S = 600; // the dream question is due this long before th
 const MIN_SLEEP_S = 15 * 60; // waking up sooner than this: no hibernation, the readings just go on
 const MAX_SLEEP_S = 14 * 3600; // a wake-up time further away than this is not believed (an old chat, a typo)
 
-// The chat usually stays still overnight, so the sleep sentence of a settled night is ignored for this long after it.
-const SLEEP_MARK_TTL_S = 12 * 3600;
+// The chat usually stays still after a sleep, so for a while its sleep words announce nothing new.
+const HOUR_MS = 3600e3;
+const QUIET_HOURS = Object.freeze({ denied: 1, nap: 3, unplanned: 3, night: 12 });
+const NAP_MAX_S = 4 * 3600;
+const MORNING_ENDS_H = 11; // a short sleep that ends in the morning is the end of a night, not a nap
 
-/** Whether the last night's sleep sentence is old enough to announce a new night.
- * @param {string|null} at when that night was settled
- * @param {Date} now */
-export const sleepMarkExpired = (at, now) => at !== null && now.getTime() - Date.parse(at) >= SLEEP_MARK_TTL_S * 1000;
+const hoursAfter = (date, hours) => new Date(date.getTime() + hours * HOUR_MS).toISOString();
 
-const ASLEEP = /^(?:(?:fast|sound|soundly|deeply|peacefully|still|already)\s+)*(?:sleeping|asleep|napping|dozing|slumbering|snoozing)\b(?!\s+(bag|pill|pills|mask|pad|pod|car|quarters|area|beauty)\b)/i;
+/** Until when sleep words are ignored after the Kin denied sleeping, or slept without a usable wake-up time.
+ * @param {'denied'|'unplanned'} why @param {Date} now */
+export const quietAfter = (why, now) => hoursAfter(now, QUIET_HOURS[why]);
+
+/** The same for a planned sleep, counted from its wake-up time: shorter after a nap than after a night.
+ * @param {{ wakeAt: Date }} plan @param {Date} now @param {string} tz */
+export function quietAfterPlan({ wakeAt }, now, tz) {
+  const nap = (wakeAt.getTime() - now.getTime()) / 1000 < NAP_MAX_S && zonedParts(wakeAt, tz).h >= MORNING_ENDS_H;
+  return hoursAfter(wakeAt, nap ? QUIET_HOURS.nap : QUIET_HOURS.night);
+}
+
+/** A sleep can end before or after its planned time: the quiet time keeps its length and moves with the real end.
+ * @param {{ quietUntil: string|null, sleep: { wakeAt: string }|null }} entry @param {Date} now */
+export function quietFromEnd({ quietUntil, sleep }, now) {
+  if (!quietUntil || !sleep) return hoursAfter(now, QUIET_HOURS.night);
+  return new Date(now.getTime() + Date.parse(quietUntil) - Date.parse(sleep.wakeAt)).toISOString();
+}
+
+const ASLEEP_WORDS = /^(?:(?:fast|sound|soundly|deeply|peacefully|still|already)\s+)*(?:sleeping|asleep|napping|dozing|slumbering|snoozing)\b(?!\s+(bag|pill|pills|mask|pad|pod|car|quarters|area|beauty)\b)/i;
+// Other ways to say it: "taking a nap", "in deep sleep", "passed out on the sofa", "snoring softly".
+const NAP = '(?:taking|having) (?:a|an|her|his|my|their) (?:[a-z-]+ ){0,2}nap';
+const SLEEP_IDIOM = `(?:${NAP}|in (?:a )?(?:deep|sound|heavy|peaceful) (?:sleep|slumber)|passed out(?=$| (?:on|in|cold|from|asleep)\\b)|snoring|having (?:a|an|another) (?:[a-z]+ )?nightmare)`;
+const ASLEEP_IDIOM = new RegExp(`^(?:(?:still|already|softly|quietly)\\s+)*(?:${SLEEP_IDIOM}\\b|dreaming$)`, 'i');
+const ASLEEP = { test: (part) => ASLEEP_WORDS.test(part) || ASLEEP_IDIOM.test(part) };
+const POSTURE_THEN_SLEEP = new RegExp(`^(.+?)\\s+(?:and\\s+)?((?:(?:(?:sound|fast)\\s+)?(?:asleep|sleeping|napping|dozing)|${SLEEP_IDIOM})\\b.*)$`, 'i');
 const NOT_ASLEEP = /\b(not|never|no longer|unable to|can['’]?t|cannot|trying to|about to|going to|half)\s+(quite\s+|yet\s+|really\s+)?(be\s+|fall\s+|get\s+)?(sleeping|asleep|napping|dozing)\b|\bawake\b/i;
 /** Whether the pose and action sentence says the Kin is asleep ("Lying in bed, sleeping."). */
 export function looksAsleep(doing) {
@@ -30,7 +53,7 @@ export function looksAsleep(doing) {
 function sleepClauses(s) {
   const clauses = s.replace(/[.!?]+$/, '').split(/\s*[,;]\s*/);
   return clauses.flatMap((part) => {
-    const pair = part.match(/^(.+?)\s+(?:and\s+)?((?:(?:sound|fast)\s+)?(?:asleep|sleeping|napping|dozing)\b.*)$/i);
+    const pair = part.match(POSTURE_THEN_SLEEP);
     return pair && sleepCompatiblePosture(pair[1]) ? [pair[1], pair[2]] : [part.trim()];
   });
 }
@@ -63,6 +86,19 @@ export function parseClockTime(v) {
   return { h: Number(hour), m: min };
 }
 
+/** The wake-up time as a Kin words it: "around 7:30", "07:30 tomorrow", "7 in the morning", "noon", a date and time. */
+function parseWakeTime(v) {
+  const s = String(v ?? '').trim().toLowerCase().replace(/^\d{4}-\d{2}-\d{2}[t ]/, '')
+    .replace(/^(?:(?:at|around|about|approximately|roughly|maybe|probably|by|~)\s*)+/, '')
+    .replace(/\s*(?:-|–|to|or)\s*\d.*$/, '') // "07:30-08:00": the first
+    .replace(/[\s,]+(?:tomorrow|today|sharp|on [a-z]+day|or so)(?=\s|$)/g, '')
+    .replace(/\s*(?:in the )?morning$/, ' am').replace(/\s*(?:in the )?(?:afternoon|evening)$/, ' pm')
+    .replace(/^(\d{1,2}:\d{2})\s*(?:h|hs|hrs|hours)$/, '$1').trim();
+  if (/^(?:noon|midday)$/.test(s)) return { h: 12, m: 0 };
+  if (/^(?:midnight|24:00)$/.test(s)) return { h: 0, m: 0 };
+  return parseClockTime(s) || parseClockTime(s.replace(/\s*[ap]m$/, '')); // "07:30 am" is fine, "19:30 pm" is 19:30
+}
+
 /** An hour of a 12-hour clock ("7 pm": 7, 'p') as 0-23, or null when it is not on that clock. */
 const from12h = (h, ampm) => (h < 1 || h > 12 ? null : (h % 12) + (ampm === 'p' ? 12 : 0));
 
@@ -80,14 +116,15 @@ export function planSleep(wakeText, now, tz) {
   return { wakeAt, until: new Date(wakeAt.getTime() - WAKE_LEAD_S * 1000) };
 }
 
-const truthy = (v) => v === true || /^(true|yes|y|asleep|sleeping)$/i.test(String(v).trim());
+const truthy = (v) => v === true || /^(true|yes|y|asleep|sleeping|napping|dozing)$/i.test(String(v).trim());
 const falsy = (v) => v === false || /^(false|no|n|awake|not sleeping)$/i.test(String(v).trim());
 
 /**
  * The answer to the sleep question: {"sleeping":true,"wake_at":"07:30"} or {"sleeping":false}.
- * Returns { ok, sleeping, wakeAt } or { ok: false, error }. A sleeping Kin without a usable time is an error.
+ * Returns { ok, sleeping, wakeAt } or { ok: false, error }. A sleeping Kin without a usable time is asked once more, but
+ * the answer still says it sleeps (`asleep`).
  */
-/** @returns {{ ok: true, sleeping: boolean, wakeAt: string|null } | Failure} */
+/** @returns {{ ok: true, sleeping: boolean, wakeAt: string|null } | (Failure & { asleep?: boolean })} */
 export function parseSleepAnswer(text) {
   const parsed = parseAnswerObject(text);
   if (!parsed.ok) return parsed;
@@ -97,12 +134,24 @@ export function parseSleepAnswer(text) {
   if (falsy(answer[key])) return { ok: true, sleeping: false, wakeAt: null };
   if (!truthy(answer[key])) return { ok: false, error: '"sleeping" must be true or false.' };
   const wakeKey = Object.keys(answer).find((k) => /^(wake_?at|wake_?up_?at|wake_?time|wake_?up|until)$/i.test(k));
-  const t = wakeKey ? parseClockTime(answer[wakeKey]) : null;
-  if (!t) return { ok: false, error: 'The answer does not give a wake-up time as HH:MM.' };
+  const t = wakeKey ? parseWakeTime(answer[wakeKey]) : null;
+  if (!t) return { ok: false, asleep: true, error: 'The answer does not give a wake-up time as HH:MM.' };
   return { ok: true, sleeping: true, wakeAt: clockText(t.h, t.m) };
 }
 
-const NO_DREAM = /^(none|nothing|no dream|n\/?a|unknown|-+)?$/i;
+// Whole answers only: "I don't remember the house, but I was flying" is a dream.
+const NO_DREAM = new RegExp(String.raw`^(?:none|nothing|no dreams?|n\/?a|unknown|-+`
+  + String.raw`|(?:no dreams?|nothing)(?: that)?(?: i can| i)? (?:remember(?:ed)?|recall(?:ed)?)`
+  + String.raw`|(?:i )?(?:do not|don['’]t|can['’]?t|can ?not|could not|couldn['’]t|did not|didn['’]t)(?: really| actually)? (?:remember|recall|dream|have)`
+  + String.raw`(?: (?:anything|any|it|a|my|the|dreams?|dreaming|of|about|at all|tonight|last night))*`
+  + String.raw`|(?:i(?:['’]m| am) )?(?:still (?:asleep|sleeping)|not awake(?: yet)?)|(?:a )?dreamless (?:sleep|night))?$`, 'i');
+
+/** @type {Array<[string, RegExp]>} */
+const AMOUNTS = [
+  ['nothing', /^(?:nothing|none|almost nothing|not much|barely anything)\b/], ['most', /^(?:most|almost all|nearly all|almost everything)\b/],
+  ['all', /^(?:all|everything)\b/], ['little', /^(?:(?:only |just )?(?:a |very )?(?:little|bit)|barely|hardly)\b/],
+];
+const amountOf = (remembered) => AMOUNTS.find(([, words]) => words.test(remembered))?.[0] || 'some';
 
 /**
  * The answer to the dream question: {"dream":"…","remembered":"all|most|some|little|nothing"}.
@@ -114,8 +163,8 @@ export function parseDreamAnswer(text) {
   const { dream, remembered } = dreamFields(p.value);
   if (typeof dream !== 'string') return { ok: false, error: '"dream" must be a text.' };
   const summary = cleanString(dream, 240).replace(/^["“]|["”]$/g, '');
-  if (NO_DREAM.test(summary)) return { ok: true, dream: null, remembered: 'nothing' };
-  return { ok: true, dream: summary, remembered: REMEMBERED.includes(remembered) ? remembered : 'some' };
+  if (NO_DREAM.test(trimEndPunctuation(summary))) return { ok: true, dream: null, remembered: 'nothing' };
+  return { ok: true, dream: summary, remembered: amountOf(remembered) };
 }
 
 /** The dream and how much of it is remembered, under the keys a Kin uses for them. */

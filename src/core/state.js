@@ -46,7 +46,7 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {string|null} note what the person is told instead of the error
  * @property {Night|null} sleep
  * @property {string|null} sleptOn the fingerprint of the "asleep" sentence of the last night
- * @property {string|null} sleptOnAt when that night was settled (it ended, or the sleep was denied); absent in older files
+ * @property {string|null} quietUntil until when the chat's sleep words announce nothing new; absent in older files
  * @property {StoredDream|null} dream
  * @property {Object<string, { mark: string, at: string }>} told what the Kin was told of its look, per field: a
  *   fingerprint and when (never the sentence)
@@ -204,7 +204,7 @@ export function normalizeEntry(e = {}) {
     note: str(e.note, 500),
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
-    sleptOnAt: iso(e.sleptOnAt),
+    quietUntil: iso(e.quietUntil),
     dream: normalizeDream(e.dream),
     told: toldOf(e.told),
     lookFailedAt: iso(e.lookFailedAt),
@@ -263,7 +263,7 @@ export function readStatus(raw) {
  */
 export function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  return { ...succeeded(entry), sleep: null, sleptOn: null, sleptOnAt: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
+  return { ...succeeded(entry), sleep: null, sleptOn: null, quietUntil: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
 }
 
 /**

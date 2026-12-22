@@ -3,7 +3,9 @@
 ## Próxima versão
 
 - Durante a noite, o app lê o Kin uma vez por hora, ou no intervalo escolhido se for maior. Se a história já saltou para a manhã, a noite termina e o cartão acompanha.
-- A mesma frase de sono abre uma nova noite 12 horas depois do fim da anterior. Antes, ela podia ser ignorada para sempre.
+- As palavras de sono abrem uma nova noite 12 horas depois da anterior, 3 horas depois de uma soneca ou 1 hora depois de o Kin negar que dorme. Antes, a mesma frase podia ser ignorada para sempre. Nesse prazo, outras palavras para o mesmo sono também não recomeçam a noite.
+- O app entende horários como "around 7:30" e "noon". Sem horário, segue com as leituras, sem erro. Também reconhece "taking a nap", "in deep sleep" e "snoring".
+- Um Kin que acorda antes da hora responde sobre o sonho. "I did not dream" deixa de ser enviado como sonho, e "most of it" mantém a quantidade lembrada.
 - A pergunta ensina o Kin a responder "none" para uma peça que tirou. O app também aceita "no glasses" e "no jacket", e só tira do cartão o que já conhecia.
 - "Dress shirt" e "dress coat" deixam de contar como vestido. Roupa pendurada ou deixada em um móvel, planos e lembranças deixam de aparecer como roupa atual.
 - "Still wearing" não se repete na frase, e maquiagem "washed off" ou "removed" conta como sem maquiagem.

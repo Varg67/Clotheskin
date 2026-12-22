@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.8 · candidata de 22 de dezembro de 2026
+
+Correções do sono. Inclui tudo da 0.6.7. Tudo foi testado com um Kin simulado.
+
+- **Fim da noite:** uma única resposta duvidosa, como "smiling softly" ou um "não estou dormindo" por engano, não encerra mais a noite nem pede o sonho antes da hora. O app lê o Kin de novo na execução seguinte, em 15 minutos, e só a segunda resposta seguida encerra a noite. Sinais claros, como "good morning" ou levantar, encerram na hora. Limite: um despertar com sinais fracos é notado cerca de 15 minutos mais tarde.
+- **Acordado na cama:** sem a resposta nova sobre o sono, "unable to sleep" encerra a noite na hora, e "breakfast in bed", na segunda leitura. Limite: algumas frases, como "on a call", ainda a mantêm.
+- **Manhã:** uma única resposta duvidosa depois da noite não faz mais o cartão voltar a "sleeping". Um boa-noite antigo, lido depois da hora de acordar, aparece como acordado. Limite: se o Start, a atualização ou a volta de outro Kin acontecer durante um cochilo, o cartão pode dizer "awake" por cerca de 2 horas e meia.
+- **Hora de acordar:** "7", "7h", "730", "in 8 hours", "half past seven" e "7 da manhã" são entendidos na pergunta do sono. Limite: sem hora nenhuma ainda não há noite nem sonho, e "quarter to seven" não é lido.
+- **Sem sonho:** "I forgot it", "I dreamt nothing" e "Eu não sonhei" não viram sonho. Limite: outras formas, como "No dream came to me", ainda viram.
+- **Cartão:** "drifting off to sleep" não volta ao cartão depois do sonho.
+
 ## 0.6.7 · candidata de 22 de dezembro de 2026
 
 Inclui as correções da 0.6.6, que foi bloqueada, com a orientação de não instalar. Tudo foi testado com um Kin simulado.

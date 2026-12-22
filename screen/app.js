@@ -7,7 +7,7 @@ function __def(p, f) { __defs[p] = f; }
 function __req(p) { if (!(p in __mods)) { if (!__defs[p]) throw new Error('missing module ' + p); __mods[p] = null; __mods[p] = __defs[p](); } return __mods[p]; }
 
 __def("src/core/constants.js", function () {
-const APP_VERSION = '0.6.7';
+const APP_VERSION = '0.6.8';
 
 
 const CLOTHING_SLOTS = [
@@ -1481,4 +1481,4 @@ return { dreamOptions, renderSettings };
 
 __req("src/screen/main.js").boot();
 })();
-// end of Clotheskin screen 0.6.7
+// end of Clotheskin screen 0.6.8

@@ -11,7 +11,7 @@ The owner's decision (22 Dec 2026): go back to the base and rebuild the app one 
 
 ## Scope
 
-A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles `clock.js` into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
+A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles the core it needs into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
 
 One send = one `kin ask` to the selected Kin: "Where are you and what are you doing right now? Answer in one short sentence." The panel shows the reply word for word, with the time it took.
 
@@ -33,7 +33,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
   log: [{ slot, at, ms, result }] }        // the last 24 attempts and missed spans, newest first, never any reply text
 ```
 
-## Core, `v2/src/core/clock/clock.js` (pure, no Node, used by the run and the panel)
+## Core, `v2/src/core/clock/` (pure, no Node, used by the run and the panel)
 
 - `INTERVALS = [15, 30, 45, 60]`, `SLOT_MS`, `slotOf(date)`: the quarter hour a start belongs to. Kindroid delays a start by 0 to 2 minutes, so 10:16 belongs to 10:15.
 - `readSettings(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`.
@@ -50,26 +50,17 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
 - A stored time in the future (a clock that jumped) never blocks sending for more than an hour.
 
-## Parts (planned, after the communication module)
-
-`clock.js` is one file of 165 lines with four subjects. It is split without changing behaviour:
+## Parts
 
 | File in `src/core/clock/` | Subject |
 |---|---|
-| `config.js` | Every number and option: the intervals, the quarter hour, the waits after a failure, how far ahead a phone may be, the length of the log |
+| `config.js` | The values it decides with: states, slot, intervals, waits, length of the log |
 | `schedule.js` | When: `slotOf`, `nextSlot`, `isDue`, `missedSends` |
-| `failures.js` | What went wrong and how long to wait: `PROBLEM`, `classify`, `retryAfter` |
+| `failures.js` | What went wrong and how long to wait |
 | `records.js` | The shape of `settings.json` and `state.json`, and the changes of the state |
+| `question.js` | The question, until the outfit and the place bring theirs |
 
-They depend on each other in one direction only: `config` <- `failures`, `schedule` <- `records`.
-
-In `run/`: `limits.js` holds the time limits of a run, now spread over `main.js`, `program.js` and `kin.js`, with a test that they fit into each other. `send.js` takes the sending of one question out of `program.js`, which keeps the order of a start.
-
-In the panel, the slider takes its first, last and step from `config.js`. Today 15 and 45 are written again in `main.js`, `draw.js` and `index.html`.
-
-Each file gets its own test file. A test fails when something exported is used by no other file of the app, so dead code does not stay (`scripts/unused-exports.mjs` does this for 0.6.8).
-
-A number that decides something has a name and one place. A file has one subject, and is looked at again when it passes about 150 lines.
+The rules for every module are in [the guide on organization](../guides/organizacao.md).
 
 ## Pause and Stop (the owner's decision)
 

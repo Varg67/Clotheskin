@@ -14,6 +14,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 22/12/2026 | O KiStates é só referência. Nada dele é modificado, e os assuntos dele não entram aqui |
 | 22/12/2026 | Esta é a versão 2, com uma pasta por módulo, documentação e guias |
 | 22/12/2026 | Só sono e sonho são contados ao Kin, com key. Roupa e lugar são só perguntados |
+| 22/12/2026 | O relógio se divide em `config`, `schedule`, `failures` e `records`. Todo módulo segue as mesmas regras: um assunto por arquivo, números num lugar só, testes por arquivo e nenhum código sem uso |
 
 ## Em aberto
 

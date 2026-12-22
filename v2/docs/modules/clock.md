@@ -67,6 +67,8 @@ In `run/`: `limits.js` holds the time limits of a run, now spread over `main.js`
 
 In the panel, the slider takes its first, last and step from `config.js`. Today 15 and 45 are written again in `main.js`, `draw.js` and `index.html`.
 
+Each file gets its own test file. A test fails when something exported is used by no other file of the app, so dead code does not stay (`scripts/unused-exports.mjs` does this for 0.6.8).
+
 A number that decides something has a name and one place. A file has one subject, and is looked at again when it passes about 150 lines.
 
 ## Pause and Stop (the owner's decision)

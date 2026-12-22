@@ -7,7 +7,8 @@
 const VERSION = '2.0.0'; // the same as package.json
 
 // --- core/time.js
-const MINUTE_MS = 60000;
+const SECOND_MS = 1000;
+const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
 
 // --- core/kindroid.js
@@ -261,11 +262,28 @@ function closeCutOff(state) {
   return withEntry(failed, { slot, at, ms: null, result: RESULT.INTERRUPTED });
 }
 
+// --- screen/config.js
+// The times and limits of the panel. What the slider offers belongs to the clock (core/clock/config.js), the names of
+// the files to core/saved.js, colours and measures to screen/clock.css.
+
+// Asking Kindroid
+const ANSWER_MS = 8 * SECOND_MS; // the longest wait for an answer
+const RESEND_MS = 1500; // a question goes again: the page may not listen yet when the panel starts
+const READ_FIRST_MS = 3 * SECOND_MS; // how long a save waits to read what another device may have saved
+
+// When a send counts as lost
+const LATE_MS = 5 * MINUTE_MS; // after this long without a sign, Kindroid did not start the app
+const CUT_OFF_MS = 3 * MINUTE_MS; // no run lives this long, so an older `sending` was cut off
+
+// When the files are read again
+const READ_EVERY_MS = MINUTE_MS;
+const AFTER_SEND_MS = [30 * SECOND_MS, 2 * MINUTE_MS, LATE_MS]; // extra readings after a planned send
+
+const LOG_LINES = 6; // of the list of sends
+const MOVED_PX = 8; // a finger that moved less than this is a tap
+
 // --- screen/bridge.js
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
-
-const ANSWER_MS = 8000;
-const RESEND_MS = 1500; // the page may not listen yet when the panel starts
 
 /** The connection, or null when the panel is not inside Kindroid. `onKins(kins, current)` hears every list of Kins. */
 function connect(win, onKins) {
@@ -330,8 +348,6 @@ function connect(win, onKins) {
 
 // --- screen/store.js
 // What the panel knows, and the saving of settings.json. No page elements here.
-
-const READ_FIRST_MS = 3000; // how long a save waits to read what another device may have saved
 
 /** The contents of a file, or null when it is damaged. */
 function parse(readFile, text) {
@@ -498,8 +514,8 @@ class Store {
 // --- screen/texts.js
 // Every sentence of the panel: what happens next and when. No page elements here.
 
-const LATE_MS = 5 * 60000; // after this long without a sign, Kindroid did not start the app
-const CUT_OFF_MS = 3 * 60000; // no run lives this long, so an older `sending` was cut off
+const HOUR_MIN = HOUR_MS / MINUTE_MS;
+const MINUTE_S = MINUTE_MS / SECOND_MS;
 
 const PROBLEM_TEXT = {
   [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
@@ -512,9 +528,9 @@ const PROBLEM_TEXT = {
   [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
 };
 
-function everyText(minutes) {
-  return minutes === 60 ? '1 hour' : `${minutes} minutes`;
-}
+const everyText = (minutes) => (minutes === HOUR_MIN ? '1 hour' : `${minutes} minutes`);
+/** The same under the slider, where there is little room. */
+const tickText = (minutes) => (minutes === HOUR_MIN ? '1 h' : String(minutes));
 
 /** Dates and times in the zone the app runs in; an unknown zone falls back to the one of this device. */
 function timesIn(zone) {
@@ -527,7 +543,7 @@ function timesIn(zone) {
   const day = format({ day: 'numeric', month: 'short' });
   const clock = format({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
   const seconds = (at) => clock.format(new Date(at));
-  const time = (at) => seconds(at).slice(0, 5);
+  const time = (at) => seconds(at).slice(0, 'HH:MM'.length);
   return {
     asked: zone,
     zone: clock.resolvedOptions().timeZone,
@@ -541,10 +557,10 @@ function timesIn(zone) {
 
 function countdownText(ms) {
   if (ms <= 0) return 'due now';
-  const seconds = Math.ceil(ms / 1000);
-  if (seconds < 60) return `in ${seconds} s`;
-  const minutes = Math.floor(seconds / 60);
-  return `in ${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
+  const seconds = Math.ceil(ms / SECOND_MS);
+  if (seconds < MINUTE_S) return `in ${seconds} s`;
+  const minutes = Math.floor(seconds / MINUTE_S);
+  return `in ${minutes} min ${String(seconds % MINUTE_S).padStart(2, '0')} s`;
 }
 
 /** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
@@ -663,7 +679,7 @@ function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times })
   return null;
 }
 
-const took = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
+const took = (ms) => `${Math.max(1, Math.round(ms / SECOND_MS))} s`;
 
 const RESULT_TEXT = {
   [RESULT.OK]: 'Reply',
@@ -685,7 +701,16 @@ function replyNote(reply, { kin, now, times }) {
 // --- screen/draw.js
 // Puts one view on the page. Everything goes in as text, never as HTML.
 
-const LINES = 6; // of the list of sends
+// The dial: how far a hand goes in one of its steps. The minute and the second hand both have 60.
+const DIAL_HOURS = 12;
+const DIAL_MINUTES = 60;
+const HOUR_DEG = 360 / DIAL_HOURS;
+const MINUTE_DEG = 360 / DIAL_MINUTES;
+
+// The slider runs from the first interval to the last. It has one step, so the intervals are evenly spaced.
+const SHORTEST = INTERVALS[0];
+const LONGEST = INTERVALS[INTERVALS.length - 1];
+const STEP = INTERVALS[1] - INTERVALS[0];
 
 /** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
@@ -700,14 +725,15 @@ function setChildren(id, items, create) {
 }
 
 function drawClock({ now, times }) {
-  const [hours, minutes, seconds] = times.seconds(now).split(':').map(Number);
+  const clock = times.seconds(now);
+  const [hours, minutes, seconds] = clock.split(':').map(Number);
   setText('date', times.date(now));
   setText('time', times.time(now));
-  setText('seconds', times.seconds(now).slice(5));
+  setText('seconds', clock.slice(times.time(now).length));
   setText('zone', times.zone);
-  $('hour-hand').style.setProperty('--angle', `${(hours % 12) * 30 + minutes / 2}deg`);
-  $('minute-hand').style.setProperty('--angle', `${minutes * 6 + seconds / 10}deg`);
-  $('second-hand').style.setProperty('--angle', `${seconds * 6}deg`);
+  $('hour-hand').style.setProperty('--angle', `${(hours % DIAL_HOURS) * HOUR_DEG + (minutes * HOUR_DEG) / DIAL_MINUTES}deg`);
+  $('minute-hand').style.setProperty('--angle', `${minutes * MINUTE_DEG + (seconds * MINUTE_DEG) / DIAL_MINUTES}deg`);
+  $('second-hand').style.setProperty('--angle', `${seconds * MINUTE_DEG}deg`);
 }
 
 function drawStatus(view) {
@@ -730,13 +756,23 @@ function drawButtons({ settings, kin }) {
   });
 }
 
+/** What the slider offers. Until this is done, clock.css keeps its place free. */
+function drawScale() {
+  Object.assign($('interval'), { min: SHORTEST, max: LONGEST, step: STEP, value: FIRST_INTERVAL });
+  setChildren('ticks', INTERVALS, (minutes) => {
+    const tick = document.createElement('span');
+    tick.textContent = tickText(minutes);
+    return tick;
+  });
+}
+
 /** The words and the coloured part of the slider follow the thumb. */
 function drawInterval() {
   const slider = $('interval');
   const text = everyText(Number(slider.value));
   setText('interval-value', slider.disabled ? '' : text);
   setAttribute('interval', 'aria-valuetext', text);
-  slider.style.setProperty('--fill', `${((slider.value - 15) / 45) * 100}%`);
+  slider.style.setProperty('--fill', String((slider.value - SHORTEST) / (LONGEST - SHORTEST)));
 }
 
 function drawKin({ settings, kins, kinId, kin }) {
@@ -771,7 +807,7 @@ function drawSends(view) {
   setText('reply-note', reply ? replyNote(reply, view) : '');
 
   $('history').hidden = !log.length;
-  setChildren('log', log.slice(0, LINES).map((entry) => logLine(entry, view)), (parts) => {
+  setChildren('log', log.slice(0, LOG_LINES).map((entry) => logLine(entry, view)), (parts) => {
     const line = document.createElement('li');
     parts.forEach((part) => { line.appendChild(document.createElement('span')).textContent = part; });
     return line;
@@ -792,10 +828,6 @@ function draw(view, held) {
 
 // --- screen/main.js
 // Joins the page, the store and Kindroid: taps, the slider and when to read again.
-
-const READ_EVERY_MS = 60000;
-const MOVED_PX = 8; // a finger that moved less than this is a tap
-const AFTER_SEND_MS = [30000, 2 * 60000, LATE_MS]; // extra readings after a planned send
 
 /** The Kin a send would ask: the chosen one or, before any choice, the one of this chat or the only one. */
 function kinToAsk({ kins, current }, settings) {
@@ -841,11 +873,12 @@ function listenToButtons(store) {
   });
 }
 
-/** The interval under a finger. The centre of the thumb runs from 18px to 18px before the end. */
+/** The interval under a finger. The centre of the thumb runs from half its width to half its width before the end. */
 function intervalAt(x) {
   const { left, width } = $('interval').getBoundingClientRect();
-  const share = Math.min(1, Math.max(0, (x - left - 18) / (width - 36)));
-  return 15 + 15 * Math.round(share * 3);
+  const thumb = parseFloat(window.getComputedStyle($('interval')).getPropertyValue('--thumb'));
+  const share = Math.min(1, Math.max(0, (x - left - thumb / 2) / (width - thumb)));
+  return INTERVALS[Math.round(share * (INTERVALS.length - 1))];
 }
 
 const showInterval = (value) => { $('interval').value = value; drawInterval(); };
@@ -910,6 +943,7 @@ function listenToSlider(store, hold) {
 function start() {
   let held = false;
   let store = null;
+  drawScale();
   const bridge = connect(window, (kins, current) => store.setKins(kins, current));
   if (!bridge) {
     drawClock({ now: Date.now(), times });
@@ -926,7 +960,7 @@ function start() {
     if (document.hidden) return;
     redraw();
     if (readingDue(store, viewOf(store))) store.refresh();
-  }, 1000);
+  }, SECOND_MS);
   redraw();
   store.refresh();
 }

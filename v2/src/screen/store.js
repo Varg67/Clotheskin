@@ -3,9 +3,7 @@ import { RUN } from '../core/clock/config.js';
 import { readSettings, readState } from '../core/clock/records.js';
 import { SAVE_EVERY_MS } from '../core/kindroid.js';
 import { DamagedFile, FILES } from '../core/saved.js';
-import { ANSWER_MS } from './bridge.js';
-
-const READ_FIRST_MS = 3000; // how long a save waits to read what another device may have saved
+import { ANSWER_MS, READ_FIRST_MS } from './config.js';
 
 /** The contents of a file, or null when it is damaged. */
 function parse(readFile, text) {

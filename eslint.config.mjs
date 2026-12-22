@@ -69,8 +69,8 @@ export default [
   { files: ['src/core/**/*.js', 'run/program.js'], languageOptions: { globals: { ...TIMERS, ...NO_NODE_GLOBALS, console: 'off', performance: 'off' } }, rules: { 'no-restricted-imports': NO_NODE_IMPORTS } },
   // the screen, inside Kindroid's locked frame (no storage there; the build refuses it too)
   { files: ['src/screen/**/*.js'], languageOptions: { globals: { ...BROWSER, ...NO_NODE_GLOBALS } }, rules: { 'no-restricted-imports': NO_NODE_IMPORTS } },
-  // Clotheskin 2: no numbers without a name (the panel follows with its own config.js)
-  { files: ['v2/main.js', 'v2/run/**/*.js', 'v2/src/core/**/*.js'], rules: { 'no-restricted-syntax': NAMED_NUMBERS } },
+  // Clotheskin 2: no numbers without a name
+  { files: ['v2/main.js', 'v2/run/**/*.js', 'v2/src/**/*.js'], rules: { 'no-restricted-syntax': NAMED_NUMBERS } },
   // the dev harness is a page of its own, outside the frame: it may keep its state in the browser
   { files: ['dev/**/*.js'], languageOptions: { globals: { ...BROWSER, localStorage: 'readonly' } } },
   // browser tests: the callbacks of page.evaluate() run in the page

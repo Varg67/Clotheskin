@@ -3,9 +3,11 @@ import { RUN, SLOT_MS } from '../core/clock/config.js';
 import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT, closeCutOff } from '../core/clock/records.js';
 import { nextSlot, slotOf } from '../core/clock/schedule.js';
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../core/time.js';
+import { CUT_OFF_MS, LATE_MS } from './config.js';
 
-export const LATE_MS = 5 * 60000; // after this long without a sign, Kindroid did not start the app
-const CUT_OFF_MS = 3 * 60000; // no run lives this long, so an older `sending` was cut off
+const HOUR_MIN = HOUR_MS / MINUTE_MS;
+const MINUTE_S = MINUTE_MS / SECOND_MS;
 
 const PROBLEM_TEXT = {
   [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
@@ -18,9 +20,9 @@ const PROBLEM_TEXT = {
   [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
 };
 
-export function everyText(minutes) {
-  return minutes === 60 ? '1 hour' : `${minutes} minutes`;
-}
+export const everyText = (minutes) => (minutes === HOUR_MIN ? '1 hour' : `${minutes} minutes`);
+/** The same under the slider, where there is little room. */
+export const tickText = (minutes) => (minutes === HOUR_MIN ? '1 h' : String(minutes));
 
 /** Dates and times in the zone the app runs in; an unknown zone falls back to the one of this device. */
 export function timesIn(zone) {
@@ -33,7 +35,7 @@ export function timesIn(zone) {
   const day = format({ day: 'numeric', month: 'short' });
   const clock = format({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
   const seconds = (at) => clock.format(new Date(at));
-  const time = (at) => seconds(at).slice(0, 5);
+  const time = (at) => seconds(at).slice(0, 'HH:MM'.length);
   return {
     asked: zone,
     zone: clock.resolvedOptions().timeZone,
@@ -47,10 +49,10 @@ export function timesIn(zone) {
 
 export function countdownText(ms) {
   if (ms <= 0) return 'due now';
-  const seconds = Math.ceil(ms / 1000);
-  if (seconds < 60) return `in ${seconds} s`;
-  const minutes = Math.floor(seconds / 60);
-  return `in ${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
+  const seconds = Math.ceil(ms / SECOND_MS);
+  if (seconds < MINUTE_S) return `in ${seconds} s`;
+  const minutes = Math.floor(seconds / MINUTE_S);
+  return `in ${minutes} min ${String(seconds % MINUTE_S).padStart(2, '0')} s`;
 }
 
 /** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
@@ -169,7 +171,7 @@ export function noticeText({ failed, settingsDamaged, readFailed, readAt, now, t
   return null;
 }
 
-const took = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
+const took = (ms) => `${Math.max(1, Math.round(ms / SECOND_MS))} s`;
 
 const RESULT_TEXT = {
   [RESULT.OK]: 'Reply',

@@ -1,7 +1,5 @@
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
-
-export const ANSWER_MS = 8000;
-const RESEND_MS = 1500; // the page may not listen yet when the panel starts
+import { ANSWER_MS, RESEND_MS } from './config.js';
 
 /** The connection, or null when the panel is not inside Kindroid. `onKins(kins, current)` hears every list of Kins. */
 export function connect(win, onKins) {

@@ -1,0 +1,139 @@
+// What the panel knows, and the saving of settings.json. No page elements here.
+import { DamagedFile, readSettings, readState } from '../clock.js';
+import { ANSWER_MS } from './bridge.js';
+
+const SETTINGS = 'settings.json';
+const STATE = 'state.json';
+
+/** The contents of a file, or null when it is damaged. */
+function parse(readFile, text) {
+  try { return readFile(text); } catch (error) {
+    if (error instanceof DamagedFile) return null;
+    throw error;
+  }
+}
+
+export class Store {
+  /** `now()` in ms; `changed()` is called after every change of what the panel knows. */
+  constructor({ bridge, now, changed }) {
+    this.bridge = bridge;
+    this.now = now;
+    this.changed = changed;
+    this.saved = null; // the settings as last confirmed; null until they were read
+    this.pending = null; // changes the person made that are not confirmed yet
+    this.failed = null; // changes that were not saved: { patch, refused, order }
+    this.settingsDamaged = false;
+    this.state = null; // what the run wrote; null when never read or damaged
+    this.readFailed = false;
+    this.readAt = null; // when the last good reading began
+    this.triedAt = null; // when the last reading began
+    this.kins = null; // null until the page sent the list
+    this.current = null; // the Kin whose chat the panel was opened from
+    this.reading = null;
+    this.saving = false;
+    this.sent = 0; // saves are numbered, so a late answer is told from the newest one
+    this.confirmed = 0;
+  }
+
+  /** The settings with the changes on their way; null until they were read. */
+  settings() { return this.saved && { ...this.saved, ...this.pending }; }
+
+  setKins(kins, current) {
+    this.kins = kins;
+    this.current = current;
+    this.changed();
+  }
+
+  // Reading
+
+  refresh() {
+    if (!this.reading) this.reading = this.readFiles();
+    return this.reading;
+  }
+
+  async readFiles() {
+    const began = this.now();
+    const before = `${this.sent}/${this.confirmed}`;
+    this.triedAt = began;
+    if (!this.kins) this.bridge.askKins();
+    try {
+      const [settings, state] = await Promise.all([this.bridge.read(SETTINGS), this.bridge.read(STATE)]);
+      this.state = parse(readState, state);
+      // A reading that crossed a save may hold the older settings.
+      if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
+      this.readFailed = false;
+      this.readAt = began;
+    } catch {
+      this.readFailed = true;
+    }
+    this.reading = null;
+    this.changed();
+  }
+
+  takeSettings(text) {
+    const settings = parse(readSettings, text);
+    this.settingsDamaged = settings === null;
+    this.saved = settings || readSettings(null);
+    if (this.failed && Object.entries(this.failed.patch).every(([key, value]) => this.saved[key] === value)) this.failed = null;
+  }
+
+  // Saving
+
+  change(patch) {
+    const old = this.settings();
+    if (!old) return;
+    const at = new Date(this.now()).toISOString();
+    this.failed = null;
+    this.pending = { ...this.pending, ...patch };
+    // Another Kin starts afresh, so a retry waiting for the old one does not hold it back.
+    const otherKin = patch.kinId && patch.kinId !== old.kinId && this.settings().run === 'running';
+    if (patch.run === 'running' || otherKin) this.pending.since = at;
+    if (patch.intervalMin && patch.intervalMin !== old.intervalMin) this.pending.changedAt = at;
+    this.changed();
+    this.save();
+  }
+
+  /** Try again: the change that failed or, without one, the reading. */
+  retry() {
+    if (this.failed) this.change(this.failed.patch);
+    else this.refresh();
+  }
+
+  /** One save at a time, so the last tap is also the last one written. */
+  async save() {
+    if (this.saving) return;
+    this.saving = true;
+    while (this.pending) {
+      const patch = this.pending;
+      const result = await this.write({ ...this.saved, ...patch });
+      if (this.pending !== patch) continue; // tapped again meanwhile: the newer change holds this one too
+      this.pending = null;
+      if (result !== 'saved') {
+        this.failed = { patch, refused: result === 'refused', order: this.sent };
+        Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
+      }
+      this.changed();
+    }
+    this.saving = false;
+  }
+
+  /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
+  write(settings) {
+    this.sent += 1;
+    const order = this.sent;
+    const answer = this.bridge.write(SETTINGS, JSON.stringify(settings)).then((ok) => {
+      if (!ok) return 'refused';
+      if (order > this.confirmed) this.takeConfirmed(settings, order);
+      return 'saved';
+    });
+    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, ANSWER_MS, 'silent'); })]);
+  }
+
+  takeConfirmed(settings, order) {
+    this.confirmed = order;
+    this.saved = settings;
+    this.settingsDamaged = false;
+    if (this.failed && this.failed.order === order) this.failed = null;
+    this.changed();
+  }
+}

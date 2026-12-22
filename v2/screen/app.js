@@ -1,0 +1,721 @@
+// GENERATED from v2/src by v2/scripts/build-screen.mjs: do not edit.
+/* eslint-disable */
+(() => {
+'use strict';
+
+// --- clock.js
+// The clock: when the next question goes out. Pure, with no Node and no browser in it: the run (run/program.js)
+// and the panel (screen/) both decide with these functions, so what the panel promises is what the run does.
+//
+// Every time is an ISO string in UTC, exactly as Date.toISOString() writes it, so times compare as text. A quarter
+// hour is the same instant in every time zone of today, so daylight saving changes nothing here.
+
+const VERSION = '1.0.0'; // the same as package.json
+const INTERVALS = [15, 30, 45, 60];
+const MINUTE_MS = 60000;
+const SLOT_MS = 15 * MINUTE_MS;
+
+/** What went wrong with a send: `state.problem`, and the result of that send in the log. */
+const PROBLEM = {
+  CONNECTION: 'connection', // Kindroid could not be reached
+  UPDATING: 'updating', // Kindroid is being updated or restarted
+  BUSY: 'busy', // too many requests for a moment
+  SLOW: 'slow', // no answer in the time a run has
+  DENIED: 'denied', // no permission
+  NO_KIN: 'no_kin', // the Kin is not attached to the app
+  EMPTY: 'empty', // an answer with nothing in it
+  FAILED: 'failed', // anything else
+};
+
+/** The other results in the log. */
+const RESULT = {
+  OK: 'ok',
+  DISCARDED: 'discarded', // paused, stopped or another Kin while waiting: the reply was thrown away
+  INTERRUPTED: 'interrupted', // the run was cut off before it could note the end
+  MISSED: 'missed', // `count` sends that never went out, because the app was not started; `slot` is the first
+};
+
+/** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
+class DamagedFile extends Error {}
+
+const plus = (iso, minutes) => new Date(Date.parse(iso) + minutes * MINUTE_MS).toISOString();
+
+/** The quarter hour a moment (a Date or an ISO string) belongs to, as an ISO string. */
+function slotOf(date) {
+  return new Date(Math.floor(new Date(date).getTime() / SLOT_MS) * SLOT_MS).toISOString();
+}
+const slotAfter = (iso) => plus(slotOf(iso), 15);
+
+// Reading the two files
+
+const isText = (v) => typeof v === 'string' && v !== '';
+const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
+const isIso = (v) => isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+const isSlot = (v) => isIso(v) && slotOf(v) === v;
+const isOneOf = (values) => (v) => values.includes(v);
+const orNull = (check) => (v) => v === null || check(v);
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const hasShape = (shape) => (v) => isObject(v) && Object.entries(shape).every(([key, check]) => check(v[key]));
+
+const isSettings = hasShape({
+  v: isOneOf([1]),
+  kinId: orNull(isText),
+  run: isOneOf(['running', 'paused', 'stopped']),
+  intervalMin: isOneOf(INTERVALS),
+  since: orNull(isIso),
+  changedAt: orNull(isIso),
+});
+
+const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText });
+const isState = hasShape({
+  v: isOneOf([1]),
+  version: orNull(isText),
+  tz: orNull(isText),
+  lastStartAt: orNull(isIso),
+  sending: orNull(hasShape({ slot: isSlot, at: isIso })),
+  lastSlot: orNull(isSlot),
+  failures: isCount,
+  retrySlot: orNull(isSlot),
+  problem: orNull(isOneOf(Object.values(PROBLEM))),
+  reply: orNull(hasShape({ kinId: isText, at: isIso, ms: isCount, text: isText })),
+  log: (v) => Array.isArray(v) && v.every(isLogEntry),
+});
+
+/** Missing fields get their defaults, except the version: without it the file is not one of ours. */
+function read(text, defaults, isValid) {
+  if (text === null) return defaults;
+  let saved;
+  try { saved = JSON.parse(text); } catch { throw new DamagedFile('not JSON'); }
+  const value = isObject(saved) ? { ...defaults, ...saved, v: saved.v } : null;
+  if (!isValid(value)) throw new DamagedFile('not in the expected form');
+  return value;
+}
+
+/** settings.json as text (null: no file yet). Throws DamagedFile. */
+function readSettings(text) {
+  return read(text, { v: 1, kinId: null, run: 'stopped', intervalMin: 30, since: null, changedAt: null }, isSettings);
+}
+
+/** state.json as text (null: no file yet). Throws DamagedFile. */
+function readState(text) {
+  return read(text, {
+    v: 1, version: null, tz: null, lastStartAt: null, sending: null, lastSlot: null,
+    failures: 0, retrySlot: null, problem: null, reply: null, log: [],
+  }, isState);
+}
+
+// When to send
+
+/** The quarter hour of the next send, or null when nothing is planned. It may be in the past: then it is overdue. */
+function nextSlot({ run, since, intervalMin }, { lastSlot, retrySlot }) {
+  if (run !== 'running') return null;
+  const sentSince = lastSlot !== null && (since === null || lastSlot > since);
+  if (sentSince) return retrySlot ?? plus(lastSlot, intervalMin);
+  return since === null ? null : slotAfter(since);
+}
+
+/** What the panel shows: a shorter interval never makes the next send look overdue. The run does not use it. */
+function shownNextSlot(settings, state) {
+  const next = nextSlot(settings, state);
+  if (next === null || next === state.retrySlot || settings.changedAt === null) return next;
+  const afterChange = slotAfter(settings.changedAt);
+  return afterChange > next ? afterChange : next;
+}
+
+/** Whether a run that starts at `now` (a Date) sends. */
+function isDue(settings, state, now) {
+  const slot = slotOf(now);
+  if (settings.run !== 'running' || state.lastSlot === slot) return false;
+  // Times from the future were written by a clock that was wrong: they are ignored, so they cannot block sending.
+  if (state.lastSlot !== null && state.lastSlot > slot) return true;
+  const since = settings.since !== null && settings.since > now.toISOString() ? null : settings.since;
+  const retrySlot = state.retrySlot !== null && state.retrySlot > plus(slot, 60) ? null : state.retrySlot; // no wait is longer
+  const next = nextSlot({ ...settings, since }, { ...state, retrySlot });
+  return next === null || next <= slot;
+}
+
+/** How many sends were lost before this one, because the app was not started. The overdue one itself is not lost. */
+function missedSends(settings, state, now) {
+  const next = shownNextSlot(settings, state); // a slider just moved to a shorter interval lost nothing
+  const lateMs = next === null ? 0 : Date.parse(slotOf(now)) - Date.parse(next);
+  return Math.max(0, Math.floor(lateMs / (settings.intervalMin * MINUTE_MS)));
+}
+
+// When something fails
+
+/** Minutes to wait after the `failures`-th failure in a row. */
+function retryAfter(problem, failures) {
+  if (problem === PROBLEM.DENIED) return 60;
+  const waits = problem === PROBLEM.UPDATING ? [30, 60] : [15, 30, 60];
+  return waits[Math.min(failures, waits.length) - 1];
+}
+
+/**
+ * The problem behind a failed call.
+ * @param {{ timedOut?: boolean, offline?: boolean, noKin?: boolean, empty?: boolean, status?: number|null }} failure
+ *   `status` is the HTTP status that `kin` reported
+ */
+function classify({ timedOut, offline, noKin, empty, status }) {
+  if (timedOut || status === 504) return PROBLEM.SLOW;
+  if (offline) return PROBLEM.CONNECTION;
+  if (noKin || status === 404) return PROBLEM.NO_KIN;
+  if (empty) return PROBLEM.EMPTY;
+  if (status === 502 || status === 503) return PROBLEM.UPDATING;
+  if (status === 429) return PROBLEM.BUSY;
+  if (status === 401 || status === 403) return PROBLEM.DENIED;
+  return PROBLEM.FAILED;
+}
+
+// --- screen/bridge.js
+// The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
+
+const ANSWER_MS = 8000;
+const RESEND_MS = 1500; // the page may not listen yet when the panel starts
+
+/** The connection, or null when the panel is not inside Kindroid. `onKins(kins, current)` hears every list of Kins. */
+function connect(win, onKins) {
+  const page = win.parent;
+  if (!page || page === win) return null;
+  const waiting = new Map();
+  const opened = `clock-${Date.now()}-`;
+  let lastId = 0;
+
+  win.addEventListener('message', ({ source, data }) => {
+    if (source !== page || !data || typeof data !== 'object') return;
+    if (data.kin === 'kins') {
+      if (data.ok === false || !Array.isArray(data.kins)) return;
+      const kins = data.kins.filter((kin) => kin && typeof kin.id === 'string')
+        .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' }));
+      onKins(kins, typeof data.current === 'string' ? data.current : null);
+      return;
+    }
+    const request = waiting.get(data.id);
+    if (!request || request.kin !== data.kin || request.path !== data.path) return;
+    waiting.delete(data.id);
+    request.answer(data);
+  });
+
+  const send = (message) => page.postMessage(message, '*');
+
+  return {
+    askKins: () => send({ kin: 'kins' }),
+
+    /** The text of a file, null when it does not exist yet. Rejects when it could not be read. */
+    read: (path) => new Promise((resolve, reject) => {
+      const message = { kin: 'files.read', path, id: opened + (lastId += 1) };
+      const again = setInterval(() => send(message), RESEND_MS);
+      const finish = (data) => {
+        clearInterval(again);
+        clearTimeout(limit);
+        waiting.delete(message.id);
+        if (data && data.ok !== false && (data.body === null || typeof data.body === 'string')) resolve(data.body);
+        else reject(new Error(`${path} was not read`));
+      };
+      const limit = setTimeout(finish, ANSWER_MS);
+      waiting.set(message.id, { kin: message.kin, path, answer: finish });
+      send(message);
+    }),
+
+    /** Whether the file was saved. A page that never answers leaves this open: the caller decides how long to wait. */
+    write: (path, body) => new Promise((resolve) => {
+      const message = { kin: 'files.write', path, body, id: opened + (lastId += 1) };
+      waiting.set(message.id, { kin: message.kin, path, answer: (data) => resolve(data.ok !== false) });
+      send(message);
+    }),
+  };
+}
+
+// --- screen/store.js
+// What the panel knows, and the saving of settings.json. No page elements here.
+
+const SETTINGS = 'settings.json';
+const STATE = 'state.json';
+
+/** The contents of a file, or null when it is damaged. */
+function parse(readFile, text) {
+  try { return readFile(text); } catch (error) {
+    if (error instanceof DamagedFile) return null;
+    throw error;
+  }
+}
+
+class Store {
+  /** `now()` in ms; `changed()` is called after every change of what the panel knows. */
+  constructor({ bridge, now, changed }) {
+    this.bridge = bridge;
+    this.now = now;
+    this.changed = changed;
+    this.saved = null; // the settings as last confirmed; null until they were read
+    this.pending = null; // changes the person made that are not confirmed yet
+    this.failed = null; // changes that were not saved: { patch, refused, order }
+    this.settingsDamaged = false;
+    this.state = null; // what the run wrote; null when never read or damaged
+    this.readFailed = false;
+    this.readAt = null; // when the last good reading began
+    this.triedAt = null; // when the last reading began
+    this.kins = null; // null until the page sent the list
+    this.current = null; // the Kin whose chat the panel was opened from
+    this.reading = null;
+    this.saving = false;
+    this.sent = 0; // saves are numbered, so a late answer is told from the newest one
+    this.confirmed = 0;
+  }
+
+  /** The settings with the changes on their way; null until they were read. */
+  settings() { return this.saved && { ...this.saved, ...this.pending }; }
+
+  setKins(kins, current) {
+    this.kins = kins;
+    this.current = current;
+    this.changed();
+  }
+
+  // Reading
+
+  refresh() {
+    if (!this.reading) this.reading = this.readFiles();
+    return this.reading;
+  }
+
+  async readFiles() {
+    const began = this.now();
+    const before = `${this.sent}/${this.confirmed}`;
+    this.triedAt = began;
+    if (!this.kins) this.bridge.askKins();
+    try {
+      const [settings, state] = await Promise.all([this.bridge.read(SETTINGS), this.bridge.read(STATE)]);
+      this.state = parse(readState, state);
+      // A reading that crossed a save may hold the older settings.
+      if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
+      this.readFailed = false;
+      this.readAt = began;
+    } catch {
+      this.readFailed = true;
+    }
+    this.reading = null;
+    this.changed();
+  }
+
+  takeSettings(text) {
+    const settings = parse(readSettings, text);
+    this.settingsDamaged = settings === null;
+    this.saved = settings || readSettings(null);
+    if (this.failed && Object.entries(this.failed.patch).every(([key, value]) => this.saved[key] === value)) this.failed = null;
+  }
+
+  // Saving
+
+  change(patch) {
+    const old = this.settings();
+    if (!old) return;
+    const at = new Date(this.now()).toISOString();
+    this.failed = null;
+    this.pending = { ...this.pending, ...patch };
+    // Another Kin starts afresh, so a retry waiting for the old one does not hold it back.
+    const otherKin = patch.kinId && patch.kinId !== old.kinId && this.settings().run === 'running';
+    if (patch.run === 'running' || otherKin) this.pending.since = at;
+    if (patch.intervalMin && patch.intervalMin !== old.intervalMin) this.pending.changedAt = at;
+    this.changed();
+    this.save();
+  }
+
+  /** Try again: the change that failed or, without one, the reading. */
+  retry() {
+    if (this.failed) this.change(this.failed.patch);
+    else this.refresh();
+  }
+
+  /** One save at a time, so the last tap is also the last one written. */
+  async save() {
+    if (this.saving) return;
+    this.saving = true;
+    while (this.pending) {
+      const patch = this.pending;
+      const result = await this.write({ ...this.saved, ...patch });
+      if (this.pending !== patch) continue; // tapped again meanwhile: the newer change holds this one too
+      this.pending = null;
+      if (result !== 'saved') {
+        this.failed = { patch, refused: result === 'refused', order: this.sent };
+        Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
+      }
+      this.changed();
+    }
+    this.saving = false;
+  }
+
+  /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
+  write(settings) {
+    this.sent += 1;
+    const order = this.sent;
+    const answer = this.bridge.write(SETTINGS, JSON.stringify(settings)).then((ok) => {
+      if (!ok) return 'refused';
+      if (order > this.confirmed) this.takeConfirmed(settings, order);
+      return 'saved';
+    });
+    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, ANSWER_MS, 'silent'); })]);
+  }
+
+  takeConfirmed(settings, order) {
+    this.confirmed = order;
+    this.saved = settings;
+    this.settingsDamaged = false;
+    if (this.failed && this.failed.order === order) this.failed = null;
+    this.changed();
+  }
+}
+
+// --- screen/texts.js
+// Every sentence of the panel: what happens next and when. No page elements here.
+
+const LATE_MS = 5 * 60000; // after this long without a sign, Kindroid did not start the app
+const CUT_OFF_MS = 3 * 60000; // no run lives this long, so an older `sending` was cut off
+
+const PROBLEM_TEXT = {
+  [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
+  [PROBLEM.UPDATING]: ['Kindroid is updating', 'It could not take the question.'],
+  [PROBLEM.BUSY]: ['Kindroid is busy', 'It asked to wait.'],
+  [PROBLEM.SLOW]: ['Slow reply', 'The reply did not come in time.'],
+  [PROBLEM.DENIED]: ['No access', 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.'],
+  [PROBLEM.NO_KIN]: ['Kin not attached', 'The app cannot ask a Kin it is not attached to. Attach the Kin in the app\'s settings.'],
+  [PROBLEM.EMPTY]: ['Empty reply', 'The Kin answered without any text.'],
+  [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
+};
+
+function everyText(minutes) {
+  return minutes === 60 ? '1 hour' : `${minutes} minutes`;
+}
+
+/** Dates and times in the zone the app runs in; an unknown zone falls back to the one of this device. */
+function timesIn(zone) {
+  const format = (options) => {
+    try { return new Intl.DateTimeFormat('en-GB', { timeZone: zone || undefined, ...options }); } catch {
+      return new Intl.DateTimeFormat('en-GB', options);
+    }
+  };
+  const full = format({ weekday: 'long', day: 'numeric', month: 'long' });
+  const day = format({ day: 'numeric', month: 'short' });
+  const clock = format({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const seconds = (at) => clock.format(new Date(at));
+  const time = (at) => seconds(at).slice(0, 5);
+  return {
+    asked: zone,
+    zone: clock.resolvedOptions().timeZone,
+    date: (at) => full.format(new Date(at)),
+    seconds,
+    time,
+    /** 10:15 today, "21 Dec, 10:15" on another day. */
+    when: (at, now) => (day.format(new Date(at)) === day.format(new Date(now)) ? time(at) : `${day.format(new Date(at))}, ${time(at)}`),
+  };
+}
+
+function countdownText(ms) {
+  if (ms <= 0) return 'due now';
+  const seconds = Math.ceil(ms / 1000);
+  if (seconds < 60) return `in ${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  return `in ${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
+}
+
+/** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
+function nextSend({ settings, state, now }) {
+  if (!settings || !state) return null;
+  const next = shownNextSlot(settings, state);
+  const start = new Date(Date.parse(slotOf(now)) + SLOT_MS);
+  // A saved time from a clock that was wrong: the run ignores it and sends at its next start.
+  const ignored = next === null || next > start.toISOString();
+  return ignored && isDue(settings, state, start) ? start.toISOString() : next;
+}
+
+/** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
+function problemNow({ settings, state, kins, kin }) {
+  if (kins && !kin) return PROBLEM.NO_KIN;
+  // A problem from before the last Play or the choice of this Kin is over: nothing is being tried again.
+  const over = state.lastSlot === null || (settings.since !== null && state.lastSlot < settings.since);
+  if (over || (state.problem === PROBLEM.NO_KIN && kin)) return null;
+  return state.problem;
+}
+
+const said = (tone, title, sentence) => ({ tone, title, sentence });
+
+function idleText({ settings, state, kins, kin, now, times }) {
+  const asking = state && state.sending && now - Date.parse(state.sending.at) < CUT_OFF_MS;
+  const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
+  const title = settings.run === 'paused' ? 'Paused' : 'Stopped';
+  let start = `Press Play to send every ${everyText(settings.intervalMin)}.`;
+  if (kins && !kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
+  return said('idle', title, `Nothing is sent. ${start}${left}`);
+}
+
+function sendingText({ state, readAt, now, times }) {
+  const began = Date.parse(state.sending.at);
+  const at = times.time(began);
+  if (now < began + CUT_OFF_MS) return said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to 2 minutes.`);
+  // Only a record read after that moment can tell that it never ended.
+  if (readAt < began + CUT_OFF_MS) return said('wait', 'Checking', `Looking up how the ${at} send ended.`);
+  return said('problem', 'The send was cut off', `Kindroid ended the app while it waited for the reply at ${at}. The app tries again after its next start; one is planned every 15 minutes.`);
+}
+
+function plannedText(view) {
+  const { settings, kin, readAt, now, times } = view;
+  const next = nextSend(view);
+  const due = Date.parse(next);
+  const slot = times.when(next, now);
+  if (now > due + LATE_MS) {
+    // Only a record read after that moment can tell that nothing started.
+    return readAt < due + LATE_MS
+      ? said('wait', 'Checking', `Looking up whether the ${slot} send went out.`)
+      : said('problem', 'No start', `Kindroid did not start the app at ${slot}. The question goes out at the next start; one is planned every 15 minutes.`);
+  }
+  const problem = problemNow(view);
+  if (problem) {
+    const [title, sentence] = PROBLEM_TEXT[problem];
+    return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
+  }
+  if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to 2 minutes to start it.`);
+  return said('ok', 'Running', `Asks ${kin ? kin.name : 'your Kin'} at ${slot}, then every ${everyText(settings.intervalMin)}.`);
+}
+
+/** The state in a title and a sentence: { tone, title, sentence }. */
+function describe(view) {
+  const { settings, state, readFailed } = view;
+  if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
+  if (settings.run !== 'running') return idleText(view);
+  if (!state) return said('problem', 'The record is damaged', 'The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every 15 minutes.');
+  return state.sending ? sendingText(view) : plannedText(view);
+}
+
+/** What was not saved, in the person's words. */
+function changeName(patch) {
+  const names = [];
+  if (patch.run) names.push({ running: 'Play', paused: 'Pause', stopped: 'Stop' }[patch.run]);
+  if (patch.intervalMin) names.push(`Every ${everyText(patch.intervalMin)}`);
+  if (patch.kinId && !names.length) names.push('The chosen Kin');
+  return names.join(' and ');
+}
+
+/** What went wrong between the panel and Kindroid, or null: { text, retry }. */
+function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times }) {
+  if (failed) {
+    const what = changeName(failed.patch);
+    return { text: `${what} was not saved: Kindroid ${failed.refused ? 'refused it' : 'did not confirm it'}. The panel shows what was saved before.`, retry: true };
+  }
+  if (readFailed) {
+    const known = readAt === null ? 'The buttons work once it is read.' : `This is what was known at ${times.when(readAt, now)}.`;
+    return { text: `Kindroid did not give the panel the latest. ${known}`, retry: true };
+  }
+  if (settingsDamaged) return { text: 'The saved choices are damaged, so nothing is sent. Choose the interval and press Play to save them again.', retry: false };
+  return null;
+}
+
+const took = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
+
+const RESULT_TEXT = {
+  [RESULT.OK]: 'Reply',
+  [RESULT.DISCARDED]: 'Reply not kept',
+  [RESULT.INTERRUPTED]: 'Cut off',
+};
+
+/** One line of the list of sends: [when, what happened]. */
+function logLine({ slot, at, ms, result, count }, { now, times }) {
+  if (result === RESULT.MISSED) return [times.when(slot, now), count > 1 ? `${count} sends missed` : 'Send missed'];
+  const text = RESULT_TEXT[result] || (PROBLEM_TEXT[result] || PROBLEM_TEXT[PROBLEM.FAILED])[0];
+  return [times.when(at, now), result === RESULT.OK && ms !== null ? `${text} in ${took(ms)}` : text];
+}
+
+function replyNote(reply, { kin, now, times }) {
+  return `${kin ? `${kin.name}, ` : ''}${times.when(reply.at, now)}. The reply took ${took(reply.ms)}.`;
+}
+
+// --- screen/draw.js
+// Puts one view on the page. Everything goes in as text, never as HTML.
+
+const LINES = 6; // of the list of sends
+
+/** @type {(id: string) => any} */
+const $ = (id) => document.getElementById(id);
+// Only real changes are written: a screen reader reads a changed text aloud, and a rebuilt list closes under the finger.
+const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+const setAttribute = (id, name, value) => { if ($(id).getAttribute(name) !== value) $(id).setAttribute(name, value); };
+function setChildren(id, items, create) {
+  const key = JSON.stringify(items);
+  if ($(id).dataset.items === key) return;
+  $(id).dataset.items = key;
+  $(id).replaceChildren(...items.map(create));
+}
+
+function drawClock({ now, times }) {
+  const [hours, minutes, seconds] = times.seconds(now).split(':').map(Number);
+  setText('date', times.date(now));
+  setText('time', times.time(now));
+  setText('seconds', times.seconds(now).slice(5));
+  setText('zone', times.zone);
+  $('hour-hand').style.setProperty('--angle', `${(hours % 12) * 30 + minutes / 2}deg`);
+  $('minute-hand').style.setProperty('--angle', `${minutes * 6 + seconds / 10}deg`);
+  $('second-hand').style.setProperty('--angle', `${seconds * 6}deg`);
+}
+
+function drawStatus(view) {
+  const { tone, title, sentence } = describe(view);
+  $('status').dataset.tone = tone;
+  setText('title', title);
+  setText('sentence', sentence);
+  const notice = noticeText(view);
+  $('notice').hidden = !notice;
+  setText('notice-text', notice ? notice.text : '');
+  $('retry').hidden = !(notice && notice.retry);
+}
+
+function drawButtons({ settings, kin }) {
+  const run = settings && settings.run;
+  const usable = { play: Boolean(settings && kin), pause: run === 'running', stop: Boolean(settings) };
+  Object.entries({ play: 'running', pause: 'paused', stop: 'stopped' }).forEach(([id, value]) => {
+    setAttribute(id, 'aria-pressed', String(run === value));
+    setAttribute(id, 'aria-disabled', String(!usable[id] && run !== value));
+  });
+}
+
+/** The words and the coloured part of the slider follow the thumb. */
+function drawInterval() {
+  const slider = $('interval');
+  const text = everyText(Number(slider.value));
+  setText('interval-value', slider.disabled ? '' : text);
+  setAttribute('interval', 'aria-valuetext', text);
+  slider.style.setProperty('--fill', `${((slider.value - 15) / 45) * 100}%`);
+}
+
+function drawKin({ settings, kins, kinId, kin }) {
+  const choose = Boolean(kins && settings) && (kins.length > 1 || (kins.length === 1 && !kin));
+  $('kin').hidden = !choose;
+  $('kin-name').hidden = choose;
+  if (!choose) {
+    setText('kin-name', kin ? kin.name : kins ? 'None. Attach one in the app\'s settings in Kindroid.' : '');
+    return;
+  }
+  const none = { id: '', name: kinId ? 'Not attached. Choose another' : 'Choose a Kin' };
+  setChildren('kin', kin ? kins : [none, ...kins], ({ id, name }) => new Option(name, id));
+  $('kin').value = kin ? kinId : '';
+}
+
+function drawSends(view) {
+  const { state, kinId, now, times } = view;
+  const next = nextSend(view);
+  const left = Date.parse(next) - now;
+  setText('next', next ? times.when(next, now) : '\u2014');
+  setText('countdown', next ? countdownText(left) : '');
+
+  const log = state ? state.log : [];
+  const last = log.find((entry) => entry.result !== RESULT.MISSED);
+  const [when, what] = last ? logLine(last, view) : [state ? 'None yet' : '\u2014', ''];
+  setText('last', when);
+  setText('last-result', what);
+
+  const reply = state && state.reply && state.reply.kinId === kinId ? state.reply : null;
+  $('reply').hidden = !reply;
+  setText('reply-text', reply ? reply.text : '');
+  setText('reply-note', reply ? replyNote(reply, view) : '');
+
+  $('history').hidden = !log.length;
+  setChildren('log', log.slice(0, LINES).map((entry) => logLine(entry, view)), (parts) => {
+    const line = document.createElement('li');
+    parts.forEach((part) => { line.appendChild(document.createElement('span')).textContent = part; });
+    return line;
+  });
+}
+
+/** `held`: the thumb of the slider is being moved, so it stays under the finger. */
+function draw(view, held) {
+  drawClock(view);
+  drawStatus(view);
+  drawButtons(view);
+  $('interval').disabled = !view.settings;
+  if (!held && view.settings) $('interval').value = view.settings.intervalMin;
+  drawInterval();
+  drawKin(view);
+  drawSends(view);
+}
+
+// --- screen/main.js
+// Joins the page, the store and Kindroid: taps, the slider and when to read again.
+
+const READ_EVERY_MS = 60000;
+const AFTER_SEND_MS = [30000, 2 * 60000, LATE_MS]; // extra readings after a planned send
+
+/** The Kin a send would ask: the chosen one or, before any choice, the one of this chat or the only one. */
+function kinToAsk({ kins, current }, settings) {
+  if (settings && settings.kinId) return settings.kinId;
+  if (!kins) return null;
+  if (kins.some((kin) => kin.id === current)) return current;
+  return kins.length === 1 ? kins[0].id : null;
+}
+
+let times = timesIn(null);
+function viewOf(store) {
+  const { state, kins, failed, settingsDamaged, readFailed, readAt } = store;
+  if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
+  const settings = store.settings();
+  const kinId = kinToAsk(store, settings);
+  const kin = (kins || []).find(({ id }) => id === kinId) || null;
+  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, now: Date.now(), times };
+}
+
+/** Every minute and at set times after a planned send. A clock that went back counts as due. */
+function readingDue({ triedAt }, view) {
+  const passed = view.now - triedAt;
+  if (passed < 0 || passed >= READ_EVERY_MS) return true;
+  const next = nextSend(view);
+  return next !== null && AFTER_SEND_MS.map((ms) => Date.parse(next) + ms).some((at) => triedAt < at && at <= view.now);
+}
+
+function listenToButtons(store) {
+  const press = (id, patch) => $(id).addEventListener('click', () => {
+    if ($(id).getAttribute('aria-disabled') === 'false' && $(id).getAttribute('aria-pressed') === 'false') store.change(patch());
+  });
+  press('play', () => ({ run: 'running', kinId: viewOf(store).kinId }));
+  press('pause', () => ({ run: 'paused' }));
+  press('stop', () => ({ run: 'stopped' }));
+  $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
+  $('retry').addEventListener('click', () => {
+    $('status').focus(); // the button goes away
+    store.retry();
+  });
+}
+
+function listenToSlider(store, hold) {
+  const slider = $('interval');
+  slider.addEventListener('pointerdown', () => hold(true));
+  slider.addEventListener('input', () => { hold(true); drawInterval(); });
+  slider.addEventListener('change', () => {
+    hold(false);
+    const intervalMin = Number(slider.value);
+    if (intervalMin !== store.settings().intervalMin) store.change({ intervalMin });
+  });
+  // Let go where it was: no change event comes. When one does come, it is before this timer.
+  ['pointerup', 'touchend', 'touchcancel', 'blur'].forEach((name) => slider.addEventListener(name, () => setTimeout(hold, 0, false)));
+}
+
+function start() {
+  let held = false;
+  let store = null;
+  const bridge = connect(window, (kins, current) => store.setKins(kins, current));
+  if (!bridge) {
+    drawClock({ now: Date.now(), times });
+    setText('title', 'Open it in Kindroid');
+    setText('sentence', 'This panel works only inside Kindroid. Open it from Apps.');
+    return;
+  }
+  const redraw = () => draw(viewOf(store), held);
+  store = new Store({ bridge, now: Date.now, changed: redraw });
+  listenToButtons(store);
+  listenToSlider(store, (on) => { held = on; });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) store.refresh(); });
+  setInterval(() => {
+    if (document.hidden) return;
+    redraw();
+    if (readingDue(store, viewOf(store))) store.refresh();
+  }, 1000);
+  redraw();
+  store.refresh();
+}
+
+start();
+})();

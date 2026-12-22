@@ -1,0 +1,421 @@
+// The real panel (v2/screen/) in Chromium, inside a stand-in for the Workshop frame, with a controlled clock.
+//   node v2/tests/screen.browser.cjs [folder for screenshots]
+/* global window, document */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const SCREEN = path.join(__dirname, '../screen');
+const SHOTS = process.argv[2];
+const NOW = '2026-12-22T10:05:00Z';
+const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
+const ISA = { id: 'k1', name: 'Isa' };
+const BEA = { id: 'k2', name: 'Bea' };
+const SETTINGS = { v: 1, kinId: 'k1', run: 'running', intervalMin: 30, since: at('08:50'), changedAt: null };
+const LOG = [
+  { slot: at('10:00'), at: at('10:01'), ms: 9200, result: 'ok' },
+  { slot: at('09:30'), at: at('09:30:40'), ms: 75000, result: 'slow' },
+  { slot: at('09:00'), at: at('09:01'), ms: 6100, result: 'ok' },
+];
+const STATE = {
+  v: 1, version: '1.0.0', tz: 'UTC', lastStartAt: at('10:01'), sending: null, lastSlot: at('10:00'), failures: 0, retrySlot: null, problem: null,
+  reply: { kinId: 'k1', at: at('10:01'), ms: 9200, text: 'I am in the kitchen, making coffee and humming to myself.' }, log: LOG,
+};
+
+// The page around the frame. `host.save` and `host.read`: 'ok', 'refuse', 'never' or a delay in ms.
+const HOST = `<!doctype html><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><script>
+  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', heard: [] };
+  addEventListener('message', ({ source, data }) => {
+    host.heard.push(data);
+    const answer = (extra) => source.postMessage({ kin: data.kin, path: data.path, id: data.id, ...extra }, '*');
+    const by = (how, done, extra) => {
+      if (how === 'never') return;
+      if (how === 'refuse') answer({ ok: false });
+      else if (how === 'ok') { done(); answer({ ok: true, ...extra() }); }
+      else setTimeout(() => { done(); answer({ ok: true, ...extra() }); }, how);
+    };
+    if (data.kin === 'kins') { if (host.kins) source.postMessage({ kin: 'kins', ...host.kins }, '*'); }
+    if (data.kin === 'files.read') { const body = host.files[data.path] ?? null; by(host.read, () => {}, () => ({ body })); }
+    if (data.kin === 'files.write') by(host.save, () => { host.files[data.path] = data.body; }, () => ({}));
+  });
+</script><iframe src="/index.html"></iframe>`;
+
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const server = http.createServer((request, response) => {
+  if (request.url === '/') return response.setHeader('content-type', 'text/html').end(HOST);
+  const file = path.join(SCREEN, path.basename(request.url));
+  if (!fs.existsSync(file)) return response.writeHead(404).end();
+  return response.setHeader('content-type', TYPES[path.extname(file)]).end(fs.readFileSync(file));
+});
+
+let browser;
+let base;
+const errors = [];
+
+/** A panel in its own browser context. `files` may hold objects or raw text. */
+async function open({ settings = SETTINGS, state = STATE, kins = [ISA], host = {}, now = NOW, width = 390, touch = false } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 2, timezoneId: 'UTC', hasTouch: touch, isMobile: touch });
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.clock.install({ time: new Date(now) });
+  await page.clock.pauseAt(new Date(Date.parse(now) + 1000));
+  const text = (value) => (value === null || typeof value === 'string' ? value : JSON.stringify(value));
+  await page.route('**/', async (route) => {
+    const setup = { files: { 'settings.json': text(settings), 'state.json': text(state) }, kins: kins && { ok: true, kins }, ...host };
+    await route.fulfill({ contentType: 'text/html', body: HOST.replace('</script>', `Object.assign(host, ${JSON.stringify(setup).replace(/</g, '\\u003c')});</script>`) });
+  });
+  await page.goto(base);
+  const frame = page.frameLocator('iframe');
+  const panel = {
+    page, frame,
+    $: (id) => frame.locator(`#${id}`),
+    text: (id) => frame.locator(`#${id}`).innerText(),
+    host: (fn, arg) => page.evaluate(fn, arg),
+    saved: async () => { await page.waitForTimeout(30); return JSON.parse(await page.evaluate(() => window.host.files['settings.json'])); },
+    writes: () => page.evaluate(() => window.host.heard.filter((m) => m.kin === 'files.write').map((m) => JSON.parse(m.body))),
+    reads: () => page.evaluate(() => window.host.heard.filter((m) => m.path === 'state.json').length),
+    pass: async (seconds) => { await page.waitForTimeout(30); await page.clock.runFor(seconds * 1000); await page.waitForTimeout(30); },
+    state: (value) => page.evaluate((body) => { window.host.files['state.json'] = body; }, JSON.stringify(value)),
+    shot: async (name) => { if (SHOTS) { await page.setViewportSize({ width, height: await panel.height() }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } },
+    height: () => frame.locator('html').evaluate((html) => html.scrollHeight),
+    close: () => context.close(),
+  };
+  await panel.pass(0);
+  await page.waitForTimeout(60);
+  return panel;
+}
+const pressed = async (p) => (await Promise.all(['play', 'pause', 'stop'].map(async (id) => ((await p.$(id).getAttribute('aria-pressed')) === 'true' ? id : '')))).join('');
+
+const tests = {
+  async 'running: next send, countdown, last send, reply and list'() {
+    const p = await open();
+    assert.equal(await p.text('sentence'), 'Asks Isa at 10:30, then every 30 minutes.');
+    assert.equal(await pressed(p), 'play');
+    assert.equal(await p.text('next'), '10:30');
+    assert.equal(await p.text('countdown'), 'in 24 min 59 s');
+    await p.pass(1);
+    assert.equal(await p.text('countdown'), 'in 24 min 58 s');
+    assert.equal(await p.text('last'), '10:01');
+    assert.equal(await p.text('last-result'), 'Reply in 9 s');
+    assert.match(await p.text('reply-text'), /making coffee/);
+    assert.equal(await p.frame.locator('#log li').count(), 3);
+    assert.equal(await p.$('notice').isVisible(), false);
+    await p.shot('running');
+    await p.close();
+  },
+  async 'waiting, starting, no start and back to running'() {
+    const p = await open({ now: at('10:29:00') });
+    await p.pass(70);
+    assert.equal(await p.text('title'), 'Starting');
+    await p.state({ ...STATE, sending: { slot: at('10:30'), at: at('10:30:20') }, lastSlot: at('10:30') });
+    await p.pass(30);
+    assert.equal(await p.text('title'), 'Waiting for the reply');
+    await p.shot('waiting');
+    await p.state(STATE);
+    await p.pass(60);
+    assert.equal(await p.text('title'), 'Starting');
+    await p.pass(200);
+    assert.match(await p.text('sentence'), /did not start the app at 10:30/);
+    await p.shot('no-start');
+    await p.state({ ...STATE, lastSlot: at('10:45'), lastStartAt: at('10:45') });
+    await p.pass(60);
+    assert.match(await p.text('sentence'), /Asks Isa at 11:15/);
+    await p.close();
+  },
+  async 'a problem says when it tries again'() {
+    const p = await open({ state: { ...STATE, problem: 'connection', failures: 1, retrySlot: at('10:15'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 3000, result: 'connection' }, ...LOG.slice(1)] } });
+    assert.equal(await p.text('title'), 'Lost connection');
+    assert.match(await p.text('sentence'), /Tries again at 10:15/);
+    assert.equal(await p.text('last-result'), 'Lost connection');
+    await p.shot('problem');
+    await p.close();
+  },
+  async 'first use: stopped, one Kin, Play sends at the next quarter hour'() {
+    const p = await open({ settings: null, state: null });
+    assert.equal(await p.text('title'), 'Stopped');
+    assert.equal(await p.text('kin-name'), 'Isa');
+    assert.equal(await p.$('reply').isVisible(), false);
+    assert.equal(await p.$('history').isVisible(), false);
+    await p.shot('stopped');
+    await p.$('play').click();
+    assert.match(await p.text('sentence'), /Asks Isa at 10:15, then every 30 minutes/);
+    assert.deepEqual(await p.saved(), { v: 1, kinId: 'k1', run: 'running', intervalMin: 30, since: at('10:05:01'), changedAt: null });
+    await p.$('pause').click();
+    assert.equal(await p.text('title'), 'Paused');
+    assert.equal((await p.saved()).run, 'paused');
+    await p.$('stop').click();
+    assert.equal((await p.saved()).run, 'stopped');
+    assert.equal(await p.$('pause').getAttribute('aria-disabled'), 'true');
+    await p.$('pause').click({ force: true });
+    assert.equal((await p.saved()).run, 'stopped', 'nothing to pause');
+    assert.equal((await p.writes()).length, 3);
+    await p.close();
+  },
+  async 'a refused save goes back, and Try again saves it'() {
+    const p = await open({ host: { save: 'refuse' } });
+    await p.$('stop').click();
+    await p.pass(0);
+    assert.equal(await pressed(p), 'play');
+    assert.match(await p.text('notice-text'), /^Stop was not saved: Kindroid refused it/);
+    await p.shot('not-saved');
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('retry').click();
+    await p.pass(0);
+    assert.equal(await pressed(p), 'stop');
+    assert.equal(await p.$('notice').isVisible(), false);
+    assert.equal((await p.saved()).run, 'stopped');
+    await p.close();
+  },
+  async 'a save that is never answered goes back after 8 s'() {
+    const p = await open({ host: { save: 'never' } });
+    await p.$('pause').click();
+    assert.equal(await pressed(p), 'pause', 'at once');
+    await p.pass(7.9);
+    assert.equal(await pressed(p), 'pause');
+    await p.pass(0.2);
+    assert.equal(await pressed(p), 'play');
+    assert.match(await p.text('notice-text'), /did not confirm it/);
+    await p.close();
+  },
+  async 'a slow save is kept, and one confirmed after 8 s is shown again'() {
+    const slow = await open({ host: { save: 5000 } });
+    await slow.$('stop').click();
+    await slow.pass(6);
+    assert.equal(await pressed(slow), 'stop');
+    assert.equal(await slow.$('notice').isVisible(), false);
+    await slow.close();
+    const late = await open({ host: { save: 12000 } });
+    await late.$('stop').click();
+    await late.pass(9);
+    assert.equal(await pressed(late), 'play');
+    await late.pass(4);
+    assert.equal(await pressed(late), 'stop');
+    assert.equal(await late.$('notice').isVisible(), false);
+    await late.close();
+  },
+  async 'two quick taps: the last one is the one saved'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'stopped' }, host: { save: 2000 } });
+    await p.$('play').click();
+    await p.$('stop').click();
+    assert.equal(await pressed(p), 'stop');
+    await p.pass(2.1);
+    assert.equal(await pressed(p), 'stop', 'the first answer does not bring Play back');
+    await p.pass(2.1);
+    assert.equal((await p.saved()).run, 'stopped');
+    assert.equal(await pressed(p), 'stop');
+    assert.equal((await p.writes()).length, 2);
+    await p.close();
+  },
+  async 'a reading that began before a save does not undo it'() {
+    const p = await open();
+    await p.host(() => { window.host.read = 5000; });
+    await p.pass(60); // the reading of every minute starts and holds the old settings
+    await p.$('stop').click();
+    await p.pass(6);
+    assert.equal(await pressed(p), 'stop');
+    await p.close();
+  },
+  async 'the slider follows the thumb, a refresh does not move it, and it is saved once on release'() {
+    const p = await open();
+    const box = await p.$('interval').boundingBox();
+    assert.ok(box.height >= 48);
+    const x = (share) => box.x + 18 + (box.width - 36) * share;
+    const y = box.y + box.height / 2;
+    await p.page.mouse.move(x(1 / 3), y);
+    await p.page.mouse.down();
+    await p.page.mouse.move(x(1), y, { steps: 5 });
+    assert.equal(await p.text('interval-value'), '1 hour');
+    assert.equal(await p.text('next'), '10:30', 'not before the release');
+    await p.pass(130);
+    assert.equal(await p.text('interval-value'), '1 hour', 'two readings later');
+    assert.equal((await p.writes()).length, 0);
+    await p.page.mouse.up();
+    await p.pass(0);
+    const saved = await p.saved();
+    assert.equal(saved.intervalMin, 60);
+    assert.equal(saved.changedAt, at('10:07:11'));
+    assert.equal(saved.since, SETTINGS.since);
+    assert.equal(await p.text('next'), '11:00');
+    assert.equal((await p.writes()).length, 1);
+    // held and let go in the same place: nothing is saved, and the slider listens to readings again
+    await p.page.mouse.down();
+    await p.page.mouse.up();
+    await p.host(() => { window.host.files['settings.json'] = window.host.files['settings.json'].replace('60', '15'); });
+    await p.pass(61);
+    assert.equal(await p.text('interval-value'), '15 minutes');
+    assert.equal((await p.writes()).length, 1);
+    await p.close();
+  },
+  async 'the slider by touch: one drag, one save'() {
+    const p = await open({ touch: true });
+    const box = await p.$('interval').boundingBox();
+    const client = await p.page.context().newCDPSession(p.page);
+    const y = box.y + box.height / 2;
+    const point = (share) => [{ x: box.x + 18 + (box.width - 36) * share, y }];
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(1 / 3) });
+    for (const share of [0.5, 0.7, 0.9, 1]) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(share) });
+    await p.pass(61);
+    assert.equal(await p.text('interval-value'), '1 hour');
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await p.pass(0);
+    assert.deepEqual((await p.writes()).map((w) => w.intervalMin), [60]);
+    await p.close();
+  },
+  async 'keyboard: every control is reached, named and works'() {
+    const p = await open({ kins: [ISA, BEA] });
+    const focused = () => p.frame.locator(':focus').getAttribute('id');
+    await p.$('play').focus();
+    await p.page.keyboard.press('Tab');
+    assert.equal(await focused(), 'pause');
+    await p.page.keyboard.press('Space');
+    await p.pass(0);
+    assert.equal((await p.saved()).run, 'paused');
+    assert.equal(await focused(), 'pause', 'the focus stays');
+    await p.page.keyboard.press('Tab');
+    await p.page.keyboard.press('Tab');
+    assert.equal(await focused(), 'interval');
+    await p.page.keyboard.press('ArrowRight');
+    await p.pass(0);
+    assert.equal((await p.saved()).intervalMin, 45);
+    assert.equal(await p.frame.getByRole('slider', { name: 'Send every' }).getAttribute('aria-valuetext'), '45 minutes');
+    await p.page.keyboard.press('Tab');
+    assert.equal(await focused(), 'kin');
+    assert.equal(await p.frame.getByRole('combobox', { name: 'Kin' }).count(), 1);
+    for (const name of ['Play', 'Pause', 'Stop']) assert.equal(await p.frame.getByRole('button', { name, exact: true }).count(), 1);
+    await p.close();
+  },
+  async 'no Kin attached: Play waits, and a Kin attached later is used'() {
+    const p = await open({ settings: null, state: null, kins: [] });
+    assert.match(await p.text('kin-name'), /^None\. Attach one/);
+    assert.equal(await p.$('play').getAttribute('aria-disabled'), 'true');
+    await p.shot('no-kin');
+    await p.host((kins) => document.querySelector('iframe').contentWindow.postMessage({ kin: 'kins', ok: true, kins }, '*'), [ISA]);
+    await p.pass(1);
+    assert.equal(await p.text('kin-name'), 'Isa');
+    await p.$('play').click();
+    assert.equal((await p.saved()).kinId, 'k1');
+    await p.close();
+  },
+  async 'several Kins: one is chosen before Play, and a reply stays with its Kin'() {
+    const p = await open({ settings: null, kins: [ISA, BEA] });
+    assert.equal(await p.$('play').getAttribute('aria-disabled'), 'true');
+    assert.equal(await p.$('kin').evaluate((el) => el.selectedOptions[0].text), 'Choose a Kin');
+    await p.$('kin').selectOption('k2');
+    assert.equal((await p.saved()).kinId, 'k2');
+    assert.equal(await p.$('reply').isVisible(), false, 'the reply came from Isa');
+    await p.$('play').click();
+    assert.match(await p.text('sentence'), /Asks Bea/);
+    await p.close();
+    const chat = await open({ settings: null, kins: [ISA, BEA], host: { kins: { ok: true, kins: [ISA, BEA], current: 'k2' } } });
+    await chat.$('play').click();
+    assert.equal((await chat.saved()).kinId, 'k2', 'opened from the chat with Bea');
+    await chat.close();
+  },
+  async 'the chosen Kin is not attached any more'() {
+    const p = await open({ kins: [BEA], state: { ...STATE, problem: 'slow', failures: 3, retrySlot: at('11:00') } });
+    assert.equal(await p.text('title'), 'Kin not attached');
+    assert.equal(await p.$('kin').evaluate((el) => el.selectedOptions[0].text), 'Not attached. Choose another');
+    await p.$('kin').selectOption('k2');
+    assert.match(await p.text('sentence'), /Asks Bea at 10:15/, 'the wait for the old Kin is over');
+    assert.equal((await p.saved()).since, at('10:05:01'));
+    assert.equal(await p.$('reply').isVisible(), false);
+    await p.close();
+  },
+  async 'text that looks like HTML stays text, long names and words fit at every width'() {
+    const evil = '<img src=x onerror="parent.hacked=1"><b>bold</b>';
+    const long = `${evil}${'Anastasia-Wilhelmina'.repeat(6)}`;
+    for (const width of [320, 390, 1100]) {
+      for (const kins of [[{ id: 'k1', name: long }], [{ id: 'k1', name: long }, BEA]]) {
+        const p = await open({ width, kins, state: { ...STATE, reply: { ...STATE.reply, text: `${evil}\n${'word '.repeat(200)}${'x'.repeat(300)}` } } });
+        assert.ok((await p.text('reply-text')).startsWith(evil));
+        assert.equal(await p.frame.locator('#reply-text *, #sentence *').count(), 0);
+        assert.equal(await p.host(() => window.hacked), undefined);
+        const [scroll, client] = await p.frame.locator('html').evaluate((html) => [html.scrollWidth, html.clientWidth]);
+        assert.ok(scroll <= client, `${width}: ${scroll} > ${client}`);
+        await p.shot(`long-${width}-${kins.length}`);
+        await p.close();
+      }
+    }
+  },
+  async 'files that cannot be read: nothing can be saved over them until they are'() {
+    const p = await open({ host: { read: 'refuse' } });
+    assert.equal(await p.text('title'), 'No answer');
+    assert.equal(await p.$('interval').isDisabled(), true);
+    await p.$('stop').click({ force: true });
+    assert.equal((await p.writes()).length, 0);
+    await p.host(() => { window.host.read = 'ok'; });
+    await p.$('retry').click();
+    await p.pass(1);
+    assert.equal(await p.text('title'), 'Running');
+    await p.host(() => { window.host.read = 'never'; });
+    await p.pass(70);
+    assert.match(await p.text('notice-text'), /known at 10:05/);
+    assert.equal(await p.text('title'), 'Running');
+    await p.close();
+  },
+  async 'the page around the frame starts to listen late'() {
+    const p = await open({ kins: null, host: { read: 'never' } });
+    assert.equal(await p.text('title'), 'Loading');
+    await p.host((kins) => { Object.assign(window.host, { read: 'ok', kins: { ok: true, kins } }); }, [ISA]);
+    await p.pass(2);
+    assert.equal(await p.text('title'), 'Running');
+    await p.pass(60);
+    assert.equal(await p.text('kin-name'), 'Isa');
+    await p.close();
+  },
+  async 'damaged files: the panel says so, and Play saves the choices again'() {
+    const p = await open({ settings: '{', state: '[]' });
+    assert.match(await p.text('notice-text'), /choices are damaged, so nothing is sent/);
+    assert.equal((await p.writes()).length, 0, 'not touched by itself');
+    await p.$('play').click();
+    await p.pass(0);
+    assert.equal((await p.saved()).run, 'running');
+    assert.equal(await p.$('notice').isVisible(), false);
+    assert.equal(await p.text('title'), 'The record is damaged');
+    await p.close();
+  },
+  async 'left open for hours: one reading a minute plus the extra ones, nothing written'() {
+    const p = await open();
+    const before = await p.reads();
+    await p.pass(3 * 3600);
+    const reads = await p.reads() - before;
+    assert.ok(reads >= 150 && reads <= 185, String(reads));
+    assert.equal((await p.writes()).length, 0);
+    assert.equal(await p.text('title'), 'No start');
+    assert.equal(await p.text('time'), '13:05');
+    await p.close();
+  },
+  async 'opened outside Kindroid it says where to open it'() {
+    const page = await browser.newPage();
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${base}index.html`);
+    assert.match(await page.locator('#sentence').innerText(), /Open it from Apps/);
+    await page.close();
+  },
+};
+
+(async () => {
+  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  base = `http://127.0.0.1:${server.address().port}/`;
+  browser = await chromium.launch();
+  let failed = 0;
+  for (const [name, run] of Object.entries(tests)) {
+    try {
+      errors.length = 0;
+      await run();
+      assert.deepEqual(errors, []);
+      console.log(`ok   ${name}`);
+    } catch (error) {
+      failed += 1;
+      console.log(`FAIL ${name}\n     ${String(error.stack).split('\n').slice(0, 9).join('\n     ')}`);
+    }
+  }
+  console.log(`${Object.keys(tests).length - failed} of ${Object.keys(tests).length} passed`);
+  await browser.close();
+  server.close();
+  process.exitCode = failed ? 1 : 0;
+})();

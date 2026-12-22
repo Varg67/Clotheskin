@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clotheskin Clock</title>
+  <link rel="stylesheet" href="./clock.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Clotheskin Clock</h1>
+
+    <section class="card clock" aria-label="Clock">
+      <div class="clock-copy">
+        <p id="date" class="muted"></p>
+        <p class="digital"><time id="time"></time><span id="seconds" aria-hidden="true"></span></p>
+        <p id="zone" class="muted small"></p>
+      </div>
+      <div class="dial" aria-hidden="true">
+        <div class="dial-face"><span class="n12">12</span><span class="n3">3</span><span class="n6">6</span><span class="n9">9</span></div>
+        <div class="hand hour" id="hour-hand"></div>
+        <div class="hand minute" id="minute-hand"></div>
+        <div class="hand second" id="second-hand"></div>
+        <div class="pin"></div>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Sending">
+      <div id="status" class="status" role="status" tabindex="-1">
+        <h2 id="title">Loading</h2>
+        <p id="sentence"></p>
+      </div>
+
+      <div id="notice" class="notice" hidden>
+        <p id="notice-text" role="alert"></p>
+        <button type="button" id="retry">Try again</button>
+      </div>
+
+      <div class="buttons" role="group" aria-label="Play, pause or stop">
+        <button type="button" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>Play</button>
+        <button type="button" id="pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h4.2v15H6zM13.8 4.5H18v15h-4.2z"/></svg>Pause</button>
+        <button type="button" id="stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5h13v13h-13z"/></svg>Stop</button>
+      </div>
+
+      <div class="every">
+        <div class="row"><label for="interval">Send every</label><output id="interval-value" for="interval"></output></div>
+        <input type="range" id="interval" min="15" max="60" step="15" value="30" disabled>
+        <div class="ticks" aria-hidden="true"><span>15</span><span>30</span><span>45</span><span>1 h</span></div>
+      </div>
+
+      <div class="row kin">
+        <label for="kin" id="kin-label">Kin</label>
+        <span id="kin-name"></span>
+        <select id="kin" hidden></select>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Sends">
+      <dl>
+        <div><dt>Last send</dt><dd id="last"></dd><dd id="last-result" class="muted small"></dd></div>
+        <div><dt>Next send</dt><dd id="next"></dd><dd id="countdown" class="muted small"></dd></div>
+      </dl>
+      <div id="reply">
+        <h3>Last reply</h3>
+        <blockquote id="reply-text"></blockquote>
+        <p id="reply-note" class="muted small"></p>
+      </div>
+      <div id="history">
+        <h3>Last sends</h3>
+        <ul id="log"></ul>
+      </div>
+    </section>
+
+    <p class="muted small">Each send asks your Kin where they are and what they are doing. Kindroid starts this app every 15 minutes, even when it is paused or stopped, and each start uses a little of your credits.</p>
+  </main>
+</body>
+</html>

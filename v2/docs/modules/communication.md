@@ -37,10 +37,10 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 ## In the run, `run/communicate.js`
 
 - `ask(...)` for a closed prompt, with the clock's time limits, second try and problems. A reply without a usable JSON is not a failed send: all its fields are unknown.
-- Notes are saved in `scene.json` as `told: { key: { text, until, sure } }`, with `sure: false` before the call and `true` after Kindroid accepted it. `until` counts from after the call at the latest, so a note is never forgotten too early.
+- Notes are saved in `scene.json` as `told: { kinId: { key: { text, until, sure } } }`, per Kin so that another Kin's note is never forgotten, with `sure: false` before the call and `true` after Kindroid accepted it. `until` counts from after the call at the latest, so a note is never forgotten too early.
 - Every start takes back what a Stop or a change of Kin left behind, for the Kin that was told, also when nothing is due. After a Pause the notes stay until they end.
-- A note that fails never fails a send, and waits for the next start. A send that is due comes before notes when time is short.
-- `scene.json`: `{ v: 1, kinId, told }`, later also outfit, place and sleep. A damaged one is copied to `scene.damaged.json` and starts over; the clock goes on.
+- A note that fails never fails a send. It is tried again after 15, 30 and then 60 minutes; another text starts without a wait. A bad note is refused alone. A send that is due comes before notes when time is short.
+- `scene.json`: `{ v: 1, told }`, later also outfit, place and sleep. A damaged one is copied to `scene.damaged.json` and starts over with both keys of the selected Kin as perhaps in place; the clock goes on. Known limit: a file that is lost altogether, or damaged just before a change of Kin, leaves a note until it ends.
 - Logs and `kin end` never carry a note's text.
 
 Until the first module brings a closed prompt, the clock's question stays as it is, and nothing is told. The module is proven with tests that play such a module.

@@ -3,10 +3,10 @@
 import { ACCESSORY_SLOTS, BAG_SLOT, CLOTHING_SLOTS, NOT_DESCRIBED } from './constants.js';
 import { readingFieldOf, normalizeSlot, looseGroupOf, garmentKey, isPortugueseKey } from './vocabulary.js';
 import { cleanString, capitalizeFirst, toSentence, describeDoing, joinNatural, nothingSaid, NOT_STATED_OR_UNSURE, UNCHANGED, clipWords, stripWrapping, trimEndPunctuation } from './text.js';
-import { cleanLocation, describeLocation, cleanPose, cleanAction, isPlaceNotPose, endedPosture, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
+import { cleanLocation, describeLocation, cleanPose, cleanAction, activityInPose, isPlaceNotPose, endedPosture, cleanHair, cleanMakeup, describeHair, describeMakeup } from './phrases.js';
 import { isBag, isOnePiece, isPutDown, isReplacedBy, kindsOf, outsideSlots, replacesBottoms, slotsOf, splitPieces } from './garments.js';
 import { currentObservation } from './scene.js';
-import { looksAsleep } from './sleep.js';
+import { activityShowsAwake, looksAsleep, readAsleep } from './sleep.js';
 import { parseAnswer, usableValue } from './answer.js';
 import { looksCopiedFromExample } from './prompt.js';
 /** @import { Failure } from './json.js' */
@@ -226,7 +226,7 @@ const NOTHING_TEXT = nothingSaid({ notWords: NOT_STATED_OR_UNSURE });
 
 /** "none" for the place, the pose or the action too: the Kin has nothing to report, so an empty slot is not a bare body. */
 function saysNothing(doc) {
-  const values = Object.keys(doc).filter(readingFieldOf).map((key) => [readingFieldOf(key), doc[key]]);
+  const values = Object.keys(doc).map((key) => [readingFieldOf(key), doc[key]]).filter(([field]) => field && field !== 'asleep');
   const scene = values.filter(([field]) => ['location', 'pose', 'action'].includes(field));
   const empty = (value) => [value].flat().every((v) => v === null || v === '' || (typeof v === 'string' && NOTHING_TEXT.test(v.trim())));
   return scene.length > 1 && values.every(([, value]) => empty(value));
@@ -358,9 +358,18 @@ export function notEnglishKeys(doc) {
 /**
  * @typedef {Object<string, any>} Outfit  slot -> pieces, innermost first; also _states ("barefoot"...) and _naked (true)
  * @typedef {{ ok: true, outfit: Outfit, location: string|null, pose: string|null, action: string|null, hair: string|null,
- *   makeup: string|null, endedAction?: string, endedPose?: string, excludedLocation?: string,
+ *   makeup: string|null, asleep?: boolean, awakeInPose?: boolean, endedAction?: string, endedPose?: string, excludedLocation?: string,
  *   warnings: string[], notEnglish: string[] }} Reading
  */
+
+const keyOf = (doc, field) => Object.keys(doc).find((k) => readingFieldOf(k) === field);
+
+/** What the answer says about sleep beside its words: the "asleep" key, and an activity inside the pose that nobody does asleep. */
+function sleepOf(doc, action, inPose) {
+  const key = keyOf(doc, 'asleep');
+  const asleep = key ? readAsleep(doc[key]) : undefined;
+  return { ...(asleep === undefined ? {} : { asleep }), ...(!action && activityShowsAwake(inPose) ? { awakeInPose: true } : {}) };
+}
 
 /** A field of a wrong type costs only itself, unless the answer has nothing else. */
 const refused = (errors, outfit, fields) => errors.length > 0 && !fields.some(Boolean) && !Object.keys(outfit).length;
@@ -378,8 +387,9 @@ export function parseReading(text, name = '') {
   const place = readLocation(parsed.locations, name, errors);
   let endedAction = null;
   let endedPose = null;
+  let inPose = null;
   const read = (field, clean) => {
-    const key = Object.keys(parsed.doc).find((k) => readingFieldOf(k) === field);
+    const key = keyOf(parsed.doc, field);
     if (!key || parsed.doc[key] === false) return null;
     const value = currentObservation(usableValue(parsed.doc[key], field), name, field);
     if (field === 'action' && typeof value === 'string') {
@@ -387,6 +397,7 @@ export function parseReading(text, name = '') {
       if (end) { endedAction = cleanAction(end[1]); return null; }
     }
     if (field === 'pose' && (endedPose = endedPosture(value))) return null;
+    if (field === 'pose') inPose = activityInPose(value);
     const v = clean(value);
     if (v === undefined) errors.push(`"${field}" must be a text.`);
     return v ?? null;
@@ -396,17 +407,18 @@ export function parseReading(text, name = '') {
   const action = read('action', cleanAction);
   const hair = read('hair', cleanHair);
   const makeup = read('makeup', cleanMakeup);
+  const sleep = sleepOf(parsed.doc, action, inPose);
   // A pose that is really a place ("in the kitchen") is not a pose. It becomes the location if there is none.
   if (pose && isPlaceNotPose(pose)) {
     if (!location && !place.conflicting) location = cleanLocation(pose);
     pose = null;
   }
-  if (refused(errors, outfit, [location, pose, action, hair, makeup, endedAction, endedPose, place.excludedLocation])) return { ok: false, error: errors.join(' ') };
+  if (refused(errors, outfit, [location, pose, action, hair, makeup, endedAction, endedPose, place.excludedLocation, sleep.asleep !== undefined])) return { ok: false, error: errors.join(' ') };
   warnings.push(...errors);
   // A model may copy the format example instead of describing itself. That is not a reading.
   if (looksCopiedFromExample(parsed.doc)) return { ok: false, error: 'The Kin copied the example from the question instead of describing itself.' };
   return { ok: true, outfit, location, pose, action, hair, makeup, ...(endedAction ? { endedAction } : {}),
-    ...(endedPose ? { endedPose } : {}),
+    ...(endedPose ? { endedPose } : {}), ...sleep,
     ...(place.excludedLocation ? { excludedLocation: place.excludedLocation } : {}), warnings, notEnglish: notEnglishKeys(parsed.doc) };
 }
 

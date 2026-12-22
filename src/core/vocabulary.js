@@ -13,6 +13,7 @@ const READING_WORDS = {
   pose: { en: ['pose', 'posture', 'position', 'stance', 'bodyposition'], pt: ['postura', 'posicao'] },
   action: { en: ['action', 'activity', 'doing', 'doingnow', 'currentaction', 'currentactivity', 'currentlydoing'], pt: ['acao', 'atividade', 'fazendo'] },
   hair: { en: ['hair', 'hairstyle', 'hairdo', 'haircut'], pt: ['cabelo', 'penteado'] },
+  asleep: { en: ['asleep', 'isasleep'], pt: ['dormindo'] },
   makeup: { en: ['makeup', 'cosmetics', 'facemakeup'], pt: ['maquiagem', 'maquilhagem'] },
 };
 
@@ -53,7 +54,7 @@ const SLOT_BY_WORD = new Map([...WEAR_SLOTS.map((s) => pair(keyName(s), s)), ...
 const LOOSE_BY_WORD = new Map(entries(LOOSE_WORDS));
 const PORTUGUESE = new Set([READING_WORDS, SLOT_WORDS, LOOSE_WORDS].flatMap((table) => Object.values(table).flatMap(({ pt }) => pt)));
 
-/** The reading field a key means ('location', 'pose', 'action', 'hair', 'makeup'), or undefined. */
+/** The reading field a key means ('location', 'pose', 'action', 'asleep', 'hair', 'makeup'), or undefined. */
 export const readingFieldOf = (k) => READING_BY_WORD.get(keyName(k));
 
 /** The slot a key means ("Shoes" -> 'footwear'), or undefined. */

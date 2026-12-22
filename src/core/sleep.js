@@ -108,6 +108,11 @@ export function maySleepOn(doing) {
   });
 }
 
+// Also said of a sleeper, or of the moment before sleep, so inside a pose it settles nothing.
+const SETTLES_NOTHING = /^(?:sighing|smiling|hugging|holding|clinging|nestling|saying good ?night)\b/i;
+/** Whether the activity inside a pose shows that the Kin is awake: "scrolling on her phone", not "breathing softly". */
+export const activityShowsAwake = (activity) => Boolean(activity) && !maySleepOn(activity) && !SETTLES_NOTHING.test(activity);
+
 /** An isolated resting posture gives no evidence that a confirmed sleeper woke up. */
 function sleepCompatiblePosture(doing) {
   return /^(?:lying|laying|curled up|reclining|resting|stretched out)(?: down)?(?: (?:in|on|under|beneath|against) (?:[\p{L}’'-]+ ){0,4}(?:bed|sofa|couch|mattress|pillow|bedroll|floor|ground|chair|armchair|blankets?|covers|side|back|stomach))?[.!]?$/iu.test(doing);
@@ -176,6 +181,8 @@ export function planSleep(wakeText, now, tz) {
 
 const truthy = (v) => v === true || /^(true|yes|y|asleep|sleeping|napping|dozing)$/i.test(String(v).trim());
 const falsy = (v) => v === false || /^(false|no|n|awake|not sleeping)$/i.test(String(v).trim());
+/** The reading's "asleep" key: true, false, or undefined for anything else, as if it was left out. */
+export const readAsleep = (v) => (truthy(v) ? true : falsy(v) ? false : undefined);
 
 /**
  * The answer to the sleep question: {"sleeping":true,"wake_at":"07:30"} or {"sleeping":false}.

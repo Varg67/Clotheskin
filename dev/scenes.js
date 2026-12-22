@@ -9,9 +9,17 @@ export const DEMO_SCENES = [
     id: 'night',
     title: 'Goes to sleep (asleep until 07:30, then a dream)',
     chat: 'Isa: *yawns, pulls the blanket up* Good night… I set the alarm for half past seven.',
-    response: r({ location: 'in the bedroom', pose: 'lying in bed', action: 'sleeping', topwear: ['an oversized T-shirt'], 'ears-accessory': ['small silver studs'] }),
+    response: r({ location: 'in the bedroom', pose: 'lying in bed', action: 'sleeping', asleep: true, topwear: ['an oversized T-shirt'], 'ears-accessory': ['small silver studs'] }),
     sleep: r({ sleeping: true, wake_at: '07:30' }),
     dream: r({ dream: 'I was flying over the sea at night with my sister, and the lighthouse kept calling my name', remembered: 'most' }),
+  },
+  {
+    id: 'goodnight',
+    title: 'Says goodnight ("asleep" in the answer, not in its words)',
+    chat: 'Isa: *turns off the lamp and closes her eyes* Goodnight, love…',
+    response: r({ location: 'in the bedroom', pose: 'lying in bed', action: 'saying goodnight', asleep: true, topwear: ['an oversized T-shirt'] }),
+    sleep: r({ sleeping: true, wake_at: '07:30' }),
+    dream: r({ dream: 'I was looking for a train in a garden', remembered: 'some' }),
   },
   {
     id: 'pt-jeans-jacket',

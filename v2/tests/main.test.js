@@ -95,6 +95,20 @@ test('a write refused for a moment is tried once more', () => {
   assert.equal(always.ends[0][1], '--failed');
 });
 
+test('one lost connection on a save or on the end is mended, one refusal is not repeated', () => {
+  const lost = { stderr: 'kin: could not reach the platform (PRIVATE)', code: 75, times: 1 };
+  for (const command of ['put', 'end']) {
+    const r = run({ fail: { [command]: lost } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.state.reply.text, 'No café, lendo “um livro”.');
+    assert.deepEqual(r.ends.at(-1), ['end', 'The Kin replied.']);
+    assert.equal(r.ends.length, command === 'end' ? 2 : 1);
+  }
+  const refused = run({ fail: { end: { stderr: 'kin: 409 PRIVATE', code: 1 } } });
+  assert.equal(refused.ends.length, 1);
+  assert.equal(refused.status, 1);
+});
+
 test('a read that fails is not an empty file, also when it only sounds like one', () => {
   for (const stderr of ['kin: 500 storage 404 not found', 'storage not found']) {
     const r = run({ fail: { get: { stderr, code: 1 } } });

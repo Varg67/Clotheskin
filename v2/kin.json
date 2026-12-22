@@ -1,7 +1,7 @@
 {
   "kin": 1,
   "name": "Clotheskin Clock",
-  "purpose": "Asks your Kin where it is and what it is doing, every 15 minutes to 1 hour as you choose, and shows the reply.",
+  "purpose": "Pergunta ao seu Kin onde ele está e o que está fazendo, a cada 15 minutos a 1 hora, como você escolher, e mostra a resposta.",
   "triggers": [
     {
       "on": "schedule",

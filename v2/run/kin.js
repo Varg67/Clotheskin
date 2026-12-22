@@ -3,7 +3,6 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
 
 const CALL_MAX_MS = 8000; // every call except a question
 const RETRY_AFTER_MAX_MS = 5000;
@@ -58,16 +57,8 @@ export const kin = {
       throw failure;
     }
   },
-  /** Saves a file. Saving too often is refused for a moment (429): waits as told and tries once more. */
   async write(path, text) {
-    const save = () => call(['files', 'put', path], { input: text });
-    try {
-      await save();
-    } catch (failure) {
-      if (failure.status !== 429) throw failure;
-      await wait(failure.retryAfterMs);
-      await save();
-    }
+    await call(['files', 'put', path], { input: text });
   },
   /** The ids of the Kins attached to the app. */
   async kinIds() {

@@ -105,6 +105,57 @@ test('settings that cannot be read again after the reply: the reply is not kept'
   assert.equal(world.state().log[0].result, 'discarded');
 });
 
+/** Fails the given call the first `times` times, but only once the Kin was asked. */
+const failsAfterReply = (world, wanted, { times = Infinity, error = OFFLINE } = {}) => {
+  let left = times;
+  world.broken = (call, path) => (world.asks.length > 0 && `${call} ${path}` === wanted && left-- > 0 ? error : null);
+};
+
+test('one failed second look at the settings does not cost the reply', async () => {
+  for (const error of [OFFLINE, failure({ status: 500 }), failure({ status: 429 }), failure({ timedOut: true })]) {
+    const world = playing();
+    failsAfterReply(world, 'read settings.json', { times: 1, error });
+    assert.equal((await world.start()).message, 'The Kin replied.');
+    assert.equal(world.state().reply.text, 'At home.');
+  }
+});
+
+test('settings that stay unreadable: the end says so, and does not claim that they changed', async () => {
+  const world = playing();
+  failsAfterReply(world, 'read settings.json');
+  const { message } = await world.start();
+  assert.equal(message, 'The settings could not be read again after the reply, so the reply was not kept.');
+  assert.equal(world.state().log[0].result, 'discarded');
+  const paused = playing();
+  paused.during = () => paused.set({ run: 'paused' });
+  assert.match((await paused.start()).message, /settings changed/);
+});
+
+test('one failed save after the reply does not cost it', async () => {
+  for (const error of [OFFLINE, failure({ status: 500 }), failure({ status: 503 }), failure({ status: 429 })]) {
+    const world = playing();
+    failsAfterReply(world, 'write state.json', { times: 1, error });
+    assert.equal((await world.start()).ok, true);
+    assert.equal(world.state().reply.text, 'At home.');
+    assert.equal(world.state().sending, null);
+  }
+  const denied = playing();
+  failsAfterReply(denied, 'write state.json', { times: 1, error: failure({ status: 403 }) });
+  assert.equal((await denied.start()).ok, false, 'a refusal is not repeated');
+});
+
+test('second tries never push a run past the watchdog, and only a run with no time left gives up', async () => {
+  for (const callMs of [300, 3000, 7900]) for (const replyMs of [4000, 74000, 500000]) for (const what of ['read settings.json', 'write state.json']) {
+    const world = playing();
+    Object.assign(world, { callMs, replyMs });
+    failsAfterReply(world, what, { times: 1, error: failure({ status: 429, retryAfterMs: 5000 }) });
+    await world.start();
+    const label = `${what}, calls of ${callMs}, reply of ${replyMs}: ${world.ends[0].ms} ms`;
+    assert.ok(world.ends[0].ms < 99500, label);
+    if (callMs < 7900) assert.equal(world.state().sending, null, label);
+  }
+});
+
 test('a problem keeps the last good reply', async () => {
   const world = playing();
   await world.start();

@@ -3,6 +3,7 @@
 import {
   DamagedFile, PROBLEM, RESULT, VERSION, classify, isDue, missedSends, readSettings, readState, retryAfter, shownNextSlot, slotOf,
 } from '../src/clock.js';
+import { isBrief, twice } from './twice.js';
 
 const QUESTION = 'Where are you and what are you doing right now? Answer in one short sentence.';
 const LOG_LENGTH = 24;
@@ -13,10 +14,12 @@ const ASK_MIN_MS = 10000; // with less than this left, a question is not worth s
 const ASK_UNTIL_MS = 80000; // the rest is for reading the settings again, saving and ending
 const QUICK_FAILURE_MS = 10000;
 const SECOND_TRY_WAIT_MS = 3000;
+// A call takes at most 8 s (kin.js). The latest start of the settings' second read, with a save after it, and of a save:
+const LAST_READ_MS = 83000;
+const LAST_SAVE_MS = 91000;
 
 const ENDINGS = {
   [RESULT.OK]: 'The Kin replied.',
-  [RESULT.DISCARDED]: 'The settings changed while the Kin was replying, so the reply was not kept.',
   [PROBLEM.CONNECTION]: 'Kindroid could not be reached.',
   [PROBLEM.UPDATING]: 'Kindroid is being updated.',
   [PROBLEM.BUSY]: 'Kindroid is busy.',
@@ -66,27 +69,21 @@ function closeInterrupted(state) {
 
 // Asking
 
-/** Tries once more after a quick failure that a moment can mend: a lost connection or a server error. */
-async function twice(attempt, { elapsed, wait }) {
-  const startedAt = elapsed();
-  try {
-    return await attempt();
-  } catch (failure) {
-    const isBrief = (failure.offline || failure.status >= 500) && elapsed() - startedAt < QUICK_FAILURE_MS;
-    if (!isBrief || elapsed() + SECOND_TRY_WAIT_MS + ASK_MIN_MS > ASK_UNTIL_MS) throw failure;
-    await wait(SECOND_TRY_WAIT_MS);
-    return attempt();
-  }
-}
+/** A question is asked again only after a quick failure of the connection or the server. */
+const askTwice = (attempt, io) => twice(attempt, io, {
+  until: ASK_UNTIL_MS - ASK_MIN_MS,
+  waitMs: SECOND_TRY_WAIT_MS,
+  when: (failure, tookMs) => isBrief(failure) && failure.status !== 429 && tookMs < QUICK_FAILURE_MS,
+});
 
 /** Asks the Kin. Returns { result, ms, text }; `ms` is the time of the last call made. */
 async function ask(kinId, io) {
   let startedAt = io.elapsed();
   const took = () => Math.round(io.elapsed() - startedAt);
   try {
-    const kinIds = await twice(() => { startedAt = io.elapsed(); return io.kin.kinIds(); }, io);
+    const kinIds = await askTwice(() => { startedAt = io.elapsed(); return io.kin.kinIds(); }, io);
     if (!kinIds.includes(kinId)) throw failureOf({ noKin: true });
-    const text = await twice(() => {
+    const text = await askTwice(() => {
       startedAt = io.elapsed();
       const timeoutMs = Math.min(ASK_MAX_MS, ASK_UNTIL_MS - startedAt);
       if (timeoutMs < ASK_MIN_MS) throw failureOf({ timedOut: true });
@@ -99,14 +96,17 @@ async function ask(kinId, io) {
   }
 }
 
-/** Whether the person still wants this reply. Settings that cannot be read are no yes. */
-async function isStillWanted(kinId, kin) {
+/** Why the reply is not to be kept, or null: only settings that were read, and still want it, keep it. */
+async function reasonToDiscard(kinId, io) {
+  let settings;
   try {
-    const settings = readSettings(await kin.read('settings.json'));
-    return settings.run === 'running' && settings.kinId === kinId;
+    const text = await twice(() => io.kin.read('settings.json'), io, { until: LAST_READ_MS, when: () => true });
+    settings = readSettings(text);
   } catch {
-    return false;
+    return 'The settings could not be read again after the reply, so the reply was not kept.';
   }
+  if (settings.run === 'running' && settings.kinId === kinId) return null;
+  return 'The settings changed while the Kin was replying, so the reply was not kept.';
 }
 
 async function send({ settings, state, save, slot, at, io }) {
@@ -115,7 +115,8 @@ async function send({ settings, state, save, slot, at, io }) {
   await save();
   const { ms, text, ...answer } = await ask(settings.kinId, io);
   const replied = answer.result === RESULT.OK;
-  const result = replied && !await isStillWanted(settings.kinId, io.kin) ? RESULT.DISCARDED : answer.result;
+  const discarded = replied ? await reasonToDiscard(settings.kinId, io) : null;
+  const result = discarded ? RESULT.DISCARDED : answer.result;
   io.log(`${result} after ${ms} ms`);
 
   state.sending = null;
@@ -127,15 +128,18 @@ async function send({ settings, state, save, slot, at, io }) {
   }
   if (result === RESULT.OK) state.reply = { kinId: settings.kinId, at: io.now().toISOString(), ms, text };
   await save();
-  return { ok: replied, message: ENDINGS[result] };
+  return { ok: replied, message: discarded ?? ENDINGS[result] };
 }
 
 // The run
 
+/** Saves a file. Writing the same again is harmless, so a brief failure is tried once more. */
+const write = (io, path, text) => twice(() => io.kin.write(path, text), io, { until: LAST_SAVE_MS });
+
 /** The state as this start finds it. A damaged one is copied, and then starts over. */
 async function openState(io, text) {
   const saved = openFile(readState, text);
-  if (!saved) await io.kin.write('state.damaged.json', text);
+  if (!saved) await write(io, 'state.damaged.json', text);
   const state = saved ?? readState(null);
   const before = JSON.stringify(state);
   state.version = VERSION;
@@ -150,7 +154,7 @@ async function start(io) {
   const [settingsText, stateText] = await Promise.all([io.kin.read('settings.json'), io.kin.read('state.json')]);
   const settings = openFile(readSettings, settingsText);
   const { state, isNew, hasChanged } = await openState(io, stateText);
-  const save = () => io.kin.write('state.json', JSON.stringify({ ...state, lastStartAt: at }));
+  const save = () => write(io, 'state.json', JSON.stringify({ ...state, lastStartAt: at }));
 
   if (!settings || !isDue(settings, state, now)) {
     if (hasChanged) await save();

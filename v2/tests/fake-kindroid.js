@@ -3,7 +3,7 @@ import { runProgram } from '../run/program.js';
 import { readState } from '../src/clock.js';
 
 const MINUTE = 60000;
-export const failure = (fields) => Object.assign(new Error('PRIVATE raw error'), { timedOut: false, offline: false, status: null, ...fields });
+export const failure = (fields) => Object.assign(new Error('PRIVATE raw error'), { timedOut: false, offline: false, status: null, retryAfterMs: 1100, ...fields });
 export const OFFLINE = failure({ offline: true });
 export const status = (code) => failure({ status: code });
 

@@ -288,7 +288,7 @@ function asleepInChat(entry, base, scene) {
   if (!entry.quietUntil && entry.sleptOn === mark) entry = { ...entry, quietUntil: quietFromEnd(entry, now) };
   if (!entry.quietUntil || entry.quietUntil <= now.toISOString()) return { entry, mark };
   // Repeated chat, even in other words, cannot override a newer denial or the end of the night.
-  if (looksAsleep(base.reading?.doing)) return { entry: showSleep(entry, scene) };
+  if (sleepInWords(base.reading?.doing)) return { entry: showSleep(entry, scene) };
   // The key without sleep words: the sentence that began the last night is old, any other is what the Kin does now.
   if (!sleepInWords(doing)) return { entry: mark === entry.sleptOn ? retractSleep(showSleep(entry, scene)) : entry };
   return { entry: retractSleep(entry) };

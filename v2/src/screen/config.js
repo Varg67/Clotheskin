@@ -9,7 +9,8 @@ export const READ_FIRST_MS = 3 * SECOND_MS; // how long a save waits to read wha
 
 // When a send counts as lost
 export const LATE_MS = 5 * MINUTE_MS; // after this long without a sign, Kindroid did not start the app
-export const CUT_OFF_MS = 3 * MINUTE_MS; // no run lives this long, so an older `sending` was cut off
+export const RUN_ENDS_MS = 2 * MINUTE_MS; // a run is ended by then: run.timeout in kin.json
+export const CUT_OFF_MS = RUN_ENDS_MS + MINUTE_MS; // no run lives this long, so an older `sending` was cut off
 
 // When the files are read again
 export const READ_EVERY_MS = MINUTE_MS;

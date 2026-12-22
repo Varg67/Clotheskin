@@ -5,8 +5,9 @@ import { SECOND_MS } from '../core/time.js';
 import { connect } from './bridge.js';
 import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS } from './config.js';
 import { Store } from './store.js';
-import { nextSend, stateNow, timesIn } from './texts.js';
-import { $, draw, drawClock, drawInterval, drawScale, setText } from './draw.js';
+import { $, draw, drawClock, drawFixed, drawInterval, setText } from './draw.js';
+import { timesIn } from './times.js';
+import { nextSend, stateNow } from './view.js';
 
 /** The Kin a send would ask: the chosen one or, before any choice, the one of this chat or the only one. */
 function kinToAsk({ kins, current }, settings) {
@@ -122,7 +123,7 @@ function listenToSlider(store, hold) {
 export function start() {
   let held = false;
   let store = null;
-  drawScale();
+  drawFixed();
   const bridge = connect(window, (kins, current) => store.setKins(kins, current));
   if (!bridge) {
     drawClock({ now: Date.now(), times });

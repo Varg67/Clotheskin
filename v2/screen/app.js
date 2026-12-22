@@ -14,6 +14,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 // --- core/kindroid.js
 // What Kindroid allows and answers, as its developer guide says. None of it is a choice of the app.
 
+const START_DELAY_MS = 2 * MINUTE_MS; // a planned start comes up to this much later
 const SAVE_EVERY_MS = 1100; // it refuses to write one file more than about once a second
 
 const ASK_LENGTH = 8000; // characters in one question
@@ -273,7 +274,8 @@ const READ_FIRST_MS = 3 * SECOND_MS; // how long a save waits to read what anoth
 
 // When a send counts as lost
 const LATE_MS = 5 * MINUTE_MS; // after this long without a sign, Kindroid did not start the app
-const CUT_OFF_MS = 3 * MINUTE_MS; // no run lives this long, so an older `sending` was cut off
+const RUN_ENDS_MS = 2 * MINUTE_MS; // a run is ended by then: run.timeout in kin.json
+const CUT_OFF_MS = RUN_ENDS_MS + MINUTE_MS; // no run lives this long, so an older `sending` was cut off
 
 // When the files are read again
 const READ_EVERY_MS = MINUTE_MS;
@@ -511,26 +513,11 @@ class Store {
   }
 }
 
-// --- screen/texts.js
-// Every sentence of the panel: what happens next and when. No page elements here.
+// --- screen/times.js
+// How the panel writes times of day and lengths of time.
 
 const HOUR_MIN = HOUR_MS / MINUTE_MS;
 const MINUTE_S = MINUTE_MS / SECOND_MS;
-
-const PROBLEM_TEXT = {
-  [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
-  [PROBLEM.UPDATING]: ['Kindroid is updating', 'It could not take the question.'],
-  [PROBLEM.BUSY]: ['Kindroid is busy', 'It asked to wait.'],
-  [PROBLEM.SLOW]: ['Slow reply', 'The reply did not come in time.'],
-  [PROBLEM.DENIED]: ['No access', 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.'],
-  [PROBLEM.NO_KIN]: ['Kin not attached', 'The app cannot ask a Kin it is not attached to. Attach the Kin in the app\'s settings.'],
-  [PROBLEM.EMPTY]: ['Empty reply', 'The Kin answered without any text.'],
-  [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
-};
-
-const everyText = (minutes) => (minutes === HOUR_MIN ? '1 hour' : `${minutes} minutes`);
-/** The same under the slider, where there is little room. */
-const tickText = (minutes) => (minutes === HOUR_MIN ? '1 h' : String(minutes));
 
 /** Dates and times in the zone the app runs in; an unknown zone falls back to the one of this device. */
 function timesIn(zone) {
@@ -555,6 +542,12 @@ function timesIn(zone) {
   };
 }
 
+const everyText = (minutes) => (minutes === HOUR_MIN ? '1 hour' : `${minutes} minutes`);
+/** A length in ms that is a whole number of minutes. */
+const minutesText = (ms) => everyText(ms / MINUTE_MS);
+/** The same under the slider, where there is little room. */
+const tickText = (minutes) => (minutes === HOUR_MIN ? '1 h' : String(minutes));
+
 function countdownText(ms) {
   if (ms <= 0) return 'due now';
   const seconds = Math.ceil(ms / SECOND_MS);
@@ -562,6 +555,11 @@ function countdownText(ms) {
   const minutes = Math.floor(seconds / MINUTE_S);
   return `in ${minutes} min ${String(seconds % MINUTE_S).padStart(2, '0')} s`;
 }
+
+const took = (ms) => `${Math.max(1, Math.round(ms / SECOND_MS))} s`;
+
+// --- screen/view.js
+// What the panel concludes from the saved files at this moment. The sentences about it are in texts.js.
 
 /** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
 function stateNow(state, { readAt, now }) {
@@ -590,6 +588,20 @@ function problemNow({ settings, state, kins, kin }) {
   return state.problem;
 }
 
+// --- screen/texts.js
+// The sentences of the clock: what happens next and when. No page elements here.
+
+const PROBLEM_TEXT = {
+  [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
+  [PROBLEM.UPDATING]: ['Kindroid is updating', 'It could not take the question.'],
+  [PROBLEM.BUSY]: ['Kindroid is busy', 'It asked to wait.'],
+  [PROBLEM.SLOW]: ['Slow reply', 'The reply did not come in time.'],
+  [PROBLEM.DENIED]: ['No access', 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.'],
+  [PROBLEM.NO_KIN]: ['Kin not attached', 'The app cannot ask a Kin it is not attached to. Attach the Kin in the app\'s settings.'],
+  [PROBLEM.EMPTY]: ['Empty reply', 'The Kin answered without any text.'],
+  [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
+};
+
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 
 /** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
@@ -616,7 +628,7 @@ function idleText(view) {
 function sendingText({ state, now, times }) {
   const at = times.time(state.sending.at);
   return now < Date.parse(state.sending.at) + CUT_OFF_MS
-    ? said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to 2 minutes.`)
+    ? said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to ${minutesText(RUN_ENDS_MS)}.`)
     : said('wait', 'Checking', `Looking up how the ${at} send ended.`);
 }
 
@@ -636,14 +648,14 @@ function plannedText(view) {
     // Only a record read after that moment can tell that nothing started.
     return readAt < due + LATE_MS
       ? said('wait', 'Checking', `Looking up whether the ${slot} send went out.`)
-      : said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every 15 minutes.`);
+      : said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`);
   }
   const problem = problemNow(view);
   if (problem) {
     const [title, sentence] = problemText(problem, view);
     return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
   }
-  if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to 2 minutes to start it.`);
+  if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to ${minutesText(START_DELAY_MS)} to start it.`);
   return said('ok', 'Running', `Asks ${kin ? kin.name : 'your Kin'} at ${slot}, then every ${everyText(settings.intervalMin)}.`);
 }
 
@@ -652,7 +664,7 @@ function describe(view) {
   const { settings, state, readFailed } = view;
   if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
   if (settings.run !== RUN.RUNNING) return idleText(view);
-  if (!state) return said('problem', 'The record is damaged', 'The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every 15 minutes.');
+  if (!state) return said('problem', 'The record is damaged', `The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every ${everyText(SLOT_MIN)}.`);
   return state.sending ? sendingText(view) : plannedText(view);
 }
 
@@ -679,8 +691,6 @@ function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times })
   return null;
 }
 
-const took = (ms) => `${Math.max(1, Math.round(ms / SECOND_MS))} s`;
-
 const RESULT_TEXT = {
   [RESULT.OK]: 'Reply',
   [RESULT.DISCARDED]: 'Reply not kept',
@@ -697,6 +707,8 @@ function logLine({ slot, at, ms, result, count }, { now, times }) {
 function replyNote(reply, { kin, now, times }) {
   return `${kin ? `${kin.name}, ` : ''}${times.when(reply.at, now)}. The reply took ${took(reply.ms)}.`;
 }
+
+const COSTS = `Each send asks your Kin where they are and what they are doing. Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each send and this panel while it is open use a little of your credits.`;
 
 // --- screen/draw.js
 // Puts one view on the page. Everything goes in as text, never as HTML.
@@ -756,8 +768,9 @@ function drawButtons({ settings, kin }) {
   });
 }
 
-/** What the slider offers. Until this is done, clock.css keeps its place free. */
-function drawScale() {
+/** What never changes: the text at the end, and what the slider offers. Until then clock.css keeps the slider's place free. */
+function drawFixed() {
+  setText('costs', COSTS);
   Object.assign($('interval'), { min: SHORTEST, max: LONGEST, step: STEP, value: FIRST_INTERVAL });
   setChildren('ticks', INTERVALS, (minutes) => {
     const tick = document.createElement('span');
@@ -943,7 +956,7 @@ function listenToSlider(store, hold) {
 function start() {
   let held = false;
   let store = null;
-  drawScale();
+  drawFixed();
   const bridge = connect(window, (kins, current) => store.setKins(kins, current));
   if (!bridge) {
     drawClock({ now: Date.now(), times });

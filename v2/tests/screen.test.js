@@ -5,17 +5,18 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PROBLEM, readSettings, readState, slotOf } from '../src/clock.js';
 import { OFFLINE, createKindroid, failure, status } from './fake-kindroid.js';
-import { countdownText, describe, logLine, nextSend, noticeText, timesIn } from '../src/screen/texts.js';
+import { countdownText, describe, logLine, nextSend, noticeText, stateNow, timesIn } from '../src/screen/texts.js';
 
 const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
 const ms = (time) => Date.parse(at(time));
 const KIN = { id: 'k1', name: 'Isa' };
 function view(time, { settings, state, ...rest } = {}) {
-  return {
+  const shown = {
     settings: { ...readSettings(null), kinId: 'k1', run: 'running', since: at('09:50'), ...settings },
     state: { ...readState(null), lastSlot: at('10:00'), ...state },
     kins: [KIN], kin: KIN, readAt: ms(time), readFailed: false, now: ms(time), times: timesIn('UTC'), ...rest,
   };
+  return { ...shown, state: stateNow(shown.state, shown) };
 }
 const said = (...args) => { const { title, sentence } = describe(view(...args)); return `${title}: ${sentence}`; };
 
@@ -36,7 +37,7 @@ test('a shorter interval counts from now, not from a quarter hour that passed', 
 test('from the planned time to five minutes later it is starting, then it did not start', () => {
   assert.match(said('10:30'), /^Starting: The 10:30 send/);
   assert.match(said('10:35'), /^Starting/);
-  assert.match(said('10:35:01'), /^No start: Kindroid did not start the app at 10:30\./);
+  assert.match(said('10:35:01'), /^No sign of a start: No sign of the 10:30 start\. The question goes out at the next start/);
 });
 
 test('an old reading never proves that something failed', () => {
@@ -44,7 +45,15 @@ test('an old reading never proves that something failed', () => {
   const sending = { slot: at('10:00'), at: at('10:01') };
   assert.match(said('13:00', { state: { sending }, readAt: ms('10:02') }), /^Checking: Looking up how the 10:01 send ended/);
   assert.match(said('10:02', { state: { sending } }), /^Waiting for the reply: The question went out at 10:01/);
-  assert.match(said('10:06', { state: { sending } }), /^The send was cut off/);
+});
+
+test('a send that never came to its end: what is known, and the time of the next try', () => {
+  const state = { sending: { slot: at('10:00'), at: at('10:01') } };
+  assert.equal(said('10:06', { settings: { intervalMin: 60 }, state }), 'Send not finished: The 10:01 send was not finished. Tries again at 10:15.');
+  assert.equal(nextSend(view('10:06', { settings: { intervalMin: 60 }, state })), at('10:15'));
+  const again = view('10:16', { settings: { intervalMin: 60 }, state: { sending: { slot: at('10:15'), at: at('10:15') }, lastSlot: at('10:15'), retrySlot: at('10:15') } });
+  assert.equal(nextSend(again), at('11:15'), 'the try that is out now is not the next one');
+  assert.match(said('10:06', { settings: { run: 'paused' }, state }), /^Paused: Nothing is sent. Press Play/);
 });
 
 test('every problem has its own sentence with the time of the next try', () => {
@@ -77,6 +86,7 @@ test('paused and stopped promise nothing, and say so when a question is still ou
 
 test('times saved by a clock that was wrong are not promised', () => {
   assert.equal(nextSend(view('10:05', { state: { lastSlot: '2027-05-01T10:00:00.000Z' } })), at('10:15'));
+  assert.match(said('10:14', { state: { lastSlot: '2027-05-01T10:00:00.000Z' } }), /^Running: Asks Isa at 10:15/, 'and not as overdue');
   assert.equal(nextSend(view('10:05', { settings: { since: '2027-05-01T10:00:00.000Z' }, state: { lastSlot: null } })), at('10:15'));
 });
 
@@ -131,10 +141,10 @@ test('three days of the real run: a question goes out exactly when the panel sai
       assert.doesNotMatch(sentence, /undefined|NaN|Invalid|1970/);
       const next = nextSend(shown); // in the past: overdue, "at the next start"
       if (next <= slot && slot.slice(11, 13) !== '03') promised.push(slot);
-      assert.equal(title === 'No start', next < slot, slot);
+      assert.equal(title === 'No sign of a start', next < slot, slot);
     },
   });
   assert.deepEqual(world.asks.map((ask) => slotOf(ask.at)).filter((slot, i, all) => slot !== all[i - 1]), promised);
   for (const title of ['Running', 'Lost connection', 'Kindroid is updating', 'Kindroid is busy', 'Slow reply',
-    'No access', 'Empty reply', 'No start']) assert.ok(titles.has(title), title);
+    'No access', 'Empty reply', 'No sign of a start']) assert.ok(titles.has(title), title);
 });

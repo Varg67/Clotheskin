@@ -1,5 +1,5 @@
 // Every sentence of the panel: what happens next and when. No page elements here.
-import { PROBLEM, RESULT, SLOT_MS, isDue, shownNextSlot, slotOf } from '../clock.js';
+import { PROBLEM, RESULT, SLOT_MS, closeCutOff, nextSlot, slotOf } from '../clock.js';
 
 export const LATE_MS = 5 * 60000; // after this long without a sign, Kindroid did not start the app
 const CUT_OFF_MS = 3 * 60000; // no run lives this long, so an older `sending` was cut off
@@ -50,14 +50,22 @@ export function countdownText(ms) {
   return `in ${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
 }
 
+/** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
+export function stateNow(state, { readAt, now }) {
+  if (!state || !state.sending) return state;
+  const end = Date.parse(state.sending.at) + CUT_OFF_MS;
+  return Math.min(readAt, now) < end ? state : closeCutOff(state); // only a record read after that time can tell
+}
+
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
 export function nextSend({ settings, state, now }) {
   if (!settings || !state) return null;
-  const next = shownNextSlot(settings, state);
-  const start = new Date(Date.parse(slotOf(now)) + SLOT_MS);
-  // A saved time from a clock that was wrong: the run ignores it and sends at its next start.
-  const ignored = next === null || next > start.toISOString();
-  return ignored && isDue(settings, state, start) ? start.toISOString() : next;
+  const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
+  const next = nextSlot(settings, known, new Date(now));
+  const soon = new Date(now + SLOT_MS);
+  // Without a saved time to believe, the rule gives the quarter hour of `now`, whatever it is: the send goes at the next start.
+  const isAnyStart = next !== null && next === slotOf(now) && next !== nextSlot(settings, known, soon);
+  return isAnyStart ? slotOf(soon) : next;
 }
 
 /** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
@@ -81,13 +89,18 @@ function idleText({ settings, state, kins, kin, now, times }) {
   return said('idle', title, `Nothing is sent. ${start}${left}`);
 }
 
-function sendingText({ state, readAt, now, times }) {
-  const began = Date.parse(state.sending.at);
-  const at = times.time(began);
-  if (now < began + CUT_OFF_MS) return said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to 2 minutes.`);
-  // Only a record read after that moment can tell that it never ended.
-  if (readAt < began + CUT_OFF_MS) return said('wait', 'Checking', `Looking up how the ${at} send ended.`);
-  return said('problem', 'The send was cut off', `Kindroid ended the app while it waited for the reply at ${at}. The app tries again after its next start; one is planned every 15 minutes.`);
+function sendingText({ state, now, times }) {
+  const at = times.time(state.sending.at);
+  return now < Date.parse(state.sending.at) + CUT_OFF_MS
+    ? said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to 2 minutes.`)
+    : said('wait', 'Checking', `Looking up how the ${at} send ended.`);
+}
+
+function problemText(problem, { state, times }) {
+  const last = state.log[0];
+  return problem === PROBLEM.FAILED && last && last.result === RESULT.INTERRUPTED
+    ? ['Send not finished', `The ${times.time(last.at)} send was not finished.`]
+    : PROBLEM_TEXT[problem];
 }
 
 function plannedText(view) {
@@ -99,11 +112,11 @@ function plannedText(view) {
     // Only a record read after that moment can tell that nothing started.
     return readAt < due + LATE_MS
       ? said('wait', 'Checking', `Looking up whether the ${slot} send went out.`)
-      : said('problem', 'No start', `Kindroid did not start the app at ${slot}. The question goes out at the next start; one is planned every 15 minutes.`);
+      : said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every 15 minutes.`);
   }
   const problem = problemNow(view);
   if (problem) {
-    const [title, sentence] = PROBLEM_TEXT[problem];
+    const [title, sentence] = problemText(problem, view);
     return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
   }
   if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to 2 minutes to start it.`);
@@ -147,7 +160,7 @@ const took = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
 const RESULT_TEXT = {
   [RESULT.OK]: 'Reply',
   [RESULT.DISCARDED]: 'Reply not kept',
-  [RESULT.INTERRUPTED]: 'Cut off',
+  [RESULT.INTERRUPTED]: 'Not finished',
 };
 
 /** One line of the list of sends: [when, what happened]. */

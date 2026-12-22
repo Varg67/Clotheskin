@@ -1,6 +1,7 @@
 // Runtime-only sleep decisions and parsing of follow-up answers. The panel reads the resulting state.
-import { cleanString, clipWords, toSentence, trimEndPunctuation } from './text.js';
+import { cleanString, clipWords, toSentence } from './text.js';
 import { parseJsonObject } from './json.js';
+import { saysNoDream } from './no-dream.js';
 import { nextWallTime, clockText, zonedParts } from './time.js';
 import { motionConflicts } from './phrases.js';
 /** @import { Dream } from './dream.js' */
@@ -85,11 +86,16 @@ function sleepClauses(s) {
   });
 }
 
+const GETS_REST = /\bgetting some rest\b/i;
+/** What stays of a sentence when the Kin is not asleep. An awake Kin can still be "getting some rest". */
+export const withoutSleepWords = (doing) => sleepClauses(doing)
+  .filter((part) => !ASLEEP.test(part) && (!FALLING_ASLEEP.test(part) || GETS_REST.test(part))).join(', ');
+
+/** Whether the sentence has words of sleeping or falling asleep, which a Kin that is awake loses. */
+export const saysSleep = (doing) => looksAsleep(doing) || fallsAsleep(doing.replace(GETS_REST, 'resting'));
+
 /** A later answer denying sleep can still confirm a posture, e.g. lying in bed. */
-export function confirmedAwake(doing) {
-  const parts = sleepClauses(doing).filter((part) => !ASLEEP.test(part) && !FALLING_ASLEEP.test(part));
-  return toSentence([...parts, 'awake'].join(', '));
-}
+export const confirmedAwake = (doing) => toSentence([withoutSleepWords(doing), 'awake'].filter(Boolean).join(', '));
 
 const RESTING = /^(?:lying|laying|reclining|resting|spooning)\b/i;
 // Without an activity a sleeper may be anywhere in bed: "wrapped in your arms", "on her side", "under the covers".
@@ -160,9 +166,17 @@ export function parseClockTime(v) {
   return { h: Number(hour), m: min };
 }
 
-/** The wake-up time as a Kin words it: "around 7:30", "07:30 tomorrow", "7 in the morning", "noon", a date and time. */
-function parseWakeTime(v) {
-  const s = String(v ?? '').trim().toLowerCase().replace(/\s*\(.*$/, '').replace(/^(?:tomorrow|today)[\s,]+/, '')
+/** @typedef {{ now: Date, tz: string }} Asked when the sleep question was asked, on the person's clock */
+
+/** The wake-up time of the sleep answer: a clock time, or an hour or a duration read against the time of the question.
+ * @param {unknown} v @param {Asked} [asked] */
+function parseWakeTime(v, asked) {
+  return parseWakeClock(v) || (asked ? afterHours(v, asked) || looseHour(v, asked) : null) || roundHour(v);
+}
+
+/** The answer without the words around a time ("around", "tomorrow", "or so") and without a date. */
+function bareTime(v) {
+  return String(v ?? '').trim().toLowerCase().replace(/\s*\(.*$/, '').replace(/^(?:tomorrow|today)[\s,]+/, '')
     .replace(/^\d{4}-\d{2}-\d{2}[t ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}:?\d{2})?$/, '$1').replace(/^\d{4}-\d{2}-\d{2}[t ]/, '')
     .replace(/^(?:(?:at|around|about|approximately|roughly|maybe|probably|by|~)\s*)+/, '')
     .replace(/\s*(?:-|–|to|or)\s*\d.*$/, '') // "07:30-08:00": the first
@@ -170,15 +184,78 @@ function parseWakeTime(v) {
     .replace(/^(\d{1,2})\s*o['’]?\s*clock\b/, '$1:00')
     .replace(/\s*(?:in the )?morning$/, ' am').replace(/\s*(?:in the )?(?:afternoon|evening)$/, ' pm')
     .replace(/^(\d{1,2}:\d{2})\s*(?:h|hs|hrs|hours)$/, '$1').trim();
+}
+
+/** A clock time as a Kin words it: "around 7:30", "07:30 tomorrow", "7 in the morning", "noon", a date and time. */
+function parseWakeClock(v) {
+  const s = bareTime(v);
   if (/^(?:noon|midday)$/.test(s)) return { h: 12, m: 0 };
   if (/^(?:midnight|24:00)$/.test(s)) return { h: 0, m: 0 };
   // "07:30 am" is fine, "19:30 pm" is 19:30
-  return parseClockTime(s) || parseClockTime(s.replace(/\s*[ap]m$/, '')) || roundHour(v, s) || onlyTimeIn(s);
+  return parseClockTime(s) || parseClockTime(s.replace(/\s*[ap]m$/, '')) || onlyTimeIn(s);
 }
 
 /** "around 8", "tomorrow at 7": an hour with words that make it a time. A bare "7" stays unread. */
-function roundHour(given, s) {
-  return /\b(?:at|around|about|by|approximately|roughly|tomorrow)\b/i.test(String(given)) && /^\d{1,2}$/.test(s) && Number(s) < 24 ? { h: Number(s), m: 0 } : null;
+function roundHour(v) {
+  const s = bareTime(v);
+  return /\b(?:at|around|about|by|approximately|roughly|tomorrow)\b/i.test(String(v)) && /^\d{1,2}$/.test(s) && Number(s) < 24 ? { h: Number(s), m: 0 } : null;
+}
+const ABOUT = /^(?:(?:at|around|about|approximately|roughly|maybe|probably|by|~|às|as|por volta das?)\s*)+/;
+
+const NUMBERS = [['one', 'uma'], ['two', 'duas'], ['three', 'três'], ['four', 'quatro'], ['five', 'cinco'], ['six', 'seis'], ['seven', 'sete'], ['eight', 'oito'],
+  ['nine', 'nove'], ['ten', 'dez'], ['eleven', 'onze'], ['twelve', 'doze']];
+const NUMBER_WORD = new RegExp(`(?<!\\p{L})(?:${NUMBERS.flat().join('|')})(?!\\p{L})`, 'gu');
+/** The answer in lower case, with the hours of a clock as digits: "half past seven" -> "half past 7". */
+const withDigits = (v) => String(v ?? '').trim().toLowerCase().replace(NUMBER_WORD, (word) => String(NUMBERS.findIndex((names) => names.includes(word)) + 1));
+
+/** "in 8 hours", "8 hours from now", "in 45 minutes": counted from the question. A bare "8h" is a clock time. */
+function afterHours(v, { now, tz }) {
+  const s = withDigits(v).replace(/\b(?:about|around)\s+/, '').replace(/ and a half( hours?)$/, '.5$1').replace(/^(in|after) half an /, '$1 0.5 ').replace(/^(in|after) an? /, '$1 1 ');
+  const m = s.match(/^(in |after |em |daqui a )?(\d+(?:[.,]5)?) ?(h|hours?|hrs?|horas?|min|minutes?|minutos?)( from now| later)?$/);
+  if (!m || !(m[1] || m[4] || /^(?:hours|minutes|minutos)$/.test(m[3]))) return null;
+  const minutes = Number(m[2].replace(',', '.')) * (m[3].startsWith('m') ? 1 : 60);
+  if (minutes * 60 > MAX_SLEEP_S) return null;
+  const at = zonedParts(new Date(now.getTime() + minutes * 60e3), tz);
+  return { h: at.h, m: at.min };
+}
+
+const PART_OF_DAY = /(?<!\p{L})(?:(?:in the|da|de|at)\s+)?(?:(morning|manhã|manha|madrugada)|afternoon|evening|night|tarde|noite)(?!\p{L})/u;
+
+/** An hour as it is said: "7", "7h", "730", "half past seven", "tomorrow morning at 7", "7 da manhã". */
+function looseHour(v, asked) {
+  const said = withDigits(v).replace(/\s*(?:-|–|\bor|\bou)\s*\d+$/, '');
+  const part = said.match(PART_OF_DAY);
+  const s = said.replace(PART_OF_DAY, ' ').replace(/(?<!\p{L})(?:tomorrow|today|amanhã|sharp)(?!\p{L})/gu, ' ').replace(/[\s,]+/g, ' ').trim().replace(ABOUT, '')
+    .replace(/^half past (\d{1,2})$/, '$1:30').replace(/^(\d{1,2}) (?:thirty|e meia)$/, '$1:30');
+  const m = s.match(/^(\d{1,2})(?::?([0-5]\d))?(?: ?(?:h|hs|horas?|o['’]?clock|ish))?$/);
+  if (!m || Number(m[1]) > 23 || Number(m[1]) === 0) return null; // "0" says nothing
+  const [h, min] = [Number(m[1]), Number(m[2] || 0)];
+  if (part) {
+    const hour = from12h(h, part[1] ? 'a' : 'p');
+    return hour === null ? null : { h: hour, m: min };
+  }
+  // "07" and "19" are hours of a 24-hour clock, and "tomorrow at 7" is the morning.
+  if (h > 12 || m[1].startsWith('0') || /tomorrow|amanhã/.test(said)) return { h, m: min };
+  return nextWakeUp(h % 12, min, asked);
+}
+
+/** An hour before or after noon, whichever a sleep from now can end at. Null when both or neither can. */
+function nextWakeUp(h, m, { now, tz }) {
+  const from = zonedParts(now, tz);
+  const start = from.h * 60 + from.min;
+  const possible = [h, h + 12].filter((hour) => plausibleSleep(start, (hour * 60 + m - start + DAY_MIN) % DAY_MIN));
+  return possible.length === 1 ? { h: possible[0], m } : null;
+}
+
+const DAY_MIN = 24 * 60;
+/** Whether a sleep from `start` can take so many minutes: a night that ends in the morning, or a sleep by day.
+ * From 18:00 on only the night counts: "at 10" said at 20:30 is the morning. */
+function plausibleSleep(start, minutes) {
+  if (minutes < MIN_SLEEP_S / 60 || minutes * 60 > MAX_SLEEP_S) return false;
+  const end = (start + minutes) % DAY_MIN;
+  const [hour, night] = [start / 60, end >= 4 * 60 && end <= 12 * 60 + 30];
+  if (hour >= 18 || hour < 5) return night;
+  return end > start && end <= 22 * 60 && minutes <= 9 * 60;
 }
 
 /** The one clock time in a longer answer: "07:30, with the alarm". */
@@ -221,8 +298,9 @@ export const readAsleep = (v) => (truthy(v) ? true : falsy(v) ? false : undefine
  * Returns { ok, sleeping, wakeAt } or { ok: false, error }. A sleeping Kin without a usable time is asked once more, but
  * the answer still says it sleeps (`asleep`).
  */
-/** @returns {{ ok: true, sleeping: boolean, wakeAt: string|null } | (Failure & { asleep?: boolean })} */
-export function parseSleepAnswer(text) {
+/** @param {string} text @param {Asked} [asked] without it an hour alone ("7") stays unread
+ * @returns {{ ok: true, sleeping: boolean, wakeAt: string|null } | (Failure & { asleep?: boolean })} */
+export function parseSleepAnswer(text, asked) {
   const parsed = parseAnswerObject(text);
   if (!parsed.ok) return parsed;
   const answer = parsed.value;
@@ -231,34 +309,9 @@ export function parseSleepAnswer(text) {
   if (falsy(answer[key])) return { ok: true, sleeping: false, wakeAt: null };
   if (!truthy(answer[key])) return { ok: false, error: '"sleeping" must be true or false.' };
   const wakeKey = Object.keys(answer).find((k) => /^(?:wak(?:e|ing)(?:up)?(?:at|time)?|until|alarm)$/i.test(k.replace(/[\s_-]+/g, '')));
-  const t = wakeKey ? parseWakeTime(answer[wakeKey]) : null;
+  const t = wakeKey ? parseWakeTime(answer[wakeKey], asked) : null;
   if (!t) return { ok: false, asleep: true, error: 'The answer does not give a wake-up time as HH:MM.' };
   return { ok: true, sleeping: true, wakeAt: clockText(t.h, t.m) };
-}
-
-// Whole answers only: "I don't remember the house, but I was flying" is a dream.
-const DREAM_TAIL = '(?: (?:at all|tonight|last night|this time))*';
-const NO_DREAM = new RegExp(String.raw`^(?:none|nothing|no dreams?|n\/?a|unknown|-+`
-  + String.raw`|(?:no dreams?|nothing)(?: that)?(?: i can| i)? (?:remember(?:ed)?|recall(?:ed)?)`
-  + String.raw`|(?:i )?(?:do not|don['’]t|can['’]?t|can ?not|could not|couldn['’]t|did not|didn['’]t)(?: really| actually)? (?:remember|recall|dream|have)`
-  + String.raw`(?: (?:anything|any|it|a|my|the|dreams?|dreaming|dreamt|dreamed|of|about|from|what|if|whether|i|was|had|much|specific|details|that|this|morning|at all|tonight|last night))*`
-  + String.raw`|(?:i |there )?(?:had|have|was|were) no dreams?(?: that i(?: can)? (?:remember|recall))?${DREAM_TAIL}`
-  + String.raw`|(?:i )?slept(?: [a-z]+){0,3}? (?:without|with no|and had no|and did(?: not|n['’]t))(?: any| a)? dream(?:s|ing)?${DREAM_TAIL}(?: and woke(?: up)? [a-z]+)?`
-  + String.raw`|(?:i )?(?:have not|haven['’]t)(?: even)? (?:slept|dreamt|dreamed|fallen asleep|woken up)(?: yet)?${DREAM_TAIL}`
-  + String.raw`|(?:i(?:['’]m| am| was)? )?(?:still )?awake(?: all night)?`
-  + String.raw`|(?:i(?:['’]m| am) )?(?:still (?:asleep|sleeping)|not awake(?: yet)?)|(?:a )?dreamless (?:sleep|night))?$`, 'i');
-
-const NOT_DREAMT = /\bdreamless(?: (?:sleep|night|slumber|rest))?$|^(?:not|none|nothing) that i (?:can |could )?(?:remember|recall)$|^(?:(?:honestly|actually|well|sorry) )?(?:i )?(?:do not|don['’]t) (?:think|believe) i (?:dreamt|dreamed|had (?:a|any) dreams?|was dreaming)|\btoo \S+(?: asleep)? (?:to|for) (?:dream|any dreams?)|^(?:there (?:was|were) |i had |had |with |just )?no dreams?(?: (?:at all|tonight|last night|this time|that i.*))?$|^(?:i )?(?:did not|didn['’]t|never) (?:really |actually |even )?dream(?:ed|t)?(?: (?:at all|tonight|last night|anything|of anything|about anything|this time))?$/i;
-// What is said beside it when there was no dream: "I slept like a rock".
-const SLEPT_WELL = /^(?:my )?(?:love|dear|darling|babe|baby|honey|sorry|honestly)$|^(?:(?:i|it|my|the|just|only|so|a|very|really) )*(?:slept|sleep|night|rested|woke|was (?:a )?(?:deep|peaceful|quiet|long|dark|black|blank|too)|deep|deeply|soundly|peaceful(?:ly)?|darkness|dark|blank|nothing|like a (?:rock|log|baby))\b/i;
-
-/** Every part of the answer says that there was no dream, or only how well the Kin slept. */
-function saysNoDream(summary) {
-  const whole = trimEndPunctuation(summary);
-  if (NO_DREAM.test(whole)) return true;
-  const parts = whole.split(/\s*[.;,!–—]\s*|\s+(?:and|but|so|because)\s+/i).filter(Boolean);
-  const denies = (part) => NO_DREAM.test(part) || NOT_DREAMT.test(part);
-  return parts.some(denies) && parts.every((part) => denies(part) || SLEPT_WELL.test(part));
 }
 
 /** @type {Array<[string, RegExp]>} */

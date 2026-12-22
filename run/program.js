@@ -416,7 +416,7 @@ function withKey({ reading }, answer, { asleep, mark, passed }) {
 /** Asks whether the Kin is asleep and until when; a believable wake-up time starts the night. */
 async function askSleep(ctx, { who, entry, now, mark, scene: { asleep } }) {
   const prompt = buildFollowUpPrompt(SLEEP_PROMPT, { name: who.name, now: describeNow(now, ctx.settings.tz) });
-  const { reply, parsed: answer } = await askAndParse(ctx, who, prompt, parseSleepAnswer);
+  const { reply, parsed: answer } = await askAndParse(ctx, who, prompt, (text) => parseSleepAnswer(text, { now, tz: ctx.settings.tz }));
   if (!reply.ok && reply.kind === ERROR.TIME) {
     const note = 'The sleep question waits for the next start of the app.';
     return postpone(ctx, { who, entry: succeeded(entry), now, base: entry, note });

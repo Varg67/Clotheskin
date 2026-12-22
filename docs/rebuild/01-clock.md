@@ -1,0 +1,79 @@
+# Rebuild, step 1: the clock
+
+The owner's decision (22 Dec 2026): go back to the base and rebuild the app one layer at a time. First the clock and the slider. A layer starts only after the one before it worked in the owner's real Kindroid. 0.6.8 stays as it is.
+
+## What the owner asked for
+
+- A slider that sets how often the app sends: 15 minutes to 1 hour. Sending is automatic.
+- Play, Pause and Stop.
+- Protection against a bad connection, a Kindroid update, slow sending and slow replies.
+- Something like the clock of KiStates (`Varg67/v1-beta`), with a chosen interval instead of a fixed one.
+
+## Scope
+
+A separate Workshop app in `v2/`: name "Clotheskin Clock", version 1.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
+
+One send = one `kin ask` to the selected Kin: "Where are you and what are you doing right now? Answer in one short sentence." The panel shows the reply word for word, with the time it took.
+
+Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; no actions. The Kin is told nothing.
+
+## Files of the app (one writer each)
+
+`settings.json`, written by the panel only:
+`{ v: 1, kinId, run: "running"|"paused"|"stopped", intervalMin: 15|30|45|60, since }`. `since` is the ISO time of the last Play or Resume. Defaults: null, stopped, 30, null.
+
+`state.json`, written by the run only:
+
+```
+{ v: 1, version, tz, lastStartAt,          // every start of the app that saves
+  sending: { slot, at } | null,            // saved before the question goes out, cleared after
+  lastSlot,                                // the quarter hour of the last attempt
+  failures, retrySlot, problem,            // failures in a row; when to try again; one of PROBLEM or null
+  reply: { kinId, at, ms, text } | null,   // the last good reply only
+  log: [{ slot, at, ms, result }] }        // the last 24 attempts and missed spans, newest first, never any reply text
+```
+
+## Core, `v2/src/clock.js` (pure, no Node, used by the run and the panel)
+
+- `INTERVALS = [15, 30, 45, 60]`, `SLOT_MS`, `slotOf(date)`: the quarter hour a start belongs to. Kindroid delays a start by 0 to 2 minutes, so 10:16 belongs to 10:15.
+- `readSettings(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`.
+- `nextSlot(settings, state)`: ISO time or null.
+  - Not running: null.
+  - No attempt since `since`: the first quarter hour after `since`.
+  - `retrySlot` set: that one.
+  - Otherwise `lastSlot` + interval. Moving the slider counts from the last send, so it applies at once.
+- `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
+- `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; access denied is 60.
+- `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
+- A stored time in the future (a clock that jumped) never blocks sending.
+
+## Run, `v2/run/program.js` and `v2/run/kin.js`
+
+1. Read both files at once. A failed read writes nothing and ends `--failed`. A damaged `state.json` is copied to `state.damaged.json` and starts over; damaged settings stop the sending and are not touched.
+2. Not running or not due: end, without asking. Write only if something changed.
+3. Save `sending`, then check that the Kin is attached, then ask. A `sending` left by an earlier run means that it was cut off: log it as `interrupted` and count a failure.
+4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run.
+5. After the reply, read the settings again. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`.
+6. Success clears the failures and returns to the chosen rhythm.
+7. A 429 on a file write waits for its Retry-After (at most 5 s) and tries once more.
+8. The time zone comes from `TZ`. The Workshop does not always set it (seen in KiStates): then the saved one stays.
+9. Logs and `kin end` never contain the reply, a Kin's name or raw errors.
+
+## Panel, `v2/screen/`
+
+In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`): date, digital time with seconds, dial, zone. Then the state, Play / Pause / Stop, the slider "Send every" (15, 30, 45 min, 1 h) with its value beside it, the Kin, "Last send", "Next send" with a countdown, the last reply and how long it took, and a short list of the last sends.
+
+- English texts, phone first (390 points), keyboard and screen reader, warm and sage colours not needed yet.
+- A tap changes the panel at once and is saved with `files.write`. Not confirmed within 8 s: go back to the saved value and say so, with "Try again".
+- Plain sentences for each problem, each with when it tries again: lost connection, Kindroid updating, busy, slow reply, no access, Kin not attached.
+- "Waiting for the reply" while `sending` is set. More than 5 minutes after "Next send" without a sign of a start: "Kindroid did not start the app at 10:15."
+- Reads `state.json` when opened, when it becomes visible, every minute, and 30 s, 2 min and 5 min after a planned send.
+- Text from files goes on the page as text only.
+- Says that the app starts every 15 minutes even when stopped and that each start uses a little of the credits.
+
+## Done when
+
+1. Tests with a simulated clock: every interval over 3 days with a start delay of 0 to 2 minutes, every slider change, Play, Pause and Stop at any moment, each problem, outages of 1 and 5 hours, a run cut off in the middle, a lost start, a daylight-saving night, a jumping clock.
+2. The official `kin.mjs` in mock mode runs it from the real `main.js`.
+3. workshop-specialist, regression-guard as a second reader, and blind-tester passed it.
+4. The owner saw a day of sends in the real Kindroid. Only then step 2.

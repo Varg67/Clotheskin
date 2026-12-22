@@ -1,4 +1,4 @@
-# Rebuild, module 2: communication
+# Communication
 
 A draft for the owner (22 Dec 2026). Nothing is built. Sources: Kindroid's Workshop guide (lines 122-141), the official `kin.mjs`, and KiStates (`src/core/communication/`, `needsTells.js`, `needsCommunication.js`).
 

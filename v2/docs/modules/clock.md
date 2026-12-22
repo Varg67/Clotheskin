@@ -1,4 +1,4 @@
-# Rebuild, step 1: the clock
+# The clock
 
 The owner's decision (22 Dec 2026): go back to the base and rebuild the app one layer at a time. First the clock and the slider. A layer starts only after the one before it worked in the owner's real Kindroid. (Changed by the owner the same day: all modules are built first, then installed and tried in the real Kindroid together.) 0.6.8 stays as it is.
 
@@ -11,7 +11,7 @@ The owner's decision (22 Dec 2026): go back to the base and rebuild the app one 
 
 ## Scope
 
-A separate Workshop app in `v2/`: name "Clotheskin Clock", version 1.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles `clock.js` into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
+A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles `clock.js` into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
 
 One send = one `kin ask` to the selected Kin: "Where are you and what are you doing right now? Answer in one short sentence." The panel shows the reply word for word, with the time it took.
 
@@ -33,7 +33,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
   log: [{ slot, at, ms, result }] }        // the last 24 attempts and missed spans, newest first, never any reply text
 ```
 
-## Core, `v2/src/clock.js` (pure, no Node, used by the run and the panel)
+## Core, `v2/src/core/clock/clock.js` (pure, no Node, used by the run and the panel)
 
 - `INTERVALS = [15, 30, 45, 60]`, `SLOT_MS`, `slotOf(date)`: the quarter hour a start belongs to. Kindroid delays a start by 0 to 2 minutes, so 10:16 belongs to 10:15.
 - `readSettings(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`.

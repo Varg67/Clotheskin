@@ -1,11 +1,11 @@
-# Clotheskin Clock 1.0.0: um dia de teste no seu Kindroid
+# Um dia de teste no seu Kindroid
 
-As mensagens de instalação estão em `clock-1.0.0-instalar.txt`. É um app separado: instalar não muda o Clotheskin antigo nem os dados dele.
+**Rascunho: ainda não é hora de instalar.** Por enquanto só cobre o relógio. Cada módulo novo acrescenta os seus passos, e as mensagens de instalação são geradas no fim. É um app separado: instalar não muda o Clotheskin antigo nem os dados dele.
 
 ## Antes
 
 1. No Clotheskin antigo, aperte **Stop**, para os dois não perguntarem ao Kin ao mesmo tempo. O Stop faz o antigo esquecer a noite e o sonho em andamento.
-2. Instale com as 4 mensagens, num chat **novo** do Workshop. No chat antigo, elas poderiam atingir o app antigo.
+2. Instale com as mensagens prontas, num chat **novo** do Workshop. No chat antigo, elas poderiam atingir o app antigo.
 3. Anote quantos créditos você tem depois de instalar.
 4. Em Apps, se aparecer **Waiting for you**, aperte **Allow**. O app pede para falar com o Kin e ler os últimos 2 dias do chat.
 5. Nas configurações do app, em **Kins**, marque o seu Kin.

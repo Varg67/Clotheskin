@@ -2,6 +2,10 @@
 
 Clotheskin follows one selected Kin's current roleplay. Preserve temporal continuity, keep user consent explicit, and keep schedule, storage and model calls economical. Start new work from the current `main` unless the task names another branch. Preserve existing work and keep commits focused. Use clear English for identifiers, comments, JSDoc, commit messages and prompts to the Kin or Workshop. Write owner-facing reports in Brazilian Portuguese.
 
+## Version 2
+
+The app is being rebuilt in `v2/`, one module at a time: read [v2/README.md](v2/README.md), the module contracts in `v2/docs/modules/` and the [commit guide](v2/docs/guides/commits.md) before working there. The rest of this file is about 0.6.8, which stays unchanged until version 2 is approved in the real app. KiStates (`Varg67/v1-beta`) is a read-only reference.
+
 ## Boundaries and invariants
 
 - `kin.json` declares the Workshop entry, schedule, panel and user action. `main.js` parses stdin and finalizes the run. `run/kin.js` is the Node CLI adapter. Keep the engine and core independent of Node so tests and the browser harness can run production logic.

@@ -1,0 +1,20 @@
+# Decisões do Clotheskin 2
+
+Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova que muda outra entra embaixo, sem apagar a antiga.
+
+| Data | Decisão |
+|---|---|
+| 22/12/2026 | Refazer o app desde a base, um módulo por vez, começando pelo relógio e pela régua |
+| 22/12/2026 | A régua vai de 15 minutos a 1 hora, com envio automático, Play, Pause e Stop |
+| 22/12/2026 | Perguntas de "é o mesmo ou mudou?": se é o mesmo, vale o que já estava salvo |
+| 22/12/2026 | As perguntas são JSON fechado, em inglês, para o Kin completar |
+| 22/12/2026 | Roupa confirmada só aparece na tela. Nada é enviado ao Kin |
+| 22/12/2026 | O Pause guarda o ritmo. O Stop zera |
+| 22/12/2026 | Criar todos os módulos antes de instalar |
+| 22/12/2026 | O KiStates é só referência. Nada dele é modificado, e os assuntos dele não entram aqui |
+| 22/12/2026 | Esta é a versão 2, com uma pasta por módulo, documentação e guias |
+
+## Em aberto
+
+- Quais assuntos o app conta ao Kin usando keys. Proposta: só sono e sonho.
+- Os textos das perguntas de roupa.

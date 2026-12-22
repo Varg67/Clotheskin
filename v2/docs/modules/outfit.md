@@ -1,4 +1,4 @@
-# Rebuild, idea for after the clock: same or changed
+# Outfit: same or changed
 
 The owner's idea (22 Dec 2026). A draft: nothing is built, and the templates are not approved. The clock comes first.
 

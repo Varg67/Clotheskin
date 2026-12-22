@@ -1,0 +1,7 @@
+# Histórico do Clotheskin 2
+
+## 2.0.0, em construção
+
+- **Relógio:** envio automático a cada 15, 30, 45 minutos ou 1 hora. Play, Pause e Stop. O Pause guarda o ritmo, o Stop zera a contagem. Proteção contra conexão ruim, Kindroid atualizando, respostas lentas e envios cortados no meio.
+- **Tela:** relógio, estado, régua, último e próximo envio, resposta do Kin e lista dos envios.
+- **Organização:** uma pasta por módulo, documentação e guias próprios.

@@ -1,4 +1,4 @@
-// Prints the messages that install the clock in Kindroid, for a commit that is already on GitHub:
+// Prints the messages that install Clotheskin 2 in Kindroid, for a commit that is already on GitHub:
 //   node v2/scripts/install-messages.mjs [commit]
 // The Workshop agent opens each file from GitHub's raw address. It is a new app of its own, so v2/ is left out of the
 // paths in the Workshop project.
@@ -28,18 +28,18 @@ const rows = FILES.map((path) => {
   return `| ${path} | ${bytes.length} | ${createHash('sha256').update(bytes).digest('hex')} |`;
 });
 
-console.log(`Clotheskin Clock ${version}, commit ${commit}
+console.log(`Clotheskin 2 ${version}, commit ${commit}
 Abra um chat NOVO no Workshop: este é um app separado, não uma atualização do Clotheskin. Envie uma mensagem por vez.
 
 ===== Mensagem 1: conferir que ele lê o arquivo certo
 
 Open this raw GitHub file: ${address('kin.json')}. What are the exact values of name, run.timeout and the schedule trigger's cron? Then look at this Workshop project, without changing it: does it already have a kin.json, and what is the name in it? Only read for now.
 
---> Resposta certa: Clotheskin Clock, 2m e */15 * * * *, e o projeto ainda não tem kin.json. Se ele achar o Clotheskin antigo, pare: você está no chat errado. Se achar um kin.json com outro nome, pare e me mostre a resposta.
+--> Resposta certa: Clotheskin 2, 2m e */15 * * * *, e o projeto ainda não tem kin.json. Se ele achar o Clotheskin antigo, pare: você está no chat errado. Se achar um kin.json com outro nome, pare e me mostre a resposta.
 
 ===== Mensagem 2: copiar
 
-Create a new, separate app in this Workshop project from the raw GitHub files below. Do not change any other app of mine: if this project already has a kin.json whose name is not Clotheskin Clock, stop, change nothing and tell me. Copy exactly these ${FILES.length} files, each to the path in the list, exactly as downloaded: do not rewrite, shorten or improve anything. kin.json goes in the project root. The addresses contain a v2 folder, the project must not.
+Create a new, separate app in this Workshop project from the raw GitHub files below. Do not change any other app of mine: if this project already has a kin.json whose name is not Clotheskin 2, stop, change nothing and tell me. Copy exactly these ${FILES.length} files, each to the path in the list, exactly as downloaded: do not rewrite, shorten or improve anything. kin.json goes in the project root. The addresses contain a v2 folder, the project must not.
 
 ${FILES.map((path) => `${path} <- ${address(path)}`).join('\n')}
 
@@ -59,6 +59,6 @@ ${rows.join('\n')}
 
 ===== Mensagem 4: enviar para a sua aprovação (só se os ${FILES.length} arquivos estiverem iguais)
 
-If all ${FILES.length} files match, submit this project for my approval as a new, separate app named Clotheskin Clock, with exactly the permissions in kin.json. Do not update any other app, change any file, start a run or ask my Kin. Tell me whether it is waiting for my approval or already live.
+If all ${FILES.length} files match, submit this project for my approval as a new, separate app named Clotheskin 2, with exactly the permissions in kin.json. Do not update any other app, change any file, start a run or ask my Kin. Tell me whether it is waiting for my approval or already live.
 
---> Depois: em Apps, abra "Waiting for you", confira que o nome é Clotheskin Clock e aperte Allow. Nas configurações do app, em Kins, marque o seu Kin.`);
+--> Depois: em Apps, abra "Waiting for you", confira que o nome é Clotheskin 2 e aperte Allow. Nas configurações do app, em Kins, marque o seu Kin.`);

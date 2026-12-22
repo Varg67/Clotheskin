@@ -4,7 +4,7 @@
 'use strict';
 
 // --- core/version.js
-const VERSION = '1.0.0'; // the same as package.json
+const VERSION = '2.0.0'; // the same as package.json
 
 // --- core/saved.js
 // Reading a file of the app: a JSON object with a version, which may be missing, old or damaged.

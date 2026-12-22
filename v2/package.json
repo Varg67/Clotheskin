@@ -1,6 +1,6 @@
 {
-  "name": "clotheskin-clock",
-  "version": "1.0.0",
+  "name": "clotheskin",
+  "version": "2.0.0",
   "description": "Kindroid app: asks the selected Kin where it is and what it is doing, every 15 minutes to 1 hour.",
   "type": "module",
   "private": true,

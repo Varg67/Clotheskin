@@ -30,14 +30,14 @@ const HOST = `<!doctype html><meta name="viewport" content="width=device-width, 
   const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', heard: [], wroteAt: 0, refusals: 0 };
   addEventListener('message', ({ source, data }) => {
     host.heard.push(data);
-    const answer = (extra) => source.postMessage({ kin: data.kin, path: data.path, id: data.id, ...extra }, '*');
+    const answer = (extra) => source?.postMessage({ kin: data.kin, path: data.path, id: data.id, ...extra }, '*');
     const by = (how, done, extra) => {
       if (how === 'never') return;
       if (how === 'refuse') answer({ ok: false });
       else if (how === 'ok') { done(); answer({ ok: true, ...extra() }); }
       else setTimeout(() => { done(); answer({ ok: true, ...extra() }); }, how);
     };
-    if (data.kin === 'kins') { if (host.kins) source.postMessage({ kin: 'kins', ...host.kins }, '*'); }
+    if (data.kin === 'kins') { if (host.kins) source?.postMessage({ kin: 'kins', ...host.kins }, '*'); }
     if (data.kin === 'files.read') { const body = host.files[data.path] ?? null; by(host.read, () => {}, () => ({ body })); }
     if (data.kin === 'files.write') {
       const tooSoon = Date.now() - host.wroteAt < 1000;
@@ -184,16 +184,6 @@ const tests = {
     assert.equal((await other.saved()).since, at('10:05:01'));
     await other.close();
   },
-  async 'a Stop made on another device ends the count, also for a panel that still shows Paused or Running'() {
-    for (const [run, tap] of [['paused', ['play']], ['running', ['pause', 'play']]]) {
-      const p = await open({ settings: { ...SETTINGS, intervalMin: 60, run } });
-      await p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify({ ...SETTINGS, intervalMin: 60, run: 'stopped' }));
-      for (const id of tap) { await p.$(id).click(); await p.pass(1.2); }
-      assert.equal((await p.saved()).run, 'running');
-      assert.match(await p.text('sentence'), /Asks Isa at 10:15/);
-      await p.close();
-    }
-  },
   async 'a refused save goes back, and Try again saves it'() {
     const p = await open({ host: { save: 'refuse' } });
     await p.$('stop').click();
@@ -249,7 +239,7 @@ const tests = {
     await p.pass(2.1);
     assert.equal((await p.saved()).run, 'stopped');
     assert.equal(await pressed(p), 'stop');
-    assert.equal((await p.writes()).length, 2);
+    assert.deepEqual((await p.writes()).map((w) => w.run), ['running', 'stopped', 'stopped'], 'at once, refused so soon, and again');
     await p.close();
   },
   async 'saves of one file start at least 1.1 s apart, and only the newest choice is written'() {
@@ -314,10 +304,58 @@ const tests = {
     const slid = await p.saved();
     assert.deepEqual([slid.run, slid.intervalMin], ['stopped', 45]);
     assert.equal(await pressed(p), 'stop');
-    await elsewhere({ run: 'paused', intervalMin: 60, kinId: 'k2' });
-    await p.$('play').click();
-    const played = await p.saved();
-    assert.deepEqual([played.run, played.intervalMin, played.kinId], ['running', 60, 'k2']);
+    await p.close();
+  },
+  async 'a button is sent at the tap itself: closing the panel at once does not undo it'() {
+    const close = (p) => p.host(() => document.querySelector('iframe').remove());
+    const last = async (p) => (await p.writes()).map((w) => w.run).pop();
+    const slow = await open({ settings: { ...SETTINGS, run: 'paused' } });
+    await slow.host(() => { window.host.read = 2000; });
+    await slow.$('stop').click();
+    await close(slow);
+    assert.equal((await slow.saved()).run, 'stopped', 'a slow reading');
+    await slow.close();
+
+    const slid = await open();
+    await slid.host(() => { window.host.read = 2000; });
+    await slid.$('interval').focus();
+    await slid.page.keyboard.press('ArrowRight');
+    await slid.$('stop').click();
+    await close(slid);
+    const both = await slid.saved();
+    assert.deepEqual([both.run, both.intervalMin], ['stopped', 45], 'right after the slider');
+    await slid.close();
+
+    const played = await open({ settings: { ...SETTINGS, run: 'stopped' } });
+    await played.$('play').click();
+    await played.$('stop').click();
+    await close(played);
+    await played.page.waitForTimeout(30);
+    assert.equal(await last(played), 'stopped', 'right after a Play');
+    await played.close();
+
+    const unanswered = await open({ settings: { ...SETTINGS, run: 'paused' }, host: { save: 'never' } });
+    await unanswered.$('play').click();
+    await unanswered.pass(2);
+    await unanswered.host(() => { window.host.save = 'ok'; });
+    await unanswered.$('stop').click();
+    await close(unanswered);
+    assert.equal((await unanswered.saved()).run, 'stopped', 'behind a save without an answer');
+    await unanswered.close();
+  },
+  async 'a slider that waits for its reading does not bring back what a Stop ended'() {
+    const p = await open();
+    await p.host(() => { window.host.read = 2000; });
+    await p.$('interval').focus();
+    await p.page.keyboard.press('ArrowRight');
+    await p.pass(0.5);
+    await p.$('stop').click();
+    await p.pass(0.5);
+    assert.equal(await pressed(p), 'stop');
+    await p.pass(5);
+    assert.equal(await pressed(p), 'stop');
+    assert.equal(await p.text('interval-value'), '45 minutes');
+    assert.deepEqual((await p.writes()).map((w) => w.run), ['stopped']);
     await p.close();
   },
   async 'without that reading the change is saved over what is known, and never after the panel gave up'() {

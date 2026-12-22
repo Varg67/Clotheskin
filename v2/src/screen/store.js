@@ -32,7 +32,6 @@ export class Store {
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
-    this.saving = false;
     this.newest = null; // the settings of the newest save that was confirmed
     this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
@@ -94,7 +93,7 @@ export class Store {
     if ((plays && old.run === 'stopped') || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
     if ((plays && old.run !== 'stopped') || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
     this.changed();
-    this.save();
+    this.save(Boolean(patch.run));
   }
 
   /** Try again: the change that failed or, without one, the reading. */
@@ -103,36 +102,27 @@ export class Store {
     else this.refresh();
   }
 
-  /** One save at a time and always the newest choice, so the last tap is also the last one written. */
-  async save() {
-    if (this.saving) return;
-    this.saving = true;
-    let patch = null;
-    let began = 0;
-    let refused = false;
-    while (this.pending) {
-      await this.waitToSave();
-      if (this.pending !== patch) { // tapped again meanwhile: the newer change holds the older one too
-        patch = this.pending;
-        began = this.now();
-        refused = false;
-      }
-      await this.readBeforeSave();
-      if (this.pending !== patch) continue;
-      const result = await this.write(this.merge(patch), ANSWER_MS - (this.now() - began));
-      if (this.pending !== patch) continue;
-      if (result === 'refused' && !refused) {
-        refused = true; // once more before saying so
-        continue;
-      }
-      this.pending = null;
-      if (result !== 'saved') {
-        this.failed = { patch, refused: result === 'refused', order: this.sent };
-        Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
-      }
-      this.changed();
+  /**
+   * Saves every change that is not confirmed yet. A newer change holds the older ones too, so an older save stops there.
+   * `atOnce`: a button. It is sent at the tap itself, because the panel may be closed right after it.
+   */
+  async save(atOnce) {
+    const patch = this.pending;
+    const began = this.now();
+    let result = 'refused';
+    for (let tries = 0; tries < 2 && result === 'refused'; tries += 1) {
+      if (!atOnce || tries > 0) await this.waitToSave();
+      if (!atOnce) await this.readBeforeSave(patch);
+      if (this.pending !== patch) return;
+      result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
+      if (this.pending !== patch) return;
     }
-    this.saving = false;
+    this.pending = null;
+    if (result !== 'saved') {
+      this.failed = { patch, refused: result === 'refused', order: this.sent };
+      Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
+    }
+    this.changed();
   }
 
   /** Resolves when the next save may begin. A clock that jumped never makes it wait longer. */
@@ -142,17 +132,11 @@ export class Store {
   }
 
   /** Another device may have saved since the last reading: only what was touched here is changed. */
-  async readBeforeSave() {
+  async readBeforeSave(patch) {
     try {
-      this.saved = parse(readSettings, await this.bridge.read(SETTINGS, READ_FIRST_MS)) || this.saved;
+      const settings = parse(readSettings, await this.bridge.read(SETTINGS, READ_FIRST_MS));
+      if (settings && this.pending === patch) this.saved = settings;
     } catch { /* what is known has to do */ }
-  }
-
-  /** The settings to save. A Stop from another device ended the count, although this panel did not show it yet. */
-  merge(patch) {
-    const settings = { ...this.saved, ...patch };
-    const missedStop = this.saved.run === 'stopped' && settings.run !== 'stopped' && !patch.since;
-    return missedStop ? { ...settings, since: new Date(this.now()).toISOString() } : settings;
   }
 
   /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
@@ -181,6 +165,6 @@ export class Store {
   /** An older save landed after a newer one, so the file holds the older choice. */
   saveNewestAgain() {
     this.pending = { ...this.newest, ...this.pending };
-    this.save();
+    this.save(true);
   }
 }

@@ -1,10 +1,13 @@
 // Merge fresh scene evidence with the last reading. Sleep decisions consume the fresh answer separately.
 import { NOT_DESCRIBED } from './constants.js';
 import { isPostureChange, motionConflicts, samePlace } from './phrases.js';
-import { confirmedAwake, looksAsleep, maySleepOn } from './sleep.js';
+import { confirmedAwake, fallsAsleep, looksAsleep, maySleepOn } from './sleep.js';
 import { READING_FIELDS, said } from './state.js';
 import { describeDoing, trimEndPunctuation } from './text.js';
 /** @import { ReadingMotion, StoredReading } from './state.js' */
+
+/** "Sleeping" and "drifting off to sleep" leave the card together. */
+const saysSleep = (doing) => looksAsleep(doing) || fallsAsleep(doing);
 
 function activityMatches(action, ended) {
   if (!action || !ended) return false;
@@ -42,13 +45,13 @@ function carryPose(pose, { action, endedPose }) {
   if (pose && endedPose && pose.toLowerCase().startsWith(endedPose)) return null;
   if (!pose || !action) return pose;
   if (motionConflicts(pose, action)) return null;
-  if (looksAsleep(pose) && !looksAsleep(action)) return withoutSleep(pose);
+  if (saysSleep(pose) && !saysSleep(action)) return withoutSleep(pose);
   return pose;
 }
 
 /** Leaving a posture ("no longer lying down"), or doing something in it, also ends sleeping in it. */
 const hasEnded = (action, { endedAction, endedPose, awakeInPose }) => activityMatches(action, endedAction)
-  || Boolean((endedPose || awakeInPose) && looksAsleep(action));
+  || Boolean((endedPose || awakeInPose) && saysSleep(action));
 
 function carryAction(fresh, action) {
   if (!action || hasEnded(action, fresh)) return null;
@@ -57,7 +60,7 @@ function carryAction(fresh, action) {
   // A fresh posture that indicates sleep or is incompatible with it supersedes an older sleep or wake claim.
   const freshSleeping = looksAsleep(fresh.pose);
   const awakePosture = !freshSleeping && !maySleepOn(fresh.pose);
-  if ((freshSleeping && !looksAsleep(action)) || (awakePosture && looksAsleep(action))) return null;
+  if ((freshSleeping && !looksAsleep(action)) || (awakePosture && saysSleep(action))) return null;
   return action;
 }
 
@@ -150,4 +153,4 @@ export function retractSleepReading(reading) {
   return adjusted;
 }
 
-const withoutSleep = (part) => part && (looksAsleep(part) ? confirmedAwake(part).replace(/(?:, )?awake\.$/i, '') || null : part);
+const withoutSleep = (part) => part && (saysSleep(part) ? confirmedAwake(part).replace(/(?:, )?awake\.$/i, '') || null : part);

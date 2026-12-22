@@ -254,3 +254,30 @@ test('without any key, goodnight starts no night', async () => {
   assert.equal((await scene(GOODNIGHT, 120)).sleep, null);
   assert.deepEqual(questions(), [0, 0]);
 });
+
+// ---- "drifting off to sleep" after the night
+for (const action of ['drifting off to sleep', 'falling asleep']) {
+  test(`after the dream "${action}" does not come back to the card, as "sleeping" does not`, async () => {
+    const { scene } = story();
+    await scene(yes({ ...BED, action }), 9 * 60);
+    for (const answer of [{ ...BED, action }, yes({ ...BED, action }), { location: 'in the bedroom', pose: `lying in bed, ${action}` }]) {
+      const entry = await scene(answer, 60);
+      assert.equal(entry.sleep, null);
+      assert.equal(entry.reading.doing, 'Lying in bed, awake.');
+    }
+  });
+}
+test('a denied sleep takes "drifting off to sleep" off the card, and keeps what else the Kin does', async () => {
+  const { scene } = story('20T22:00', '{"sleeping":false}');
+  assert.equal((await scene(yes({ ...BED, action: 'drifting off to sleep' }))).reading.doing, 'Lying in bed, awake.');
+  assert.equal((await scene(yes({ ...BED, action: 'holding your hand' }), 90)).reading.doing, 'Lying in bed, holding your hand.');
+});
+test('an older "drifting off to sleep" goes when the Kin sits up or reads, as an older "sleeping" does', async () => {
+  for (const action of ['drifting off to sleep', 'sleeping']) {
+    const { scene } = story('20T15:00', DENIED);
+    await scene({ location: 'at home', pose: 'lying on the sofa', action });
+    assert.equal((await scene({ location: 'at home', pose: 'sitting on the sofa' })).reading.doing.replace(', awake', ''), 'Sitting on the sofa.', action);
+    await scene({ location: 'at home', pose: `lying on the sofa, ${action}` });
+    assert.equal((await scene({ location: 'at home', action: 'reading a book' })).reading.doing, 'Lying on the sofa, reading a book.', action);
+  }
+});

@@ -27,7 +27,7 @@ Format: minified JSON only, on one line.
 "asleep": true if you sleep or nap, or the chat ends with you going to sleep; false if awake, even in bed.
 "hair": at most 8 words, e.g. "long black hair in a ponytail". "makeup": e.g. "red lipstick"; "no makeup" only if the chat says so.
 Other keys are slots: arrays of short noun phrases with article and key traits, at most 6 words ("a perfumed white shirt"), innermost layer first. Slots: ${SLOT_LIST}.
-topwear = shirts, jackets, dresses; bottomwear = jeans, skirts, shorts; footunderwear = socks, tights; topunderwear, bottomunderwear = bra, undershirt, underpants only; eyes-accessory = glasses. Wearing nothing: "clothing":["naked"]; no shoes: "footwear":["barefoot"].
+topwear = shirts, jackets, coats, dresses; bottomwear = jeans, skirts; footunderwear = socks, tights; topunderwear, bottomunderwear = bra, undershirt, underpants only; eyes-accessory = glasses. Wearing nothing: "clothing":["naked"]; no shoes: "footwear":["barefoot"].
 "outfit_complete": true only if these slots are all you wear and carry.
 The example shows the format only; never copy its values.
 Example: ${JSON.stringify(EXAMPLE)}

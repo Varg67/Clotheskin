@@ -18,6 +18,15 @@ export const ASK = {
   MIN_MS: 10000, // with less than this left, it is not worth starting
 };
 
+/** The test with the Kin: the whole run fits in a minute, so it is over before the next start. */
+export const LAST_END_TEST_MS = MINUTE_MS - CALL_MAX_MS;
+export const WATCHDOG_TEST_MS = LAST_END_TEST_MS - 2000;
+const TEST_UNTIL_MS = WATCHDOG_TEST_MS - 1000;
+export const TEST = { UNTIL_MS: TEST_UNTIL_MS, MAX_MS: TEST_UNTIL_MS, MIN_MS: ASK.MIN_MS };
+
+/** The longest a run waits to hear what started it. */
+export const EVENT_MAX_MS = 1000;
+
 /** A question is asked again only after a failure this quick, and after this wait. */
 export const QUICK_FAILURE_MS = 10000;
 export const ASK_AGAIN_MS = 3000;

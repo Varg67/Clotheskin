@@ -4,6 +4,9 @@ import { HOUR_MS } from '../time.js';
 /** The only things the Kin is told: the owner's decision. Each key is a drawer at Kindroid that holds one note. */
 export const KEYS = { SLEEP: 'clotheskin.sleep', DREAM: 'clotheskin.dream' };
 
+/** What can be done with a note: `step.do`, and in a saved note the call that failed. */
+export const NOTE_STEP = { TELL: 'tell', TAKE_BACK: 'takeBack', FORGET: 'forget' };
+
 export const REPLY_LENGTH = 4000; // characters of a reply that are read; Kindroid promises about 1,900
 export const ANSWER_LENGTH = 300; // characters of a text the Kin fills in
 

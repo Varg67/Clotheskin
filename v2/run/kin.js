@@ -4,10 +4,10 @@ import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { STATUS } from '../src/core/kindroid.js';
+import { SECOND_MS } from '../src/core/time.js';
 import { CALL_MAX_MS, RETRY_AFTER_MAX_MS, RETRY_MARGIN_MS } from './limits.js';
 
 const EXIT_TRY_LATER = 75; // for a 429, a 5xx, or no connection at all
-const SECOND_MS = 1000;
 
 /** Why a call failed, in the form classify() reads. It never carries what `kin` printed: that can be private. */
 class KinFailure extends Error {
@@ -66,9 +66,9 @@ export const kin = {
   async kinIds() {
     return JSON.parse(await call(['kins', '--json'])).map(({ id }) => id);
   },
-  /** Asks the Kin and returns its reply, which can be empty. */
-  async ask(kinId, question, timeoutMs) {
-    const reply = (await call(['ask', '--kin', kinId, question], { timeoutMs })).trim();
+  /** Asks the Kin and returns its reply, which can be empty. With `noChat` it answers without the recent chat. */
+  async ask(kinId, question, timeoutMs, { noChat = false } = {}) {
+    const reply = (await call(['ask', ...(noChat ? ['--no-chat'] : []), '--kin', kinId, question], { timeoutMs })).trim();
     return reply === 'undefined' || reply === 'null' ? '' : reply; // what kin prints for an answer without text
   },
   /** Tells the Kin a fact for some hours. The same key replaces what was told under it. */

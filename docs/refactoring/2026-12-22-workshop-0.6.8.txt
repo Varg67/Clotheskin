@@ -1,8 +1,8 @@
-Clotheskin 0.6.8, commit a5aa8d23861c29809214e0053945225d3ad6cf28: send each message in the same Workshop chat, in order, and compare the answer.
+Clotheskin 0.6.8, commit 2d6a56c35089d7da818501d6ad182b707062a047: send each message in the same Workshop chat, in order, and compare the answer.
 
 ===== 1. Conferir que ele lê o manifesto (sem dar a resposta no prompt)
 
-Open this raw GitHub file: https://raw.githubusercontent.com/Varg67/Clotheskin/a5aa8d23861c29809214e0053945225d3ad6cf28/kin.json. What are the exact values of run.timeout and the schedule trigger's cron? Only inspect the file for now.
+Open this raw GitHub file: https://raw.githubusercontent.com/Varg67/Clotheskin/2d6a56c35089d7da818501d6ad182b707062a047/kin.json. What are the exact values of run.timeout and the schedule trigger's cron? Only inspect the file for now.
 
 --> Resposta certa: `2m` e `*/15 * * * *` (e o run entry `node main.js`). Outra resposta: ele está lendo outra coisa, talvez uma cópia antiga que já está no Workshop.
 
@@ -20,7 +20,7 @@ Open screen/index.html from the same revision and follow its local scripts, styl
 
 ===== 4. Copiar para o projeto do Workshop
 
-Copy the existing Clotheskin app from the verified raw GitHub revision into the current Workshop project. Copy exactly these 34 files, each from https://raw.githubusercontent.com/Varg67/Clotheskin/a5aa8d23861c29809214e0053945225d3ad6cf28/<path>, saved at the same path, exactly as downloaded: do not rewrite, shorten or "improve" anything. Keep kin.json at the project root. Preserve existing app data, including settings.json and status.json. Keep sample files under sample/.
+Copy the existing Clotheskin app from the verified raw GitHub revision into the current Workshop project. Copy exactly these 34 files, each from https://raw.githubusercontent.com/Varg67/Clotheskin/2d6a56c35089d7da818501d6ad182b707062a047/<path>, saved at the same path, exactly as downloaded: do not rewrite, shorten or "improve" anything. Keep kin.json at the project root. Preserve existing app data, including settings.json and status.json. Keep sample files under sample/.
 
 kin.json
 package.json
@@ -77,7 +77,7 @@ Now reopen these files from the Workshop project, not from GitHub, and report: t
 | `main.js` | 62 | 2674 | `e21ed802788f6756624862a0eab114a8143a7e6440e1a4f69bfa3632e1555dc3` |
 | `run/disclosure.js` | 197 | 10234 | `e9849b1245ff10b626dcbbf8ff91a2d8b8a8d5a4cd6b9829163471ed433baa32` |
 | `run/kin.js` | 115 | 6277 | `74aa36814a463b0b67f6798d0921fa5b1cf182663908b9bcd70504664cf18e11` |
-| `run/program.js` | 570 | 32635 | `7716efec238f92b0369650198846dcd09c02a09f944b6b00a65d0d450357444d` |
+| `run/program.js` | 571 | 32673 | `618b563bb997666f81e3ddbf1c6a76b76fc15cb47d2594cc0a6780c7adb1788d` |
 | `run/storage.js` | 100 | 4452 | `d5253ea6b07481a641b6ee35bdc464c45e480d3e17ad65b9e858efcc50eb49d6` |
 | `src/core/answer.js` | 157 | 8839 | `4ac18ddfe913027fcc0816705efd19b4df6299d36e27eb23f4e5a99be1ff8521` |
 | `src/core/constants.js` | 37 | 1561 | `ba3fcc7590019f0d7da5cef2617e94dd676e7759634b0d4e213090fc7247a167` |
@@ -92,7 +92,7 @@ Now reopen these files from the Workshop project, not from GitHub, and report: t
 | `src/core/reading.js` | 153 | 7384 | `3204021078e48e5322333936e3c459f9adabc0a35efec7bc7ca0910decb6feea` |
 | `src/core/scene.js` | 155 | 10002 | `2c4d7a0cbe2cb7e855456dfc6c5c15408b569a6e98b47af5cd283ecfd3a889a3` |
 | `src/core/schedule.js` | 98 | 5013 | `f0568739c7d7e93aff2121f0f836f4fb81e6269fe959be072b8e594239703df4` |
-| `src/core/sleep.js` | 399 | 25879 | `149ff6538f962fbfe4f6f59627a0af1ce7d5eb613def2c8f1cfd254be7fca33c` |
+| `src/core/sleep.js` | 417 | 27156 | `8798d0fff66b45c0bc55d987e7e8190b88302438e17e24fbe0f4b5486bb5d98a` |
 | `src/core/state.js` | 374 | 19525 | `d9e750063d685282b5bdda19cc3827a3afd378c66955963614bb0d5a41c8a6bd` |
 | `src/core/text.js` | 112 | 5374 | `753e6d61faf644e01bf7b46ae0a1d3c32729346349a37b90883e76470ac009cb` |
 | `src/core/time.js` | 72 | 3487 | `6ddaf5f5bc24ddd433154b3301ff1ae5330986c58b956e03e2c83629ea469a73` |

@@ -2,11 +2,13 @@
 // action, its hair and makeup. A roleplay model writes them loosely ("I'm in the kitchen right now", "*smiles*
 // sitting", "Bia is cooking", "going to read later"), so the usual slips are repaired here, and plans, speech,
 // feelings and placeholders are not kept. Returns null for "nothing new" (the card then keeps the last known one).
-import { cleanString, toSentence, clipWords, trimEndPunctuation, stripWrapping, joinNatural, nothingSaid, NOT_STATED_OR_UNSURE } from './text.js';
+import { cleanString, toSentence, clipWords, trimEndPunctuation, stripWrapping, joinNatural, nothingSaid, NOT_STATED_OR_UNSURE, UNCHANGED } from './text.js';
 import { NOT_DESCRIBED } from './constants.js';
 
 // ---- shared first steps
 const CLOTHES_CLAUSE = /\s*[,;–—-]?\s*\b(wearing|dressed)\b.*$/i; // "…, wearing a robe"
+// In a pose or an action "getting dressed" is something the Kin does, and "fully dressed" how it is.
+const CLOTHES_WORN = /\s*[,;–—-]?\s*\b(?:wearing\b|(?:(?:fully|still|half|nicely|casually|smartly)\s+)?(?<!\bget(?:s|ting)?\s)dressed (?:only )?in\b).*$/i;
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Text, a list of texts (joined) or nothing. Returns string | null | undefined (wrong type). */
@@ -18,7 +20,9 @@ function rawText(v, max) {
     s = v.map((x) => x.trim()).filter(Boolean).slice(0, 3).join(', ');
   } else if (typeof v === 'string') s = v;
   else return undefined;
-  return trimEndPunctuation(stripWrapping(cleanString(s, max)));
+  const text = trimEndPunctuation(stripWrapping(cleanString(s, max)));
+  const quotes = (t) => t.split('"').length - 1;
+  return quotes(text) % 2 && quotes(s) % 2 === 0 && !text.startsWith('"') && /"[\s.!?*]*$/.test(s) ? `${text}"` : text; // watching "Dune"
 }
 
 // "the chat does not say", "same as before": nothing new (the last known sentence stays).
@@ -40,7 +44,11 @@ const NO_PLACE = nothingSaid({
 const NO_PLACE_START = new RegExp(`^(unknown|unspecified|unclear|not (mentioned|specified|stated|known|described|clear|given|said)|no (specific |particular |clear )?(place|location|info)|${CHAT_SAYS_NOTHING}|(the )?same (place|location|room|spot)|still the same|as before)\\b`, 'i');
 const MAX_LOCATION = 80;
 const ING_PLACE = new Set(['building', 'wedding', 'meeting', 'landing', 'crossing', 'parking', 'clearing', 'gathering', 'evening', 'morning']);
-const PLACE_COMPOUND = /^(room|rooms|area|hall|lot|garage|pool|mall|centre|center|alley|lane|rink|deck|booth|station)\b/i;
+const ROOM_WORD = 'rooms?|area|hall|lot|garage|pool|mall|centre|center|alley|lane|rink|deck|booth|station';
+const PLACE_COMPOUND = new RegExp(`^(${ROOM_WORD})\\b`, 'i');
+// ", cooking dinner" (not ", Spring Street" and not ", living room")
+const ACTIVITY_CLAUSE = new RegExp(`\\s*[,;]\\s*(?![a-z]+ing (?:${ROOM_WORD})\\b)[a-z]+ing\\b.*$`);
+const WHILE_CLAUSE = new RegExp(`\\s+(while|as|and)\\s+(?![a-z]+ing (?:${ROOM_WORD})\\b)[a-z]+ing\\b.*$`, 'i');
 // A label the Kin wrote into the value: "Location: in the kitchen".
 const LABEL = /^(current\s+)?(location|place|where)\s*[:\-–—]\s*/i;
 // "Bia is in the kitchen": a roleplay answer in the third person, with the Kin's own name.
@@ -119,8 +127,7 @@ function placeOnly(text) {
     .replace(/^(currently|right now|still|now)\s+(?=(in|at|on|inside|outside|near)\b)/i, '')
     .replace(/[\s,]+(right now|at the moment|currently|now|still)$/i, '');
   return withoutCompany(s.replace(PHONE_CALL, '')).replace(CLOTHES_CLAUSE, '') // clothes do not belong here
-    .replace(/\s*[,;]\s*[a-z]+ing\b.*$/, '')                               // ", cooking dinner" (not ", Spring Street")
-    .replace(/\s+(while|as|and)\s+[a-z]+ing\b.*$/i, '')                    // "while reading"
+    .replace(ACTIVITY_CLAUSE, '').replace(WHILE_CLAUSE, '')
     .replace(/[.;,!?\s]+$/, '');                                             // the clauses above may leave a comma behind
 }
 
@@ -160,7 +167,7 @@ export function cleanLocation(v) {
   }
   if (notHere(place)) return null;
   const s = withoutLeadingPosture(withoutArrival(place));
-  if (!s || NO_PLACE.test(s) || NO_PLACE_START.test(s)) return null;
+  if (!s || NO_PLACE.test(s) || NO_PLACE_START.test(s) || UNCHANGED.test(s.replace(/^(?:in|at|on|inside)\s+/i, ''))) return null;
   return clipWords(s, MAX_LOCATION);
 }
 
@@ -212,7 +219,8 @@ const PLANNED_VERBS = [
   'leave', 'head', 'text', 'ask', 'tell', 'order',
 ];
 const FUTURE_WORD = /\b(later|tomorrow|soon|tonight|afterwards|next (week|time)|in a (bit|moment|while)|in \d+ (minutes?|hours?))\b/i;
-const FEELING = /^(feeling|being|seeming)\b/i; // a state of mind is not an action
+// A state of mind is not an action. "Being hugged by Ari" is something that happens to the Kin.
+const FEELING = /^(?:feeling|seeming|being(?!\s+(?:\p{L}+ly\s+)?(?:\p{L}{2,}ed|held|fed|led|driven|shown|taught|given|taken|woken|hit|bitten|sung|read)\b))\b/iu;
 // A feeling is not an action: "happy", "a bit tired".
 const FEELINGS = [
   'happy', 'sad', 'tired', 'sleepy', 'exhausted', 'bored', 'angry', 'mad', 'nervous', 'excited', 'anxious', 'calm', 'relaxed',
@@ -229,6 +237,14 @@ const STATIONARY_POSES = [
 const POSTURES = [...STATIONARY_POSES, 'walking', 'sleeping'];
 const POSTURE_WORD = new RegExp(`\\b(${POSTURES.join('|')})\\b`, 'i');
 const STARTS_STATIONARY = new RegExp(`^(?:${STATIONARY_POSES.join('|')})\\b`, 'i');
+// Cannot be done lying down, and the second group not sitting either, unless the posture itself is in the bath.
+const UPRIGHT = /^(?:cooking|baking|frying|grilling|(?:making|preparing|fixing) (?:\S+ ){0,2}(?:breakfast|lunch|dinner|food|coffee|tea)|washing|cleaning|tidying|ironing|gardening|shopping|getting dressed)\b/i;
+const ON_THE_MOVE = /^(?:(?:taking|having) (?:a|an|her|his|my|their) (?:[a-z]+ ){0,2}(?:shower|bath)|showering|bathing|vacuuming|sweeping|mopping|(?:washing|doing) (?:the )?dishes|cooking)\b/i;
+const IN_WATER = /\b(?:shower|bath|bathtub|tub|water)\b/i;
+const LYING = /^(?:lying|laying|curled|reclining|stretched|snuggled|sprawled)\b/i;
+const SITTING = /^(?:sitting|seated|perched|lounging|slouching)\b/i;
+const isImpossible = (pose, action) => !IN_WATER.test(pose)
+  && ((LYING.test(pose) && (UPRIGHT.test(action) || ON_THE_MOVE.test(action))) || (SITTING.test(pose) && ON_THE_MOVE.test(action)));
 const isStationaryPose = (pose) => STARTS_STATIONARY.test(pose);
 
 /** @type {Array<[string, RegExp]>} */
@@ -249,7 +265,7 @@ const CHANGING_POSTURE = /^(?:getting (?:up|off|out of)|(?:standing|sitting|lyin
 export function motionConflicts(pose, action) {
   const kind = postureKind(pose);
   const other = postureKind(action);
-  if (kind && other && kind !== other) return true;
+  if ((kind && other && kind !== other) || isImpossible(pose, action)) return true;
   const still = isStationaryPose(pose);
   if (still && hasTravelMotion(action)) return true;
   if ((still || kind === 'walk') && MOVING.test(action)) return !VEHICLE.test(pose);
@@ -312,10 +328,13 @@ function ingOf(base) {
   return `${base}ing`;
 }
 
+// "close to Ari", "work call", "dress shopping": the first word is no verb here.
+const NOT_A_VERB = /^(?:close(?:$|\s+(?:to|by|behind|against|together|beside|enough))|open(?:$|\s+to)|[a-z]+\s+(?:calls?|shopping|meeting|party|class|practice|rehearsal|session|night|date|break|time|fitting|shift|lesson|cent(?:er|re))\b)/i;
+
 /** "sits on the sofa" -> "sitting on the sofa", "cook dinner" -> "cooking dinner"; anything else as it is. */
 function toIng(s, { posture = false } = {}) {
-  const m = s.match(/^([A-Za-z]+)(.*)$/);
-  if (!m) return s;
+  const m = s.match(/^([A-Za-z]+)(?![-'’])(.*)$/);
+  if (!m || NOT_A_VERB.test(s)) return s;
   const base = (posture && PAST_POSTURE[m[1].toLowerCase()]) || verbBase(m[1]);
   return base ? `${ingOf(base)}${m[2]}` : s;
 }
@@ -340,10 +359,21 @@ function doingOnly(text) {
     .replace(/\s*\(([^()]*)\)?/g, (m, inner) => (inner.trim() ? ` ${inner.trim()}` : ''));    // "reading (a novel)"
   let prev;
   do { prev = s; s = s.replace(/^((currently|right now|now|just|still|actually)\s+)+/i, '').replace(NAME_SUBJECT, '').replace(SUBJECT, ''); } while (s !== prev);
-  return s.replace(CLOTHES_CLAUSE, '')
+  return s.replace(CLOTHES_WORN, '')
     .replace(/,?\s+(who|whom|whose|which)\b.*$/i, '')                         // ", who is watching TV"
     .replace(/\s+that\s+(I|you|he|she|they|we|[A-Z][\w'’-]*)\s.*$/, '')     // "the glass that Ari dropped"
     .replace(/[.;,!?\s]+$/, '');
+}
+
+// "fell asleep", "drifted off to sleep": the Kin is asleep.
+const FELL_ASLEEP = /^(?:(?:I|she|he|they)\s+)?(?:(?:has|have|just|finally|already|now)\s+)*(?:(?:fell|fallen)(?: (?:fast|sound|deeply))? asleep|(?:drifted|dozed|nodded) off(?: to sleep)?)\b/i;
+const PRONOUN_VERB = /^(?:I|we|she|he|they)\s+([a-z]+)\b/i;
+
+/** "I sip my tea" -> "sipping my tea", "she sits and reads" -> "sitting and reading". */
+function withoutPronoun(s, options) {
+  const verb = PRONOUN_VERB.exec(s);
+  if (!verb || !(verbBase(verb[1]) || (options.posture && PAST_POSTURE[verb[1].toLowerCase()]))) return s;
+  return s.replace(/^\S+\s+/, '').replace(/(\band\s+)([a-z]+)\b/i, (m, and, word) => (verbBase(word) ? and + ingOf(verbBase(word)) : m));
 }
 
 /** The shared repairs of a pose or an action, then the verb form ("sits" -> "sitting"). */
@@ -351,8 +381,8 @@ function cleanDoing(v, { posture }) {
   const raw = rawText(withoutAsides(v), 400);
   if (raw === null || raw === undefined) return raw;
   const s = doingOnly(raw);
-  if (!s || NO_VALUE.test(s) || NO_VALUE_START.test(s) || NO_ACTION.test(s)) return null;
-  const ing = toIng(s, { posture });
+  if (!s || NO_VALUE.test(s) || NO_VALUE_START.test(s) || NO_ACTION.test(s) || UNCHANGED.test(s)) return null;
+  const ing = toIng(withoutPronoun(s.replace(FELL_ASLEEP, 'asleep'), { posture }), { posture });
   return /^[A-Z][a-z]*(ing|ed)\b/.test(ing) ? ing[0].toLowerCase() + ing.slice(1) : ing;  // "Reading a book" mid-sentence
 }
 
@@ -374,13 +404,19 @@ const SPEECH_VERBS = [
 const SPEECH_CLAUSE = new RegExp(`\\s*(?:,|\\band\\b|\\bwhile\\b)\\s+(?:${SPEECH_VERBS.join('|')})\\b.*$`, 'i');
 // An action that is only speech to someone becomes talking with them: "asking Ari to check …" -> "talking with Ari".
 const SPEECH_TO = /^(?:asking|telling|reminding|begging|urging|warning|assuring|promising|informing|instructing|ordering|convincing|persuading)\s+((?:\S+\s+){0,2}?\S+?)\s+(?:to|that|whether|if|about|why|how|what|where|when|not)\b/i;
+// "telling a story about her day", "ordering coffee to go": a thing, not the person spoken to.
+const THING = /\b(?:story|stories|jokes?|questions?|secrets?|truth|lies?|tales?|food|coffee|tea|pizza|drinks?|dinner|lunch|breakfast|dessert|takeout|takeaway|news|time|price|details?)$/i;
+const SPOKEN_TO = /^(?:you|him|her|them|us|everyone|everybody|someone|somebody|people|friends|mom|mum|dad)\b/i;
+const RELATION = /^(?:a|an|the|my|her|his|their|our|your)\s/i;
+const isPerson = (object, verb) => !THING.test(object)
+  && (/^\p{Lu}/u.test(object) || SPOKEN_TO.test(object) || (RELATION.test(object) && !/^ordering/i.test(verb)));
 const SPEECH_WORD = /^(to|that|whether|if|about|why|how|what|where|when|not|for|me|it|this)$/i;
 
 function withoutSpeech(s) {
   const t = s.replace(SPEECH_CLAUSE, '');
   if (t !== s && t.trim()) return t.trim();
   const m = s.match(SPEECH_TO);
-  if (m && !SPEECH_WORD.test(m[1].split(/\s+/)[0])) return `talking with ${m[1].replace(/(?<=\S)\s+(?:all|everything|more|a (?:bit|little|lot))$/i, '')}`;
+  if (m && !SPEECH_WORD.test(m[1].split(/\s+/)[0]) && isPerson(m[1], s)) return `talking with ${m[1].replace(/(?<=\S)\s+(?:all|everything|more|a (?:bit|little|lot))$/i, '')}`;
   return s;
 }
 
@@ -392,12 +428,15 @@ const SPOKEN_VERB = /^(?:love|miss|want|need|know|knew|hope|wish|guess|believe|m
 const ACTION_WORD = /^(?:am|are|stopped|finished|no|asleep|awake|seated|perched|curled|stretched|in|on|at|[a-z]+ing)$/i;
 const isActionWord = (word) => ACTION_WORD.test(word) || Boolean(verbBase(word) || PAST_POSTURE[word.toLowerCase()]);
 
+// "\"Come here\", she whispers": dialogue with its speaker.
+const SAYING = '(?:whisper|say|said|murmur|mutter|mumble|shout|yell|repl|answer|ask|tease|purr|breathe)[a-z]*';
+const DIALOGUE = new RegExp(`^["“][^"“”]+["”],?\\s+(?:[\\p{L}'’]+\\s+){0,3}${SAYING}\\b|^(?:[\\p{L}'’]+\\s+){0,2}${SAYING}\\b[^"“]*["“]`, 'iu');
+
 export function isSpeech(text) {
   if (text.includes('*')) return false; // roleplay beside dialogue is separated later
   const quoted = /^["“]([^"“”]+)["”][.!?]*$/.exec(text);
   const s = (quoted ? quoted[1] : text).replace(DOING_LABEL, '').trim();
-  if (/\?$/.test(s) && /\s/.test(s)) return true;
-  if (SPOKEN_START.test(s)) return true;
+  if ([DIALOGUE, SPOKEN_START, /\s.*\?$/].some((spoken) => spoken.test(s))) return true;
   const first = FIRST_PERSON.exec(s);
   if (first) return SPOKEN_VERB.test(first[1]) && !isActionWord(first[1]);
   const [word] = s.match(/^[\p{L}'’]+/u) || [''];
@@ -405,14 +444,15 @@ export function isSpeech(text) {
 }
 
 // Placeholders, idleness, plans, things already done and feelings: none of these is what the Kin is doing now.
-const NOT_AN_ACTION = [NO_VALUE, NO_ACTION, PLAN_OR_PAST, GOING_TO_VERB, FEELING, FEELING_WORD];
+const NOT_AN_ACTION = [NO_VALUE, NO_ACTION, PLAN_OR_PAST, GOING_TO_VERB, FEELING];
+const isFeeling = (s) => FEELING_WORD.test(s.replace(/^being\s+/i, ''));
 
 /** What the Kin is doing now ("drinking coffee"). Plans, speech, feelings and things already finished are not an action. */
 export function cleanAction(v) {
   const doing = cleanDoing(v, { posture: false });
   if (doing === null || doing === undefined) return doing;
   const s = trimEndPunctuation(withoutSpeech(doing).replace(/\s+(while|as)\s+[a-z]+ing\b.*$/i, '')); // "… while humming a song"
-  if (!s || scheduledAction(s) || NOT_AN_ACTION.some((re) => re.test(s))) return null;
+  if (!s || scheduledAction(s) || isFeeling(s) || NOT_AN_ACTION.some((re) => re.test(s))) return null;
   return clipWords(s, MAX_DOING);
 }
 
@@ -481,7 +521,7 @@ function lookPhrase(v, kind) {
   const text = lookText(v, kind);
   if (text === undefined) return undefined;
   let s = lookOnly(text);
-  if (!s || NO_VALUE.test(s) || NO_VALUE_START.test(s) || /^none (mentioned|specified|described|stated)$/i.test(s)) return null;
+  if (!s || NO_VALUE.test(s) || NO_VALUE_START.test(s) || UNCHANGED.test(s) || /^none (mentioned|specified|described|stated)$/i.test(s)) return null;
   if (/^([A-Z][a-z]*[\s,]*)+$/.test(s) && /\s/.test(s)) s = s.toLowerCase();         // "Long Dark Hair, Loose"
   return clipWords(s, MAX_LOOK);
 }

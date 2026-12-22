@@ -53,7 +53,7 @@ function containsPhrase(text, phrase) {
 
 /** Cuts at a word boundary and marks the cut with "…". */
 export function clipWords(s, max) {
-  return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, '')}…` : s;
+  return s.length > max ? `${dropHalfChar(s.slice(0, max).replace(/\s+\S*$/, '').slice(0, max - 1))}…` : s;
 }
 
 /** Drops the punctuation and spaces at the end ("in the kitchen." -> "in the kitchen"). */
@@ -80,6 +80,18 @@ const NOT_STATED = ['mentioned', 'specified', 'stated', 'known', 'visible', 'des
  */
 export function nothingSaid({ extra = [], notWords = NOT_STATED } = {}) {
   return new RegExp(`^(${[...NOTHING, ...extra, `not (${notWords.join('|')})`].join('|')})$`, 'i');
+}
+
+// "no change", "the same shirt as before", "same as always": nothing new, so the last known value stays.
+const BEFORE = '(?:before|earlier|always|usual|ever)';
+export const UNCHANGED = new RegExp(`^(?:still\\s+)?(?:(?:the|her|his|my|their)\\s+)?(?:unchanged(?: .*)?|no (?:real |visible )?changes?(?: .*)?`
+  + `|nothing(?: has)? changed|(?:has |have )?not changed|same(?:\\s+(?!as\\b)[\\p{L}-]+){0,3}(?:\\s+as\\s+${BEFORE})?|as ${BEFORE})$`, 'iu');
+
+const letters = (s) => String(s ?? '').normalize('NFC').replace(/’/g, "'").replace(/[^\p{L}\p{M}\p{N}\s'.-]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+/** Whether `text` is the Kin's name: whole or only the first name, without the emoji a name may carry. */
+export function isOwnName(text, name) {
+  const [own, given] = [letters(name), letters(text)];
+  return own !== '' && (given === own || given === own.split(' ')[0]);
 }
 
 /** Also "not sure" and "not clear": a value that hesitates says nothing either. */

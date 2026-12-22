@@ -11,7 +11,7 @@
 // only its Kin's entry, re-reads status.json just before writing, and never writes over a file it could not read.
 import { buildOutfitPrompt, buildFollowUpPrompt, buildCorrectionPrompt, SLEEP_PROMPT, DREAM_PROMPT, KIN_ASK_LIMIT } from '../src/core/prompt.js';
 import { parseReading, describeReading, updateWardrobe } from '../src/core/outfit.js';
-import { looksAsleep, sleepCompatiblePosture, asksMissedDream, givesUpDream, quietAfter, quietAfterAwake, quietAfterPlan, quietFromEnd, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
+import { looksAsleep, maySleepOn, asksMissedDream, givesUpDream, quietAfter, quietAfterAwake, quietAfterPlan, quietFromEnd, planSleep, parseSleepAnswer, parseDreamAnswer } from '../src/core/sleep.js';
 import { errorKind, serviceProblem, isDue, NIGHT_INTERVAL_S, ERROR } from '../src/core/schedule.js';
 import {
   readSettings, readStatus, normalizeEntry, plannedAt, nightReadingAt,
@@ -53,8 +53,8 @@ const MIN_ASK_MS = 15000; // a question with less time than this left waits for 
  * @typedef {{ ok: boolean, notice: keyof typeof NOTICES, nextAt?: string|null, detail?: SharedDetail }} Step
  * @typedef {{ location: string, doing: string, outfit: string, hair: string|null, makeup: string|null,
  *   pose?: string|null, action?: string|null, endedAction?: string, endedPose?: string,
- *   excludedLocation?: string }} Sentences of one answer
- * @typedef {Omit<ReturnType<typeof updateWardrobe>, 'freshOutfit'>} WardrobeProjection
+ *   excludedLocation?: string, notWearing?: string|null }} Sentences of one answer
+ * @typedef {Omit<ReturnType<typeof updateWardrobe>, 'freshOutfit'|'notWearing'>} WardrobeProjection
  * @typedef {{ clock?: () => Date, log?: (line: string) => void, retryAfterMs?: number, budgetMs?: number }} Options
  */
 /** @import { Settings, Status, Entry } from '../src/core/state.js' */
@@ -254,9 +254,9 @@ async function readAnswer(ctx, { who, entry, base, now }) {
     const outcome = { kind: ERROR.ANSWER, error: `${parsed ? parsed.error : ''} Nothing was changed.`, length: reply.text.length };
     return { ok: false, result: await fail(ctx, { who, entry, outcome, now, base }) };
   }
-  const { freshOutfit, ...wardrobe } = updateWardrobe(parsed.outfit, entry.reading);
+  const { freshOutfit, notWearing, ...wardrobe } = updateWardrobe(parsed.outfit, entry.reading);
   const sentences = describeReading(parsed, freshOutfit);
-  const fresh = { ...sentences, pose: parsed.pose, action: parsed.action,
+  const fresh = { ...sentences, notWearing, pose: parsed.pose, action: parsed.action,
     endedAction: parsed.endedAction, endedPose: parsed.endedPose, excludedLocation: parsed.excludedLocation,
     hair: parsed.hair ? sentences.hair : null, makeup: parsed.makeup ? sentences.makeup : null };
   return { ok: true, fresh, wardrobe };
@@ -278,7 +278,7 @@ function nightAfterReading(entry, base, { now, doing, woke }) {
   if (looksAsleep(doing)) return asleepInChat(entry, base, { now, doing });
   if (!woke) {
     if (doing === NOT_DESCRIBED.doing) return { entry };
-    if (entry.sleep && sleepCompatiblePosture(doing)) return { entry };
+    if (entry.sleep && maySleepOn(doing)) return { entry };
   }
   return { entry: { ...entry, sleep: null, sleptOn: null, quietUntil: quietAfterAwake(entry.quietUntil, now) } };
 }

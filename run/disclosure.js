@@ -51,11 +51,18 @@ function toldNow(last, mark, now) {
   return { mark, at: now.toISOString(), ...(recent.length ? { recent } : {}) };
 }
 
+/** An emptied slot names no clothes, but a note that is still valid may do so: it is replaced by what is off now. */
+function currentFact(field, fresh, told, now) {
+  const value = fresh?.[field];
+  if (field !== 'outfit' || said(field, value) || !fresh?.notWearing || !told?.outfit) return value;
+  return ageMs(told.outfit, now) <= LOOK_TTL_HOURS * HOUR_MS ? fresh.notWearing : value;
+}
+
 /** Share only facts from this observation, never details carried forward for the card. */
 export function lookFacts({ fresh, told, now, when, outfitSnapshot = '' }) {
   const facts = [];
   for (const field of LOOK_FIELDS) {
-    const value = fresh?.[field];
+    const value = currentFact(field, fresh, told, now);
     if (!said(field, value) || !isPlainFact(value)) continue;
     const mark = sentenceMark(value);
     const snapshot = field === 'outfit' ? outfitSnapshot : '';

@@ -1,5 +1,17 @@
 # Changelog
 
+## Não lançado
+
+Correções de uma revisão independente, feita sem conhecer as anteriores.
+
+- **Noite:** só um sinal claro de que o Kin acordou encerra a noite. "Fell asleep" e "finally asleep" iniciam uma. "8 o'clock" e "tomorrow at 7:30" são entendidos. Uma noite esquecida termina 12 horas depois da hora de acordar.
+- **Sonho:** "I had no dreams", "I can't remember what I dreamt" e o formato copiado da pergunta não viram sonho.
+- **Roupa:** "completely nude" é nudez. "No change" mantém o que se sabia. Uma peça citada sem slot continua quando a resposta seguinte só fala dos pés. Maiô substitui calça, e legging não remove vestido. Bolsa na mão e roupa "from his closet" contam como usadas. Textos longos são cortados entre palavras.
+- **Notas:** a nota de uma única peça não cresce mais quando o Kin a repete. Um slot vazio substitui a nota que ainda citava a peça.
+- **Pose, ação e lugar:** "holding hands", "getting dressed", "telling a story", "being hugged" e "at home, living room" aparecem inteiros. Uma pose e uma ação de momentos diferentes não se juntam quando são impossíveis, como cozinhar deitado.
+- **Quem é quem:** um Kin com sobrenome ou emoji no nome é reconhecido pelo primeiro nome. Uma resposta que diz ser de outra pessoa é perguntada de novo.
+- **Relógio:** uma execução com o relógio adiantado não trava mais o Kin.
+
 ## 0.6.5 · candidata de 22 de dezembro de 2026
 
 - Uma nota de aparência só é renovada depois de vencer. Nesse intervalo o Kin responde pelo chat, e um erro não se confirma sozinho.

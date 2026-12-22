@@ -1,7 +1,7 @@
 // Merge fresh scene evidence with the last reading. Sleep decisions consume the fresh answer separately.
 import { NOT_DESCRIBED } from './constants.js';
 import { isPostureChange, motionConflicts, samePlace } from './phrases.js';
-import { confirmedAwake, looksAsleep, sleepCompatiblePosture } from './sleep.js';
+import { confirmedAwake, looksAsleep, maySleepOn } from './sleep.js';
 import { READING_FIELDS, said } from './state.js';
 import { describeDoing, trimEndPunctuation } from './text.js';
 /** @import { ReadingMotion, StoredReading } from './state.js' */
@@ -55,7 +55,7 @@ function carryAction(fresh, action) {
   if (isPostureChange(action) || motionConflicts(fresh.pose, action)) return null;
   // A fresh posture that indicates sleep or is incompatible with it supersedes an older sleep or wake claim.
   const freshSleeping = looksAsleep(fresh.pose);
-  const awakePosture = !freshSleeping && !sleepCompatiblePosture(fresh.pose);
+  const awakePosture = !freshSleeping && !maySleepOn(fresh.pose);
   if ((freshSleeping && !looksAsleep(action)) || (awakePosture && looksAsleep(action))) return null;
   return action;
 }

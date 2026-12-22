@@ -2,10 +2,33 @@
 import { afterStop } from './state.js';
 import { ERROR, errorKind, retryDelay, startDueFor } from './schedule.js';
 import { DREAM_TTL_HOURS } from './dream.js';
+import { retractSleepReading } from './reading.js';
 import { oneLine } from './text.js';
 
 /** @import { Entry, Status, Settings } from './state.js' */
 /** @import { ErrorKind } from './schedule.js' */
+
+const HOUR_MS = 3600e3;
+const FORGOTTEN_NIGHT_HOURS = 12;
+
+/** A night nobody followed to its end (another Kin was selected, a long pause) is over: its dream is not asked days later. */
+function withoutOldNight(entry, now) {
+  if (!entry.sleep || now.getTime() - Date.parse(entry.sleep.wakeAt) < FORGOTTEN_NIGHT_HOURS * HOUR_MS) return entry;
+  return { ...entry, sleep: null, reading: retractSleepReading(entry.reading) };
+}
+
+/** Times saved while the host's clock was ahead would block the Kin until that date: they are dropped, the card stays. */
+function withoutFutureTimes(entry, now) {
+  if (!entry.lastRunAt || Date.parse(entry.lastRunAt) - now.getTime() <= HOUR_MS) return entry;
+  const { reading } = entry;
+  const at = now.toISOString();
+  const past = (time) => (time && time > at ? at : time);
+  const seen = reading && Object.fromEntries(Object.entries(reading.seen).map(([field, time]) => [field, past(time)]));
+  const motion = reading?.motion && { ...reading.motion, poseAt: past(reading.motion.poseAt), actionAt: past(reading.motion.actionAt) };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, dream: null, dreamAskedAt: null };
+  return { ...entry, ...night, lastRunAt: null, retryAt: null, told: {}, lookFailedAt: null,
+    reading: reading && { ...reading, at: past(reading.at), seen, ...(motion ? { motion } : {}) } };
+}
 
 /**
  * What status.json may still hold: a dream is kept for DREAM_TTL_HOURS (as long as the screen shows it) and never
@@ -21,7 +44,7 @@ export function forgetOld(status, settings, now) {
   const kins = {};
   let changed = status.diagnosticsVersion === 0;
   for (const [id, entry] of Object.entries(status.kins)) {
-    let e = afterStop(entry, settings);
+    let e = withoutOldNight(withoutFutureTimes(afterStop(entry, settings), now), now);
     if (e.dream && (!e.dream.at || now.getTime() - Date.parse(e.dream.at) >= DREAM_TTL_HOURS * 3600e3)) e = { ...e, dream: null };
     // Most entries need no cleanup. Comparing identical objects would serialize every stored reading twice per run.
     if (e !== entry && JSON.stringify(e) !== JSON.stringify(entry)) changed = true;

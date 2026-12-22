@@ -436,7 +436,7 @@ function containsPhrase(text, phrase) {
 }
 
 function clipWords(s, max) {
-  return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, '')}…` : s;
+  return s.length > max ? `${dropHalfChar(s.slice(0, max).replace(/\s+\S*$/, '').slice(0, max - 1))}…` : s;
 }
 
 const trimEndPunctuation = (s) => s.replace(/[.;,!?\s]+$/, '');
@@ -456,6 +456,16 @@ function nothingSaid({ extra = [], notWords = NOT_STATED } = {}) {
   return new RegExp(`^(${[...NOTHING, ...extra, `not (${notWords.join('|')})`].join('|')})$`, 'i');
 }
 
+const BEFORE = '(?:before|earlier|always|usual|ever)';
+const UNCHANGED = new RegExp(`^(?:still\\s+)?(?:(?:the|her|his|my|their)\\s+)?(?:unchanged(?: .*)?|no (?:real |visible )?changes?(?: .*)?`
+  + `|nothing(?: has)? changed|(?:has |have )?not changed|same(?:\\s+(?!as\\b)[\\p{L}-]+){0,3}(?:\\s+as\\s+${BEFORE})?|as ${BEFORE})$`, 'iu');
+
+const letters = (s) => String(s ?? '').normalize('NFC').replace(/’/g, "'").replace(/[^\p{L}\p{M}\p{N}\s'.-]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+function isOwnName(text, name) {
+  const [own, given] = [letters(name), letters(text)];
+  return own !== '' && (given === own || given === own.split(' ')[0]);
+}
+
 const NOT_STATED_OR_UNSURE = [...NOT_STATED, 'sure', 'clear'];
 
 function sentenceMark(text) {
@@ -466,7 +476,7 @@ function sentenceMark(text) {
   }
   return hash.toString(16).padStart(8, '0');
 }
-return { capitalizeFirst, cleanString, oneLine, isPlainFact, toSentence, describeDoing, clipWords, trimEndPunctuation, stripWrapping, joinNatural, nothingSaid, NOT_STATED_OR_UNSURE, sentenceMark };
+return { capitalizeFirst, cleanString, oneLine, isPlainFact, toSentence, describeDoing, clipWords, trimEndPunctuation, stripWrapping, joinNatural, nothingSaid, UNCHANGED, isOwnName, NOT_STATED_OR_UNSURE, sentenceMark };
 });
 
 __def("src/core/time.js", function () {

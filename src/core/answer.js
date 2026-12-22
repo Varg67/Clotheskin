@@ -4,7 +4,7 @@ import { WEAR_SLOTS } from './constants.js';
 import { readingFieldOf, normalizeSlot, looseGroupOf } from './vocabulary.js';
 import { MAX_ANSWER_CHARS, objectParts, parseJsonObject } from './json.js';
 import { isSpeech } from './phrases.js';
-import { stripWrapping, trimEndPunctuation } from './text.js';
+import { isOwnName, stripWrapping, trimEndPunctuation } from './text.js';
 /** @import { Failure } from './json.js' */
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -18,7 +18,7 @@ export function parseAnswer(text, name) {
   const value = oneObject(parsed.value);
   if (!value) return { ok: false, error: 'The answer must be a JSON object.' };
   const { doc, groups } = ownAnswer(value, name);
-  if (Object.keys(value).length && !Object.keys(doc).some(meaningOf)) {
+  if (isAboutAnother(value, name) || (Object.keys(value).length && !Object.keys(doc).some(meaningOf))) {
     return { ok: false, error: 'The answer does not describe the Kin.' };
   }
   const locations = locationValues(parsed.source || '').filter(({ path }) => groups.has(path)).map((found) => found.value);
@@ -67,7 +67,15 @@ function lineValue(value) {
 }
 
 const GROUP = /^(status|reading|result|response|answer|output|data|kin|character|scene|setting|appearance|look|state|current|now|self|me)$/i;
-const isNameOf = (key, name) => Boolean(name) && [name, name.split(/\s+/)[0]].some((own) => own.toLowerCase() === key.toLowerCase());
+const WHO = /^(?:name|character|person|who|kin)$/i;
+
+/** {"name":"Ari","location":…}: the whole answer is about somebody else. A nickname ("Bella" for Isabella) is the Kin. */
+function isAboutAnother(doc, name) {
+  const key = Object.keys(doc).find((k) => WHO.test(k) && typeof doc[k] === 'string' && /^\p{Lu}/u.test(doc[k].trim()));
+  if (!name || !key) return false;
+  const [given, own] = [doc[key].trim().toLowerCase(), name.toLowerCase()];
+  return !isOwnName(given, name) && !own.includes(given) && !given.includes(own.split(' ')[0]) && given.slice(0, 3) !== own.slice(0, 3);
+}
 
 /**
  * {"Isa":{…}}, {"status":{…},"note":"ok"} and {"scene":{…},"appearance":{…}}: the parts that hold the Kin's answer, as one
@@ -75,7 +83,7 @@ const isNameOf = (key, name) => Boolean(name) && [name, name.split(/\s+/)[0]].so
  */
 function ownAnswer(doc, name) {
   const inner = Object.keys(doc).filter((key) => !meaningOf(key) && describes(doc[key]));
-  const own = inner.filter((key) => isNameOf(key, name));
+  const own = inner.filter((key) => isOwnName(key, name));
   const anyName = !name && Object.keys(doc).length === 1; // without the Kin's name, a single wrapper is taken as its own
   const groups = own.length ? own : inner.filter((key) => anyName || GROUP.test(key));
   const rest = Object.fromEntries(Object.entries(doc).filter(([key]) => !inner.includes(key)));
@@ -135,7 +143,7 @@ function withoutShouting(s, field) {
 }
 
 // The app's own look note repeated as a value: "Your hair right now (21:40 on Sunday): long black hair."
-const OWN_NOTE = /^(?:(?:your|my) (?:outfit|hair|make-?up) right now(?:\s*\([^()]*\)|\s+\d{1,2}:\d{2} on \p{L}+)?\s*:\s*)+/iu;
+const OWN_NOTE = /^(?:(?:your|my) (?:outfit|hair|make-?up) right now(?:\s*\([^()]*\)|\s+\d{1,2}:\d{2} on \p{L}+)?\s*(?::|\bis\b|\bare\b)\s*)+/iu;
 
 /** A value of the answer without tags or shouting, or null when it echoes the question or is speech.
  * @param {any} value @param {string} field A reading field, or 'piece' */

@@ -1,5 +1,5 @@
 // Runtime-only sleep decisions and parsing of follow-up answers. The panel reads the resulting state.
-import { cleanString, toSentence, trimEndPunctuation } from './text.js';
+import { cleanString, clipWords, toSentence, trimEndPunctuation } from './text.js';
 import { parseJsonObject } from './json.js';
 import { nextWallTime, clockText, zonedParts } from './time.js';
 /** @import { Dream } from './dream.js' */
@@ -51,18 +51,24 @@ export function quietFromEnd({ quietUntil, sleep }, now) {
   return new Date(now.getTime() + Date.parse(quietUntil) - Date.parse(sleep.wakeAt)).toISOString();
 }
 
-const ASLEEP_WORDS = /^(?:(?:fast|sound|soundly|deeply|peacefully|still|already)\s+)*(?:sleeping|asleep|napping|dozing|slumbering|snoozing)\b(?!\s+(bag|pill|pills|mask|pad|pod|car|quarters|area|beauty)\b)/i;
+const ASLEEP_WORDS = /^(?:(?:fast|sound|soundly|deeply|peacefully|completely|totally|finally|now|heavily|still|already)\s+)*(?:sleeping|asleep|napping|dozing|slumbering|snoozing)\b(?!\s+(bag|pill|pills|mask|pad|pod|car|quarters|area|beauty)\b)/i;
 // Other ways to say it: "taking a nap", "in deep sleep", "passed out on the sofa", "snoring softly".
 const NAP = '(?:taking|having) (?:a|an|her|his|my|their) (?:[a-z-]+ ){0,2}nap';
-const SLEEP_IDIOM = `(?:${NAP}|in (?:a )?(?:deep|sound|heavy|peaceful) (?:sleep|slumber)|passed out(?=$| (?:on|in|cold|from|asleep)\\b)|snoring|having (?:a|an|another) (?:[a-z]+ )?nightmare)`;
+const SLEEP_IDIOM = `(?:${NAP}|in (?:a )?(?:deep|sound|heavy|peaceful) (?:sleep|slumber)|passed out(?=$| (?:on|in|cold|from|asleep)\\b)|out (?:cold|like a light)|dead to the world|snoring|having (?:a|an|another) (?:[a-z]+ )?nightmare)`;
 const ASLEEP_IDIOM = new RegExp(`^(?:(?:still|already|softly|quietly)\\s+)*(?:${SLEEP_IDIOM}\\b|dreaming$)`, 'i');
-const ASLEEP = { test: (part) => ASLEEP_WORDS.test(part) || ASLEEP_IDIOM.test(part) };
+// "mumbling in her sleep" is the Kin; "watching Ari in her sleep" is not.
+const IN_HER_SLEEP = /^(?!(?:watching|holding|kissing|hugging|looking|stroking)\b).*\bin (?:her|his|my|their) sleep\b/i;
+const ASLEEP = { test: (part) => ASLEEP_WORDS.test(part) || ASLEEP_IDIOM.test(part) || IN_HER_SLEEP.test(part) };
+// Awake people dream of holidays: with an object, the dream counts only beside a resting posture.
+const DREAMING_OF = /^dreaming (?:about|of)\b/i;
 const POSTURE_THEN_SLEEP = new RegExp(`^(.+?)\\s+(?:and\\s+)?((?:(?:(?:sound|fast)\\s+)?(?:asleep|sleeping|napping|dozing)|${SLEEP_IDIOM})\\b.*)$`, 'i');
 const NOT_ASLEEP = /\b(not|never|no longer|unable to|can['’]?t|cannot|trying to|about to|going to|half)\s+(quite\s+|yet\s+|really\s+)?(be\s+|fall\s+|get\s+)?(sleeping|asleep|napping|dozing)\b|\bawake\b/i;
 /** Whether the pose and action sentence says the Kin is asleep ("Lying in bed, sleeping."). */
 export function looksAsleep(doing) {
   const s = String(doing ?? '');
-  return !NOT_ASLEEP.test(s) && sleepClauses(s).some((part) => ASLEEP.test(part));
+  if (NOT_ASLEEP.test(s)) return false;
+  const parts = sleepClauses(s);
+  return parts.some((part) => ASLEEP.test(part)) || (parts.some((part) => DREAMING_OF.test(part)) && parts.some(sleepCompatiblePosture));
 }
 
 // A sleep word inside the object ("watching a sleeping baby") describes someone or something else.
@@ -80,8 +86,24 @@ export function confirmedAwake(doing) {
   return toSentence([...parts, 'awake'].join(', '));
 }
 
+const RESTING = /^(?:lying|laying|curled(?: up)?|reclining|resting|stretched out|sprawled(?: out)?|snuggled(?: up)?|cuddled(?: up)?|nestled|tucked|spooning|in bed)\b/i;
+const OUTDOORS = /\b(?:beach|sand|grass|sun|park|pool)\b/i;
+const STILL_ASLEEP = /^(?:breathing|mumbling|murmuring|muttering|drooling|twitching|tossing|turning|shifting|rolling over|stirring|dreaming|resting|cuddling|snuggling|spooning|nuzzling|facing|being (?:held|hugged|cuddled)|closing (?:her|his|my|their) eyes|(?:hugging|holding|clutching) (?:a|an|the|her|his|my|their) (?:\S+ )?(?:pillow|blanket|teddy|plushie|bear))\b/i;
+const STILL_BODY = /^(?:with )?(?:(?:her|his|my|their|both) )?(?:eyes? (?:are )?(?:closed|shut)|mouth|arms?|legs?|head|hair|face|hands?)\b/i;
+const NO_ACTIVITY = /\b(?:evening|morning|during|ceiling|king|clothing)\b/gi;
+
+/** Whether nothing in the sentence shows that a confirmed sleeper woke up: resting, breathing, "mumbling in her sleep". */
+export function maySleepOn(doing) {
+  return !/\bawake\b/i.test(doing) && sleepClauses(doing).every((part) => {
+    if (ASLEEP.test(part) || STILL_ASLEEP.test(part) || STILL_BODY.test(part)) return true;
+    if (!RESTING.test(part) || OUTDOORS.test(part)) return false;
+    const activity = part.replace(RESTING, '').replace(NO_ACTIVITY, '').match(/\b[a-z]+ing\b.*$/i);
+    return !activity || STILL_ASLEEP.test(activity[0]);
+  });
+}
+
 /** An isolated resting posture gives no evidence that a confirmed sleeper woke up. */
-export function sleepCompatiblePosture(doing) {
+function sleepCompatiblePosture(doing) {
   return /^(?:lying|laying|curled up|reclining|resting|stretched out)(?: down)?(?: (?:in|on|under|beneath|against) (?:[\p{L}’'-]+ ){0,4}(?:bed|sofa|couch|mattress|pillow|bedroll|floor|ground|chair|armchair|blankets?|covers|side|back|stomach))?[.!]?$/iu.test(doing);
 }
 
@@ -104,10 +126,12 @@ export function parseClockTime(v) {
 
 /** The wake-up time as a Kin words it: "around 7:30", "07:30 tomorrow", "7 in the morning", "noon", a date and time. */
 function parseWakeTime(v) {
-  const s = String(v ?? '').trim().toLowerCase().replace(/^\d{4}-\d{2}-\d{2}[t ]/, '')
+  const s = String(v ?? '').trim().toLowerCase().replace(/\s*\(.*$/, '').replace(/^(?:tomorrow|today)[\s,]+/, '')
+    .replace(/^\d{4}-\d{2}-\d{2}[t ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}:?\d{2})?$/, '$1').replace(/^\d{4}-\d{2}-\d{2}[t ]/, '')
     .replace(/^(?:(?:at|around|about|approximately|roughly|maybe|probably|by|~)\s*)+/, '')
     .replace(/\s*(?:-|–|to|or)\s*\d.*$/, '') // "07:30-08:00": the first
     .replace(/[\s,]+(?:tomorrow|today|sharp|on [a-z]+day|or so)(?=\s|$)/g, '')
+    .replace(/^(\d{1,2})\s*o['’]?\s*clock\b/, '$1:00')
     .replace(/\s*(?:in the )?morning$/, ' am').replace(/\s*(?:in the )?(?:afternoon|evening)$/, ' pm')
     .replace(/^(\d{1,2}:\d{2})\s*(?:h|hs|hrs|hours)$/, '$1').trim();
   if (/^(?:noon|midday)$/.test(s)) return { h: 12, m: 0 };
@@ -156,10 +180,15 @@ export function parseSleepAnswer(text) {
 }
 
 // Whole answers only: "I don't remember the house, but I was flying" is a dream.
+const DREAM_TAIL = '(?: (?:at all|tonight|last night|this time))*';
 const NO_DREAM = new RegExp(String.raw`^(?:none|nothing|no dreams?|n\/?a|unknown|-+`
   + String.raw`|(?:no dreams?|nothing)(?: that)?(?: i can| i)? (?:remember(?:ed)?|recall(?:ed)?)`
   + String.raw`|(?:i )?(?:do not|don['’]t|can['’]?t|can ?not|could not|couldn['’]t|did not|didn['’]t)(?: really| actually)? (?:remember|recall|dream|have)`
-  + String.raw`(?: (?:anything|any|it|a|my|the|dreams?|dreaming|of|about|at all|tonight|last night))*`
+  + String.raw`(?: (?:anything|any|it|a|my|the|dreams?|dreaming|dreamt|dreamed|of|about|from|what|if|whether|i|was|had|much|specific|details|that|this|morning|at all|tonight|last night))*`
+  + String.raw`|(?:i |there )?(?:had|have|was|were) no dreams?(?: that i(?: can)? (?:remember|recall))?${DREAM_TAIL}`
+  + String.raw`|(?:i )?slept(?: [a-z]+){0,3}? (?:without|with no|and had no|and did(?: not|n['’]t))(?: any| a)? dream(?:s|ing)?${DREAM_TAIL}(?: and woke(?: up)? [a-z]+)?`
+  + String.raw`|(?:i )?(?:have not|haven['’]t)(?: even)? (?:slept|dreamt|dreamed|fallen asleep|woken up)(?: yet)?${DREAM_TAIL}`
+  + String.raw`|(?:i(?:['’]m| am| was)? )?(?:still )?awake(?: all night)?`
   + String.raw`|(?:i(?:['’]m| am) )?(?:still (?:asleep|sleeping)|not awake(?: yet)?)|(?:a )?dreamless (?:sleep|night))?$`, 'i');
 
 /** @type {Array<[string, RegExp]>} */
@@ -178,10 +207,13 @@ export function parseDreamAnswer(text) {
   if (!p.ok) return p;
   const { dream, remembered } = dreamFields(p.value);
   if (typeof dream !== 'string') return { ok: false, error: '"dream" must be a text.' };
-  const summary = cleanString(dreamAlone(dream), 240).replace(/^["“]|["”]$/g, '');
+  if (DREAM_FORMAT.test(dream)) return { ok: false, error: 'The Kin copied the format from the question instead of telling a dream.' };
+  const summary = clipWords(cleanString(dreamAlone(dream), 1000), 240).replace(/^["“]|["”]$/g, '');
   if (NO_DREAM.test(trimEndPunctuation(summary))) return { ok: true, dream: null, remembered: 'nothing' };
   return { ok: true, dream: summary, remembered: amountOf(remembered) };
 }
+
+const DREAM_FORMAT = /^\s*(?:<[^<>]*>\s*$|<?(?:a )?short summary of the dream\b)/i;
 
 // The app's own note (dreamFact) repeated as a dream: only the dream inside it counts.
 const DREAM_NOTE = /^\s*["“]?While (?:you|I) slept,? (?:you|I) dreamt:?\s*["“]?/i;

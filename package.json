@@ -17,6 +17,7 @@
     "unused-exports": "node scripts/unused-exports.mjs",
     "typecheck": "node tools/run.mjs tsc -p jsconfig.json",
     "check": "npm run lint && npm run unused-exports && npm run typecheck && npm run test:coverage && npm run test:perf && npm run build:check",
+    "compare": "node scripts/compare-phrases.mjs",
     "try": "node scripts/try-run.mjs",
     "install-prompt": "node scripts/build-install.mjs --prompt"
   },

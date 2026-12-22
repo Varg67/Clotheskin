@@ -21,4 +21,8 @@ npm run test:e2e
 
 Install development tools once for a checkout. Add focused regression tests for deliberate contract changes. Check manifest actions, generated assets, serialized fields, CSS selectors and frame messages before removing code. Record the revision and test environment. Browser mocks and the official CLI mock provide local evidence, and Workshop acceptance needs a run in the real app.
 
+## Agent team
+
+Behaviour changes and releases go through the team in `.claude/agents/`, in the order of the [team skill](.claude/skills/team/SKILL.md): investigator, owner's approval, fixer, regression-guard, blind-tester, fact-checker. Whoever writes a fix never approves it. `npm run compare -- <git ref>` runs the phrases of `tests/phrases/corpus.json` in an earlier revision and in the working tree and prints every result that changed. Add the phrases of each defect and their look-alikes there.
+
 See [architecture](docs/refactoring/ARCHITECTURE.md), [decisions](docs/refactoring/ARCHITECTURAL_DECISIONS.md), [code standards](docs/refactoring/CODE_STANDARDS.md) and the [installation guide](COMO-INSTALAR.md).

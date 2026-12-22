@@ -48,7 +48,7 @@ A cópia compartilhada roda de uma pasta somente para leitura e persiste via `ki
 
 Consulte [decisões arquiteturais](ARCHITECTURAL_DECISIONS.md) e [instalação por commit](../../COMO-INSTALAR.md) para a justificativa e a distribuição. O guia técnico é acessível em **Apps → configurações → Your own coding tools**. O [anúncio oficial do Kindroid Apps](https://kindroid.ai/v2/docs/update-log/) descreve o fluxo de permissões, Activity e custos.
 
-## Runtime and panel contracts in 0.6.3
+## Runtime and panel contracts since 0.6.3
 
 The panel owns settings.json. A settings read timeout closes the read channel for that file for the lifetime of the frame. The panel asks the user to close and reopen it so a late reply cannot supply an obsolete consent value to a later request. A completed read with malformed content can be retried in the same frame after the host returns a valid file.
 

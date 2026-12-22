@@ -1,6 +1,6 @@
 # Changelog
 
-## Próxima versão
+## 0.6.4 · candidata de 22 de dezembro de 2026
 
 - Durante a noite, o app lê o Kin uma vez por hora, ou no intervalo escolhido se for maior. Se a história já saltou para a manhã, a noite termina e o cartão acompanha.
 - As palavras de sono abrem uma nova noite 12 horas depois da anterior, 3 horas depois de uma soneca ou 1 hora depois de o Kin negar que dorme. Antes, a mesma frase podia ser ignorada para sempre. Nesse prazo, outras palavras para o mesmo sono também não recomeçam a noite.

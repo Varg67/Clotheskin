@@ -10,7 +10,12 @@ import { opened } from './store.js';
 export class KinFile {
   /** `path` and `key`: the file, and the name in it that holds what is saved by Kin. `read` checks its text. */
   constructor({ path, key, read, bridge, now, changed }) {
-    Object.assign(this, { path, key, read, bridge, now, changed });
+    this.path = path;
+    this.key = key;
+    this.read = read;
+    this.bridge = bridge;
+    this.now = now;
+    this.changed = changed;
     this.byKin = null; // what is saved, by the id of the Kin; null when never read or damaged
     this.isDamaged = false;
     this.hasFailed = false; // the last reading

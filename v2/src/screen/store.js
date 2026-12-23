@@ -162,7 +162,10 @@ export class Store {
     this.changed();
   }
 
-  /** Resolves when the next save may begin. A clock that jumped never makes it wait longer. */
+  /**
+   * Resolves when the next save may begin. A clock that jumped never makes it wait longer.
+   * @returns {Promise<void>}
+   */
   waitToSave() {
     const passed = Math.max(0, this.now() - this.savedAt);
     return new Promise((resolve) => { if (passed < SAVE_EVERY_MS) setTimeout(resolve, SAVE_EVERY_MS - passed); else resolve(); });

@@ -756,7 +756,7 @@ function sendsSince({ settings, state }) {
 }
 
 // All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
-const ASKED = { same_place: YES_OR_NO, ...placeQuestion(null).fields };
+const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_OR_NO, ...placeQuestion(null).fields });
 
 /** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
 function unreadReply({ state, kinId }) {
@@ -991,7 +991,10 @@ class Store {
     this.changed();
   }
 
-  /** Resolves when the next save may begin. A clock that jumped never makes it wait longer. */
+  /**
+   * Resolves when the next save may begin. A clock that jumped never makes it wait longer.
+   * @returns {Promise<void>}
+   */
   waitToSave() {
     const passed = Math.max(0, this.now() - this.savedAt);
     return new Promise((resolve) => { if (passed < SAVE_EVERY_MS) setTimeout(resolve, SAVE_EVERY_MS - passed); else resolve(); });
@@ -1243,7 +1246,10 @@ const USUAL_FROM = 3; // fewer replies than this say nothing about what is usual
 
 const pingText = (ms) => (ms < SECOND_MS ? `${Math.round(ms)} ms` : `${(ms / SECOND_MS).toFixed(1)} s`);
 
-/** A problem of the clock in one sentence. Where only the person can mend it, what to do. */
+/**
+ * A problem of the clock in one sentence. Where only the person can mend it, what to do.
+ * @type {(problem: string, said: string[]) => string}
+ */
 const causeText = (problem, [title, sentence]) => (NEEDS_PERSON.includes(problem) ? sentence : `${title}.`);
 
 function againText({ retryAt }, { state, now, times }) {
@@ -1475,7 +1481,12 @@ function drawLight(view) {
 class KinFile {
   /** `path` and `key`: the file, and the name in it that holds what is saved by Kin. `read` checks its text. */
   constructor({ path, key, read, bridge, now, changed }) {
-    Object.assign(this, { path, key, read, bridge, now, changed });
+    this.path = path;
+    this.key = key;
+    this.read = read;
+    this.bridge = bridge;
+    this.now = now;
+    this.changed = changed;
     this.byKin = null; // what is saved, by the id of the Kin; null when never read or damaged
     this.isDamaged = false;
     this.hasFailed = false; // the last reading

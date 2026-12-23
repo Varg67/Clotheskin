@@ -41,7 +41,7 @@ export function sendsSince({ settings, state }) {
 }
 
 // All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
-const ASKED = { same_place: YES_OR_NO, ...placeQuestion(null).fields };
+const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_OR_NO, ...placeQuestion(null).fields });
 
 /** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
 export function unreadReply({ state, kinId }) {

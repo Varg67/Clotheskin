@@ -16,7 +16,10 @@ const USUAL_FROM = 3; // fewer replies than this say nothing about what is usual
 
 const pingText = (ms) => (ms < SECOND_MS ? `${Math.round(ms)} ms` : `${(ms / SECOND_MS).toFixed(1)} s`);
 
-/** A problem of the clock in one sentence. Where only the person can mend it, what to do. */
+/**
+ * A problem of the clock in one sentence. Where only the person can mend it, what to do.
+ * @type {(problem: string, said: string[]) => string}
+ */
 const causeText = (problem, [title, sentence]) => (NEEDS_PERSON.includes(problem) ? sentence : `${title}.`);
 
 function againText({ retryAt }, { state, now, times }) {

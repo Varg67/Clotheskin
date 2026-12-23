@@ -1,9 +1,10 @@
 // Everything goes wrong at once: calls fail or are cut off, files are damaged, clocks jump, buttons are pressed on phones
-// that are wrong. Only what must always hold is checked. Then all is well again, and the sends must come back in time.
+// that are wrong. Only what must always hold is checked. Then all is well again: the sends must come back in time, and the
+// safety lock must let go.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
-import { BLOCKED_MAX, EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
+import { BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, isLockedIn, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
 
@@ -12,8 +13,12 @@ const app = await loadApp(part.app);
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const FIRST = Date.parse('2026-05-01T00:00:00Z');
-const BAD_QUARTERS = 4 * 96;
+const DAY_QUARTERS = DAY / QUARTER;
+const BAD_QUARTERS = 4 * DAY_QUARTERS;
 const GOOD_QUARTERS = 40;
+const OUTAGE_MAX = 24; // quarter hours
+/** Minutes from the end of all trouble to the next try: the wait of the lock, and the latest start of a planned run. */
+const BACK_MAX = 62;
 
 const DAMAGED = ['', '{', 'null', '[]', '0', '"x"', '{}', '{"v":1}', '{"v":2}', '\u0000\u0001', '{"v":1,"run":"running"}', '{"v":1,"log":[{}]}',
   '{"v":1,"failures":-1}', '{"v":1,"failures":1e999}', '{"v":1,"lastSlot":"x"}', '{"v":1,"lastSlot":"2026-13-45T99:00:00.000Z"}', '{"v":1,"sending":{"slot":1}}',
@@ -27,7 +32,7 @@ const JUMPS = [0, 0, HOUR, -HOUR, 20 * MINUTE, 3 * DAY, -3 * DAY, 400 * DAY];
 const CUTS = ['before', 'after'];
 const OTHERS = [FILES.SCENE, FILES.PLACE, FILES.OUTFIT];
 
-const totals = { starts: 0, 'cut off': 0, questions: 0 };
+const totals = { starts: 0, questions: 0, 'starts while locked': 0, 'tries of the lock': 0, 'cut off': 0 };
 let longestMs = 0;
 let slowestReturn = 0;
 let current = part.seed;
@@ -38,13 +43,18 @@ const settingsAt = (random, t) => JSON.stringify({
   since: iso(t), changedAt: random.is(0.5) ? iso(t) : null,
 });
 
-/** Calls and questions that fail in a `share` of the cases, and now and then never come back. */
+/**
+ * Calls and questions that fail in a `share` of the cases, and now and then never come back. In an outage every question
+ * fails in the same way.
+ */
 function makeTrouble(world, random, share) {
-  world.plan = () => {
+  world.plan = (call) => {
+    if (call === 'kins' && world.outage) return { fails: world.outage };
     if (random.is(share)) return { fails: random.pick(FAILURES), lands: random.is(0.5), ms: random.below(CALL_MAX_MS) };
     return random.is(0.02) ? { kill: random.pick(CUTS) } : { ms: random.below(900) };
   };
   world.onAsk = () => {
+    if (world.outage) return { fails: world.outage };
     if (random.is(share)) return { fails: random.pick(FAILURES), ms: random.below(20000) };
     if (random.is(0.03)) return { kill: random.pick(CUTS) };
     return { text: random.pick(REPLIES), ms: random.is(0.05) ? DAY : random.below(70000) };
@@ -58,6 +68,9 @@ function disturb(world, random, now) {
   if (random.is(0.03)) world.files.set(FILES.STATE, random.pick(DAMAGED));
   if (random.is(0.01)) world.files.delete(FILES.STATE);
   if (random.is(0.03)) world.files.set(random.pick(OTHERS), random.pick(DAMAGED));
+  if (random.is(0.01)) Object.assign(world, { outage: random.pick(FAILURES), outageLeft: 1 + random.below(OUTAGE_MAX) });
+  else if (world.outage) world.outageLeft -= 1;
+  if (world.outageLeft === 0) world.outage = null;
   world.tz = random.pick(ZONES);
   world.kins = random.is(0.05) ? [] : [KINS[0], { id: KINS[1].id }];
   return world.files.get(FILES.SETTINGS);
@@ -65,6 +78,21 @@ function disturb(world, random, now) {
 
 function opened(settings) {
   try { return app.readSettings(settings); } catch { return null; }
+}
+
+/** The record as a start finds it, with a send that was cut off as one more failure. One that is damaged tells nothing. */
+function recordOf(world) {
+  let state;
+  try { state = app.readState(world.files.get(FILES.STATE) ?? null); } catch { state = app.readState(null); }
+  if (!state.sending) return state;
+  return { ...state, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
+}
+
+/** Whether the lock holds for a start at `t`: a Play or another Kin after the last send has begun a new count. */
+function holds(record, chosen, t) {
+  if (!record.lastSlot || !isLockedIn(record)) return false;
+  const since = chosen?.since ? Date.parse(chosen.since) : null;
+  return since === null || since > t + QUARTER || Date.parse(record.lastSlot) > since;
 }
 const clockAsks = (asks) => asks.filter(({ question }) => !question.includes('What are you wearing'));
 
@@ -75,9 +103,33 @@ function checkAsks(asks, chosen, wrong) {
   if (clockAsks(asks).length > 2) wrong(`${clockAsks(asks).length} questions in one start`);
 }
 
+/** A start while the lock holds: one try at the most, an hour after the last one. */
+function checkLocked(world, { record, asks, t }, wrong) {
+  if (world.tries > 1 || clockAsks(asks).length > 1) wrong(`${world.tries} tries and ${clockAsks(asks).length} questions in one start while locked`);
+  const minutes = (quarterOf(t) - Date.parse(record.lastSlot)) / MINUTE;
+  if (world.tries > 0 && minutes > 0 && minutes < LOCKED_WAIT) wrong(`tried ${minutes} minutes after the last time while locked`);
+}
+
+/** The record that a start leaves: locked for a reason only, and then for an hour. */
+function checkRecord(world, wrong) {
+  const state = recordOf(world);
+  const isLocked = isLockedIn(state);
+  if (app.isLocked && app.isLocked(state) !== isLocked) wrong(`locked is ${app.isLocked(state)}, with ${JSON.stringify(state)}`);
+  if (!isLocked || state.sending) return;
+  const minutes = (Date.parse(state.retrySlot) - Date.parse(state.lastSlot)) / MINUTE;
+  if (minutes !== LOCKED_WAIT) wrong(`locked, and the next try is after ${minutes} minutes`);
+}
+
 /** What holds after every start, whatever went wrong. */
-function checkStart(world, { settings, asks, end, t }, wrong) {
-  checkAsks(asks, opened(settings), wrong);
+function checkStart(world, { settings, record, asks, end, t }, wrong) {
+  const chosen = opened(settings);
+  checkAsks(asks, chosen, wrong);
+  if (holds(record, chosen, t)) {
+    checkLocked(world, { record, asks, t }, wrong);
+    totals['starts while locked'] += 1;
+    totals['tries of the lock'] += Math.min(1, world.tries);
+  }
+  checkRecord(world, wrong);
   if (world.files.get(FILES.SETTINGS) !== settings) wrong('the run changed settings.json');
   if (world.t - t > WATCHDOG_MS) wrong(`a run of ${world.t - t} ms`);
   if (end && (typeof end.ok !== 'boolean' || end.message.includes(PRIVATE))) wrong(`ended with ${JSON.stringify(end)}`);
@@ -97,9 +149,10 @@ async function liveBadly(world, random, wrong) {
     const t = now + skew + random.below(START_DELAY_MS + 1);
     world.t = t;
     const before = world.asks.length;
+    const record = recordOf(world);
     const end = await world.start();
     const asks = world.asks.slice(before);
-    checkStart(world, { settings, asks, end, t }, (what) => wrong(`${iso(t)} ${what}`));
+    checkStart(world, { settings, record, asks, end, t }, (what) => wrong(`${iso(t)} ${what}`));
     longestMs = Math.max(longestMs, world.t - t);
     totals.starts += 1;
     totals['cut off'] += end === null;
@@ -112,6 +165,9 @@ async function liveBadly(world, random, wrong) {
 async function liveWell(world, random, from, wrong) {
   const every = random.pick(EVERY);
   const last = opened(world.files.get(FILES.SETTINGS)) ?? JSON.parse(settingsAt(random, from));
+  const { lastSlot } = recordOf(world);
+  const isAhead = [last.since, last.changedAt, lastSlot].some((time) => time !== null && Date.parse(time) > from);
+  const longest = isAhead ? BLOCKED_MAX : BACK_MAX; // a clock that was wrong may cost more
   world.save(JSON.stringify({ ...last, run: 'running', kinId: KINS[0].id, intervalMin: every }));
   Object.assign(world, { kins: KINS, tz: 'UTC', plan: () => ({}), onAsk: () => ({}) });
   const before = world.asks.length;
@@ -119,10 +175,12 @@ async function liveWell(world, random, from, wrong) {
     world.t = from + n * QUARTER + random.below(START_DELAY_MS + 1);
     await world.start();
   }
-  const slots = clockAsks(world.asks.slice(before)).map(({ startedAt }) => quarterOf(startedAt));
-  const waited = slots.length ? (slots[0] - from) / MINUTE : Infinity;
+  const starts = clockAsks(world.asks.slice(before)).map(({ startedAt }) => startedAt);
+  const slots = starts.map(quarterOf);
+  const waited = starts.length ? Math.floor((starts[0] - from) / MINUTE) : Infinity;
   slowestReturn = Math.max(slowestReturn, waited);
-  if (waited > BLOCKED_MAX) wrong(`the first send came after ${waited} minutes, with ${JSON.stringify(last)}`);
+  if (waited > longest) wrong(`the first send came after ${waited} minutes, with ${JSON.stringify(last)}`);
+  if (isLockedIn(recordOf(world))) wrong('it is still locked although all is well');
   const gaps = slots.slice(1).map((slot, i) => (slot - slots[i]) / MINUTE);
   if (gaps.some((gap) => gap !== every)) wrong(`every ${every} minutes, but the gaps are ${gaps}`);
 }
@@ -130,16 +188,19 @@ async function liveWell(world, random, from, wrong) {
 async function live(seed) {
   const random = chance(seed);
   const wrong = (what) => part.note(seed, what);
-  const world = createWorld(app, { t: FIRST + random.below(200 * 96) * QUARTER, withOutfit: random.is(0.3) });
+  const world = createWorld(app, { t: FIRST + random.below(200 * DAY_QUARTERS) * QUARTER, withOutfit: random.is(0.3) });
   world.save(settingsAt(random, world.t));
   makeTrouble(world, random, random.next() * 0.3);
   await liveWell(world, random, await liveBadly(world, random, wrong), wrong);
   if (world.lines.join().includes(PRIVATE)) wrong('private text in the log lines');
 }
 
+if (!app.isLocked) part.note(part.seed, 'the app has no isLocked() in src/core/clock/');
 for (current = part.seed; current < part.seed + part.worlds; current += 1) {
   const seed = current;
   await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
 }
-const { starts, questions, 'cut off': cutOff } = totals;
-part.finish({ worlds: part.worlds, starts, questions }, { 'cut off': cutOff, 'ms in the longest run': longestMs, 'minutes until the sends came back': slowestReturn });
+const { 'cut off': cutOff, ...checked } = totals;
+part.finish({ worlds: part.worlds, ...checked, days: Math.floor((part.worlds * (BAD_QUARTERS + GOOD_QUARTERS)) / DAY_QUARTERS) }, {
+  'cut off': cutOff, 'ms in the longest run': longestMs, 'minutes until the sends came back': slowestReturn,
+});

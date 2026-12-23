@@ -71,7 +71,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `browsers` | Celular pequeno e grande, deitado, letra a 200%, escuro, só teclado, dedo e leitor de tela. `--engine webkit` ou `firefox` escolhe o navegador, também nas outras partes da tela |
 | `load` | Arquivos enormes, 20 telas juntas, celular 6 vezes mais lento e uma tela aberta por 7 dias |
 | `unused` | Frases que nunca aparecem, e partes da tela ou do estilo que ninguém usa |
-| `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se o relógio mudou de propósito; `--explain lock` aceita só as da trava |
+| `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito; `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto e a nota da última pergunta da roupa |
 | `mutants` | Quebra uma regra de cada vez e confere se a bateria percebe |
 
 Se uma regra de `clock.md` mudar, mude também `model.mjs`, a partir do documento e não do código.

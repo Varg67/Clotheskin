@@ -48,9 +48,10 @@ const TWICE = ['500', '502', '503', '504', 'reset', 'lost', 'cut'];
 /**
  * How a run ends. `send`: `ok`, a problem, `untouched` (the record is as before) or `open` (cut off, for the next start to
  * note). `end`: what Kindroid is told: `done`, `failed`, `any` of them, or `none`. `place` and `outfit`: `saved`, `kept`
- * as they were, or `over` (the file was damaged, so it was copied and started over).
+ * as they were, or `over` (the file was damaged, so it was copied and started over). `noted`: how the question about the
+ * outfit went, for outfit.json to note.
  */
-const GOOD = { send: 'ok', questions: 1, end: 'done', place: 'saved', outfit: 'saved' };
+const GOOD = { send: 'ok', questions: 1, end: 'done', place: 'saved', outfit: 'saved', noted: 'read' };
 const NOTHING = { send: 'untouched', questions: 0, end: 'failed', place: 'kept', outfit: 'kept' };
 const failing = (problem, questions) => ({ send: problem, questions, end: 'any', place: 'kept', outfit: 'kept' });
 
@@ -90,7 +91,7 @@ const RIGHT = {
   after: {
     'settings again': { ...each([...UNREAD, ...DAMAGED, 'slow'], GOOD), 404: OPEN, closes: { ...CUT_BEFORE, questions: 1 } },
     'state after': {
-      ...savedOr({ ...NOTHING, send: 'open', questions: 1 }, { ...GOOD, end: 'failed', place: OPEN, outfit: OPEN }),
+      ...savedOr({ ...NOTHING, send: 'open', questions: 1 }, { ...GOOD, end: 'failed', place: OPEN, outfit: OPEN, noted: OPEN }),
       closes: { ...NOT_ENDED, place: 'kept', outfit: 'kept' },
     },
     'state after, once': { 429: GOOD }, // saved twice within a second
@@ -103,8 +104,9 @@ const RIGHT = {
       closes: { ...NOT_ENDED, outfit: 'kept' },
     },
     'outfit question': {
-      ...each([...UNREAD.filter((name) => name !== 'never'), '404', ...DAMAGED], { ...GOOD, outfit: OPEN }), slow: GOOD,
-      never: { ...GOOD, end: 'failed', outfit: 'kept' }, closes: { ...NOT_ENDED, outfit: OPEN },
+      ...each([...UNREAD.filter((name) => name !== 'never'), '404', ...DAMAGED], { ...GOOD, outfit: OPEN, noted: 'failed' }), slow: GOOD,
+      ...each(['says nothing', 'says much'], { ...GOOD, outfit: OPEN, noted: 'unreadable' }),
+      never: { ...GOOD, end: 'failed', outfit: 'kept' }, closes: { ...NOT_ENDED, outfit: OPEN, noted: OPEN },
     },
     'settings for the outfit': { ...each([...UNREAD, ...DAMAGED, 'slow'], GOOD), 404: OPEN, closes: { ...NOT_ENDED, outfit: 'kept' } },
     'outfit saved': { ...savedOr({ ...GOOD, outfit: 'kept' }, GOOD), closes: NOT_ENDED },
@@ -161,7 +163,7 @@ function filesAt(now) {
     [FILES.SETTINGS]: new Model({ run: 'running', every: 15, since: now - 24 * 60 * MINUTE }).file(),
     [FILES.STATE]: { v: 1, lastSlot: last, reply: { kinId: KIN, at: last, ms: 5000, text: `${PRIVATE} old` }, log: [{ slot: last, at: last, ms: 5000, result: 'ok' }] },
     [FILES.PLACE]: { v: 1, places: byKin({ place: `${PRIVATE} kitchen`, action: null, actionAt: null, ...seen }) },
-    [FILES.OUTFIT]: { v: 1, outfits: byKin({ upper: `${PRIVATE} shirt`, lower: 'jeans', shoes: 'none', accessories: 'none', ...seen }) },
+    [FILES.OUTFIT]: { v: 1, outfits: byKin({ upper: `${PRIVATE} shirt`, lower: 'jeans', shoes: 'none', accessories: 'none', ...seen }), lastQuestion: { [OTHER]: 'failed' } },
   };
   return Object.fromEntries(Object.entries(texts).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]));
 }
@@ -177,7 +179,7 @@ function breakAt(platform, where, fault) {
     hits += 1;
     return times === 'once' && hits > 1 ? null : EXTRA[fault] ?? FAULTS[fault];
   };
-  platform.reply = (body) => (step === 'question' && !isOutfit({ body }) ? REPLIES[fault] : undefined) ?? replyTo(body);
+  platform.reply = (body) => (step === (isOutfit({ body }) ? 'outfit question' : 'question') ? REPLIES[fault] : undefined) ?? replyTo(body);
   return () => hits;
 }
 
@@ -194,7 +196,7 @@ function checkRecord(platform, right, before, same) {
     return;
   }
   same('last send', state.lastSlot, slot);
-  same('open send', state.sending?.slot, right.send === 'open' ? slot : undefined);
+  same('open send', JSON.stringify(state.sending && [state.sending.slot, state.sending.kinId]), JSON.stringify(right.send === 'open' ? [slot, KIN] : null));
   if (right.send === 'open') return;
   const isFailure = right.send !== 'ok';
   same('result in the log', state.log[0]?.result, right.send);
@@ -216,6 +218,14 @@ function checkSaved(platform, { path, damaged, key, field, said }, right, { befo
 const PLACE = { path: FILES.PLACE, damaged: FILES.PLACE_DAMAGED, key: 'places', field: 'place', said: SAID.place };
 const OUTFIT = { path: FILES.OUTFIT, damaged: FILES.OUTFIT_DAMAGED, key: 'outfits', field: 'upper', said: SAID.upper };
 
+/** What outfit.json notes of the question about the outfit. A file that is kept as it was is compared whole. */
+function checkNoted(platform, { outfit, noted }, same) {
+  if (outfit === 'kept' || noted === OPEN) return;
+  const { lastQuestion } = parsed(platform.files.get(FILES.OUTFIT));
+  same('how the outfit question went', lastQuestion[KIN], noted);
+  same('how the one of the other Kin went', lastQuestion[OTHER], outfit === 'over' ? undefined : 'failed');
+}
+
 /** What Kindroid was told of the end, by the calls that it took. */
 const outcomes = (platform) => platform.calls
   .filter(({ call, fault }) => call === 'end' && !fault.status && !['reset', 'never'].includes(fault.ends))
@@ -230,6 +240,7 @@ function checkRight(platform, right, before, same) {
   checkRecord(platform, right, before, same);
   checkSaved(platform, PLACE, right.place, { before, same });
   checkSaved(platform, OUTFIT, right.outfit, { before, same });
+  checkNoted(platform, right, same);
 }
 
 /** What holds for every run, whatever went wrong. */

@@ -1225,6 +1225,15 @@ const tests = {
     assert.deepEqual([title, parts], ['The saved outfits are damaged', {}]);
     await p.close();
   },
+  async 'a damaged file that is good again shows its card again'() {
+    const p = await open({ places: { v: 2 }, outfits: { v: 2 } });
+    assert.deepEqual([(await p.place())[0], (await p.outfit())[0]], ['The saved places are damaged', 'The saved outfits are damaged']);
+    await p.file('place.json', placesOf({ k1: PLACE }));
+    await p.file('outfit.json', outfitsOf({ k1: OUTFIT }));
+    await p.pass(61);
+    assert.deepEqual([(await p.place())[0], (await p.outfit())[0]], ['Place confirmed', 'Outfit confirmed']);
+    await p.close();
+  },
   async 'the outfit in any language and of any length is text, and fits'() {
     const evil = '<img src=x onerror="parent.hacked=1"> ';
     const texts = { upper: `${evil}${'um vestido de algodão azul-marinho '.repeat(9)}`.slice(0, 300), lower: 'Hose '.repeat(60).trim(), shoes: '白いスニーカー'.repeat(43).slice(0, 300), accessories: `نظارة ${'x'.repeat(294)}` };

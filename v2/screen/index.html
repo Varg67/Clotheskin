@@ -12,7 +12,7 @@
     <h1>Clotheskin 2</h1>
 
     <section class="card clock" aria-label="Clock">
-      <div class="clock-copy">
+      <div>
         <p id="date" class="muted"></p>
         <p class="digital"><time id="time"></time><span id="seconds" aria-hidden="true"></span></p>
         <p id="zone" class="muted small"></p>
@@ -44,14 +44,14 @@
         <button type="button" id="stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5h13v13h-13z"/></svg>Stop</button>
       </div>
 
-      <div class="every">
-        <div class="row"><label for="interval">Send every</label><output id="interval-value" for="interval"></output></div>
+      <div>
+        <div class="row wrap"><label for="interval">Send every</label><output id="interval-value" for="interval"></output></div>
         <div id="track"><input type="range" id="interval" disabled></div>
         <div class="ticks" id="ticks" aria-hidden="true"></div>
       </div>
 
       <div class="row kin">
-        <label for="kin" id="kin-label">Kin</label>
+        <label for="kin">Kin</label>
         <span id="kin-name"></span>
         <select id="kin" hidden></select>
       </div>

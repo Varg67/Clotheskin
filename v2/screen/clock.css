@@ -26,12 +26,14 @@
   --shadow: 0 1px 2px rgba(43, 43, 43, .05), 0 10px 28px rgba(155, 68, 49, .09);
   --thumb-shadow: 0 2px 6px rgba(43, 43, 43, .25);
   --small: .88rem;
-  --medium: 1.13rem;
-  --large: 1.35rem;
+  /* With the letters of the phone at 200% the vw takes over, so that the longest word still fits its line. */
+  --medium: min(1.13rem, 8vw);
+  --large: min(1.35rem, 9vw);
   --strong: 650;
   --box-radius: 18px;
-  --box-padding: .8rem 1rem;
-  --dial: clamp(4.6rem, 25vw, 9rem);
+  --side: min(1rem, 5vw);
+  --box-padding: .8rem var(--side);
+  --dial: min(25vw, 9rem);
   --thumb: 36px; /* of the slider; src/screen/main.js reads it too, so in px */
   --rail: 12px;
   --tick: 44px;
@@ -50,20 +52,20 @@ h1, h2, h3, p, dl, dd, ul, blockquote { margin: 0; padding: 0; }
 h1 { font-size: 1.2rem; letter-spacing: -.03em; padding-inline: .3rem; }
 h2 { font-size: var(--large); letter-spacing: -.025em; }
 h3 { font-size: var(--small); font-weight: 400; color: var(--muted); }
-main { max-width: 44rem; margin-inline: auto; padding: clamp(.75rem, 4vw, 2rem); display: grid; gap: .9rem; }
+main { max-width: 44rem; margin-inline: auto; padding: min(clamp(.75rem, 4vw, 2rem), 5vw); display: grid; gap: .9rem; }
 main > * { min-width: 0; }
 main > p { padding-inline: .3rem; }
 .muted, dt { color: var(--muted); }
 .small, dt { font-size: var(--small); }
 .card {
-  display: grid; gap: 1.1rem; padding: clamp(1rem, 4.5vw, 1.65rem);
+  display: grid; gap: 1.1rem; padding: min(clamp(1rem, 4.5vw, 1.65rem), 5vw);
   border: 1px solid var(--card-line); border-radius: 28px; background: var(--card); box-shadow: var(--shadow);
 }
 .card > * { min-width: 0; }
 
 .clock { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; }
 .digital {
-  display: flex; align-items: baseline; gap: .1em; font-size: clamp(2.6rem, 14vw, 5.8rem); font-weight: 600;
+  display: flex; align-items: baseline; gap: .1em; font-size: min(14vw, 5.8rem); font-weight: 600;
   line-height: 1.14; letter-spacing: -.08em; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 #seconds { color: var(--accent-deep); font-size: .34em; letter-spacing: -.035em; }
@@ -83,7 +85,7 @@ main > p { padding-inline: .3rem; }
 .pin { position: absolute; top: 50%; left: 50%; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-deep); transform: translate(-50%, -50%); }
 
 /* The traffic light. The title beside it says the same in words. */
-.connection { grid-template-columns: auto minmax(0, 1fr); gap: .8rem 1rem; }
+.connection { grid-template-columns: auto minmax(0, 1fr); gap: .8rem var(--side); }
 .connection h2, .saved h2 { font-size: var(--medium); }
 .connection dl { grid-column: 1 / -1; }
 /* Room for three lines, so what is below stays where it is. */
@@ -110,9 +112,11 @@ main > p { padding-inline: .3rem; }
 
 button, select { min-height: 48px; border: 1px solid var(--line); background: var(--solid); color: var(--text); font: inherit; font-weight: var(--strong); }
 button { border-radius: 999px; padding: .45rem 1.1rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-select { border-radius: 14px; padding: .45rem .7rem; max-width: 100%; text-overflow: ellipsis; }
+/* Without `contain` a long name in the list makes the page of an iPhone wider than its screen. */
+select { border-radius: 14px; padding: .45rem .7rem; max-width: 100%; text-overflow: ellipsis; contain: paint; }
 :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
-.buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+/* One below the other when the words are too wide for that: here and in the lists of numbers. */
+.buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.6rem), 1fr)); gap: .6rem; }
 .buttons button { display: grid; justify-items: center; gap: .1rem; min-height: 80px; padding: .6rem .2rem; border-radius: 22px; }
 .buttons svg { width: 30px; height: 30px; fill: currentColor; }
 .buttons [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--white); }
@@ -120,6 +124,7 @@ select { border-radius: 14px; padding: .45rem .7rem; max-width: 100%; text-overf
 
 .row { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .row > * { min-width: 0; }
+.wrap { flex-wrap: wrap; gap: 0 1rem; }
 .row label { color: var(--muted); flex: none; }
 output { font-size: var(--large); font-weight: var(--strong); letter-spacing: -.025em; }
 #kin-name { font-weight: var(--strong); text-align: right; }
@@ -141,7 +146,7 @@ input[type="range"]:not([max]) { visibility: hidden; }
 .ticks { display: flex; justify-content: space-between; min-height: 1lh; margin-inline: calc((var(--thumb) - var(--tick)) / 2); color: var(--muted); font-size: var(--small); }
 .ticks span { width: var(--tick); text-align: center; }
 
-dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.2rem), 1fr)); gap: .9rem; }
 dd { font-variant-numeric: tabular-nums; }
 .value, #last, #next { font-size: var(--medium); font-weight: var(--strong); }
 .test { display: grid; gap: .3rem; }

@@ -704,7 +704,7 @@ const tests = {
     await chat.close();
   },
   async 'the chosen Kin is not attached any more'() {
-    const p = await open({ kins: [BEA], state: { ...NOT_JSON, problem: 'slow', failures: 3, retrySlot: at('11:00') } });
+    const p = await open({ kins: [BEA], state: { ...NOT_JSON, problem: 'slow', failures: 1, retrySlot: at('11:00') } });
     assert.equal(await p.text('title'), 'Kin not attached');
     assert.equal(await p.$('kin').evaluate((el) => el.selectedOptions[0].text), 'Not attached. Choose another');
     await p.$('kin').selectOption('k2');

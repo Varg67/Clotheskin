@@ -67,7 +67,11 @@ const OVER_HTTP = `
     'files.write': async ({ path, body }) => ({ ok: (await call(host.files + path, { method: 'PUT', body })).ok }),
     action: async ({ name, input }) => (await call('/action', { method: 'POST', body: JSON.stringify({ name, input }) })).json(),
   };
-  host.take = (data) => effects[data.kin](data).catch(() => ({ ok: false }));`;
+  host.open = 0; // calls that are under way
+  host.take = (data) => {
+    host.open += 1;
+    return effects[data.kin](data).catch(() => ({ ok: false })).finally(() => { host.open -= 1; });
+  };`;
 
 const frameTag = ({ width, height }) => `<iframe src="/index.html" style="width:${width}px;height:${height}px;border:0"></iframe>`;
 
@@ -158,8 +162,7 @@ export async function openPanel(app, { t, files, onError, panels, ...how }) {
   const setup = { files, kins: KINS };
   const server = await serve(pageOf(app, { script: IN_MEMORY, setup, screen: how.screen, panels }));
   const { page, close } = await openPage({ ...how, onError });
-  await page.clock.install({ time: new Date(t - 1000) });
-  await page.clock.pauseAt(new Date(t));
+  await stopClock(page, t);
   await page.goto(`http://localhost:${server.address().port}/`);
   const handles = handlesOf(page);
   for (const frame of handles.frames) await frame.waitForSelector('#play');
@@ -182,13 +185,28 @@ export async function openPanel(app, { t, files, onError, panels, ...how }) {
   };
 }
 
-/** Opens the panel with the platform (platform.mjs) as its Kindroid, by the real clock. */
-export async function openNetPanel(app, platform, { onError, ...how }) {
+/** Stops the clock of a page at the moment `t`. */
+async function stopClock(page, t) {
+  await page.clock.install({ time: new Date(t - 1000) });
+  await page.clock.pauseAt(new Date(t));
+}
+
+/**
+ * Opens the panel with the platform (platform.mjs) as its Kindroid, by the real clock. With `t` its clock stands still at
+ * that moment and goes on only with `jump`. Its calls take real time, so none of them is ever slow to the panel.
+ */
+export async function openNetPanel(app, platform, { t, onError, ...how }) {
   platform.page = pageOf(app, { script: OVER_HTTP, setup: platform.panel, screen: how.screen });
   const { page, close } = await openPage({ ...how, onError });
+  if (t) await stopClock(page, t);
   await page.goto(`${platform.address}/`);
   await page.frames().at(-1).waitForSelector('#play');
-  return { ...handlesOf(page), close };
+  /** Waits until every call has its answer. */
+  const settled = async () => {
+    do await page.waitForTimeout(SETTLE_MS); while (await page.evaluate(() => window.host.open > 0));
+    await page.waitForTimeout(SETTLE_MS);
+  };
+  return { ...handlesOf(page), close, settled, jump: async (ms) => { await page.clock.fastForward(ms); await settled(); } };
 }
 
 /** What the person chose, as a panel shows it. */

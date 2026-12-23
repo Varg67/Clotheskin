@@ -44,7 +44,7 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 
 ## Antes de instalar: a bateria de estresse
 
-Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio mudar. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva uns 15 minutos:
+Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio mudar. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva uns 25 minutos:
 
 ```
 node v2/tests/stress/run.mjs --against <versão do git>

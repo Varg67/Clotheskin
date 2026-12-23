@@ -1,7 +1,7 @@
 // The question about the outfit. Its words are the owner's: a change needs a new approval.
-import { TEXT } from '../field.js';
+import { TEXT, isCurrent } from '../field.js';
 import { ONE_PIECE } from './config.js';
-import { isCurrent, isGarment } from './outfit.js';
+import { isGarment } from './outfit.js';
 
 /** The outfit in words: its parts, without the ones that name nothing. */
 const inWords = ({ upper, lower, shoes, accessories }) => (

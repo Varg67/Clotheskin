@@ -29,6 +29,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 - Com internet lenta, mudar a régua e fechar a tela em 1 segundo pode perder a mudança.
 - Um botão apertado numa tela desatualizada, em outro aparelho, traz de volta o Kin e o intervalo antigos.
+- Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
 
 ## Em aberto
 

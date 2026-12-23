@@ -1,37 +1,51 @@
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
-import { NO, YES } from '../field.js';
-import { everyValue, hasShape, isIso, isOneOf, isText, orNull, read } from '../saved.js';
-import { OUTFIT_STATUS } from './config.js';
+import { ANSWER_STATUS, NO, YES, checkedAgain, confirmedNow, isCurrent } from '../field.js';
+import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
+import { ONE_PIECE } from './config.js';
 
-const { CONFIRMED, UNCONFIRMED, CHANGED } = OUTFIT_STATUS;
+const hasClothes = ({ upper, lower }) => upper !== null || lower !== null;
 
-const isOutfit = hasShape({
-  clothes: isText,
-  shoes: orNull(isText), // null: the Kin did not say
+const isInShape = hasShape({
+  upper: orNull(isText), // null in a part: the Kin did not say
+  lower: orNull(isText), // or ONE_PIECE
+  shoes: orNull(isText),
   accessories: orNull(isText),
-  since: isIso, // when the Kin described it
-  checkedAt: isIso, // when it last said that this is what it wears
-  status: isOneOf(Object.values(OUTFIT_STATUS)),
+  since: isIso,
+  checkedAt: isIso,
+  status: isOneOf(Object.values(ANSWER_STATUS)),
 });
 
 /** outfit.json as text (null: no file yet), as { v, outfits }: an outfit by the id of its Kin. Throws DamagedFile. */
-export function readOutfits(text) {
-  return read(text, { v: 1, outfits: {} }, hasShape({ v: isOneOf([1]), outfits: everyValue(isOutfit) }));
+export const readOutfits = (text) => readByKin(text, 'outfits', (outfit) => isInShape(outfit) && hasClothes(outfit));
+
+/** Whether a part names something that is worn. */
+export const isGarment = (part) => part !== null && !/^none\.?$/i.test(part.trim());
+
+const saysOnePiece = (part) => part !== null && /^one[\s\p{Pd}]*piece\.?$/iu.test(part.trim());
+const plain = (part) => part.toLowerCase().replace(/[\s.]+/g, ' ').trim();
+const isSamePiece = (one, other) => one !== null && other !== null && plain(one) === plain(other);
+
+/** `upper` and `lower` as the Kin meant them: one piece stands in `upper`, however it was written. */
+function clothesOf({ upper, lower }) {
+  const isMarked = saysOnePiece(upper) || saysOnePiece(lower);
+  const [top, bottom] = [upper, lower].map((part) => (saysOnePiece(part) ? null : part));
+  const piece = top ?? bottom;
+  const isOne = isGarment(piece) && (isMarked || isSamePiece(top, bottom));
+  return isOne ? { upper: piece, lower: ONE_PIECE } : { upper: top, lower: bottom };
 }
 
-export const withOutfit = (saved, kinId, outfit) => ({ ...saved, outfits: { ...saved.outfits, [kinId]: outfit } });
-
-/** Whether there is an outfit to ask about. Without one, or after a change, the Kin has to describe it. */
-export const isDescribed = (outfit) => outfit !== null && outfit.status !== CHANGED;
-
-/** The outfit after "the same?". `answer` is yes, no, or null for no clear answer. */
-export function afterSame(outfit, answer, at) {
-  if (answer === YES) return { ...outfit, checkedAt: at, status: CONFIRMED };
-  const status = answer === NO ? CHANGED : UNCONFIRMED;
-  return outfit.status === status ? outfit : { ...outfit, status };
+/** The clothes that stay after a yes: word for word, and only a part that was unknown is filled in. */
+function clothesKept({ upper, lower }, said) {
+  const isOther = said.lower === ONE_PIECE && !isSamePiece(said.upper, upper ?? lower); // one piece says nothing about a shirt
+  return isOther ? { upper, lower } : clothesOf({ upper: upper ?? said.upper, lower: lower ?? said.lower });
 }
 
-/** The outfit after a description. It replaces the whole outfit, or nothing when the clothes are unknown. */
-export function afterDescription(outfit, { clothes, shoes, accessories }, at) {
-  return clothes === null ? outfit : { clothes, shoes, accessories, since: at, checkedAt: at, status: CONFIRMED };
+/** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
+export function outfitAfter(last, { same_outfit: same, upper, lower, shoes, accessories }, at) {
+  const clothes = clothesOf({ upper, lower });
+  if (hasClothes(clothes) && (!isCurrent(last) || same === NO)) return { ...clothes, shoes, accessories, ...confirmedNow(at) };
+  if (!isCurrent(last)) return last;
+  const checked = { ...last, ...checkedAgain(last, same, at) };
+  if (same !== YES) return checked;
+  return { ...checked, ...clothesKept(last, clothes), shoes: last.shoes ?? shoes, accessories: last.accessories ?? accessories };
 }

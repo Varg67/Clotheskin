@@ -1,24 +1,24 @@
-// The two questions about the outfit. Their words are the owner's: a change needs a new approval.
-import { TEXT, YES_OR_NO } from '../field.js';
+// The question about the outfit. Its words are the owner's: a change needs a new approval.
+import { TEXT, isCurrent } from '../field.js';
+import { ONE_PIECE } from './config.js';
+import { isGarment } from './outfit.js';
 
-const TITLE = 'Outfit check (private, not part of your conversation).';
-const NONE = 'none';
+/** The outfit in words: its parts, without the ones that name nothing. */
+const inWords = ({ upper, lower, shoes, accessories }) => (
+  [upper, lower, shoes, accessories].filter((part) => isGarment(part) && part !== ONE_PIECE).join(', ') || 'none');
 
-const isWorn = (text) => text !== null && !/^none\.?$/i.test(text.trim());
-
-/** Whether the Kin still wears the saved outfit. */
-export function sameQuestion({ clothes, shoes, accessories }) {
-  const worn = [clothes, shoes, accessories].filter(isWorn).join(', ') || NONE;
-  return {
-    title: TITLE,
-    lines: [`Saved outfit: ${worn}`, 'Are you still wearing exactly this? Any item added, removed or changed: no.'],
-    fields: { same_outfit: YES_OR_NO },
-  };
-}
-
-/** What the Kin wears. */
-export const DESCRIBE_QUESTION = {
-  title: TITLE,
-  lines: ['What are you wearing right now?', `If you wear none, write ${NONE}.`],
-  fields: { clothes: TEXT, shoes: TEXT, accessories: TEXT },
-};
+/** The question, for the directive. `last` is the saved outfit, or null. One that has changed is not asked about. */
+export const outfitQuestion = (last) => ({
+  topic: 'outfit',
+  saved: isCurrent(last) ? inWords(last) : null,
+  lines: [
+    'What are you wearing now?',
+    '- In a scene: what you are wearing in it now.',
+    '- No scene: you decide, as your routine and the hour make likely.',
+    '- Cannot tell: unknown.',
+    '- If you wear none, write none.',
+    '- One piece covering both, like a dress: write it in upper, and write one piece in lower.',
+  ],
+  still: 'Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no.',
+  fields: { upper: TEXT, lower: TEXT, shoes: TEXT, accessories: TEXT },
+});

@@ -256,14 +256,31 @@ test('the outfit from the real entry: asked after the reply, with the chat, and 
   mkdirSync(`${log}.files`);
   const file = (name) => join(`${log}.files`, encodeURIComponent(`/files/data/mock/${name}`));
   writeFileSync(file('settings.json'), PLAYING.replace('k1', 'kin-a'));
-  const r = runMain(dir, { KIN_MOCK: log, KIN_MOCK_ASK: '{"clothes":"PRIVATE robe","shoes":"none","accessories":"none"}' });
+  const r = runMain(dir, { KIN_MOCK: log, KIN_MOCK_ASK: '{"upper":"PRIVATE robe","lower":"one-piece","shoes":"none","accessories":"none"}' });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /PRIVATE/);
   const calls = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const asked = calls.filter((call) => call.path === '/kin/ask').map((call) => JSON.parse(call.body));
   assert.equal(asked.length, 2);
-  assert.match(asked[1].question, /^Outfit check/);
+  assert.match(asked[1].question, /\nWhat are you wearing now\?\n/);
   assert.deepEqual([asked[1].kin, asked[1].noChat], ['kin-a', undefined]);
-  assert.equal(JSON.parse(readFileSync(file('outfit.json'), 'utf8')).outfits['kin-a'].clothes, 'PRIVATE robe');
+  assert.equal(JSON.parse(readFileSync(file('outfit.json'), 'utf8')).outfits['kin-a'].upper, 'PRIVATE robe');
   assert.equal(JSON.parse(calls.at(-1).body).summary, 'The Kin replied.');
+});
+
+test('place and action from the real entry: they come with the clock, and a file that hangs does not hold it back', () => {
+  const env = { FAKE_ANSWER: '{"place":"PRIVATE café","action":"PRIVATE reading"}' };
+  const good = run({ env });
+  assert.equal(good.status, 0, good.stderr);
+  const question = good.calls.find((c) => c[0] === 'ask').at(-1).split('\n');
+  assert.match(question[1], /^You are PRIVATE name\. /);
+  assert.match(question[2], /^It is \w+day, \d\d:\d\d\.$/);
+  const puts = good.calls.filter((c) => c[1] === 'put').map((c) => c[2]);
+  assert.deepEqual(puts.slice(0, 3), ['state.json', 'state.json', 'place.json']);
+
+  const startedAt = Date.now();
+  const hanging = run({ env, fail: { 'get place.json': { hang: true } } });
+  assert.deepEqual(hanging.ends, [['end', 'The Kin replied.']], hanging.stderr);
+  assert.equal(hanging.calls.some((c) => c[2]?.startsWith('place') && c[1] === 'put'), false);
+  assert.ok(Date.now() - startedAt < 20000);
 });

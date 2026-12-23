@@ -1,6 +1,6 @@
 # Outfit
 
-What the Kin wears, in one message: whether it is still the saved outfit, and what it is now. The message is the owner's (approved 23 December 2026), word for word. It replaces the two questions of the same day, which the code still asks until this contract is built.
+What the Kin wears, in one message: whether it is still the saved outfit, and what it is now. The message is the owner's (approved 23 December 2026), word for word. It replaces the two questions of the same day.
 
 ## The message, `src/core/outfit/question.js`
 

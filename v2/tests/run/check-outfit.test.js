@@ -3,14 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkOutfit } from '../../run/check-outfit.js';
 import { WATCHDOG_MS } from '../../run/limits.js';
-import { QUESTION } from '../../src/core/clock/question.js';
 import { readOutfits } from '../../src/core/outfit/outfit.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const at = (time) => `2026-12-22T${time}:00.000Z`;
-const JEANS = { clothes: 'PRIVATE shirt, jeans', shoes: 'sneakers', accessories: 'none' };
-const DRESS = { clothes: 'PRIVATE dress', shoes: 'PRIVATE boots', accessories: 'ring' };
-const kindOf = (question) => (question === QUESTION ? 'clock' : question.includes('"same_outfit"') ? 'same' : 'describe');
+const JEANS = { upper: 'PRIVATE shirt', lower: 'jeans', shoes: 'sneakers', accessories: 'none' };
+const DRESS = { upper: 'PRIVATE dress', lower: 'one piece', shoes: 'PRIVATE boots', accessories: 'ring' };
+const YES = { same_outfit: 'yes' };
+const kindOf = (question) => (question.includes('What are you wearing now?') ? 'outfit' : 'clock');
+const BOTH = ['clock', 'outfit'];
 /** Every combination of one value of each list. */
 const mix = (...lists) => lists.reduce((all, list) => all.flatMap((some) => list.map((value) => [...some, value])), [[]]);
 const throws = (problem) => () => { throw problem; };
@@ -19,13 +20,15 @@ const throws = (problem) => () => { throw problem; };
 function wearing(says = {}, { outfit = true } = {}) {
   const world = createKindroid(at('09:50'));
   world.play({ intervalMin: 15 });
-  world.says = { clock: 'At home.', same: { same_outfit: 'yes' }, describe: JEANS, ...says };
+  world.says = { clock: 'At home.', outfit: JEANS, ...says };
   world.reply = (question) => {
     const answer = world.says[kindOf(question)];
     if (typeof answer === 'function') return answer();
     return typeof answer === 'string' ? answer : JSON.stringify(answer);
   };
   if (outfit) world.afterSend = checkOutfit;
+  /** Whether the last message held a saved outfit. */
+  world.heldSaved = () => /Your saved outfit: .*\n[^]*Still exactly[^]*"same_outfit"/.test(world.asks.at(-1).question);
   world.outfits = () => readOutfits(world.files.get('outfit.json') ?? null).outfits;
   /** One start at a time; returns the kinds of the questions it asked. */
   world.asksAt = async (time) => {
@@ -39,44 +42,54 @@ function wearing(says = {}, { outfit = true } = {}) {
 
 test('every row of the table', async () => {
   const world = wearing();
-  assert.deepEqual(await world.asksAt('10:00'), ['clock', 'describe'], 'nothing saved');
+  assert.deepEqual(await world.asksAt('10:00'), BOTH, 'nothing saved');
+  assert.equal(world.heldSaved(), false);
   const first = world.outfits().k1;
   assert.deepEqual(first, { ...JEANS, since: first.since, checkedAt: first.since, status: 'confirmed' });
 
-  assert.deepEqual(await world.asksAt('10:15'), ['clock', 'same'], 'yes');
+  world.says.outfit = { ...DRESS, ...YES };
+  assert.deepEqual(await world.asksAt('10:15'), BOTH);
+  assert.match(world.asks.at(-1).question, /\nYou are Isa\. .*\nIt is Tuesday, 07:15\. Your saved outfit: PRIVATE shirt, jeans, sneakers\.\n/);
+  assert.equal(world.heldSaved(), true);
   const same = world.outfits().k1;
-  assert.deepEqual(same, { ...first, checkedAt: same.checkedAt });
+  assert.deepEqual(same, { ...first, checkedAt: same.checkedAt }, 'yes beside a different outfit');
   assert.ok(same.checkedAt > at('10:15'));
 
-  world.says.same = 'I think so.';
-  assert.deepEqual(await world.asksAt('10:30'), ['clock', 'same'], 'no clear answer');
+  world.says.outfit = 'I think so.';
+  await world.asksAt('10:30');
   assert.deepEqual(world.outfits().k1, { ...same, status: 'unconfirmed' });
-  world.says.same = { same_outfit: 'unknown' };
+  world.says.outfit = { same_outfit: 'unknown', ...DRESS };
   world.writes.length = 0;
-  assert.deepEqual(await world.asksAt('10:45'), ['clock', 'same'], 'asked again');
+  await world.asksAt('10:45');
+  assert.equal(world.heldSaved(), true);
   assert.deepEqual(world.writes, ['state.json', 'state.json'], 'the same is not saved again');
 
-  world.says = { ...world.says, same: { same_outfit: 'no' }, describe: { shoes: 'boots' } };
-  assert.deepEqual(await world.asksAt('11:00'), ['clock', 'same', 'describe'], 'no, and no usable description');
+  world.says.outfit = { same_outfit: 'no', shoes: 'boots' };
+  await world.asksAt('11:00');
   assert.deepEqual(world.outfits().k1, { ...same, status: 'changed' });
-  world.says.describe = { clothes: DRESS.clothes, shoes: '[...]' };
-  assert.deepEqual(await world.asksAt('11:15'), ['clock', 'describe'], 'straight to the description');
+  world.says.outfit = 'What?';
+  await world.asksAt('11:15');
+  assert.equal(world.heldSaved(), false, 'after a change the old outfit is not in the message');
+  assert.equal(world.outfits().k1.status, 'changed');
+  world.says.outfit = { upper: 'PRIVATE robe', lower: '[...]' };
+  await world.asksAt('11:30');
   const { since, checkedAt, ...worn } = world.outfits().k1;
-  assert.deepEqual(worn, { clothes: DRESS.clothes, shoes: null, accessories: null, status: 'confirmed' });
-  assert.ok(since > at('11:15') && checkedAt === since);
+  assert.deepEqual(worn, { upper: 'PRIVATE robe', lower: null, shoes: null, accessories: null, status: 'confirmed' });
+  assert.ok(since > at('11:30') && checkedAt === since);
 
-  world.says.describe = DRESS;
-  assert.deepEqual(await world.asksAt('11:30'), ['clock', 'same', 'describe'], 'no, and described at once');
-  assert.equal(world.outfits().k1.shoes, DRESS.shoes);
-  assert.match(world.asks.at(-2).question, /\nSaved outfit: PRIVATE dress\n/);
+  world.says.outfit = { same_outfit: 'no', ...DRESS };
+  await world.asksAt('11:45');
+  assert.deepEqual([world.outfits().k1.upper, world.outfits().k1.lower], [DRESS.upper, 'one piece']);
   assert.equal(world.tells.length, 0, 'nothing is told to the Kin');
 });
 
-test('no answer to the first description: nothing is saved, and the next send asks again', async () => {
-  const world = wearing({ describe: 'A shirt!' });
-  await world.asksAt('10:00');
-  assert.equal(world.files.has('outfit.json'), false);
-  assert.deepEqual(await world.asksAt('10:15'), ['clock', 'describe']);
+test('no answer to the first message, or only the template: nothing is saved, and the next send asks again', async () => {
+  for (const outfit of ['A shirt!', { upper: '[...]', lower: '[...]', shoes: '[...]', accessories: '[...]' }]) {
+    const world = wearing({ outfit });
+    await world.asksAt('10:00');
+    assert.equal(world.files.has('outfit.json'), false);
+    assert.deepEqual(await world.asksAt('10:15'), BOTH);
+  }
 });
 
 test('another Kin has its own outfit, and the first one is still there on the way back, also after Pause and Stop', async () => {
@@ -84,27 +97,29 @@ test('another Kin has its own outfit, and the first one is still there on the wa
   await world.asksAt('10:00');
   const first = world.outfits().k1;
   world.play({ kinId: 'k2' });
-  world.says.describe = DRESS;
-  assert.deepEqual(await world.asksAt('10:30'), ['clock', 'describe']);
+  world.says.outfit = DRESS;
+  await world.asksAt('10:30');
+  assert.equal(world.heldSaved(), false);
   assert.deepEqual(world.outfits().k1, first);
   for (const run of ['paused', 'stopped']) {
     world.set({ run });
     assert.deepEqual(await world.asksAt('10:45'), []);
   }
   world.play({ kinId: 'k1' });
-  assert.deepEqual(await world.asksAt('11:15'), ['clock', 'same']);
-  assert.equal(world.outfits().k1.clothes, JEANS.clothes);
-  assert.equal(world.outfits().k2.clothes, DRESS.clothes);
+  world.says.outfit = YES;
+  await world.asksAt('11:15');
+  assert.equal(world.heldSaved(), true);
+  assert.deepEqual([world.outfits().k1.upper, world.outfits().k2.upper], [JEANS.upper, DRESS.upper]);
 });
 
-test('Pause, Stop or another Kin while a question of the outfit is out: its answer is thrown away, and no other is asked', async () => {
-  for (const change of [{ run: 'paused' }, { run: 'stopped' }, { kinId: 'k2' }]) for (const during of ['same', 'describe']) {
+test('Pause, Stop or another Kin while the question of the outfit is out: its answer is thrown away', async () => {
+  for (const change of [{ run: 'paused' }, { run: 'stopped' }, { kinId: 'k2' }]) {
     const world = wearing();
     await world.asksAt('10:00');
     const saved = world.files.get('outfit.json');
-    world.says = { ...world.says, same: { same_outfit: 'no' }, describe: DRESS };
-    world.during = (question) => { if (kindOf(question) === during) world.set(change); };
-    assert.deepEqual(await world.asksAt('10:15'), during === 'same' ? ['clock', 'same'] : ['clock', 'same', 'describe']);
+    world.says.outfit = { same_outfit: 'no', ...DRESS };
+    world.during = (question) => { if (kindOf(question) === 'outfit') world.set(change); };
+    assert.deepEqual(await world.asksAt('10:15'), BOTH);
     assert.equal(world.files.get('outfit.json'), saved);
     assert.equal(world.ends.at(-1).message, 'The Kin replied.');
   }
@@ -128,10 +143,10 @@ test('a question of the outfit is not tried again in the same run, never fails i
   for (const problem of [OFFLINE, status(500), status(429), status(403), failure({ timedOut: true })]) {
     const world = wearing();
     await world.asksAt('10:00');
-    world.says.same = throws(problem);
+    world.says.outfit = throws(problem);
     let lists = 0;
     world.broken = (call) => { lists += call === 'kinIds'; return null; };
-    assert.deepEqual(await world.asksAt('10:15'), ['clock', 'same']);
+    assert.deepEqual(await world.asksAt('10:15'), BOTH);
     assert.equal(lists, 1);
     assert.deepEqual([world.state().failures, world.state().problem, world.ends.at(-1).ok], [0, null, true]);
     assert.equal(world.outfits().k1.status, 'unconfirmed');
@@ -141,11 +156,11 @@ test('a question of the outfit is not tried again in the same run, never fails i
 test('a damaged outfit.json is copied once and starts over; one that cannot be read or saved changes nothing', async () => {
   const world = wearing();
   world.files.set('outfit.json', '{"v":1,"PRIVATE');
-  assert.deepEqual(await world.asksAt('10:00'), ['clock', 'describe']);
+  assert.deepEqual(await world.asksAt('10:00'), BOTH);
   assert.equal(world.files.get('outfit.damaged.json'), '{"v":1,"PRIVATE');
-  assert.equal(world.outfits().k1.clothes, JEANS.clothes);
+  assert.equal(world.outfits().k1.upper, JEANS.upper);
 
-  const again = wearing({ describe: 'What?' });
+  const again = wearing({ outfit: 'What?' });
   again.files.set('outfit.json', 'x');
   await again.asksAt('10:00');
   again.writes.length = 0;
@@ -163,26 +178,28 @@ test('a damaged outfit.json is copied once and starts over; one that cannot be r
 });
 
 test('nothing of the outfit is in a log line or in the end, whatever goes wrong', async () => {
-  const cases = mix([{ same_outfit: 'no' }, 'PRIVATE', throws(OFFLINE)], [DRESS, 'PRIVATE', throws(OFFLINE)], [false, true], [null, 'read', 'write']);
-  for (const [same, describe, isDamaged, brokenCall] of cases) {
-    const world = wearing({ same, describe });
-    if (isDamaged) world.files.set('outfit.json', '{"PRIVATE');
+  const cases = mix([{ same_outfit: 'no', ...DRESS }, 'PRIVATE', throws(OFFLINE)], [false, true], [null, 'read', 'write']);
+  for (const [outfit, isDamaged, brokenCall] of cases) {
+    const world = wearing();
     await world.asksAt('10:00');
+    world.says.outfit = outfit;
+    if (isDamaged) world.files.set('outfit.json', '{"PRIVATE');
     world.broken = (call, path) => (call === brokenCall && path.startsWith('outfit') ? OFFLINE : null);
     await world.asksAt('10:15');
     assert.doesNotMatch(world.lines.join() + JSON.stringify(world.ends), /PRIVATE|sneakers/);
   }
 });
 
-test('three questions, slow calls and one failure anywhere: the run still ends before its watchdog', async () => {
+test('both questions, slow calls and one failure anywhere: the run still ends before its watchdog', async () => {
   const cases = mix(
     [4000, 20000, 40000, 55000, 62000, 69000, 74000], [3000, 15000, 40000, 90000], [300, 3000, 7900],
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [false, true],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [false, true], ['At home.', '{"same_place":"no","place":"bar","action":"dancing"}'],
   );
   let asked = 0;
-  for (const [clockMs, outfitMs, callMs, brokenAt, isDamaged] of cases) {
-    const world = wearing({ same: { same_outfit: 'no' }, describe: DRESS });
+  for (const [clockMs, outfitMs, callMs, brokenAt, isDamaged, clock] of cases) {
+    const world = wearing({ clock });
     await world.asksAt('10:00');
+    world.says.outfit = { same_outfit: 'no', ...DRESS };
     if (isDamaged) world.files.set('outfit.json', 'x');
     world.during = (question) => { world.replyMs = kindOf(question) === 'clock' ? clockMs : outfitMs; };
     world.callMs = callMs;
@@ -196,35 +213,29 @@ test('three questions, slow calls and one failure anywhere: the run still ends b
     assert.ok(ms + 500 < WATCHDOG_MS, `${[clockMs, outfitMs, callMs, brokenAt, isDamaged]}: ${ms}`);
     assert.equal(ok, world.state().log[0].result === 'ok', 'the outfit never decides how the run ended');
   }
-  assert.equal(asked, 3);
+  assert.equal(asked, 2);
 });
 
-test('no time for a question: none is started, and what is known stays', async () => {
+test('no time for the question: it is not asked, and what is known stays', async () => {
   const world = wearing();
   await world.asksAt('10:00');
   const saved = world.files.get('outfit.json');
   world.replyMs = 72000;
   assert.deepEqual(await world.asksAt('10:15'), ['clock']);
-  assert.equal(world.files.get('outfit.json'), saved);
   world.replyMs = 60000;
   world.broken = (call, path) => { if (call === 'read' && path === 'outfit.json') world.pass(7500); return null; };
   assert.deepEqual(await world.asksAt('10:30'), ['clock'], 'the time ran out while the file was read');
   assert.equal(world.files.get('outfit.json'), saved, 'not asked is not the same as no clear answer');
-  world.broken = () => null;
-  world.says.same = { same_outfit: 'no' };
-  world.during = (question) => { world.replyMs = kindOf(question) === 'clock' ? 4000 : 65000; };
-  assert.deepEqual(await world.asksAt('10:45'), ['clock', 'same'], 'no time left for the description');
-  assert.equal(world.outfits().k1.status, 'changed');
 });
 
 const END = Symbol('end');
 /** Ends the run at the nth call after the send, as Kindroid does when it stops a container. */
 async function cutOffAt(world, nth) {
   let calls = 0;
-  world.afterSend = (kinId, real) => {
+  world.afterSend = (who, real) => {
     const cut = (call) => async (...args) => { calls += 1; if (calls >= nth) throw END; return call(...args); };
     const cutKin = Object.fromEntries(Object.entries(real.kin).map(([name, call]) => [name, cut(call)]));
-    return checkOutfit(kinId, { ...real, kin: cutKin, wait: () => { throw END; } });
+    return checkOutfit(who, { ...real, kin: cutKin, wait: () => { throw END; } });
   };
   await world.start();
   return calls;
@@ -233,20 +244,23 @@ async function cutOffAt(world, nth) {
 test('a cut-off at every point of the outfit: the send stands, and the next one goes on from a whole file', async () => {
   let reached = 0;
   for (let nth = 1; nth < 12; nth += 1) {
-    const world = wearing({ same: { same_outfit: 'no' }, describe: DRESS });
+    const world = wearing();
     await world.asksAt('10:00');
+    world.says.outfit = { same_outfit: 'no', ...DRESS };
     world.jumpTo(at('10:15'));
     reached = Math.max(reached, await cutOffAt(world, nth));
     assert.deepEqual([world.state().sending, world.state().log[0].result, world.state().failures], [null, 'ok', 0]);
-    assert.ok([JEANS.clothes, DRESS.clothes].includes(world.outfits().k1.clothes));
+    assert.ok([JEANS.upper, DRESS.upper].includes(world.outfits().k1.upper));
     world.afterSend = checkOutfit;
     await world.asksAt('10:30');
-    assert.equal(world.outfits().k1.clothes, DRESS.clothes);
+    assert.equal(world.outfits().k1.upper, DRESS.upper);
   }
-  assert.ok(reached >= 6, String(reached));
+  assert.ok(reached >= 5, String(reached));
 });
 
-test('days with failures, buttons and slow replies: the clock is the same with and without the outfit', async () => {
+const PLACES = ['At home.', '{"same_place":"yes","action":"x"}', '{"same_place":"no","place":"bar","action":"dancing"}'];
+
+test('days with failures, buttons and slow replies: clock and place are the same with and without the outfit', async () => {
   const random = (seed) => { let a = seed; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 2 ** 32; }; };
   let questions = 0;
   for (let seed = 1; seed <= 40; seed += 1) {
@@ -263,9 +277,11 @@ test('days with failures, buttons and slow replies: the clock is the same with a
         const fields = { kin: { kinId: 'k2', since }, back: { kinId: 'k1', since }, pause: { run: 'paused' }, stop: { run: 'stopped' }, play: { run: 'running', since } }[what];
         world.set(fields);
       };
-      world.says.clock = () => { if (plan.fails) throw plan.fails; return 'At home.'; };
-      world.says.same = () => (own() < 0.2 ? throws(OFFLINE)() : JSON.stringify({ same_outfit: own() < 0.5 ? 'yes' : 'no' }));
-      world.says.describe = () => (own() < 0.2 ? 'What?' : JSON.stringify(own() < 0.5 ? JEANS : DRESS));
+      world.says.clock = () => { if (plan.fails) throw plan.fails; return plan.says; };
+      world.says.outfit = () => {
+        if (own() < 0.2) throw OFFLINE;
+        return own() < 0.2 ? 'What?' : JSON.stringify({ same_outfit: own() < 0.5 ? 'yes' : 'no', ...(own() < 0.7 && DRESS) });
+      };
       world.during = (question) => { world.replyMs = kindOf(question) === 'clock' ? plan.replyMs : Math.floor(own() * 80000); };
       world.broken = (call, path) => {
         if (/^outfit/.test(path)) return own() < 0.3 ? OFFLINE : null;
@@ -276,17 +292,17 @@ test('days with failures, buttons and slow replies: the clock is the same with a
         before: () => {
           if (late) change(late);
           late = null;
-          plan = { fails: next() < 0.3 ? pick(problems) : null, replyMs: pick([4000, 30000, 60000, 74000]) };
+          plan = { fails: next() < 0.3 ? pick(problems) : null, replyMs: pick([4000, 30000, 60000, 74000]), says: pick(PLACES) };
           if (next() < 0.2) change(pick(['kin', 'back', 'pause', 'stop', 'play', 'play']));
           if (next() < 0.1) late = pick(['pause', 'stop', 'play']);
-          runs.push([world.files.get('state.json'), world.ends.map(({ ok, message }) => [ok, message]).at(-1)]);
+          runs.push([world.files.get('state.json'), world.files.get('place.json'), world.ends.map(({ ok, message }) => [ok, message]).at(-1)]);
         },
         skip: () => next() < 0.05,
       });
-      questions += world.asks.filter(({ question }) => question !== QUESTION).length;
-      return { runs, state: world.files.get('state.json'), asks: world.asks.filter(({ question }) => question === QUESTION) };
+      questions += world.asks.filter(({ question }) => kindOf(question) !== 'clock').length;
+      return { runs, state: world.files.get('state.json'), asks: world.asks.filter(({ question }) => kindOf(question) === 'clock') };
     };
     assert.deepEqual(await live(true), await live(false), `day ${seed}`);
   }
-  assert.ok(questions > 300, String(questions));
+  assert.ok(questions > 250, String(questions));
 });

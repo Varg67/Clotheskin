@@ -69,13 +69,25 @@
       </dl>
     </section>
 
-    <section class="card outfit" aria-label="Outfit">
+    <section class="card saved" aria-label="Place and action">
+      <div>
+        <h2 id="place-title">Place</h2>
+        <p id="place-sentence"></p>
+      </div>
+      <dl id="place-parts" hidden>
+        <div><dt id="place-name">Place</dt><dd id="place" dir="auto"></dd></div>
+        <div><dt id="action-name">Action</dt><dd id="action" dir="auto"></dd><dd id="action-note" class="muted small"></dd></div>
+      </dl>
+    </section>
+
+    <section class="card saved" aria-label="Outfit">
       <div>
         <h2 id="outfit-title">Outfit</h2>
         <p id="outfit-sentence"></p>
       </div>
-      <dl id="outfit" hidden>
-        <div><dt id="clothes-name">Clothes</dt><dd id="clothes" dir="auto"></dd></div>
+      <dl id="outfit-parts" hidden>
+        <div><dt id="upper-name">Upper</dt><dd id="upper" dir="auto"></dd></div>
+        <div><dt id="lower-name">Lower</dt><dd id="lower" dir="auto"></dd></div>
         <div><dt id="shoes-name">Shoes</dt><dd id="shoes" dir="auto"></dd></div>
         <div><dt id="accessories-name">Accessories</dt><dd id="accessories" dir="auto"></dd></div>
       </dl>
@@ -87,7 +99,7 @@
         <div><dt>Next send</dt><dd id="next"></dd><dd id="countdown" class="muted small"></dd></div>
       </dl>
       <div id="reply">
-        <h3>Last reply</h3>
+        <h3>Nothing in the last reply could be used</h3>
         <blockquote id="reply-text"></blockquote>
         <p id="reply-note" class="muted small"></p>
       </div>
@@ -106,7 +118,7 @@
       </div>
       <div class="test">
         <button type="button" id="test-kin" aria-disabled="true" aria-describedby="test-kin-about test-kin-closed">Test Kin</button>
-        <p id="test-kin-about" class="muted small">One short question outside the chat. It costs credits. A send asks two or three.</p>
+        <p id="test-kin-about" class="muted small">One short question outside the chat. It costs credits. A send asks two.</p>
         <p id="test-kin-closed" class="small" hidden></p>
         <p id="test-kin-result" role="status"></p>
         <p id="test-kin-seconds" class="muted small" aria-hidden="true"></p>

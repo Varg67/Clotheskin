@@ -19,7 +19,7 @@ test('a good send: `sending` is saved before the question, and everything the pa
   assert.deepEqual(await world.start(), { ok: true, message: 'The Kin replied.' });
   assert.deepEqual(during.sending, { slot: at('10:00'), at: at('10:01') });
   assert.equal(world.asks[0].kinId, 'k1');
-  assert.equal(world.asks[0].question, 'Where are you and what are you doing right now? Answer in one short sentence.');
+  assert.match(world.asks[0].question, /^DIRECTIVE: .*\nYou are Isa\. .*\nIt is Tuesday, 07:01\.\nWhere are you now, and what are you doing\?\n/);
   const { reply, ...state } = world.state();
   assert.deepEqual(state, {
     v: 1, version: VERSION, tz: 'America/Sao_Paulo', lastStartAt: at('10:01'), sending: null, lastSlot: at('10:00'),
@@ -277,4 +277,20 @@ test('a phone that is ahead or behind: the failures start anew exactly when the 
     world.play({ kinId: 'k2', since: at(since) }); // chosen at 10:50
     assert.deepEqual(await sendsOf(world), sends, since); // before the last send, it cannot be told from an older choice
   }
+});
+
+test('a year above 9999 in a file is damage: it is said, or the record starts over, and nothing is stuck', async () => {
+  const FAR = '+275760-09-13T00:00:00.000Z';
+  for (const field of ['since', 'changedAt']) {
+    const world = playing();
+    world.set({ [field]: FAR });
+    assert.deepEqual(await world.start(), { ok: false, message: 'The settings file is damaged. Nothing is sent until it is saved again.' });
+    world.set({ since: at('09:50'), changedAt: null });
+    world.jumpTo(at('10:16'));
+    assert.equal((await world.start()).message, 'The Kin replied.', field);
+  }
+  const world = playing();
+  world.files.set('state.json', JSON.stringify({ v: 1, lastSlot: FAR, retrySlot: FAR }));
+  assert.equal((await world.start()).message, 'The Kin replied.');
+  assert.ok(world.files.has('state.damaged.json'));
 });

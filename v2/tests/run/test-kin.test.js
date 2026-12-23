@@ -15,7 +15,7 @@ async function tested({ kinId = 'k1', reply = () => '{"ready":"yes"}', replyMs =
     elapsed: () => time,
     wait: async (ms) => { time += ms; },
     kin: {
-      kinIds: async () => { time += callMs; return kins(); },
+      kins: async () => { time += callMs; return kins().map((id) => ({ id })); },
       ask: async (...args) => {
         asks.push(args);
         if (replyMs > args[2]) { time += args[2]; throw failure({ timedOut: true }); }

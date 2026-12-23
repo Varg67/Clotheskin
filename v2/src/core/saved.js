@@ -5,10 +5,12 @@ export const FILES = {
   SETTINGS: 'settings.json', // what the person chose; the panel writes it
   STATE: 'state.json', // what the clock did; the run writes it
   SCENE: 'scene.json', // what the Kin was told; the run writes it
+  PLACE: 'place.json', // where each Kin is and what it is doing; the run writes it
   OUTFIT: 'outfit.json', // what each Kin wears; the run writes it
   // a copy of a file that could not be used, kept when it starts over
   STATE_DAMAGED: 'state.damaged.json',
   SCENE_DAMAGED: 'scene.damaged.json',
+  PLACE_DAMAGED: 'place.damaged.json',
   OUTFIT_DAMAGED: 'outfit.damaged.json',
 };
 
@@ -19,7 +21,8 @@ export class DamagedFile extends Error {}
 
 export const isText = (v) => typeof v === 'string' && v !== '';
 export const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
-export const isIso = (v) => isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+/** A time as toISOString() writes it, in the years that compare as text: one above 9999 begins with a plus sign. */
+export const isIso = (v) => isText(v) && /^\d{4}-/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 export const isOneOf = (values) => (v) => values.includes(v);
 export const orNull = (check) => (v) => v === null || check(v);
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -35,3 +38,6 @@ export function read(text, defaults, isValid) {
   if (!isValid(value)) throw new DamagedFile('not in the expected form');
   return value;
 }
+
+/** A file that holds something of each Kin, by its id under `key`. */
+export const readByKin = (text, key, isValid) => read(text, { v: 1, [key]: {} }, hasShape({ v: isOneOf([1]), [key]: everyValue(isValid) }));

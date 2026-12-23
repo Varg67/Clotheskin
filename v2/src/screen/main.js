@@ -1,13 +1,17 @@
 // Joins the page, the store and Kindroid: taps, the slider and when to read again.
 /* global document, window */
 import { INTERVALS, RUN } from '../core/clock/config.js';
+import { readOutfits } from '../core/outfit/outfit.js';
+import { readPlaces } from '../core/place/place.js';
+import { FILES } from '../core/saved.js';
 import { SECOND_MS } from '../core/time.js';
 import { connect } from './bridge.js';
 import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS } from './config.js';
 import { Store } from './store.js';
 import { $, draw, drawClock, drawFixed, drawInterval, setText } from './draw.js';
 import { drawLight } from './light.js';
-import { Outfits, drawOutfit } from './outfit.js';
+import { drawOutfit, drawPlace } from './cards.js';
+import { KinFile } from './kin-file.js';
 import { Tester, drawTests, listenToTests } from './tester.js';
 import { timesIn } from './times.js';
 import { nextSend, stateNow } from './view.js';
@@ -137,16 +141,18 @@ export function start() {
     return;
   }
   let tester = null;
-  let outfits = null;
   const redraw = () => {
     const view = viewOf(store);
     draw(view, held);
     drawLight(view);
+    drawPlace(view, places);
     drawOutfit(view, outfits);
     drawTests(view, tester);
   };
-  outfits = new Outfits({ bridge, now: Date.now, changed: redraw });
-  store = new Store({ bridge, now: Date.now, changed: redraw, tried: () => outfits.follow(store.state && store.state.lastStartAt) });
+  const places = new KinFile({ path: FILES.PLACE, key: 'places', read: readPlaces, bridge, now: Date.now, changed: redraw });
+  const outfits = new KinFile({ path: FILES.OUTFIT, key: 'outfits', read: readOutfits, bridge, now: Date.now, changed: redraw });
+  const tried = () => [places, outfits].forEach((file) => file.follow(store.state && store.state.lastStartAt));
+  store = new Store({ bridge, now: Date.now, changed: redraw, tried });
   tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));

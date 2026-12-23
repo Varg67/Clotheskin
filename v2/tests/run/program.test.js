@@ -278,3 +278,19 @@ test('a phone that is ahead or behind: the failures start anew exactly when the 
     assert.deepEqual(await sendsOf(world), sends, since); // before the last send, it cannot be told from an older choice
   }
 });
+
+test('a year above 9999 in a file is damage: it is said, or the record starts over, and nothing is stuck', async () => {
+  const FAR = '+275760-09-13T00:00:00.000Z';
+  for (const field of ['since', 'changedAt']) {
+    const world = playing();
+    world.set({ [field]: FAR });
+    assert.deepEqual(await world.start(), { ok: false, message: 'The settings file is damaged. Nothing is sent until it is saved again.' });
+    world.set({ since: at('09:50'), changedAt: null });
+    world.jumpTo(at('10:16'));
+    assert.equal((await world.start()).message, 'The Kin replied.', field);
+  }
+  const world = playing();
+  world.files.set('state.json', JSON.stringify({ v: 1, lastSlot: FAR, retrySlot: FAR }));
+  assert.equal((await world.start()).message, 'The Kin replied.');
+  assert.ok(world.files.has('state.damaged.json'));
+});

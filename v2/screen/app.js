@@ -57,7 +57,8 @@ class DamagedFile extends Error {}
 
 const isText = (v) => typeof v === 'string' && v !== '';
 const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
-const isIso = (v) => isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+/** A time as toISOString() writes it, in the years that compare as text: one above 9999 begins with a plus sign. */
+const isIso = (v) => isText(v) && /^\d{4}-/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 const isOneOf = (values) => (v) => values.includes(v);
 const orNull = (check) => (v) => v === null || check(v);
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

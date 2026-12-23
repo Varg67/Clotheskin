@@ -64,6 +64,9 @@ export function withFailure(state, slot, problem) {
   return { ...state, failures, problem, retrySlot: plus(slot, retryAfter(problem, failures)) };
 }
 
+/** The state with nothing to try again: after a reply, and when a new count starts. */
+export const withoutFailures = (state) => ({ ...state, failures: 0, retrySlot: null, problem: null });
+
 /** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
 export function closeCutOff(state) {
   if (state.sending === null) return state;

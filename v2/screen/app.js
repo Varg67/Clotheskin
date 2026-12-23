@@ -155,6 +155,18 @@ function slotOf(date) {
 const slotAfter = (iso) => plus(slotOf(iso), SLOT_MIN);
 const later = (a, b) => (b !== null && b > a ? b : a);
 
+/** A saved time, or null when it is so far ahead that a clock that was wrong wrote it. */
+const believed = (iso, now, minutes = AHEAD_MAX) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
+
+/**
+ * Whether the count that runs now has no send yet: the last one was before `since`, so before another Kin or a Play after
+ * Stop. Its failures and its waiting are over. A pause starts no new count.
+ */
+function isNewCount(settings, state, now) {
+  const since = believed(settings.since, now);
+  return since !== null && state.lastSlot !== null && state.lastSlot <= since;
+}
+
 /**
  * The quarter hour of the next send, or null when nothing is planned. In the past it is overdue. This is the only
  * rule: the run sends by it and the panel shows it. `now` (a Date) only tells which saved times cannot be right.
@@ -162,14 +174,13 @@ const later = (a, b) => (b !== null && b > a ? b : a);
 function nextSlot(settings, state, now) {
   if (settings.run !== RUN.RUNNING) return null;
   const slot = slotOf(now);
-  const believed = (iso, minutes) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
-  const since = believed(settings.since, AHEAD_MAX);
-  const changedAt = believed(settings.changedAt, AHEAD_MAX);
-  const lastSlot = believed(state.lastSlot, AHEAD_MAX);
-  const retrySlot = believed(state.retrySlot, AHEAD_MAX + Math.max(...WAITS)); // no wait is longer
+  const since = believed(settings.since, now);
+  const changedAt = believed(settings.changedAt, now);
+  const lastSlot = believed(state.lastSlot, now);
+  const retrySlot = believed(state.retrySlot, now, AHEAD_MAX + Math.max(...WAITS)); // no wait is longer
 
   let next;
-  if (lastSlot !== null && (since === null || lastSlot > since)) {
+  if (lastSlot !== null && !isNewCount(settings, state, now)) {
     next = retrySlot ?? plus(lastSlot, settings.intervalMin);
   } else {
     next = since === null ? slot : slotAfter(since);
@@ -254,6 +265,9 @@ function withFailure(state, slot, problem) {
   const failures = state.failures + 1;
   return { ...state, failures, problem, retrySlot: plus(slot, retryAfter(problem, failures)) };
 }
+
+/** The state with nothing to try again: after a reply, and when a new count starts. */
+const withoutFailures = (state) => ({ ...state, failures: 0, retrySlot: null, problem: null });
 
 /** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
 function closeCutOff(state) {

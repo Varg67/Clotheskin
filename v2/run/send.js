@@ -2,7 +2,7 @@
 import { RUN } from '../src/core/clock/config.js';
 import { PROBLEM } from '../src/core/clock/failures.js';
 import { QUESTION } from '../src/core/clock/question.js';
-import { RESULT, readSettings, withEntry, withFailure } from '../src/core/clock/records.js';
+import { RESULT, readSettings, withEntry, withFailure, withoutFailures } from '../src/core/clock/records.js';
 import { FILES } from '../src/core/saved.js';
 import { ask } from './ask-kin.js';
 import { read } from './files.js';
@@ -39,7 +39,7 @@ export async function send({ settings, state, save, slot, at, io }) {
   io.log(`${result} after ${ms} ms`);
 
   const sent = withEntry({ ...state, lastSlot: slot, sending: null }, { slot, at, ms, result });
-  const after = replied ? { ...sent, failures: 0, retrySlot: null, problem: null } : withFailure(sent, slot, result);
+  const after = replied ? withoutFailures(sent) : withFailure(sent, slot, result);
   if (result === RESULT.OK) after.reply = { kinId: settings.kinId, at: io.now().toISOString(), ms, text };
   await save(after);
   return { ok: replied, message: ENDINGS[result] };

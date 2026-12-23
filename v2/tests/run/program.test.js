@@ -201,3 +201,80 @@ test('the end and the log lines never carry the reply, a Kin or a raw error', as
     assert.doesNotMatch(JSON.stringify([world.ends, world.lines, world.state().log]), /PRIVATE/);
   }
 });
+
+/** Playing every 15 minutes, with three failed sends at 10:00, 10:15 and 10:45; the next try would be at 11:45. */
+async function failing() {
+  const world = createKindroid(at('09:50'));
+  world.play({ intervalMin: 15 });
+  world.reply = () => { throw OFFLINE; };
+  await world.runUntil(at('10:50'));
+  assert.deepEqual([world.state().failures, world.state().retrySlot], [3, at('11:45')]);
+  return world;
+}
+/** The quarter hours of the sends after that, until 14:00. */
+async function sendsOf(world) {
+  await world.runUntil(at('14:00'));
+  return world.state().log.map(({ slot }) => slot.slice(11, 16)).filter((time) => time > '10:45').reverse();
+}
+const FRESH = ['11:00', '11:15', '11:45', '12:45', '13:45'];
+const WAITING = ['11:45', '12:45', '13:45'];
+
+test('failures belong to the count: another Kin, or Stop and Play, waits 15, 30 and 60 minutes anew', async () => {
+  for (const change of [(world) => world.play({ kinId: 'k2' }), (world) => { world.set({ run: 'stopped' }); world.play(); }]) {
+    const world = await failing();
+    change(world);
+    const writes = world.writes.length;
+    await world.start();
+    assert.equal(world.writes.length, writes, 'nothing is sent, so nothing is saved');
+    assert.deepEqual(await sendsOf(world), FRESH);
+    assert.equal(world.state().failures, 5, 'only those of this count');
+  }
+});
+
+test('a Pause and the slider keep the failures', async () => {
+  for (const change of [(world) => { world.set({ run: 'paused' }); world.resume(); }, (world) => world.slide(30)]) {
+    const world = await failing();
+    change(world);
+    assert.deepEqual(await sendsOf(world), WAITING);
+    assert.equal(world.state().failures, 6);
+  }
+});
+
+test('a send of the old count that was cut off, or is still out when another Kin is chosen, does not count for the new one', async () => {
+  const cutOff = await failing();
+  cutOff.files.set('state.json', JSON.stringify({ ...cutOff.state(), sending: { slot: at('10:45'), at: at('10:46') } }));
+  cutOff.play({ kinId: 'k2' });
+  assert.deepEqual(await sendsOf(cutOff), FRESH);
+
+  const out = createKindroid(at('09:50'));
+  out.play({ intervalMin: 15 });
+  out.reply = () => { throw OFFLINE; };
+  await out.runUntil(at('10:40'));
+  out.jumpTo(at('10:46'));
+  out.during = () => { out.during = () => {}; out.play({ kinId: 'k2' }); };
+  await out.start();
+  assert.equal(out.state().failures, 3, 'it was of the old one');
+  assert.deepEqual(await sendsOf(out), FRESH);
+});
+
+test('the first send of a new count is cut off: one failure, 15 minutes', async () => {
+  const world = await failing();
+  world.play({ kinId: 'k2' });
+  world.jumpTo(at('11:01'));
+  world.broken = (call, path) => (call === 'write' && path === 'state.json' && world.state().sending ? OFFLINE : null);
+  await world.start();
+  world.broken = () => null;
+  assert.deepEqual([world.state().sending?.slot, world.state().failures, world.state().problem], [at('11:00'), 0, null]);
+  world.jumpTo(at('11:16'));
+  await world.start();
+  assert.equal(world.asks.at(-1).at.slice(11, 16), '11:16');
+});
+
+test('a phone that is ahead or behind: the failures start anew exactly when the count does', async () => {
+  const later = ['11:15', '11:30', '12:00', '13:00'];
+  for (const [since, sends] of [['11:04', later], ['10:55', FRESH], ['10:46', FRESH], ['10:45', FRESH], ['10:44', WAITING]]) {
+    const world = await failing();
+    world.play({ kinId: 'k2', since: at(since) }); // chosen at 10:50
+    assert.deepEqual(await sendsOf(world), sends, since); // before the last send, it cannot be told from an older choice
+  }
+});

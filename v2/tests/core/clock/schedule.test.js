@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INTERVALS } from '../../../src/core/clock/config.js';
 import { PROBLEM } from '../../../src/core/clock/failures.js';
-import { isDue, missedSends, nextSlot, slotOf } from '../../../src/core/clock/schedule.js';
+import { isDue, isNewCount, missedSends, nextSlot, slotOf } from '../../../src/core/clock/schedule.js';
 import { at, due, next, settings, state } from '../../helpers/clock.js';
 
 test('a start belongs to the quarter hour before it', () => {
@@ -125,4 +125,16 @@ test('what the panel promises at any moment is when the run sends, also with a p
     check(intervalMin, 'since', ahead, tap);
     check(intervalMin, 'changedAt', ahead, tap);
   }
+});
+
+test('a new count: the last send was before another Kin or a Play after Stop', () => {
+  const isNew = (since, lastSlot, time = '10:50') => isNewCount(settings({ since }), state({ lastSlot }), new Date(at(time)));
+  assert.equal(isNew(at('10:46'), at('10:45')), true, 'also in the same quarter hour');
+  assert.equal(isNew(at('10:45'), at('10:45')), true);
+  assert.equal(isNew(at('10:44'), at('10:45')), false);
+  assert.equal(isNew(at('11:05'), at('10:45')), true, 'a phone that is ahead');
+  assert.equal(isNew(at('11:06'), at('10:45')), false, 'too far ahead to be believed');
+  assert.equal(isNew(null, at('10:45')), false);
+  assert.equal(isNew(at('10:46'), null), false, 'nothing was sent, so nothing is left behind');
+  assert.equal(isNew(at('10:46'), '2027-03-01T10:00:00.000Z'), false, 'a last send that cannot be right tells nothing');
 });

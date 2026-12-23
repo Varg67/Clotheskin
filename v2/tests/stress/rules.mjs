@@ -1,0 +1,184 @@
+// People who press anything, and a Kindroid that fails in every known way: each start must do what the rules say, and the
+// panel must promise it. With --quiet nobody presses and nothing fails: a year in which every gap is the interval.
+import { START_DELAY_MS } from '../../src/core/kindroid.js';
+import { FILES } from '../../src/core/saved.js';
+import { EVERY, LOG_LENGTH, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
+import { chance, iso, openPart } from './part.mjs';
+import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
+
+const part = openPart({ worlds: 150, days: 5, outfit: false, quiet: false });
+const app = await loadApp(part.app);
+const DAY = 96; // quarter hours
+const YEAR = Date.parse('2026-01-01T00:00:00Z');
+const ENDLESS = 1e10;
+
+const OFFLINE = failure({ offline: true });
+const status = (code) => failure({ status: code });
+const isState = (call, path) => call === 'write' && path === FILES.STATE;
+const always = (answer) => () => answer;
+const once = (answer) => (n) => (n === 1 ? answer : {});
+
+/**
+ * What can happen to a start. `leaves`: what the rules make of it: a reply, a failure of that kind, `cut` (the send stays
+ * open until the next start) or `nothing` (nothing could be saved). `asks`: the most questions it may ask.
+ * `plan` also gets whether a send is due and how many questions went out.
+ */
+const OUTCOMES = {
+  ok: {},
+  late: { onAsk: always({ ms: 74000 }) },
+  offlineOnce: { onAsk: once({ ms: 1000, fails: OFFLINE }), asks: 2 },
+  unavailableOnce: { onAsk: once({ ms: 500, fails: status(503) }), asks: 2 },
+  offline: { onAsk: always({ ms: 1000, fails: OFFLINE }), asks: 2, leaves: 'other' },
+  serverError: { onAsk: always({ ms: 500, fails: status(500) }), asks: 2, leaves: 'other' },
+  badGateway: { onAsk: always({ ms: 500, fails: status(502) }), asks: 2, leaves: 'updating' },
+  unavailable: { onAsk: always({ ms: 500, fails: status(503) }), asks: 2, leaves: 'updating' },
+  gatewayTimeout: { onAsk: always({ ms: 60000, fails: status(504) }), leaves: 'other' },
+  tooMany: { onAsk: always({ ms: 500, fails: status(429) }), leaves: 'other' },
+  forbidden: { onAsk: always({ ms: 300, fails: status(403) }), leaves: 'denied' },
+  notSignedIn: { onAsk: always({ ms: 300, fails: status(401) }), leaves: 'denied' },
+  notFound: { onAsk: always({ ms: 300, fails: status(404) }), leaves: 'other' },
+  empty: { onAsk: always({ ms: 3000, text: '' }), leaves: 'other' },
+  tooSlow: { onAsk: always({ ms: ENDLESS }), leaves: 'other' },
+  notAttached: { kins: [{ id: 'other', name: 'Other' }], asks: 0, leaves: 'other' },
+  noList: { plan: (call) => call === 'kins' && { fails: OFFLINE }, asks: 0, leaves: 'other' },
+  readFailsOnce: { plan: (call, path, n) => call === 'read' && path !== FILES.PLACE && n === 1 && { fails: status(503) } },
+  noRead: { plan: (call, path) => call === 'read' && path === FILES.STATE && { fails: OFFLINE }, asks: 0, leaves: 'nothing' },
+  noSaveBefore: { plan: (call, path) => isState(call, path) && { fails: status(500) }, asks: 0, leaves: 'nothing' },
+  cutBefore: { plan: (call, path, n, { isDue }) => isState(call, path) && isDue && { kill: 'after' }, asks: 0, leaves: 'cut' },
+  cutDuring: { onAsk: always({ kill: 'before' }), leaves: 'cut' },
+  cutAfter: { onAsk: always({ kill: 'after' }), leaves: 'cut' },
+  cutAtTheSave: { plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { kill: 'before' }, leaves: 'cut' },
+  noSaveAfter: { plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { fails: status(500) }, leaves: 'cut' },
+  savedButFailed: { plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { fails: status(500), lands: true } },
+};
+const NAMES = [...Object.keys(OUTCOMES), 'ok', 'ok', 'ok'];
+
+/** The person presses something. */
+function press(model, random, t) {
+  const what = random.pick(['play', 'play', 'pause', 'stop', 'slide', 'slide', 'choose']);
+  model[what](...{ slide: [random.pick(EVERY), t], choose: [random.pick(KINS).id, t] }[what] ?? [t]);
+}
+
+/** What the rules make of a start at `t`: the model afterwards, and whether a send was due. */
+function follow(model, { leaves }, t) {
+  if (leaves === 'nothing') {
+    const later = new Model(model);
+    later.closeCut();
+    return { isDue: later.isDue(t), settle: () => {} };
+  }
+  model.closeCut();
+  if (!model.isDue(t)) return { isDue: false, settle: () => {} };
+  const settle = () => { // after the person may have pressed something during the question
+    if (leaves === 'cut') model.cut = quarterOf(t);
+    else if (leaves) model.failed(quarterOf(t), leaves);
+    else model.replied();
+  };
+  model.began(t);
+  return { isDue: true, settle };
+}
+
+/** What the record holds and what the panel promises, against the model. */
+function compareRecord(world, model, state, wrong) {
+  if (state.log.length > LOG_LENGTH) wrong(`a log of ${state.log.length}`);
+  if (JSON.stringify(state.log).includes(PRIVATE)) wrong('the reply is in the log');
+  if ((state.sending === null) !== (model.cut === null)) wrong(`sending ${JSON.stringify(state.sending)}, the rules ${model.cut}`);
+  const time = (value) => (value === null ? null : Date.parse(value));
+  if (state.sending !== null && time(state.lastSlot) !== model.cut) wrong(`a send is open, but the last one is ${state.lastSlot}`);
+  if (state.sending !== null || model.cut !== null) return;
+  const promised = app.nextSlot(app.readSettings(world.files.get(FILES.SETTINGS)), state, new Date(world.t));
+  const said = [time(state.lastSlot), state.failures, time(promised)];
+  const right = [model.last, model.failures, model.next()];
+  if (said.join() !== right.join()) wrong(`last send, failures and next send are ${said}, the rules say ${right}`);
+}
+
+/** What went out in a start: `most` questions at the most, to the chosen Kin, and an end that tells nothing private. */
+function compareAsks(asks, end, { most, kin }, wrong) {
+  if (asks.length > most || (most > 0 && asks.length === 0)) wrong(`${asks.length} questions, the rules say ${most}`);
+  if (asks.some(({ kinId }) => kinId !== kin)) wrong('asked another Kin');
+  if (end && (typeof end.ok !== 'boolean' || !end.message || end.message.includes(PRIVATE))) wrong(`ended with ${JSON.stringify(end)}`);
+}
+
+const isOutfit = (question) => question.includes('What are you wearing');
+const totals = { starts: 0, sends: 0 };
+
+/** One start with one outcome, compared with the rules. */
+async function startOnce(world, model, name, { random, seed }) {
+  const outcome = { onAsk: always({}), plan: always({}), kins: KINS, asks: 1, ...OUTCOMES[name] };
+  const t = world.t;
+  const { kin, run } = model;
+  const wrong = (what) => part.note(seed, `${iso(t)} ${name}: ${what}`);
+  const { isDue, settle } = follow(model, outcome, t);
+  let hasChanged = false; // to another choice, while the clock's own question was out
+  world.kins = outcome.kins;
+  world.onAsk = outcome.onAsk;
+  world.plan = (call, path, n) => outcome.plan(call, path, n, { isDue, asked: world.asked }) || {};
+  world.during = (question) => {
+    if (part.quiet || !random.is(0.08)) return;
+    press(model, random, world.t);
+    if (!isOutfit(question)) hasChanged = model.run !== run || model.kin !== kin;
+    world.save(model.file());
+  };
+  const before = world.asks.length;
+  const end = await world.start();
+  settle();
+
+  totals.starts += 1;
+  totals.sends += isDue;
+  const asks = world.asks.slice(before).filter(({ question }) => !isOutfit(question));
+  compareAsks(asks, end, { most: isDue ? outcome.asks : 0, kin }, wrong);
+  const state = app.readState(world.files.get(FILES.STATE) ?? null); // throws when the app wrote a damaged one
+  if (hasChanged && state.reply?.at >= iso(t)) wrong('a reply was kept after another choice');
+  if (world.files.has(FILES.STATE)) compareRecord(world, model, state, wrong);
+}
+
+/** The person presses `n` buttons at moments before `until`. */
+function pressSome(world, model, { random, n, until }) {
+  for (let i = 0; i < n; i += 1) {
+    world.t += random.below(Math.max(1, until - world.t));
+    press(model, random, world.t);
+  }
+  world.save(model.file());
+}
+
+/** The quarter hours of a life in which Kindroid starts the app, and how often: some are lost, some come twice. */
+function* startsOf(random, { from, isCalm }) {
+  let missing = 0;
+  for (let slot = quarterOf(from) + QUARTER; slot < from + part.days * DAY * QUARTER; slot += QUARTER) {
+    if (!isCalm && random.is(0.02)) missing = random.below(24);
+    if (missing > 0) missing -= 1;
+    else yield { slot, times: !part.quiet && random.is(0.12) ? 2 : 1 };
+  }
+}
+
+async function live(seed) {
+  const random = chance(seed);
+  const from = YEAR + random.below(365 * DAY) * QUARTER + random.below(QUARTER);
+  const world = createWorld(app, { t: from, withOutfit: part.outfit });
+  const model = new Model({ every: EVERY[seed % EVERY.length] });
+  model.play(from);
+  world.save(model.file());
+  const isCalm = part.quiet || random.is(0.3);
+  const pressing = part.quiet ? 0 : random.pick([0.06, 0.06, 0.5]);
+  for (const { slot, times } of startsOf(random, { from, isCalm })) {
+    if (random.is(pressing)) pressSome(world, model, { random, n: 1 + random.below(4), until: slot });
+    for (let n = 0; n < times; n += 1) {
+      world.t = Math.max(world.t, slot + random.below(START_DELAY_MS + 1));
+      if (world.t > slot + 14 * MINUTE) break;
+      await startOnce(world, model, isCalm ? 'ok' : random.pick(NAMES), { random, seed });
+    }
+  }
+  if (world.lines.join().includes(PRIVATE)) part.note(seed, 'private text in the log lines');
+  if (part.quiet) checkGaps(world, model, seed);
+}
+
+/** In a quiet world the sends alone must show the interval, without the model. */
+function checkGaps(world, { every }, seed) {
+  const slots = world.asks.map(({ startedAt }) => quarterOf(startedAt));
+  const gaps = new Set(slots.slice(1).map((slot, i) => (slot - slots[i]) / MINUTE));
+  if (slots.length < part.days * (DAY / 4) - 1 || [...gaps].join() !== String(every)) part.note(seed, `${slots.length} sends, every ${every} minutes, with gaps of ${[...gaps]}`);
+}
+
+for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) {
+  await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
+}
+part.finish({ worlds: part.worlds, days: part.worlds * part.days, ...totals });

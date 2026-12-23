@@ -3,8 +3,8 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readTexts } from './browser.mjs';
-import { clockOf } from './day.mjs';
-import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
+import { appAt, clockOf } from './day.mjs';
+import { MINUTE, Model, QUARTER } from './model.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { createWorld, loadApp } from './world.mjs';
 
@@ -14,7 +14,7 @@ const app = await loadApp(part.app);
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const FROM = Date.parse('2026-08-03T10:02:00Z');
-const LOG = 24; // entries, from docs/modules/clock.md
+const LOG = 24; // entries, from docs/modules/clock.md, and so many sends fill it
 const KINS = 100;
 const NAME_LENGTH = 200;
 const LONGEST = 300; // of what a Kin writes for one field, and in the language that takes the most bytes
@@ -44,21 +44,6 @@ const answerOf = (question) => JSON.stringify(question.includes('"upper"')
   ? { upper: longText('Seide'), lower: longText('スカート'), shoes: longText('ботинки '), accessories: longText('m') }
   : { place: longText('شارع طويل '), action: longText('W') });
 
-/** An app that has sent until `t`, on every quarter hour. `onAsk` is what the Kin does, `kins` how many there are. */
-async function appAt(t, { onAsk, kins }) {
-  const world = createWorld(app, { t, tz: 'UTC', withOutfit: true });
-  const choices = new Model({ every: 15 });
-  choices.play(quarterOf(t) - LOG * QUARTER - MINUTE);
-  world.kins = kins;
-  world.onAsk = onAsk;
-  world.save(choices.file());
-  for (let n = LOG - 1; n >= 0; n -= 1) {
-    world.t = quarterOf(t) - n * QUARTER + MINUTE / 2;
-    await world.start();
-  }
-  return world;
-}
-
 const rowsOver = ({ frame }) => frame.evaluate(() => {
   const { document, innerWidth } = globalThis;
   const isOver = (element) => element.getBoundingClientRect().right > innerWidth + 1;
@@ -68,7 +53,7 @@ const rowsOver = ({ frame }) => frame.evaluate(() => {
 /** Every file as large as it can be: 100 Kins with long names, each with its place and outfit, and a full log. */
 async function largest() {
   const kins = kinsOf(KINS);
-  const world = await appAt(FROM, { kins, onAsk: (n, question) => ({ text: answerOf(question) }) });
+  const world = await appAt(app, FROM, { kins, sends: LOG, onAsk: (n, question) => ({ text: answerOf(question) }) });
   for (const [path, key] of [[FILES.PLACE, 'places'], [FILES.OUTFIT, 'outfits']]) {
     const file = JSON.parse(world.files.get(path));
     file[key] = Object.fromEntries(kins.map(({ id }) => [id, file[key].k1]));
@@ -96,7 +81,7 @@ async function largest() {
 
 /** Twenty panels beside each other on the same files. What one saves, all show within a minute. */
 async function together() {
-  const world = await appAt(FROM, { kins: kinsOf(2), onAsk: () => ({}) });
+  const world = await appAt(app, FROM, { kins: kinsOf(2) });
   const panel = await openPanel(part.app, { t: FROM, files: Object.fromEntries(world.files), kins: kinsOf(2), panels: PANELS, onError });
   await panel.pass(5000);
   await panel.tap('stop');
@@ -115,7 +100,7 @@ async function together() {
 /** Real taps on a slow phone with the largest files, by the browser's own measure, and whether its clock keeps up. */
 async function slowPhone({ kins }) {
   const now = Date.now();
-  const world = await appAt(now, { kins, onAsk: (n, question) => ({ text: answerOf(question) }) });
+  const world = await appAt(app, now, { kins, sends: LOG, onAsk: (n, question) => ({ text: answerOf(question) }) });
   const panel = await openPanel(part.app, { files: Object.fromEntries(world.files), kins, hasRealClock: true, onError });
   const phone = await panel.page.context().newCDPSession(panel.page);
   await phone.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });

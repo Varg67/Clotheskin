@@ -2,7 +2,7 @@
 // the panel at the second it was saved, so the panel also sees a send that is still out.
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readTexts } from './browser.mjs';
-import { MINUTE, QUARTER, quarterOf } from './model.mjs';
+import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { iso } from './part.mjs';
 import { createWorld } from './world.mjs';
 
@@ -11,6 +11,20 @@ const FINE = 70000; // before the end of a wait every second passes, long enough
 
 /** "10:15", in UTC. */
 export const clockOf = (t) => iso(t).slice('2026-01-01T'.length, '2026-01-01T10:15'.length);
+
+/** An app after its last `sends` up to `t`, one in `every` minutes. A send that fails is tried again as the app does it. */
+export async function appAt(app, t, { onAsk = () => ({}), kins, sends = 1, every = 15, tz = 'UTC' } = {}) {
+  const world = createWorld(app, { t, tz, withOutfit: true });
+  const choices = new Model({ every });
+  choices.play(quarterOf(t) - (sends - 1) * every * MINUTE - MINUTE);
+  Object.assign(world, { onAsk, ...(kins && { kins }) });
+  world.save(choices.file());
+  for (let at = quarterOf(choices.since) + QUARTER; at <= t; at += QUARTER) {
+    world.t = at + START_DELAY;
+    await world.start();
+  }
+  return world;
+}
 
 /**
  * Opens a day at the moment `t` with these settings (a text) and the `state` of an earlier run, if any. `ahead`: how far the

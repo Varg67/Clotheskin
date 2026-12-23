@@ -8,6 +8,7 @@ import { basename, extname, join } from 'node:path';
 import { KINS } from './world.mjs';
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const LOADING_MS = 60000; // more than a busy computer needs between two orders to the browser
 const SETTLE_MS = 12; // messages between the page and the panel go by the real clock
 const PHONE = { width: 390, height: 844 };
 
@@ -161,7 +162,7 @@ export async function openPanel(app, { t, files, kins = KINS, onError, panels, h
   const server = await serve(pageOf(app, { script: IN_MEMORY, setup, screen: how.screen, panels }));
   const { page, close } = await openPage({ ...how, panels, onError });
   if (!hasRealClock) {
-    await page.clock.install({ time: new Date(t - 1000) });
+    await page.clock.install({ time: new Date(t - LOADING_MS) }); // it runs until it is told to stand still
     await page.clock.pauseAt(new Date(t));
   }
   await page.goto(`http://localhost:${server.address().port}/`);

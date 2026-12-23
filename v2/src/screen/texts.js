@@ -91,7 +91,6 @@ function changeName(patch) {
   const names = [];
   if (patch.run) names.push({ [RUN.RUNNING]: 'Play', [RUN.PAUSED]: 'Pause', [RUN.STOPPED]: 'Stop' }[patch.run]);
   if (patch.intervalMin) names.push(`Every ${everyText(patch.intervalMin)}`);
-  if (patch.kinId && !names.length) names.push('The chosen Kin');
   return names.join(' and ');
 }
 
@@ -99,7 +98,8 @@ function changeName(patch) {
 export function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times }) {
   if (failed) {
     const what = changeName(failed.patch);
-    return { text: `${what} was not saved: Kindroid ${failed.refused ? 'refused it' : 'did not confirm it'}. The panel shows what was saved before.`, retry: true };
+    const kin = what && failed.patch.kinId ? ' The chosen Kin was not saved either.' : '';
+    return { text: `${what || 'The chosen Kin'} was not saved: Kindroid ${failed.refused ? 'refused it' : 'did not confirm it'}. The panel shows what was saved before.${kin}`, retry: true };
   }
   if (readFailed) {
     const known = readAt === null ? 'The buttons work once it is read.' : `This is what was known at ${times.when(readAt, now)}.`;

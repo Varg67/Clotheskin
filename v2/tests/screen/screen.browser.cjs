@@ -279,6 +279,82 @@ const tests = {
     assert.equal(await pressed(p), 'stop');
     await p.close();
   },
+  async 'a Play that was not saved stays, with its notice, when the slider is moved and saved'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'stopped' }, host: { save: 'refuse' } });
+    const slide = async (key) => { await p.$('interval').focus(); await p.page.keyboard.press(key); };
+    await p.$('play').click();
+    await p.pass(3);
+    await p.shot('play-not-saved');
+    await p.host(() => { window.host.save = 'ok'; });
+    await slide('ArrowRight');
+    await p.pass(3);
+    assert.ok((await p.writes()).slice(2).every((w) => w.run === 'stopped'), 'the app does not send Play by itself');
+    assert.equal(await p.text('interval-value'), '45 minutes');
+    assert.equal(await pressed(p), 'stop');
+    assert.match(await p.text('notice-text'), /^Play was not saved/);
+    await p.pass(65);
+    assert.match(await p.text('notice-text'), /^Play was not saved/, 'also after a reading');
+
+    await p.host(() => { window.host.save = 'refuse'; });
+    await slide('ArrowRight');
+    await p.pass(3);
+    assert.match(await p.text('notice-text'), /^Play and Every 1 hour was not saved/);
+    assert.equal(await p.text('interval-value'), '45 minutes');
+    await p.host(() => { window.host.save = 'ok'; });
+    const tapped = await p.frame.locator('body').evaluate(() => new Date().toISOString());
+    await p.$('retry').click();
+    const saved = await p.saved();
+    assert.deepEqual([saved.run, saved.intervalMin, saved.since], ['running', 60, tapped], 'it counts from the retry');
+    assert.equal(await p.$('notice').isVisible(), false);
+    await p.close();
+  },
+  async 'a failed choice is replaced only by one of its own kind'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'stopped' }, kins: [ISA, BEA], host: { save: 'refuse' } });
+    const failing = async (act) => { await act(); await p.pass(3); return (await p.text('notice-text')).split(': ')[0]; };
+    assert.equal(await failing(() => p.$('kin').selectOption('k2')), 'The chosen Kin was not saved');
+    assert.equal(await failing(() => p.$('play').click()), 'Play was not saved');
+    assert.match(await p.text('notice-text'), /The chosen Kin was not saved either\.$/);
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('stop').click();
+    await p.pass(3);
+    assert.match(await p.text('notice-text'), /^The chosen Kin was not saved/, 'Stop replaced Play');
+    await p.$('retry').click();
+    const saved = await p.saved();
+    assert.deepEqual([saved.run, saved.kinId], ['stopped', 'k2']);
+    assert.equal(await p.$('notice').isVisible(), false);
+    await p.close();
+  },
+  async 'a Play without a saved Kin takes the one on the screen along, also at a retry, and leaves no notice about it'() {
+    const p = await open({ settings: null, state: null, host: { save: 'refuse' } });
+    await p.$('play').click();
+    await p.pass(3);
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('retry').click();
+    assert.deepEqual([(await p.saved()).run, (await p.saved()).kinId], ['running', 'k1']);
+    await p.close();
+    const q = await open({ settings: null, state: null, host: { save: 'refuse' } });
+    await q.$('play').click();
+    await q.pass(3);
+    await q.host(() => { window.host.save = 'ok'; });
+    await q.$('stop').click();
+    await q.pass(3);
+    assert.equal(await q.$('notice').isVisible(), false);
+    await q.close();
+  },
+  async 'a Play that lands late and is overwritten by the slider is still said not to be saved'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'stopped' }, host: { save: 10000 } });
+    await p.$('play').click();
+    await p.steps(9);
+    assert.match(await p.text('notice-text'), /^Play was not saved/);
+    await p.$('interval').focus();
+    await p.host(() => { window.host.save = 3000; });
+    await p.page.keyboard.press('ArrowRight');
+    await p.steps(6);
+    assert.deepEqual([(await p.saved()).run, (await p.saved()).intervalMin], ['stopped', 45]);
+    assert.equal(await pressed(p), 'stop');
+    assert.match(await p.text('notice-text'), /^Play was not saved/);
+    await p.close();
+  },
   async 'while the notice stands, a tap on the button that looks pressed counts too'() {
     const p = await open({ host: { save: 12000 } });
     await p.$('stop').click();

@@ -50,11 +50,13 @@ Replace each [...] with a short text. Answer only with the JSON on one line.
 4. The outfit's own failures are not tried again in the same run, and never fail the run.
 5. Logs and `kin end` never carry an outfit.
 
+Known limits: after a clock reply that took about 70 seconds there is no time for the outfit; a run that is cut off during question 2 loses the "no", and the next send asks question 1 again.
+
 A send now costs two questions, or three after a change. The clock's own question stays until the place module brings its own.
 
 ## In the panel
 
-A card under the traffic light's: clothes, shoes and accessories, whether it is confirmed and since when, in words. `outfit.json` is read when the panel opens and after a start was seen, not every minute.
+A card under the traffic light's: clothes, shoes and accessories, whether it is confirmed and since when, in words. `outfit.json` is read when the panel opens, and with the readings of the other files from a start that was seen until two minutes after it, not every minute. The foot of the panel says how many questions a day the chosen interval makes.
 
 ## To settle with real replies from the owner's Kin
 

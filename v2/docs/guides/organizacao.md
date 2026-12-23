@@ -12,6 +12,7 @@ Para o app não virar um bloco só, e para nenhum valor ficar escrito em dois lu
 | Nomes dos arquivos salvos | `src/core/saved.js` |
 | Tempos de uma execução | `run/limits.js` |
 | Tempos da tela | `src/screen/config.js` |
+| Tipos de campo das perguntas (texto, sim ou não) | `src/core/field.js` |
 | Pergunta ao Kin | `question.js` na pasta do módulo |
 | Frases da tela | `src/screen/texts.js` |
 | Cores e medidas da tela | variáveis no começo de `screen/clock.css` |

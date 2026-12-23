@@ -49,6 +49,7 @@ class Round {
     this.kin = KINS[0];
     this.asked = []; // the Kin tests that went out: { at, kin, answer }
     this.starts = [];
+    this.looks = 0; // at what was heard
     this.panelEnds = 0; // when the connection test is over
     this.reading = {};
   }
@@ -100,7 +101,11 @@ class Round {
 
   /** The Kin tests that went out since the last look. Nothing else may be written meanwhile. */
   async heardTests() {
-    await this.day.wait(0); // messages take a moment
+    await this.day.panel.frame.evaluate((id) => new Promise((resolve) => { // messages keep their order: this one comes last
+      const { window } = globalThis;
+      window.addEventListener('message', ({ data }) => { if (data.id === id) resolve(null); });
+      window.parent.postMessage({ kin: 'kins', id }, '*');
+    }), `heard-${this.looks += 1}`);
     const heard = await this.day.panel.heard();
     for (const { kin, path } of heard) if (kin === 'files.write') this.wrong(`it wrote ${path}`);
     return heard.filter(({ kin }) => kin === 'action');

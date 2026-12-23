@@ -21,7 +21,7 @@ function view(time, { settings, state, ...rest } = {}) {
   const shown = {
     settings: { ...readSettings(null), kinId: 'k1', run: 'running', since: at('09:50'), ...settings },
     state: { ...readState(null), lastSlot: at('10:00'), ...state },
-    kins: [KIN], kin: KIN, readAt: ms(time), readFailed: false, now: ms(time), times: timesIn('UTC'), ...rest,
+    kins: [KIN], kin: KIN, kinId: 'k1', readAt: ms(time), readFailed: false, now: ms(time), ahead: 0, times: timesIn('UTC'), ...rest,
   };
   return { ...shown, state: stateNow(shown.state, shown) };
 }
@@ -59,16 +59,16 @@ test('from the planned time to five minutes later it is starting, then it did no
 
 test('an old reading never proves that something failed', () => {
   assert.match(said('13:00', { readAt: ms('10:20') }), /^Checking: Looking up whether the 10:30 send went out/);
-  const sending = { slot: at('10:00'), at: at('10:01') };
+  const sending = { slot: at('10:00'), at: at('10:01'), kinId: 'k1' };
   assert.match(said('13:00', { state: { sending }, readAt: ms('10:02') }), /^Checking: Looking up how the 10:01 send ended/);
   assert.match(said('10:02', { state: { sending } }), /^Waiting for the reply: The question went out at 10:01/);
 });
 
 test('a send that never came to its end: what is known, and the time of the next try', () => {
-  const state = { sending: { slot: at('10:00'), at: at('10:01') } };
+  const state = { sending: { slot: at('10:00'), at: at('10:01'), kinId: 'k1' } };
   assert.equal(said('10:06', { settings: { intervalMin: 60 }, state }), 'Send not finished: The 10:01 send was not finished. Tries again at 10:15.');
   assert.equal(nextSend(view('10:06', { settings: { intervalMin: 60 }, state })), at('10:15'));
-  const again = view('10:16', { settings: { intervalMin: 60 }, state: { sending: { slot: at('10:15'), at: at('10:15') }, lastSlot: at('10:15'), retrySlot: at('10:15') } });
+  const again = view('10:16', { settings: { intervalMin: 60 }, state: { sending: { slot: at('10:15'), at: at('10:15'), kinId: 'k1' }, lastSlot: at('10:15'), retrySlot: at('10:15') } });
   assert.equal(nextSend(again), at('11:15'), 'the try that is out now is not the next one');
   assert.match(said('10:06', { settings: { run: 'paused' }, state }), /^Paused: Nothing is sent. Play sends at the next quarter hour/);
 });
@@ -102,7 +102,7 @@ test('paused and stopped promise nothing, and say so when a question is still ou
   assert.equal(said('10:05', { ...stopped, kins: [] }), 'Stopped: Nothing is sent. Attach a Kin to this app first, then press Play.');
   assert.equal(said('10:05', { ...stopped, kins: [KIN] }), 'Stopped: Nothing is sent. Choose a Kin below, then press Play.');
   assert.equal(said('10:05', { ...stopped, kins: null }), 'Stopped: Nothing is sent. Looking up which Kins are attached.');
-  const sending = { slot: at('10:00'), at: at('10:01') };
+  const sending = { slot: at('10:00'), at: at('10:01'), kinId: 'k1' };
   assert.match(said('10:02', { settings: { run: 'paused' }, state: { sending } }), /sent at 10:01 is still out, and its reply will not be kept/);
 });
 
@@ -125,6 +125,30 @@ test('a phone that is behind still believes the last send, by the last start tha
   assert.equal(behind('09:56', { retrySlot: at('11:15') }), at('11:15'), 'a try in an hour too');
   assert.equal(behind('09:56', { lastSlot: '2027-05-01T10:00:00.000Z' }), at('10:30'), 'without a time to believe: the start after that one');
   assert.equal(behind('10:36'), at('10:45'), 'a phone that is ahead goes by its own time');
+});
+
+test('a wrong clock of the phone is corrected by what the panel knows: the next send, a missing start and the end of a send', () => {
+  const minutes = (n) => n * 60000;
+  const phone = (time, ahead, fields = {}) => describe(view(time, { ahead: minutes(ahead), ...fields, state: { lastSlot: at('10:15'), lastStartAt: at('10:15:20'), ...fields.state } }));
+  assert.equal(phone('10:55', 20).sentence, 'Asks Isa at 10:45, then every 30 minutes.', 'at 10:35');
+  assert.equal(phone('11:06', 20).title, 'Starting', 'at 10:46');
+  assert.equal(phone('11:11', 20).title, 'No sign of a start', 'at 10:51');
+  assert.equal(phone('10:31', -20).title, 'No sign of a start', 'at 10:51');
+  assert.equal(phone('10:31', -20, { readAt: ms('10:24') }).title, 'Checking', 'read at 10:44');
+  const out = { state: { sending: { slot: at('10:15'), at: at('10:15:20'), kinId: 'k1' } } };
+  assert.equal(phone('10:36', 20, out).title, 'Waiting for the reply', 'at 10:16');
+  assert.equal(phone('09:59', -20, out).title, 'Send not finished', 'at 10:19');
+});
+
+test('a question that is out to another Kin is told apart from the next one', () => {
+  const BO = { id: 'k2', name: 'Bo' };
+  const state = { sending: { slot: at('11:15'), at: at('11:15'), kinId: 'k1' }, lastSlot: at('11:15') };
+  const other = { settings: { kinId: 'k2', since: at('11:16') }, state, kins: [KIN, BO], kin: BO, kinId: 'k2' };
+  const gone = 'The question sent at 11:15 went to Isa, and that reply will not be kept.';
+  assert.equal(said('11:16', other), `Running: Asks Bo at 11:30, then every 30 minutes. ${gone}`);
+  assert.equal(said('11:16', { ...other, kins: [BO] }), `Running: Asks Bo at 11:30, then every 30 minutes. ${gone.replace('Isa', 'another Kin')}`);
+  assert.ok(said('11:16', { ...other, settings: { ...other.settings, run: 'paused' } }).endsWith(gone));
+  assert.ok(said('11:16', { settings: { run: 'stopped' }, state }).endsWith('The question sent at 11:15 is still out, and its reply will not be kept.'), 'only a Stop');
 });
 
 test('notices say what was not saved and what is shown instead', () => {

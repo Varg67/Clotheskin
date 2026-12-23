@@ -91,7 +91,7 @@ function drawTest(id, { tester, view, isClosed, describeOutcome }) {
   const name = run && run.kin ? run.kin.name : '';
   let [light, sentence] = ['', isRunning ? `Testing${name && ` ${name}`}.` : ''];
   if (run && !isRunning) {
-    [light, sentence] = describeOutcome(run.outcome);
+    [light, sentence] = describeOutcome(run.outcome, view);
     sentence = `${view.times.time(run.endedAt)}${name && `, ${name}`}: ${sentence}`; // another Kin may be chosen by now
   }
   $(`${id}-result`).dataset.light = light;

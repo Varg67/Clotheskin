@@ -37,6 +37,7 @@ const outfitsOf = (outfits) => ({ v: 1, outfits });
 
 // The page around the frame. Like Kindroid it refuses to write a file twice within a second.
 // `host.save`, `host.read` and `host.act`: 'ok', 'refuse', 'never' or a delay in ms. `host.summary`: how the action ends.
+// A late reading holds what the file held when it was asked for or, with `host.readsLate`, when it is answered.
 const HOST = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><script>
   const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', act: 'ok', summary: '', heard: [], wroteAt: 0, refusals: 0 };
   addEventListener('message', ({ source, data }) => {
@@ -51,7 +52,7 @@ const HOST = `<!doctype html><meta name="viewport" content="width=device-width, 
     if (data.kin === 'kins') { if (host.kins) source?.postMessage({ kin: 'kins', ...host.kins }, '*'); }
     if (data.kin === 'files.read') { 
       const body = host.files[data.path] ?? null;
-      by(host.refused === data.path ? 'refuse' : host.read, () => {}, () => ({ body }));
+      by(host.refused === data.path ? 'refuse' : host.read, () => {}, () => ({ body: host.readsLate ? host.files[data.path] ?? null : body }));
     }
     if (data.kin === 'action') by(host.act, () => {}, () => ({ summary: host.summary }));
     if (data.kin === 'files.write') {
@@ -144,7 +145,7 @@ const tests = {
     const p = await open({ now: at('10:29:00') });
     await p.pass(70);
     assert.equal(await p.text('title'), 'Starting');
-    await p.state({ ...STATE, sending: { slot: at('10:30'), at: at('10:30:20') }, lastSlot: at('10:30') });
+    await p.state({ ...STATE, sending: { slot: at('10:30'), at: at('10:30:20'), kinId: 'k1' }, lastSlot: at('10:30') });
     await p.pass(30);
     assert.equal(await p.text('title'), 'Waiting for the reply');
     await p.shot('waiting');
@@ -472,8 +473,9 @@ const tests = {
     await slid.page.keyboard.press('ArrowRight');
     await slid.$('stop').click();
     await close(slid);
-    const both = await slid.saved();
-    assert.deepEqual([both.run, both.intervalMin], ['stopped', 45], 'right after the slider');
+    await slid.page.waitForTimeout(30);
+    const { run, intervalMin } = (await slid.writes()).pop();
+    assert.deepEqual([run, intervalMin], ['stopped', 45], 'right after the slider: Kindroid may refuse it within that second');
     await slid.close();
 
     const played = await open({ settings: { ...SETTINGS, run: 'stopped' } });
@@ -493,6 +495,80 @@ const tests = {
     assert.equal((await unanswered.saved()).run, 'stopped', 'behind a save without an answer');
     await unanswered.close();
   },
+  async 'the slider and the choice of a Kin are sent at the tap itself too'() {
+    const choose = {
+      keyboard: async (p) => { await p.$('interval').focus(); await p.page.keyboard.press('ArrowRight'); },
+      finger: async (p) => { const box = await p.$('track').boundingBox(); await p.page.mouse.click(box.x + box.width - 4, box.y + box.height / 2); },
+      kin: (p) => p.$('kin').selectOption('k2'),
+    };
+    const chosen = { keyboard: [45, 'k1'], finger: [60, 'k1'], kin: [30, 'k2'] };
+    for (const [how, act] of Object.entries(choose)) {
+      const p = await open({ kins: [ISA, BEA], host: { read: 300 } });
+      await p.pass(1);
+      await act(p);
+      await p.host(() => document.querySelector('iframe').remove());
+      const { intervalMin, kinId } = await p.saved();
+      assert.deepEqual([intervalMin, kinId], chosen[how], how);
+      await p.close();
+    }
+  },
+  async 'two devices: a choice here keeps the Kin and the interval that were chosen on the other one'() {
+    const other = { ...SETTINGS, kinId: 'k2', intervalMin: 60, since: at('10:04'), changedAt: at('10:03') };
+    const elsewhere = (p, settings) => p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify(settings));
+    const p = await open({ kins: [ISA, BEA], host: { read: 300, save: 300 } });
+    await p.pass(1);
+    await elsewhere(p, other);
+    await p.$('pause').click();
+    await p.pass(0.35);
+    assert.deepEqual([await pressed(p), await p.$('kin').inputValue(), await p.text('interval-value')], ['pause', 'k2', '1 hour'], 'as soon as it is read');
+    await p.pass(1.3);
+    assert.deepEqual(await p.saved(), { ...other, run: 'paused' });
+    assert.equal((await p.writes()).length, 2);
+    assert.equal(await p.$('notice').isVisible(), false);
+
+    await elsewhere(p, { ...other, run: 'stopped' });
+    await p.$('play').click(); // a Play after a Pause here, after a Stop there
+    await p.pass(2);
+    const { since, kinId } = await p.saved();
+    assert.deepEqual([since > at('10:05'), kinId], [true, 'k2'], 'it begins a new count');
+
+    await elsewhere(p, { ...other, kinId: 'k1' });
+    await p.$('stop').click();
+    await p.$('play').click();
+    await p.pass(4);
+    const last = await p.saved();
+    assert.deepEqual([last.run, last.kinId, last.since > since], ['running', 'k1', true], 'two quick taps');
+    await p.close();
+  },
+  async 'two devices: what a Kindroid that saves before it reads takes away is not shown as chosen'() {
+    const p = await open({ kins: [ISA, BEA], host: { read: 300, readsLate: true } });
+    await p.pass(1);
+    await p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify({ ...SETTINGS, kinId: 'k2', intervalMin: 60 }));
+    await p.$('stop').click();
+    await p.pass(3);
+    const saved = await p.saved();
+    assert.deepEqual([saved.run, saved.kinId, saved.intervalMin], ['stopped', 'k1', 30], 'a known limit');
+    assert.deepEqual([await pressed(p), await p.$('kin').inputValue(), await p.text('interval-value')], ['stop', 'k1', '30 minutes']);
+    assert.equal((await p.writes()).length, 1);
+    await p.close();
+  },
+  async 'two devices: when the choice of the other one cannot be saved again, the panel says which one'() {
+    const p = await open({ kins: [ISA, BEA], host: { read: 300 } });
+    await p.pass(1);
+    await p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify({ ...SETTINGS, kinId: 'k2' }));
+    await p.$('stop').click();
+    await p.pass(0.1);
+    await p.host(() => { window.host.save = 'refuse'; });
+    await p.pass(4);
+    assert.deepEqual([await pressed(p), await p.$('kin').inputValue()], ['stop', 'k1']);
+    assert.match(await p.text('notice-text'), /^The chosen Kin was not saved: Kindroid refused it/);
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('retry').click();
+    await p.pass(2);
+    const { run, kinId } = await p.saved();
+    assert.deepEqual([run, kinId, await p.$('notice').isVisible()], ['stopped', 'k2', false]);
+    await p.close();
+  },
   async 'a slider that waits for its reading does not bring back what a Stop ended'() {
     const p = await open();
     await p.host(() => { window.host.read = 2000; });
@@ -505,7 +581,7 @@ const tests = {
     await p.pass(5);
     assert.equal(await pressed(p), 'stop');
     assert.equal(await p.text('interval-value'), '45 minutes');
-    assert.deepEqual((await p.writes()).map((w) => w.run), ['stopped']);
+    assert.deepEqual((await p.writes()).map((w) => w.run), ['running', 'stopped', 'stopped'], 'at the tap, refused so soon, and again');
     await p.close();
   },
   async 'without that reading the change is saved over what is known, and never after the panel gave up'() {
@@ -703,6 +779,24 @@ const tests = {
     assert.equal((await chat.saved()).kinId, 'k2', 'opened from the chat with Bea');
     await chat.close();
   },
+  async 'a chosen Kin that is gone reads the same in the status, the light and the test'() {
+    const words = 'The chosen Kin was detached or deleted. Choose another below, or attach it again in the app\'s settings.';
+    const host = { summary: JSON.stringify({ result: 'no_kin', ms: 300, ready: false }) };
+    const p = await open({ kins: [BEA], host });
+    assert.equal(await p.text('light-sentence'), words);
+    assert.ok((await p.text('sentence')).startsWith(words));
+    await p.$('test-kin').click();
+    await p.pass(1);
+    assert.ok((await p.text('test-kin-result')).endsWith(`Failed. ${words}`));
+    await p.shot('kin-gone');
+    await p.close();
+    const log = [{ slot: at('10:00'), at: at('10:01'), ms: 300, result: 'no_kin' }, ...LOG.slice(1)];
+    const locked = await open({ kins: [BEA], state: { ...STATE, log, failures: 1, problem: 'no_kin', retrySlot: at('11:00') } });
+    assert.equal(await locked.text('sentence'), `${words} The app tries once an hour, next at 11:00.`, 'Play cannot begin');
+    assert.equal(await locked.text('light-sentence'), await locked.text('sentence'));
+    await locked.shot('kin-gone-lock');
+    await locked.close();
+  },
   async 'the chosen Kin is not attached any more'() {
     const p = await open({ kins: [BEA], state: { ...NOT_JSON, problem: 'slow', failures: 1, retrySlot: at('11:00') } });
     assert.equal(await p.text('title'), 'Kin not attached');
@@ -865,7 +959,7 @@ const tests = {
   },
   async 'during a send: the seconds so far, as of the last reading, beside the usual time'() {
     const log = [...LOG, ...['08:30', '08:00'].map((time) => ({ slot: at(time), at: at(time), ms: 8000, result: 'ok' }))];
-    const p = await open({ settings: { ...SETTINGS, since: at('07:00') }, now: at('10:30:30'), state: { ...STATE, log, lastSlot: at('10:30'), sending: { slot: at('10:30'), at: at('10:30:20') } } });
+    const p = await open({ settings: { ...SETTINGS, since: at('07:00') }, now: at('10:30:30'), state: { ...STATE, log, lastSlot: at('10:30'), sending: { slot: at('10:30'), at: at('10:30:20'), kinId: 'k1' } } });
     assert.equal(await p.text('reply-time'), '11 s so far');
     await p.pass(5);
     assert.equal(await p.text('reply-time'), '16 s so far');
@@ -1050,6 +1144,25 @@ const tests = {
       assert.deepEqual(await shown(damaged), ['The saved places are damaged', 'None can be shown. The app starts over, and asks again at the next send.', {}]);
     }
   },
+  async 'a place that could not be saved is not shown as confirmed, once its run is over'() {
+    const old = { ...PLACE, checkedAt: at('09:45'), actionAt: at('09:45') };
+    const after = async (places, reply, name) => {
+      const p = await open({ now: at('10:01:30'), places, state: replied(reply), outfits: outfitsOf({ k1: OUTFIT }) });
+      const before = await p.place();
+      await p.steps(240, 60);
+      const card = await p.place();
+      if (name) await p.shot(name);
+      await p.close();
+      return [before[0], card[0], card[1]];
+    };
+    const good = STATE.reply.text;
+    assert.deepEqual(await after(placesOf({ k1: old }), good, 'place-not-saved'),
+      ['Place confirmed', 'Place not confirmed', 'The 10:01 reply could not be saved. This is from 09:45.']);
+    assert.deepEqual(await after(null, good, 'place-never-saved'), ['No place yet', 'No place yet', 'The 10:01 reply could not be saved. The app asks again at the next send.']);
+    assert.equal((await after(placesOf({ k1: PLACE }), good))[1], 'Place confirmed');
+    assert.equal((await after(placesOf({ k1: old }), 'I am in the kitchen.'))[1], 'Place confirmed', 'a reply that says nothing readable');
+    assert.equal((await after(placesOf({ k1: old }), '{"same_place":"unknown","place":"unknown","action":"unknown"}'))[1], 'Place confirmed');
+  },
   async 'place and action belong to their Kin, and choosing one reads nothing'() {
     const p = await open({ kins: [ISA, BEA], places: placesOf({ k1: PLACE, k2: { ...PLACE, place: 'park' } }) });
     const reads = await p.reads('place.json');
@@ -1134,6 +1247,25 @@ const tests = {
     for (const damaged of ['{', '{"v":2}', outfitsOf({ k1: { ...OUTFIT, status: 'maybe' } })]) {
       assert.deepEqual(await shown(damaged), ['The saved outfits are damaged', 'None can be shown. The app starts over, and asks again after the next reply.', {}]);
     }
+  },
+  async 'the outfit card tells a question that failed from an answer that says nothing'() {
+    const shown = async (lastQuestion, outfits = {}, name = null) => {
+      const p = await open({ outfits: { v: 1, outfits, lastQuestion: { k1: lastQuestion } } });
+      const [title, sentence] = await p.outfit();
+      if (name) await p.shot(name);
+      assert.equal(await p.light(), 'green');
+      await p.close();
+      return `${title}: ${sentence}`;
+    };
+    const again = 'The app asks again after the next reply.';
+    const old = { k1: { ...OUTFIT, checkedAt: at('09:15'), status: 'unconfirmed' } };
+    assert.equal(await shown('failed', old, 'outfit-failed'), `Outfit not confirmed: The last outfit question did not get through. Last confirmed at 09:15. ${again}`);
+    assert.equal(await shown('unreadable', old), `Outfit not confirmed: The last question had no clear answer. Last confirmed at 09:15. ${again}`);
+    assert.equal(await shown('failed', { k1: { ...old.k1, status: 'changed' } }),
+      `Outfit changed: The new one is not known yet. This is the one from before. The last outfit question did not get through. Last confirmed at 09:15. ${again}`);
+    assert.equal(await shown('failed'), `No outfit yet: The last outfit question did not get through. ${again}`);
+    assert.equal(await shown('unreadable', {}, 'outfit-unreadable'), `No outfit yet: Isa answered about the outfit, but not in a form the app can read. ${again}`);
+    assert.equal(await shown('read'), `No outfit yet: The last question had no clear answer. ${again}`);
   },
   async 'one piece is one line, and a part the Kin did not say is not known'() {
     const parts = async (outfit) => {

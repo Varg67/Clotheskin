@@ -4,7 +4,7 @@ import { readSettings, readState } from '../core/clock/records.js';
 import { SAVE_EVERY_MS } from '../core/kindroid.js';
 import { DamagedFile, FILES } from '../core/saved.js';
 import { ANSWER_MS, READ_FIRST_MS } from './config.js';
-import { aheadBy } from './view.js';
+import { aheadBy, kindroidTime } from './view.js';
 
 /** The contents of a file, or null when it is damaged. */
 export function opened(readFile, text) {
@@ -22,6 +22,11 @@ function stampsOf({ run, kinId, intervalMin }, old, at) {
   return { ...(starts && { since: at }), ...(goesOn && { changedAt: at }) };
 }
 
+/** What a person can choose, as it stands in the settings. */
+const CHOICES = ['run', 'intervalMin', 'kinId'];
+
+const isSame = (one, other) => Object.keys(one).every((key) => one[key] === other[key]);
+
 export class Store {
   /** `now()` in ms; `changed()` is called after every change of what the panel knows, `tried()` after every reading. */
   constructor({ bridge, now, changed, tried = () => {} }) {
@@ -30,8 +35,9 @@ export class Store {
     this.changed = changed;
     this.tried = tried;
     this.saved = null; // the settings as last confirmed; null until they were read
-    this.pending = null; // what is being saved: the choices and the times that belong to them
-    this.choices = {}; // the person's choices in it: { run, intervalMin, kinId }, only those that were made
+    this.pending = null; // what is being saved: the choices, the times that belong to them, and what others chose meanwhile
+    this.choices = /** @type {any} */ ({}); // the choices made here in it, only those that were made: see CHOICES
+    this.base = null; // the settings that were known when `pending` began
     this.failed = null; // the choices that were not saved: { patch, refused }
     this.saveFailed = false; // no save worked since one failed
     this.settingsDamaged = false;
@@ -92,8 +98,8 @@ export class Store {
 
   takeState(state) {
     const startAt = state && state.lastStartAt;
-    const isNew = startAt && this.readAt !== null && startAt !== (this.state && this.state.lastStartAt);
-    if (isNew) this.ahead = aheadBy(startAt, { missingAt: this.readAt, seenAt: this.now() });
+    const isNew = startAt && startAt !== (this.state && this.state.lastStartAt);
+    if (isNew) this.ahead = aheadBy(startAt, { missingAt: this.readAt, seenAt: this.now(), ahead: this.ahead });
     this.state = state;
   }
 
@@ -117,6 +123,13 @@ export class Store {
 
   // Saving
 
+  kindroidNow() { return new Date(kindroidTime(this.now(), this)).toISOString(); }
+
+  hold(pending) {
+    if (!this.pending) this.base = this.saved;
+    this.pending = pending;
+  }
+
   /** `shownKinId`: the Kin on the screen. A Play takes it along when none was saved yet. */
   change(patch, shownKinId = null) {
     const old = this.settings();
@@ -124,7 +137,7 @@ export class Store {
     this.keepFailed(([key]) => !(key in patch)); // a new choice replaces only one of its own kind
     this.choices = { ...this.choices, ...patch };
     const wanted = patch.run === RUN.RUNNING && !old.kinId ? { kinId: shownKinId, ...patch } : patch;
-    this.pending = { ...this.pending, ...wanted, ...stampsOf(wanted, old, new Date(this.now()).toISOString()) };
+    this.hold({ ...this.pending, ...wanted, ...stampsOf(wanted, old, this.kindroidNow()) });
     this.changed();
     this.save(Boolean(patch.run));
   }
@@ -137,29 +150,43 @@ export class Store {
 
   /**
    * Saves every change that is not confirmed yet. A newer change holds the older ones too, so an older save stops there.
-   * `atOnce`: a button. It is sent at the tap itself, because the panel may be closed right after it.
+   * It is sent at the tap itself, because the panel may be closed right after it, and once more with what another device
+   * chose meanwhile. `isUrgent`: a button. It is sent even when Kindroid will most likely refuse it, so soon after another.
    */
-  async save(atOnce) {
+  async save(isUrgent) {
     const patch = this.pending;
     const began = this.now();
-    let result = 'refused';
-    for (let tries = 0; tries < 2 && result === 'refused'; tries += 1) {
-      if (!atOnce || tries > 0) await this.waitToSave();
-      if (!atOnce) await this.readBeforeSave(patch);
-      if (this.pending !== patch) return;
-      result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
-      if (this.pending !== patch) return;
+    const isOver = () => this.pending !== patch;
+    const write = () => this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
+    if (!isUrgent) await this.waitToSave();
+    if (isOver()) return;
+    const sent = { ...patch };
+    const looking = this.takeOthers(); // it asks before the save goes out: after it, the file holds only this choice
+    const first = write();
+    const order = this.sent;
+    await looking;
+    const isWhole = Object.entries(patch).every(([key, value]) => sent[key] === value);
+    let result = isWhole ? await first : 'refused';
+    for (let tries = isWhole ? 1 : 0; tries < 2 && result === 'refused' && !isOver(); tries += 1) {
+      await this.waitToSave();
+      if (!isOver()) result = await write();
     }
-    const { choices } = this;
+    if (isOver()) return;
+    // Once the first save held, only what another device chose can be lost.
+    const choices = this.confirmed < order ? this.choices : this.missingOf(patch);
     this.pending = null;
     this.choices = {};
-    if (result !== 'saved') {
-      const before = this.failed || { patch: {}, refused: true };
-      this.failed = { patch: { ...before.patch, ...choices }, refused: before.refused && result === 'refused' };
-      this.saveFailed = true;
-      Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
-    }
+    if (result !== 'saved') this.noteFailed(choices, result === 'refused');
     this.changed();
+  }
+
+  noteFailed(choices, isRefused) {
+    if (Object.keys(choices).length) {
+      const before = this.failed || { patch: {}, refused: true };
+      this.failed = { patch: { ...before.patch, ...choices }, refused: before.refused && isRefused };
+      this.saveFailed = true;
+    }
+    Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
   }
 
   /**
@@ -171,12 +198,18 @@ export class Store {
     return new Promise((resolve) => { if (passed < SAVE_EVERY_MS) setTimeout(resolve, SAVE_EVERY_MS - passed); else resolve(); });
   }
 
-  /** Another device may have saved since the last reading: only what was touched here is changed. */
-  async readBeforeSave(patch) {
-    try {
-      const settings = opened(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS));
-      if (settings && this.pending === patch) this.saved = settings;
-    } catch { /* what is known has to do */ }
+  /** What another device chose since the last reading goes along with what is being saved, but never over a choice made here. */
+  async takeOthers() {
+    const { base } = this;
+    let held = null;
+    try { held = opened(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS)); } catch { /* what is known has to do */ }
+    if (!held || !this.pending || this.base !== base) return;
+    if (isSame(held, base) || isSame(held, { ...base, ...this.pending })) return; // as it was, or this save landed already
+    const stamps = stampsOf(this.choices, held, this.kindroidNow());
+    const isMine = (key) => (CHOICES.includes(key) ? key in this.choices : key in this.pending || key in stamps);
+    const others = Object.entries(held).filter(([key, value]) => !isMine(key) && value !== base[key]);
+    Object.assign(this.pending, { ...stamps, ...this.pending, ...Object.fromEntries(others) });
+    this.changed();
   }
 
   /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
@@ -211,6 +244,11 @@ export class Store {
     return [this.saved, ...newer].some((settings) => settings[key] !== value);
   }
 
+  /** The choices in `settings` that are missing. */
+  missingOf(settings) {
+    return Object.fromEntries(Object.entries(settings).filter(([key, value]) => CHOICES.includes(key) && this.isMissing([key, value])));
+  }
+
   /** Forgets the failed choices that no save is needed for any more. Without one left, there is no trouble to show. */
   settleFailed(isKept) {
     if (!this.failed) return;
@@ -228,7 +266,7 @@ export class Store {
   saveNewestAgain() {
     const { run, intervalMin, kinId } = this.newest;
     this.choices = { run, intervalMin, ...(kinId && { kinId }), ...(this.failed && this.failed.patch), ...this.choices };
-    this.pending = { ...this.newest, ...this.pending };
+    this.hold({ ...this.newest, ...this.pending });
     this.save(true);
   }
 }

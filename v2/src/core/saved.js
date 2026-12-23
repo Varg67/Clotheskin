@@ -39,5 +39,8 @@ export function read(text, defaults, isValid) {
   return value;
 }
 
-/** A file that holds something of each Kin, by its id under `key`. */
-export const readByKin = (text, key, isValid) => read(text, { v: 1, [key]: {} }, hasShape({ v: isOneOf([1]), [key]: everyValue(isValid) }));
+/** A file that holds something of each Kin, by its id. `checks`: by the key it stands under, the check of what one Kin has there. */
+export function readByKin(text, checks) {
+  const byKey = (value) => Object.fromEntries(Object.entries(checks).map(([key, check]) => [key, value(check)]));
+  return read(text, { v: 1, ...byKey(() => ({})) }, hasShape({ v: isOneOf([1]), ...byKey(everyValue) }));
+}

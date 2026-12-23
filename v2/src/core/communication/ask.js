@@ -86,6 +86,19 @@ function understood(value, field) {
   return wanted === 'unknown' ? null : field.find((option) => option.toLowerCase() === wanted) ?? null;
 }
 
+/** What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is broken. */
+function saidIn(reply, fields) {
+  const text = reply.slice(0, REPLY_LENGTH);
+  const objects = objectsIn(text);
+  return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
+    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
+    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
+    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
+    const filled = said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field));
+    return [name, isClear ? [...new Set(filled)] : []];
+  }));
+}
+
 /**
  * The fields of a reply, each `null` when it is unknown. A field that is said twice with different values, or once more
  * in a part that is broken or cut off, is unknown too: choosing one would be a guess.
@@ -93,13 +106,8 @@ function understood(value, field) {
  * @param {Record<string, string[]|'text'>} fields the ones given to closedPrompt
  */
 export function readAnswer(reply, fields) {
-  const text = reply.slice(0, REPLY_LENGTH);
-  const objects = objectsIn(text);
-  return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
-    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
-    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
-    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
-    const values = new Set(said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field)));
-    return [name, isClear && values.size === 1 ? [...values][0] : null];
-  }));
+  return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
 }
+
+/** Whether a reply has the form of an answer: at least one field is clearly filled in, if only with unknown. */
+export const isReadable = (reply, fields) => Object.values(saidIn(reply, fields)).some((values) => values.length === 1);

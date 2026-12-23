@@ -17,7 +17,7 @@ test('a good send: `sending` is saved before the question, and everything the pa
   let during;
   world.during = () => { during = world.state(); };
   assert.deepEqual(await world.start(), { ok: true, message: 'The Kin replied.' });
-  assert.deepEqual(during.sending, { slot: at('10:00'), at: at('10:01') });
+  assert.deepEqual(during.sending, { slot: at('10:00'), at: at('10:01'), kinId: 'k1' });
   assert.equal(world.asks[0].kinId, 'k1');
   assert.match(world.asks[0].question, /^DIRECTIVE: .*\nYou are Isa\. .*\nIt is Tuesday, 07:01\.\nWhere are you now, and what are you doing\?\n/);
   const { reply, ...state } = world.state();
@@ -27,6 +27,15 @@ test('a good send: `sending` is saved before the question, and everything the pa
   });
   assert.equal(reply.text, 'At home.');
   assert.equal(reply.kinId, 'k1');
+});
+
+test('an open send keeps the Kin that was asked, also when another one is chosen meanwhile', async () => {
+  const world = playing();
+  let open;
+  world.during = () => { world.set({ kinId: 'k2' }); open = world.state().sending; };
+  await world.start();
+  assert.equal(open.kinId, 'k1');
+  assert.equal(world.state().sending, null);
 });
 
 test('a second start in the same quarter hour asks nothing', async () => {
@@ -242,7 +251,7 @@ test('a Pause and the slider keep the failures', async () => {
 
 test('a send of the old count that was cut off, or is still out when another Kin is chosen, does not count for the new one', async () => {
   const cutOff = await failing();
-  cutOff.files.set('state.json', JSON.stringify({ ...cutOff.state(), sending: { slot: at('10:45'), at: at('10:46') } }));
+  cutOff.files.set('state.json', JSON.stringify({ ...cutOff.state(), sending: { slot: at('10:45'), at: at('10:46'), kinId: 'k1' } }));
   cutOff.play({ kinId: 'k2' });
   assert.deepEqual(await sendsOf(cutOff), FRESH);
 

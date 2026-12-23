@@ -33,9 +33,9 @@ const isTest = part.calls === 'test';
 
 const OPEN = null;
 
-/** What each problem is called, for the list of Kins and for the question. */
+/** What each problem of the question is called. For the list of Kins too, except that its 404 blames no Kin. */
 const PROBLEM = {
-  400: 'failed', 401: 'denied', 403: 'denied', 404: 'no_kin', 408: OPEN, 429: 'busy', 500: 'failed', 502: 'updating', 503: 'updating', 504: 'slow',
+  400: 'failed', 401: 'denied', 403: 'denied', 404: 'no_kin', 408: 'failed', 429: 'busy', 500: 'failed', 502: 'updating', 503: 'updating', 504: 'slow',
   reset: 'connection', lost: 'connection', cut: 'connection', never: 'slow', empty: 'failed', half: 'failed', garbage: 'failed', huge: 'failed',
 };
 /** Minutes from a first failure to the next try. */
@@ -64,7 +64,7 @@ const NEVER_READ = { ...each(UNREAD, NOTHING), slow: GOOD };
 /** A save that is refused, however often it is tried; `landed`: what follows when only its answer was lost. */
 const savedOr = (refused, landed) => ({ ...each(REFUSED, refused), ...each(ANSWERED, GOOD), lost: landed });
 const problemOf = (questionsOf) => Object.fromEntries(Object.entries(PROBLEM)
-  .map(([name, problem]) => [name, problem === OPEN ? OPEN : failing(problem, questionsOf(name))]));
+  .map(([name, problem]) => [name, failing(problem, questionsOf(name))]));
 const NOT_ENDED = { ...GOOD, end: 'none' };
 const CUT_BEFORE = { ...NOTHING, send: 'open', end: 'none' };
 
@@ -79,7 +79,7 @@ const RIGHT = {
     'state before': { ...savedOr(NOTHING, { ...NOTHING, send: 'open' }), closes: CUT_BEFORE },
   },
   question: {
-    kins: { ...problemOf(() => 0), 404: OPEN, slow: GOOD, closes: CUT_BEFORE },
+    kins: { ...problemOf(() => 0), 404: failing('failed', 0), slow: GOOD, closes: CUT_BEFORE },
     question: {
       ...problemOf((name) => (TWICE.includes(name) ? 2 : 1)), slow: GOOD, never: { ...NOTHING, send: 'open', questions: 1 },
       closes: { ...CUT_BEFORE, questions: 1 }, 'says nothing': failing('empty', 1), 'says much': { ...GOOD, place: OPEN }, 'never, to the end': failing('slow', 1),
@@ -114,7 +114,7 @@ const RIGHT = {
 
 /** The result that the test with the Kin gives to the panel. */
 const RIGHT_TEST = {
-  kins: { ...PROBLEM, 404: OPEN, slow: 'ok' },
+  kins: { ...PROBLEM, 404: 'failed', slow: 'ok' },
   question: { ...PROBLEM, slow: 'ok', 'says nothing': 'empty', 'says much': 'ok' },
   end: { ...each(ANSWERED, 'ok'), closes: 'ok' },
 };

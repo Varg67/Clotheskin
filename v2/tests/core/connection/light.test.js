@@ -41,6 +41,21 @@ test('the panel that cannot read is red, whatever the app did; so is a Kin that 
   assert.deepEqual(light({ isAttached: null }), [GREEN, REASON.GOOD], 'the list of Kins did not come yet');
 });
 
+test('while sending: no sign of a start, or a damaged record, is yellow and says why', () => {
+  assert.deepEqual(light({ lastSend: null, isStartMissing: true }), [YELLOW, REASON.NO_START]);
+  assert.deepEqual(light({ lastSend: null, isDamaged: true }), [YELLOW, REASON.DAMAGED]);
+  assert.deepEqual(light({ lastSend: null, isDamaged: true, isRunning: false }), [NONE, REASON.OFF]);
+  assert.deepEqual(light({ lastSend: null, isStartMissing: true, isAttached: false }), [RED, REASON.NOT_ATTACHED]);
+});
+
+test('a save that did not work is trouble of the panel, also when nothing is sent, but it hides nothing worse', () => {
+  for (const facts of [{}, { isRunning: false }, { lastSend: null }, failed(PROBLEM.SLOW)]) {
+    assert.deepEqual(light({ ...facts, saveFailed: true }), [YELLOW, REASON.NOT_SAVED]);
+  }
+  assert.deepEqual(light({ ...failed(PROBLEM.SLOW, RED_AFTER), saveFailed: true }), [RED, PROBLEM.SLOW]);
+  assert.deepEqual(light({ panel: { ok: false, ms: null }, saveFailed: true }), [RED, REASON.PANEL_LOST]);
+});
+
 test('no light while nothing is known, or nothing is being sent', () => {
   assert.deepEqual(light({ panel: null }), [NONE, REASON.UNKNOWN]);
   assert.deepEqual(light({ lastSend: null }), [NONE, REASON.NO_SEND]);

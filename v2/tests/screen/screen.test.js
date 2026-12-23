@@ -175,6 +175,6 @@ test('three days of the real run: a question goes out exactly when the panel sai
     },
   });
   assert.deepEqual(world.asks.map((ask) => slotOf(ask.at)).filter((slot, i, all) => slot !== all[i - 1]), promised);
-  for (const title of ['Running', 'Lost connection', 'Kindroid is updating', 'Kindroid is busy', 'Slow reply',
+  for (const title of ['Running', 'Lost connection', 'Maintenance or update', 'Kindroid is busy', 'Slow reply',
     'No access', 'Empty reply', 'No sign of a start']) assert.ok(titles.has(title), title);
 });

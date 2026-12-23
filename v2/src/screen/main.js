@@ -23,12 +23,12 @@ let times = timesIn(null);
 function viewOf(store) {
   const now = Date.now();
   const state = stateNow(store.state, { readAt: store.readAt, now });
-  const { kins, failed, settingsDamaged, readFailed, readAt, ping } = store;
+  const { kins, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead } = store;
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const settings = store.settings();
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, now, times };
+  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -141,7 +141,7 @@ export function start() {
     drawTests(view, tester);
   };
   store = new Store({ bridge, now: Date.now, changed: redraw });
-  tester = new Tester({ bridge, now: Date.now, changed: redraw });
+  tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));
   listenToSlider(store, (on) => { held = on; });

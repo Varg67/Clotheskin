@@ -5,7 +5,7 @@ import { LIGHT, NEEDS_PERSON, REASON, RED_AFTER } from '../core/connection/confi
 import { lightOfRead, lightOfTest } from '../core/connection/light.js';
 import { SECOND_MS } from '../core/time.js';
 import { KIN_TEST_MS } from './config.js';
-import { PROBLEM_TEXT } from './texts.js';
+import { PROBLEM_TEXT, problemText } from './texts.js';
 import { minutesText, took } from './times.js';
 import { middle, sendsSince } from './view.js';
 
@@ -16,12 +16,8 @@ const USUAL_FROM = 3; // fewer replies than this say nothing about what is usual
 
 const pingText = (ms) => (ms < SECOND_MS ? `${Math.round(ms)} ms` : `${(ms / SECOND_MS).toFixed(1)} s`);
 
-/** What can be behind a failure. From here an update cannot be told from maintenance. */
-function causeText(problem) {
-  const [title, sentence] = PROBLEM_TEXT[problem] || PROBLEM_TEXT[PROBLEM.FAILED];
-  if (problem === PROBLEM.UPDATING) return 'Kindroid is in maintenance or updating a model.';
-  return NEEDS_PERSON.includes(problem) ? sentence : `${title}.`;
-}
+/** A problem of the clock in one sentence. Where only the person can mend it, what to do. */
+const causeText = (problem, [title, sentence]) => (NEEDS_PERSON.includes(problem) ? sentence : `${title}.`);
 
 function againText({ retryAt }, { state, now, times }) {
   if (state.sending) return 'The app is asking again now.';
@@ -34,7 +30,10 @@ const REASON_TEXT = {
   [REASON.SLOW_READ]: ['This panel is slow', 'Kindroid takes long to answer this panel.'],
   [REASON.SLOW_REPLY]: ['The Kin is slow', 'The last reply took long.'],
   [REASON.PANEL_LOST]: ['This panel is offline', 'No internet here, or Kindroid is in maintenance or updating. The app does not need this panel.'],
-  [REASON.NOT_ATTACHED]: ['No Kin to ask', 'The Kin was detached from this app or deleted. Attach one in the app\'s settings in Kindroid.'],
+  [REASON.NOT_SAVED]: ['A choice was not saved', 'Kindroid answers this panel, but did not save the last choice.'],
+  [REASON.NOT_ATTACHED]: PROBLEM_TEXT[PROBLEM.NO_KIN],
+  [REASON.NO_START]: ['No sign of a start', 'Kindroid did not start the app, or the app could not read or save its files.'],
+  [REASON.DAMAGED]: ['The record is damaged', 'It cannot tell how the last send went. The app starts a new one.'],
   [REASON.UNKNOWN]: ['Not known yet', 'The panel is reading the files.'],
   [REASON.OFF]: ['Sending is off', 'The light works while the app sends.'],
   [REASON.NO_SEND]: ['Not known yet', 'There is no new send to go by.'],
@@ -45,14 +44,14 @@ export function lightText(reason, facts, view) {
   if (REASON_TEXT[reason]) return REASON_TEXT[reason];
   const isFailing = facts.failures >= RED_AFTER;
   const count = isFailing ? `${facts.failures} in a row. ` : '';
-  return [isFailing ? 'Sends are failing' : 'The last send failed', `${count}${causeText(reason)} ${againText(facts, view)}`.trim()];
+  return [isFailing ? 'Sends are failing' : 'The last send failed', `${count}${causeText(reason, problemText(reason, view))} ${againText(facts, view)}`.trim()];
 }
 
 /** Between this panel and Kindroid: [number, note]. */
-export function pingLine({ ping, readAt, now, times }) {
+export function pingLine({ ping, now, times }) {
   if (!ping) return [NOTHING, 'not read yet'];
-  if (ping.ok) return [pingText(ping.ms), `read at ${times.when(readAt, now)}`];
-  return ['No answer', readAt === null ? '' : `last one at ${times.when(readAt, now)}`];
+  if (ping.ok) return [pingText(ping.ms), `read at ${times.when(ping.goodAt, now)}`];
+  return ['No answer', ping.goodAt === null ? '' : `last one at ${times.when(ping.goodAt, now)}`];
 }
 
 /** Between Kindroid and the Kin: [number, note]. What is known during a send is as old as the last reading. */
@@ -82,7 +81,8 @@ export function kinTestText({ result, ms, ready, wayMs }) {
   }
   if (result === null) return [LIGHT.RED, 'Not done. The app did not start the test. Try again later.'];
   const { light, reason } = lightOfTest({ result, ms, ready });
-  if (result !== RESULT.OK) return [light, `Failed. ${causeText(result)}`];
+  if (result === PROBLEM.SLOW) return [light, `Slow. No reply in ${took(ms)}. A send waits longer, so it may still get one.`];
+  if (result !== RESULT.OK) return [light, `Failed. ${causeText(result, PROBLEM_TEXT[result] || PROBLEM_TEXT[PROBLEM.FAILED])}`];
   const word = { [REASON.GOOD]: 'Good', [REASON.SLOW_REPLY]: 'Slow' }[reason] || 'Works';
   const form = reason === REASON.NOT_READY ? ' The reply was not in the form that was asked for.' : '';
   return [light, `${word}. The Kin replied in ${took(ms)}. With the start of the app it took ${took(wayMs)}.${form}`];

@@ -3,18 +3,18 @@ import { RUN, SLOT_MIN, SLOT_MS } from '../core/clock/config.js';
 import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT } from '../core/clock/records.js';
 import { slotOf } from '../core/clock/schedule.js';
-import { START_DELAY_MS } from '../core/connection/config.js';
+import { START_DELAY_MS } from '../core/kindroid.js';
 import { CUT_OFF_MS, LATE_MS, RUN_ENDS_MS } from './config.js';
 import { everyText, minutesText, took } from './times.js';
 import { hasNoSign, nextSend, problemNow } from './view.js';
 
 export const PROBLEM_TEXT = {
   [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
-  [PROBLEM.UPDATING]: ['Kindroid is updating', 'It could not take the question.'],
+  [PROBLEM.UPDATING]: ['Maintenance or update', 'Kindroid is in maintenance or updating. It could not take the question.'],
   [PROBLEM.BUSY]: ['Kindroid is busy', 'It asked to wait.'],
   [PROBLEM.SLOW]: ['Slow reply', 'The reply did not come in time.'],
   [PROBLEM.DENIED]: ['No access', 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.'],
-  [PROBLEM.NO_KIN]: ['Kin not attached', 'The app cannot ask a Kin it is not attached to. Attach the Kin in the app\'s settings.'],
+  [PROBLEM.NO_KIN]: ['Kin not attached', 'The Kin was detached from this app or deleted. Attach one in the app\'s settings.'],
   [PROBLEM.EMPTY]: ['Empty reply', 'The Kin answered without any text.'],
   [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
 };
@@ -49,7 +49,8 @@ function sendingText({ state, now, times }) {
     : said('wait', 'Checking', `Looking up how the ${at} send ended.`);
 }
 
-function problemText(problem, { state, times }) {
+/** A problem in a title and a sentence, the same for the status and the light. */
+export function problemText(problem, { state, times }) {
   const last = state.log[0];
   return problem === PROBLEM.FAILED && last && last.result === RESULT.INTERRUPTED
     ? ['Send not finished', `The ${times.time(last.at)} send was not finished.`]

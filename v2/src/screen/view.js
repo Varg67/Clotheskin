@@ -3,7 +3,8 @@ import { RUN, SLOT_MS } from '../core/clock/config.js';
 import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT, closeCutOff } from '../core/clock/records.js';
 import { nextSlot, slotOf } from '../core/clock/schedule.js';
-import { START_DELAY_MS, TEST_GAP_MS } from '../core/connection/config.js';
+import { TEST_GAP_MS, TEST_MARGIN_MS } from '../core/connection/config.js';
+import { START_DELAY_MS } from '../core/kindroid.js';
 import { CUT_OFF_MS, LATE_MS } from './config.js';
 
 /** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
@@ -48,11 +49,9 @@ export function problemNow({ settings, state, kins, kin }) {
   return state.problem;
 }
 
-/** The last send since the count began. A start that never came makes it say nothing about now. */
+/** The last send since the count began. */
 function lastSendOf(view) {
   const { state, kin } = view;
-  const next = nextSend(view);
-  if (next && hasNoSign(view, next)) return null;
   const [last] = sendsSince(view);
   if (!last || (state.problem === PROBLEM.NO_KIN && kin)) return null; // attached again since then
   const ok = last.result === RESULT.OK || last.result === RESULT.DISCARDED;
@@ -62,28 +61,45 @@ function lastSendOf(view) {
 
 /** What the traffic light decides with. */
 export function factsOf(view) {
-  const { settings, state, kins, kinId, kin, ping } = view;
-  const lastSend = lastSendOf(view);
+  const { settings, state, kins, kinId, kin, ping, readAt, saveFailed } = view;
+  const next = nextSend(view);
+  const isStartMissing = next !== null && hasNoSign(view, next);
+  const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
   const hasFailed = lastSend !== null && !lastSend.ok;
   // With several Kins and none chosen yet, nothing is wrong.
   const isAttached = kins && (kin || kinId || !kins.length) ? Boolean(kin) : null;
   return {
     panel: ping,
+    saveFailed,
     isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
     isAttached,
+    isDamaged: state === null && readAt !== null,
+    isStartMissing,
     lastSend,
     failures: hasFailed ? state.failures : 0,
-    retryAt: hasFailed ? nextSend(view) : null,
+    retryAt: hasFailed ? next : null,
   };
 }
 
 /**
- * Until when the Kin test stays closed, in ms, or null. Kindroid skips a start while a test runs, and a start comes up
- * to START_DELAY_MS after its quarter hour. The record shows only the starts that saved something.
+ * How far the clock of this phone is ahead of Kindroid's, in ms, as far as a start shows it that was not in the record at
+ * `missingAt` and was read at `seenAt`, both by the phone. Below 0 it is behind. 0 when the two agree or cannot be told
+ * apart: most often only a phone that is fast by minutes shows.
  */
-export function closedUntil({ state, now }) {
-  const slot = Date.parse(slotOf(now));
-  const wasSeen = Boolean(state && state.lastStartAt) && Date.parse(state.lastStartAt) >= slot;
-  if (now < slot + START_DELAY_MS && !wasSeen) return slot + START_DELAY_MS;
-  return now >= slot + SLOT_MS - TEST_GAP_MS ? slot + SLOT_MS + START_DELAY_MS : null;
+export function aheadBy(startAt, { missingAt, seenAt }) {
+  const least = missingAt - Date.parse(startAt);
+  const most = seenAt - Date.parse(startAt);
+  if (least > most) return 0; // the phone's clock was set meanwhile
+  return Math.max(least, Math.min(0, most));
+}
+
+/**
+ * Until when the Kin test stays closed, in ms by the phone, or null. Kindroid skips a start while a test runs. The start
+ * looked at is the last one that may be near by either clock. The record shows only the starts that saved something.
+ */
+export function closedUntil({ state, now, ahead }) {
+  const start = slotOf(now - Math.min(0, ahead) + TEST_GAP_MS);
+  if (state && state.lastStartAt >= start) return null;
+  const end = Date.parse(start) + START_DELAY_MS + TEST_MARGIN_MS + Math.max(0, ahead);
+  return now < end ? end : null;
 }

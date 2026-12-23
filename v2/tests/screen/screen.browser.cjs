@@ -2,6 +2,7 @@
 //   node v2/tests/screen/screen.browser.cjs [folder for screenshots, or ''] [part of a test's name]
 /* global window, document */
 const assert = require('node:assert/strict');
+const { fork } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -9,6 +10,8 @@ const { chromium } = require('playwright');
 
 const SCREEN = path.join(__dirname, '../../screen');
 const [, , SHOTS, ONLY = ''] = process.argv;
+const WORKERS = 4;
+const LONGEST = 'left open for hours';
 const NOW = '2026-12-22T10:05:00Z';
 const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
 const ISA = { id: 'k1', name: 'Isa' };
@@ -35,7 +38,7 @@ const HOST = `<!doctype html><meta name="viewport" content="width=device-width, 
       if (how === 'never') return;
       if (how === 'refuse') answer({ ok: false });
       else if (how === 'ok') { done(); answer({ ok: true, ...extra() }); }
-      else setTimeout(() => { done(); answer({ ok: true, ...extra() }); }, how);
+      else source.setTimeout(() => { done(); answer({ ok: true, ...extra() }); }, how); // by the clock of the panel: the two do not move together
     };
     if (data.kin === 'kins') { if (host.kins) source?.postMessage({ kin: 'kins', ...host.kins }, '*'); }
     if (data.kin === 'files.read') { const body = host.files[data.path] ?? null; by(host.read, () => {}, () => ({ body })); }
@@ -671,7 +674,7 @@ const tests = {
     const p = await open({ state: failed(1), host: { read: 140 } });
     await p.pass(0.14);
     assert.deepEqual([await p.light(), await p.text('light-title')], ['yellow', 'The last send failed']);
-    assert.equal(await p.text('light-sentence'), 'Kindroid is in maintenance or updating a model. The app tries again at 10:30.');
+    assert.equal(await p.text('light-sentence'), 'Maintenance or update. The app tries again at 10:30.');
     assert.equal(await p.text('reply-time'), 'Failed');
     await p.shot('light-yellow');
     await p.state(failed(3));
@@ -709,7 +712,7 @@ const tests = {
     const heard = () => p.frame.locator('body').evaluate(() => window.heard);
     await p.host(() => { window.host.read = 300; });
     await p.steps(65);
-    assert.equal(await p.text('ping'), '1.0 s', 'there was a new reading');
+    assert.equal(await p.text('ping'), '300 ms', 'there was a new reading');
     assert.deepEqual(await heard(), []);
     await p.host(() => { window.host.read = 'refuse'; });
     await p.steps(65);
@@ -751,7 +754,7 @@ const tests = {
     await p.$('test-kin').dblclick();
     await p.steps(12);
     assert.deepEqual((await p.tests()).map(({ kin, name, input }) => [kin, name, input]), [['action', 'test_kin', { kinId: 'k1' }]]);
-    assert.equal(await p.text('test-kin-result'), 'Testing.');
+    assert.equal(await p.text('test-kin-result'), 'Testing Isa.');
     assert.match(await p.text('test-kin-seconds'), /^1\d s so far$/);
     await p.shot('test-running');
     await p.$('stop').click();
@@ -767,13 +770,13 @@ const tests = {
     await p.close();
   },
   async 'test Kin: refused, detached, damaged, never answered, and answered late'() {
-    const p = await open({ now: at('10:17:10'), kins: [], host: { act: 'refuse' } });
+    const p = await open({ now: at('10:18:10'), kins: [], host: { act: 'refuse' } });
     const result = async (seconds = 1) => { await p.$('test-kin').click(); await p.pass(seconds); return p.text('test-kin-result'); };
     assert.match(await result(), /Not done\. The app did not start the test/);
     await p.host(() => { window.host.act = 'ok'; window.host.summary = 'Sending is off.'; });
-    assert.equal(await result(), '10:17: Not done. The app did not start the test. Try again later.', 'never the text as it came');
+    assert.equal(await result(), '10:18: Not done. The app did not start the test. Try again later.', 'never the text as it came');
     await p.host(() => { window.host.summary = JSON.stringify({ result: 'no_kin', ms: 300, ready: false }); });
-    assert.match(await result(), /Failed\. The app cannot ask a Kin it is not attached to/);
+    assert.match(await result(), /Failed\. The Kin was detached from this app or deleted/);
     await p.host(() => { window.host.act = 215000; window.host.summary = JSON.stringify({ result: 'ok', ms: 5000, ready: true }); });
     assert.match(await result(211), /No answer in 3\.5 minutes/);
     assert.equal(await p.$('test-kin').getAttribute('aria-disabled'), 'false');
@@ -782,13 +785,13 @@ const tests = {
     await p.close();
   },
   async 'test Kin: a late answer does not speak for a newer test, and a reopened panel starts free'() {
-    const p = await open({ now: at('10:17:10'), host: { act: 215000, summary: JSON.stringify({ result: 'ok', ms: 5000, ready: true }) } });
+    const p = await open({ now: at('10:18:10'), host: { act: 215000, summary: JSON.stringify({ result: 'ok', ms: 5000, ready: true }) } });
     await p.$('test-kin').click();
     await p.pass(211);
     await p.host(() => { window.host.act = 'never'; });
     await p.$('test-kin').click();
     await p.pass(10);
-    assert.equal(await p.text('test-kin-result'), 'Testing.');
+    assert.equal(await p.text('test-kin-result'), 'Testing Isa.');
     await p.host(() => { window.host.act = 'ok'; document.querySelector('iframe').src += '?again'; });
     await p.page.waitForTimeout(300);
     await p.pass(1);
@@ -802,19 +805,71 @@ const tests = {
     assert.equal(await closed(), 'false');
     await p.pass(12);
     assert.equal(await closed(), 'true');
-    assert.match(await p.text('test-kin-closed'), /^Closed until 10:17: /);
+    assert.match(await p.text('test-kin-closed'), /^Closed until 10:18: /);
     await p.shot('test-closed');
     assert.equal(await p.text('light-title'), 'Sending is off');
     await p.$('test-kin').click({ force: true });
     await p.pass(200);
     assert.equal(await closed(), 'true', 'a start may come two minutes late');
     await p.pass(45);
+    assert.equal(await closed(), 'true', 'and the clock of the phone may be a minute fast');
+    await p.pass(60);
     assert.equal(await closed(), 'false');
     assert.deepEqual(await p.tests(), []);
     await p.close();
     const first = await open({ settings: null, state: null, kins: [ISA, BEA] });
     assert.equal(await first.text('test-kin-closed'), 'Choose a Kin first.');
     await first.close();
+  },
+  async 'a connection test counts at once for the light and the ping, for better and for worse'() {
+    const p = await open();
+    await p.host(() => { window.host.read = 'refuse'; });
+    await p.pass(61);
+    assert.equal(await p.text('light-title'), 'This panel is offline');
+    await p.host(() => { window.host.read = 'ok'; });
+    await p.$('test-panel').click();
+    await p.pass(1);
+    assert.deepEqual([await p.text('light-title'), await p.text('ping-note')], ['Connection good', 'read at 10:06']);
+    assert.equal(await p.$('notice').isVisible(), false, 'the files were read again too');
+    await p.host(() => { window.host.read = 'refuse'; });
+    await p.$('test-panel').click();
+    await p.pass(1);
+    assert.deepEqual([await p.text('light-title'), await p.text('ping')], ['This panel is offline', 'No answer']);
+    await p.close();
+  },
+  async 'a lost Kin test leaves the connection test free'() {
+    const p = await open({ now: at('10:18:10'), host: { act: 'never' } });
+    await p.$('test-kin').click();
+    await p.pass(20);
+    await p.$('test-panel').click();
+    await p.pass(1);
+    assert.match(await p.text('test-panel-result'), /Good\./);
+    assert.equal(await p.text('test-kin-result'), 'Testing Isa.');
+    assert.match(await p.text('test-kin-seconds'), /so far/);
+    await p.close();
+  },
+  async 'the result of the Kin test keeps the name of its Kin'() {
+    const p = await open({ now: at('10:18:10'), kins: [ISA, BEA], host: { summary: JSON.stringify({ result: 'ok', ms: 4000, ready: true }) } });
+    await p.$('test-kin').click();
+    await p.pass(1);
+    await p.$('kin').selectOption('k2');
+    await p.pass(3);
+    assert.match(await p.text('test-kin-result'), /^10:18, Isa: Good\./);
+    await p.close();
+  },
+  async 'a choice that was not saved is trouble in the light until a save works'() {
+    const p = await open({ host: { save: 'refuse' } });
+    await p.$('pause').click();
+    await p.pass(3);
+    assert.match(await p.text('notice-text'), /Pause was not saved/);
+    assert.deepEqual([await p.light(), await p.text('light-title')], ['yellow', 'A choice was not saved']);
+    await p.pass(65);
+    assert.equal(await p.light(), 'yellow', 'a reading does not mend it');
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('retry').click();
+    await p.pass(2);
+    assert.deepEqual([await p.light(), await p.text('light-title')], ['none', 'Sending is off']);
+    await p.close();
   },
   async 'opened outside Kindroid it says where to open it'() {
     const page = await browser.newPage();
@@ -825,25 +880,56 @@ const tests = {
   },
 };
 
-(async () => {
-  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+/** In a worker: runs each test it is given, and answers with what went wrong. */
+async function work() {
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}/`;
   browser = await chromium.launch();
-  let failed = 0;
-  for (const [name, run] of Object.entries(tests).filter(([title]) => title.includes(ONLY))) {
+  process.on('message', async (name) => {
+    let failure = null;
     try {
       errors.length = 0;
-      await run();
+      await tests[name]();
       assert.deepEqual(errors, []);
-      console.log(`ok   ${name}`);
     } catch (error) {
-      failed += 1;
-      console.log(`FAIL ${name}\n     ${String(error.stack).split('\n').slice(0, 9).join('\n     ')}`);
+      failure = String(error.stack).split('\n').slice(0, 9).join('\n     ');
     }
-  }
-  console.log(`${failed} failed`);
-  await browser.close();
-  server.close();
-  process.exitCode = failed ? 1 : 0;
-})();
+    process.send({ failure });
+  });
+  process.on('disconnect', async () => {
+    await browser.close();
+    process.exit();
+  });
+  process.send('ready');
+}
+
+/** Gives every test to the next free worker, the longest first: the others are done before it ends. */
+async function shareOut() {
+  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+  const names = Object.keys(tests).filter((name) => name.includes(ONLY));
+  const waiting = [...names].sort((a, b) => b.includes(LONGEST) - a.includes(LONGEST));
+  const failures = new Map(names.map((name) => [name, 'it never ran to its end']));
+  await Promise.all(Array.from({ length: Math.min(WORKERS, names.length) }, () => new Promise((resolve) => {
+    const worker = fork(__filename, process.argv.slice(2), { env: { ...process.env, SCREEN_WORKER: '1' } });
+    let name = null;
+    worker.on('message', ({ failure }) => {
+      if (name !== null) {
+        failures.set(name, failure);
+        console.log(failure === null ? `ok   ${name}` : `FAIL ${name}\n     ${failure}`);
+      }
+      name = waiting.shift() ?? null;
+      if (name === null) worker.disconnect();
+      else worker.send(name);
+    });
+    worker.on('exit', () => {
+      if (name !== null) console.log(`FAIL ${name}: its process ended`);
+      resolve();
+    });
+  })));
+  const failed = [...failures.values()].filter((failure) => failure !== null).length;
+  console.log(`${names.length} tests, ${failed} failed`);
+  process.exitCode = failed || !names.length ? 1 : 0;
+}
+
+if (process.env.SCREEN_WORKER) work();
+else shareOut();

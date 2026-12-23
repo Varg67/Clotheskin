@@ -11,6 +11,9 @@ export const REASON = {
   PANEL_LOST: 'panel_lost', // the panel cannot read
   NOT_ATTACHED: 'not_attached', // the selected Kin is not on the list, now
   NOT_READY: 'not_ready', // the Kin replied to the test, but not as it was asked
+  NOT_SAVED: 'not_saved', // the panel can read, but its last choice was not saved
+  NO_START: 'no_start', // no sign of the last planned start
+  DAMAGED: 'damaged', // the record of the clock cannot be read
   UNKNOWN: 'unknown', // nothing was read yet
   OFF: 'off', // paused or stopped
   NO_SEND: 'no_send', // nothing was sent since Play
@@ -28,8 +31,9 @@ export const NEEDS_PERSON = ['denied', 'no_kin'];
 export const TEST_ACTION = 'test_kin';
 
 /**
- * Kindroid skips a scheduled start while a test runs. A start comes at a quarter hour or up to START_DELAY_MS after it.
- * So no test begins from TEST_GAP_MS before a quarter hour until its start was seen, or that delay is over.
+ * Kindroid skips a scheduled start while a test runs. A start comes at a quarter hour or up to START_DELAY_MS
+ * (core/kindroid.js) after it. So no test begins from TEST_GAP_MS before a quarter hour until its start was seen, or
+ * until TEST_MARGIN_MS after that delay: the clock of the phone may be a little fast.
  */
 export const TEST_GAP_MS = 2 * MINUTE_MS;
-export const START_DELAY_MS = 2 * MINUTE_MS;
+export const TEST_MARGIN_MS = MINUTE_MS;

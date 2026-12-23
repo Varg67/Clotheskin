@@ -4,6 +4,7 @@ import { readSettings, readState } from '../core/clock/records.js';
 import { SAVE_EVERY_MS } from '../core/kindroid.js';
 import { DamagedFile, FILES } from '../core/saved.js';
 import { ANSWER_MS, READ_FIRST_MS } from './config.js';
+import { aheadBy } from './view.js';
 
 /** The contents of a file, or null when it is damaged. */
 function parse(readFile, text) {
@@ -22,12 +23,14 @@ export class Store {
     this.saved = null; // the settings as last confirmed; null until they were read
     this.pending = null; // changes the person made that are not confirmed yet
     this.failed = null; // changes that were not saved: { patch, refused, order }
+    this.saveFailed = false; // no save worked since one failed
     this.settingsDamaged = false;
     this.state = null; // what the run wrote; null when never read or damaged
     this.readFailed = false;
     this.readAt = null; // when the last good reading began
     this.triedAt = null; // when the last reading began
-    this.ping = null; // how the last reading went: { ok, ms }; null before the first
+    this.ping = null; // the last reading: { ok, ms, goodAt }, with the time of the last good one; null before the first
+    this.ahead = 0; // how far the phone's clock is known to be ahead of Kindroid's, in ms
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
@@ -60,26 +63,43 @@ export class Store {
     this.bridge.askKins();
     try {
       const [settings, state] = await Promise.all([this.bridge.read(FILES.SETTINGS), this.bridge.read(FILES.STATE)]);
-      this.state = parse(readState, state);
+      this.takeState(parse(readState, state));
       // A reading that crossed a save may hold the older settings.
       if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
       this.readFailed = false;
       this.readAt = began;
-      const ms = Math.max(0, this.now() - began);
-      if (ms <= ANSWER_MS) this.ping = { ok: true, ms }; // more than that is a phone that slept or a clock that jumped
+      this.takePing({ ok: true, ms: Math.max(0, this.now() - began) });
     } catch {
       this.readFailed = true;
-      this.ping = { ok: false, ms: null };
+      this.takePing({ ok: false, ms: null });
     }
     this.reading = null;
     this.changed();
+  }
+
+  takeState(state) {
+    const startAt = state && state.lastStartAt;
+    const isNew = startAt && this.readAt !== null && startAt !== (this.state && this.state.lastStartAt);
+    if (isNew) this.ahead = aheadBy(startAt, { missingAt: this.readAt, seenAt: this.now() });
+    this.state = state;
+  }
+
+  takePing({ ok, ms }) {
+    if (ms > ANSWER_MS) return; // a phone that slept, or a clock that jumped
+    this.ping = { ok, ms, goodAt: ok ? this.now() : this.ping && this.ping.goodAt };
+  }
+
+  /** The connection test read a file too. When it worked after a reading that failed, the files are read again. */
+  takeTest(result) {
+    this.takePing(result);
+    if (result.ok && this.readFailed) this.refresh();
   }
 
   takeSettings(text) {
     const settings = parse(readSettings, text);
     this.settingsDamaged = settings === null;
     this.saved = settings || readSettings(null);
-    if (this.failed && Object.entries(this.failed.patch).every(([key, value]) => this.saved[key] === value)) this.failed = null;
+    if (this.failed && Object.entries(this.failed.patch).every(([key, value]) => this.saved[key] === value)) this.forgetFailure();
   }
 
   // Saving
@@ -122,6 +142,7 @@ export class Store {
     this.pending = null;
     if (result !== 'saved') {
       this.failed = { patch, refused: result === 'refused', order: this.sent };
+      this.saveFailed = true;
       Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
     }
     this.changed();
@@ -160,8 +181,14 @@ export class Store {
     this.saved = settings;
     this.newest = settings;
     this.settingsDamaged = false;
+    this.saveFailed = false;
     if (this.failed && this.failed.order === order) this.failed = null;
     this.changed();
+  }
+
+  forgetFailure() {
+    this.failed = null;
+    this.saveFailed = false;
   }
 
   /** An older save landed after a newer one, so the file holds the older choice. */

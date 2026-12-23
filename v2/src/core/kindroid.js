@@ -1,5 +1,7 @@
 // What Kindroid allows and answers, as its developer guide says. None of it is a choice of the app.
+import { MINUTE_MS } from './time.js';
 
+export const START_DELAY_MS = 2 * MINUTE_MS; // a planned start comes up to this much later
 export const SAVE_EVERY_MS = 1100; // it refuses to write one file more than about once a second
 
 export const ASK_LENGTH = 8000; // characters in one question

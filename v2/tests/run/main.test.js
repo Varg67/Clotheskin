@@ -2,11 +2,12 @@
 // With KIN_CLI=/path/to/the/official/kin.mjs the last test also runs it against that, in its mock mode.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TEST_ACTION } from '../../src/core/connection/config.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fakeKin = fileURLToPath(new URL('../helpers/fake-kin.mjs', import.meta.url));
@@ -148,7 +149,9 @@ test('the manifest asks for what the app uses and nothing else', () => {
   assert.deepEqual(manifest.triggers, [{ on: 'schedule', cron: '*/15 * * * *', tz: 'user' }]);
   assert.deepEqual(manifest.grants, ['kin:read', 'chat:read:2']);
   assert.equal(manifest.run.timeout, '2m');
-  assert.equal(manifest.actions, undefined);
+  assert.deepEqual(manifest.actions.map(({ name, by, confirm, input }) => ({ name, by, confirm, input })), [
+    { name: TEST_ACTION, by: ['user'], confirm: undefined, input: { type: 'object', properties: { kinId: { type: 'string' } }, required: ['kinId'] } },
+  ]);
   assert.ok(manifest.name.length <= 40 && manifest.purpose.length <= 200);
 });
 
@@ -169,4 +172,79 @@ test('the official kin.mjs in mock mode', { skip: official ? false : 'set KIN_CL
   assert.equal(JSON.parse(readFileSync(file('state.json'), 'utf8')).reply.text, 'Reading in the café.');
   assert.equal(ends().length, 2);
   assert.equal(ends()[1].summary, 'The Kin replied.');
+});
+
+const TESTING = JSON.stringify({ trigger: 'action', action: 'test_kin', input: { kinId: 'k1' }, kin: 'k2' });
+
+test('the test with the Kin asks once, outside the chat, and touches no file: running, paused, stopped, damaged or never set', () => {
+  const sent = run();
+  const states = [undefined, JSON.stringify(sent.state), JSON.stringify({ ...sent.state, sending: { slot: '2026-01-01T00:00:00.000Z', at: '2026-01-01T00:01:00.000Z' } }), '{"v":1,'];
+  const settings = [PLAYING, PLAYING.replace('running', 'paused'), PLAYING.replace('running', 'stopped'), '{"v":1,', null];
+  settings.forEach((saved, index) => {
+    const dir = folderWith(fakeKin);
+    const files = { 'settings.json': saved, 'state.json': states[index % states.length], 'scene.json': '{"v":1,"told":{"k1":{}}}' };
+    writeFileSync(join(dir, 'fail.json'), '{}');
+    for (const [name, text] of Object.entries(files)) if (text) writeFileSync(join(dir, 'files', name), text);
+    const result = runMain(dir, { FAKE_KIN: dir, FAKE_ANSWER: '{"ready":"yes"}' }, TESTING);
+    assert.equal(result.status, 0, result.stderr);
+    for (const [name, text] of Object.entries(files)) {
+      const path = join(dir, 'files', name);
+      assert.equal(existsSync(path) ? readFileSync(path, 'utf8') : undefined, text ?? undefined, name);
+    }
+    const calls = readFileSync(join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual(calls.map((call) => call[0]), ['kins', 'ask', 'end'], 'no file is even read');
+    assert.deepEqual(calls[1].slice(0, 4), ['ask', '--no-chat', '--kin', 'k1']);
+    assert.match(calls[2][1], /^\{"result":"ok","ms":\d+,"ready":true\}$/);
+  });
+});
+
+test('the test with the Kin always ends once, with a result the panel can read', () => {
+  const cases = [
+    [{ env: { FAKE_ANSWER: 'PRIVATE We are out.' } }, 'ok'], [{ fail: { ask: { stderr: 'kin: 403 PRIVATE', code: 1 } } }, 'denied'],
+    [{ fail: { kins: { stderr: 'kin: could not reach the platform (PRIVATE)', code: 75 } } }, 'connection'],
+    [{ fail: { ask: { hang: true } }, env: { CLOCK_WATCHDOG_MS: '2500' } }, 'slow'],
+    [{ input: '{"trigger":"action","action":"test_kin"}' }, 'no_kin'], [{ input: '{"trigger":"action","action":"test_kin","input":{"kinId":7}}' }, 'no_kin'],
+  ];
+  for (const [world, expected] of cases) {
+    const r = run({ input: TESTING, ...world });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.ends.length, 1);
+    assert.equal(r.ends[0].length, 2, 'the test did its work, whatever it found');
+    const { result, ready } = JSON.parse(r.ends[0][1]);
+    assert.deepEqual([result, ready], [expected, false]);
+    assert.equal(r.state, null);
+  }
+});
+
+test('whatever else starts a run is a normal start, also when stdin says nothing or never closes', async () => {
+  for (const input of ['', 'not json', '[]', 'null', '{"trigger":', '{"trigger":"wake"}', '{"trigger":"action","action":"other"}', '{"action":"test_kin"}']) {
+    const r = run({ input });
+    assert.deepEqual(r.ends, [['end', 'The Kin replied.']], input);
+    assert.deepEqual(r.calls.find((c) => c[0] === 'ask').slice(0, 3), ['ask', '--kin', 'k1']);
+  }
+  for (const written of ['', '{"trigger":', EVENT, TESTING]) {
+    const dir = folderWith(fakeKin);
+    writeFileSync(join(dir, 'fail.json'), '{}');
+    writeFileSync(join(dir, 'files', 'settings.json'), PLAYING);
+    const child = spawn(process.execPath, ['main.js'], {
+      cwd: root, env: { PATH: `${join(dir, 'bin')}${delimiter}${process.env.PATH}`, TMPDIR: join(dir, 'tmp'), FAKE_KIN: dir }, stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    child.stdin.write(written);
+    const code = await new Promise((resolve) => { child.once('exit', resolve); setTimeout(() => child.kill(), 15000).unref(); });
+    assert.equal(code, 0, `${written}: it ends although stdin stays open`);
+    assert.equal(existsSync(join(dir, 'files', 'state.json')), written !== TESTING);
+  }
+});
+
+test('the official kin.mjs knows the flag of the test', { skip: official ? false : 'set KIN_CLI to its path' }, () => {
+  const dir = folderWith(null);
+  writeFileSync(join(dir, 'bin', 'kin'), `#!/bin/sh\nexec "${process.execPath}" "${official}" "$@"\n`, { mode: 0o755 });
+  const log = join(dir, 'log.jsonl');
+  const r = runMain(dir, { KIN_MOCK: log, KIN_MOCK_ASK: '{"ready":"yes"}' }, TESTING.replace('k1', 'kin-a'));
+  assert.equal(r.status, 0, r.stderr);
+  const calls = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const asked = JSON.parse(calls.find((call) => call.path === '/kin/ask').body);
+  assert.deepEqual([asked.noChat, asked.kin], [true, 'kin-a']);
+  const { summary } = JSON.parse(calls.find((call) => call.path.endsWith(':end')).body);
+  assert.deepEqual({ ...JSON.parse(summary), ms: 0 }, { result: 'ok', ms: 0, ready: true });
 });

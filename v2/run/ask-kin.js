@@ -9,8 +9,8 @@ import { isBrief, twice } from './twice.js';
 const failureOf = (fields) => Object.assign(new Error('the send failed'), fields);
 
 /** A question is asked again only after a quick failure of the connection or the server. */
-const askTwice = (attempt, io) => twice(attempt, io, {
-  until: ASK.UNTIL_MS - ASK.MIN_MS,
+const askTwice = (attempt, io, limits) => twice(attempt, io, {
+  until: limits.UNTIL_MS - limits.MIN_MS,
   waitMs: ASK_AGAIN_MS,
   when: (failure, tookMs) => isBrief(failure) && failure.status !== STATUS.TOO_MANY && tookMs < QUICK_FAILURE_MS,
 });
@@ -18,20 +18,21 @@ const askTwice = (attempt, io) => twice(attempt, io, {
 /**
  * Asks the Kin. Returns { result, ms, text }; `ms` is the time of the last call made. With the `fields` of a closed
  * question it returns them too; a reply that is not the JSON is no failure, only all of them unknown.
- * @param {{ kinId: string|null, question: string, fields?: Record<string, string[]|'text'> }} what
+ * @param {{ kinId: string|null, question: string, fields?: Record<string, string[]|'text'>, noChat?: boolean, limits?: typeof ASK }} what
+ *   `noChat`: the Kin answers without the recent chat
  */
-export async function ask({ kinId, question, fields }, io) {
+export async function ask({ kinId, question, fields, noChat = false, limits = ASK }, io) {
   let startedAt = io.elapsed();
   const took = () => Math.round(io.elapsed() - startedAt);
   try {
-    const kinIds = await askTwice(() => { startedAt = io.elapsed(); return io.kin.kinIds(); }, io);
+    const kinIds = await askTwice(() => { startedAt = io.elapsed(); return io.kin.kinIds(); }, io, limits);
     if (!kinIds.includes(kinId)) throw failureOf({ noKin: true });
     const text = await askTwice(() => {
       startedAt = io.elapsed();
-      const timeoutMs = Math.min(ASK.MAX_MS, ASK.UNTIL_MS - startedAt);
-      if (timeoutMs < ASK.MIN_MS) throw failureOf({ timedOut: true });
-      return io.kin.ask(kinId, question, timeoutMs);
-    }, io);
+      const timeoutMs = Math.min(limits.MAX_MS, limits.UNTIL_MS - startedAt);
+      if (timeoutMs < limits.MIN_MS) throw failureOf({ timedOut: true });
+      return io.kin.ask(kinId, question, timeoutMs, { noChat });
+    }, io, limits);
     if (!text) throw failureOf({ empty: true });
     return { result: RESULT.OK, ms: took(), text, ...(fields && { fields: readAnswer(text, fields) }) };
   } catch (failure) {

@@ -4,6 +4,7 @@ import { readSettings, readState } from '../core/clock/records.js';
 import { SAVE_EVERY_MS } from '../core/kindroid.js';
 import { DamagedFile, FILES } from '../core/saved.js';
 import { ANSWER_MS, READ_FIRST_MS } from './config.js';
+import { aheadBy } from './view.js';
 
 /** The contents of a file, or null when it is damaged. */
 function parse(readFile, text) {
@@ -13,6 +14,14 @@ function parse(readFile, text) {
   }
 }
 
+/** `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider. */
+function stampsOf({ run, kinId, intervalMin }, old, at) {
+  const plays = run === RUN.RUNNING;
+  const starts = (plays && old.run === RUN.STOPPED) || (kinId && kinId !== old.kinId);
+  const goesOn = (plays && old.run !== RUN.STOPPED) || (intervalMin && intervalMin !== old.intervalMin);
+  return { ...(starts && { since: at }), ...(goesOn && { changedAt: at }) };
+}
+
 export class Store {
   /** `now()` in ms; `changed()` is called after every change of what the panel knows. */
   constructor({ bridge, now, changed }) {
@@ -20,13 +29,17 @@ export class Store {
     this.now = now;
     this.changed = changed;
     this.saved = null; // the settings as last confirmed; null until they were read
-    this.pending = null; // changes the person made that are not confirmed yet
-    this.failed = null; // changes that were not saved: { patch, refused, order }
+    this.pending = null; // what is being saved: the choices and the times that belong to them
+    this.choices = {}; // the person's choices in it: { run, intervalMin, kinId }, only those that were made
+    this.failed = null; // the choices that were not saved: { patch, refused }
+    this.saveFailed = false; // no save worked since one failed
     this.settingsDamaged = false;
     this.state = null; // what the run wrote; null when never read or damaged
     this.readFailed = false;
     this.readAt = null; // when the last good reading began
     this.triedAt = null; // when the last reading began
+    this.ping = null; // the last reading: { ok, ms, goodAt }, with the time of the last good one; null before the first
+    this.ahead = 0; // how far the phone's clock is known to be ahead of Kindroid's, in ms
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
@@ -59,44 +72,65 @@ export class Store {
     this.bridge.askKins();
     try {
       const [settings, state] = await Promise.all([this.bridge.read(FILES.SETTINGS), this.bridge.read(FILES.STATE)]);
-      this.state = parse(readState, state);
+      this.takeState(parse(readState, state));
       // A reading that crossed a save may hold the older settings.
       if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
       this.readFailed = false;
       this.readAt = began;
+      this.takePing({ ok: true, ms: Math.max(0, this.now() - began) });
     } catch {
       this.readFailed = true;
+      this.takePing({ ok: false, ms: null });
     }
     this.reading = null;
     this.changed();
+  }
+
+  takeState(state) {
+    const startAt = state && state.lastStartAt;
+    const isNew = startAt && this.readAt !== null && startAt !== (this.state && this.state.lastStartAt);
+    if (isNew) this.ahead = aheadBy(startAt, { missingAt: this.readAt, seenAt: this.now() });
+    this.state = state;
+  }
+
+  takePing({ ok, ms }) {
+    if (ms > ANSWER_MS) return; // a phone that slept, or a clock that jumped
+    this.ping = { ok, ms, goodAt: ok ? this.now() : this.ping && this.ping.goodAt };
+  }
+
+  /** The connection test read a file too. When it worked after a reading that failed, the files are read again. */
+  takeTest(result) {
+    this.takePing(result);
+    if (result.ok && this.readFailed) this.refresh();
   }
 
   takeSettings(text) {
     const settings = parse(readSettings, text);
     this.settingsDamaged = settings === null;
     this.saved = settings || readSettings(null);
-    if (this.failed && Object.entries(this.failed.patch).every(([key, value]) => this.saved[key] === value)) this.failed = null;
+    if (this.failed) {
+      this.keepFailed(([key, value]) => this.saved[key] !== value);
+      this.saveFailed = this.saveFailed && this.failed !== null;
+    }
   }
 
   // Saving
 
-  change(patch) {
+  /** `shownKinId`: the Kin on the screen. A Play takes it along when none was saved yet. */
+  change(patch, shownKinId = null) {
     const old = this.settings();
     if (!old) return;
-    const at = new Date(this.now()).toISOString();
-    this.failed = null;
-    this.pending = { ...this.pending, ...patch };
-    // `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
-    const plays = patch.run === RUN.RUNNING;
-    if ((plays && old.run === RUN.STOPPED) || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
-    if ((plays && old.run !== RUN.STOPPED) || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
+    this.keepFailed(([key]) => !(key in patch)); // a new choice replaces only one of its own kind
+    this.choices = { ...this.choices, ...patch };
+    const wanted = patch.run === RUN.RUNNING && !old.kinId ? { kinId: shownKinId, ...patch } : patch;
+    this.pending = { ...this.pending, ...wanted, ...stampsOf(wanted, old, new Date(this.now()).toISOString()) };
     this.changed();
     this.save(Boolean(patch.run));
   }
 
-  /** Try again: the change that failed or, without one, the reading. */
-  retry() {
-    if (this.failed) this.change(this.failed.patch);
+  /** Try again: the choices that failed or, without one, the reading. */
+  retry(shownKinId) {
+    if (this.failed) this.change(this.failed.patch, shownKinId);
     else this.refresh();
   }
 
@@ -115,9 +149,13 @@ export class Store {
       result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
       if (this.pending !== patch) return;
     }
+    const { choices } = this;
     this.pending = null;
+    this.choices = {};
     if (result !== 'saved') {
-      this.failed = { patch, refused: result === 'refused', order: this.sent };
+      const before = this.failed || { patch: {}, refused: true };
+      this.failed = { patch: { ...before.patch, ...choices }, refused: before.refused && result === 'refused' };
+      this.saveFailed = true;
       Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
     }
     this.changed();
@@ -156,12 +194,22 @@ export class Store {
     this.saved = settings;
     this.newest = settings;
     this.settingsDamaged = false;
-    if (this.failed && this.failed.order === order) this.failed = null;
+    this.saveFailed = false;
+    // A newer save that is still out may bring an older choice back.
+    if (order === this.sent) this.keepFailed(([key, value]) => settings[key] !== value);
     this.changed();
+  }
+
+  keepFailed(isKept) {
+    if (!this.failed) return;
+    const patch = Object.fromEntries(Object.entries(this.failed.patch).filter(isKept));
+    this.failed = Object.keys(patch).length ? { ...this.failed, patch } : null;
   }
 
   /** An older save landed after a newer one, so the file holds the older choice. */
   saveNewestAgain() {
+    const { run, intervalMin, kinId } = this.newest;
+    this.choices = { run, intervalMin, ...(kinId && { kinId }), ...(this.failed && this.failed.patch), ...this.choices };
     this.pending = { ...this.newest, ...this.pending };
     this.save(true);
   }

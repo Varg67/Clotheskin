@@ -8,7 +8,11 @@ import { PROBLEM } from '../../src/core/clock/failures.js';
 import { readSettings, readState } from '../../src/core/clock/records.js';
 import { slotOf } from '../../src/core/clock/schedule.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
-import { countdownText, describe, logLine, nextSend, noticeText, stateNow, timesIn } from '../../src/screen/texts.js';
+import { describe, logLine, noticeText } from '../../src/screen/texts.js';
+import { countdownText, timesIn } from '../../src/screen/times.js';
+import { nextSend, stateNow } from '../../src/screen/view.js';
+import { CUT_OFF_MS, RUN_ENDS_MS } from '../../src/screen/config.js';
+import { RUN_MAX_MS } from '../../run/limits.js';
 
 const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
 const ms = (time) => Date.parse(at(time));
@@ -30,6 +34,11 @@ test('screen/app.js is what the sources give', () => {
 test('the slider can offer every interval: it has one step', () => {
   const steps = INTERVALS.slice(1).map((minutes, i) => minutes - INTERVALS[i]);
   assert.ok(steps[0] > 0 && steps.every((step) => step === steps[0]), INTERVALS.join());
+});
+
+test('the panel waits for a run as long as the run may last', () => {
+  assert.equal(RUN_ENDS_MS, RUN_MAX_MS);
+  assert.ok(CUT_OFF_MS > RUN_MAX_MS);
 });
 
 test('running says when it asks next and how often', () => {
@@ -166,6 +175,6 @@ test('three days of the real run: a question goes out exactly when the panel sai
     },
   });
   assert.deepEqual(world.asks.map((ask) => slotOf(ask.at)).filter((slot, i, all) => slot !== all[i - 1]), promised);
-  for (const title of ['Running', 'Lost connection', 'Kindroid is updating', 'Kindroid is busy', 'Slow reply',
+  for (const title of ['Running', 'Lost connection', 'Maintenance or update', 'Kindroid is busy', 'Slow reply',
     'No access', 'Empty reply', 'No sign of a start']) assert.ok(titles.has(title), title);
 });

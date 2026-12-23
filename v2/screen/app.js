@@ -14,6 +14,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 // --- core/kindroid.js
 // What Kindroid allows and answers, as its developer guide says. None of it is a choice of the app.
 
+const START_DELAY_MS = 2 * MINUTE_MS; // a planned start comes up to this much later
 const SAVE_EVERY_MS = 1100; // it refuses to write one file more than about once a second
 
 const ASK_LENGTH = 8000; // characters in one question
@@ -154,6 +155,18 @@ function slotOf(date) {
 const slotAfter = (iso) => plus(slotOf(iso), SLOT_MIN);
 const later = (a, b) => (b !== null && b > a ? b : a);
 
+/** A saved time, or null when it is so far ahead that a clock that was wrong wrote it. */
+const believed = (iso, now, minutes = AHEAD_MAX) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
+
+/**
+ * Whether the count that runs now has no send yet: the last one was before `since`, so before another Kin or a Play after
+ * Stop. Its failures and its waiting are over. A pause starts no new count.
+ */
+function isNewCount(settings, state, now) {
+  const since = believed(settings.since, now);
+  return since !== null && state.lastSlot !== null && state.lastSlot <= since;
+}
+
 /**
  * The quarter hour of the next send, or null when nothing is planned. In the past it is overdue. This is the only
  * rule: the run sends by it and the panel shows it. `now` (a Date) only tells which saved times cannot be right.
@@ -161,14 +174,13 @@ const later = (a, b) => (b !== null && b > a ? b : a);
 function nextSlot(settings, state, now) {
   if (settings.run !== RUN.RUNNING) return null;
   const slot = slotOf(now);
-  const believed = (iso, minutes) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
-  const since = believed(settings.since, AHEAD_MAX);
-  const changedAt = believed(settings.changedAt, AHEAD_MAX);
-  const lastSlot = believed(state.lastSlot, AHEAD_MAX);
-  const retrySlot = believed(state.retrySlot, AHEAD_MAX + Math.max(...WAITS)); // no wait is longer
+  const since = believed(settings.since, now);
+  const changedAt = believed(settings.changedAt, now);
+  const lastSlot = believed(state.lastSlot, now);
+  const retrySlot = believed(state.retrySlot, now, AHEAD_MAX + Math.max(...WAITS)); // no wait is longer
 
   let next;
-  if (lastSlot !== null && (since === null || lastSlot > since)) {
+  if (lastSlot !== null && !isNewCount(settings, state, now)) {
     next = retrySlot ?? plus(lastSlot, settings.intervalMin);
   } else {
     next = since === null ? slot : slotAfter(since);
@@ -254,12 +266,106 @@ function withFailure(state, slot, problem) {
   return { ...state, failures, problem, retrySlot: plus(slot, retryAfter(problem, failures)) };
 }
 
+/** The state with nothing to try again: after a reply, and when a new count starts. */
+const withoutFailures = (state) => ({ ...state, failures: 0, retrySlot: null, problem: null });
+
 /** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
 function closeCutOff(state) {
   if (state.sending === null) return state;
   const { slot, at } = state.sending;
   const failed = withFailure({ ...state, sending: null, lastSlot: slot }, slot, PROBLEM.FAILED);
   return withEntry(failed, { slot, at, ms: null, result: RESULT.INTERRUPTED });
+}
+
+// --- core/connection/config.js
+// The settings of the traffic light and the two tests.
+
+const LIGHT = { GREEN: 'green', YELLOW: 'yellow', RED: 'red', NONE: 'none' };
+
+/** Why the light is what it is, when it is not a problem of the clock. */
+const REASON = {
+  GOOD: 'good',
+  SLOW_READ: 'slow_read', // the panel's way is slow
+  SLOW_REPLY: 'slow_reply', // the Kin's way is slow
+  PANEL_LOST: 'panel_lost', // the panel cannot read
+  NOT_ATTACHED: 'not_attached', // the selected Kin is not on the list, now
+  NOT_READY: 'not_ready', // the Kin replied to the test, but not as it was asked
+  NOT_SAVED: 'not_saved', // the panel can read, but its last choice was not saved
+  NO_START: 'no_start', // no sign of the last planned start
+  DAMAGED: 'damaged', // the record of the clock cannot be read
+  UNKNOWN: 'unknown', // nothing was read yet
+  OFF: 'off', // paused or stopped
+  NO_SEND: 'no_send', // nothing was sent since Play
+};
+
+// Guesses, until the real app has given numbers. A reply of 30 s is well inside the time a send has.
+const SLOW_READ_MS = 2 * SECOND_MS;
+const SLOW_REPLY_MS = 30 * SECOND_MS;
+
+const RED_AFTER = 3; // failures in a row
+/** Problems of the clock that no new try can mend. A test compares them with core/clock/failures.js. */
+const NEEDS_PERSON = ['denied', 'no_kin'];
+
+/** The action in kin.json that tests the way to the Kin. */
+const TEST_ACTION = 'test_kin';
+
+/**
+ * Kindroid skips a scheduled start while a test runs. A start comes at a quarter hour or up to START_DELAY_MS
+ * (core/kindroid.js) after it. So no test begins from TEST_GAP_MS before a quarter hour until its start was seen, or
+ * until TEST_MARGIN_MS after that delay: the clock of the phone may be a little fast.
+ */
+const TEST_GAP_MS = 2 * MINUTE_MS;
+const TEST_MARGIN_MS = MINUTE_MS;
+
+// --- core/connection/light.js
+// The traffic light: how the connection is. It shows, and decides nothing about sending.
+
+const { GREEN, YELLOW, RED, NONE } = LIGHT;
+const show = (light, reason) => ({ light, reason });
+
+/** One reading by the panel, or its connection test. `ms` is the time it took. */
+function lightOfRead({ ok, ms }) {
+  if (!ok) return show(RED, REASON.PANEL_LOST);
+  return ms > SLOW_READ_MS ? show(YELLOW, REASON.SLOW_READ) : show(GREEN, REASON.GOOD);
+}
+
+const lightOfProblem = (problem, failures) => show(NEEDS_PERSON.includes(problem) || failures >= RED_AFTER ? RED : YELLOW, problem);
+const lightOfReply = (ms) => (ms > SLOW_REPLY_MS ? show(YELLOW, REASON.SLOW_REPLY) : show(GREEN, REASON.GOOD));
+
+/** The result of the test with the Kin: the summary of run/test-kin.js. */
+function lightOfTest({ result, ms, ready }) {
+  if (result !== 'ok') return lightOfProblem(result, 1);
+  return ready ? lightOfReply(ms) : show(YELLOW, REASON.NOT_READY);
+}
+
+/** Both ways work: the slow one tells. */
+const worse = (reading, sending) => (reading.light === YELLOW ? reading : sending);
+
+/** The app's way to the Kin, while it sends. */
+function lightOfApp({ isDamaged, isStartMissing, lastSend, failures }) {
+  if (isDamaged) return show(YELLOW, REASON.DAMAGED);
+  if (isStartMissing) return show(YELLOW, REASON.NO_START);
+  if (!lastSend) return show(NONE, REASON.NO_SEND);
+  return lastSend.ok ? lightOfReply(lastSend.ms) : lightOfProblem(lastSend.problem, failures);
+}
+
+/**
+ * The light for what the panel knows, as { light, reason }: the reason is one of REASON or a problem of the clock.
+ * @param {{ panel: { ok: boolean, ms: number }|null, saveFailed?: boolean, isRunning: boolean, isAttached: boolean|null,
+ *   isDamaged?: boolean, isStartMissing?: boolean,
+ *   lastSend: { ok: boolean, ms: number, problem: string|null }|null, failures: number }} facts
+ *   `panel` is its last reading, `saveFailed` tells that no save worked since one failed, `isAttached` is null until the
+ *   list of Kins came, `isDamaged` is about the record of the clock, and `lastSend` is null when nothing was sent since
+ *   Play
+ */
+function lightOf({ panel, saveFailed, isRunning, isAttached, ...app }) {
+  if (!panel) return show(NONE, REASON.UNKNOWN);
+  const reading = lightOfRead(panel);
+  if (reading.light === RED) return reading;
+  if (isAttached === false) return show(RED, REASON.NOT_ATTACHED);
+  const sending = isRunning ? lightOfApp(app) : show(NONE, REASON.OFF);
+  if (saveFailed && sending.light !== RED) return show(YELLOW, REASON.NOT_SAVED);
+  return sending.light === GREEN ? worse(reading, sending) : sending;
 }
 
 // --- screen/config.js
@@ -273,11 +379,16 @@ const READ_FIRST_MS = 3 * SECOND_MS; // how long a save waits to read what anoth
 
 // When a send counts as lost
 const LATE_MS = 5 * MINUTE_MS; // after this long without a sign, Kindroid did not start the app
-const CUT_OFF_MS = 3 * MINUTE_MS; // no run lives this long, so an older `sending` was cut off
+const RUN_ENDS_MS = 2 * MINUTE_MS; // a run is ended by then: run.timeout in kin.json
+const CUT_OFF_MS = RUN_ENDS_MS + MINUTE_MS; // no run lives this long, so an older `sending` was cut off
 
 // When the files are read again
 const READ_EVERY_MS = MINUTE_MS;
 const AFTER_SEND_MS = [30 * SECOND_MS, 2 * MINUTE_MS, LATE_MS]; // extra readings after a planned send
+
+// The two tests
+const TEST_READS = 3;
+const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of the clock; then the button is free again
 
 const LOG_LINES = 6; // of the list of sends
 const MOVED_PX = 8; // a finger that moved less than this is a tap
@@ -305,7 +416,7 @@ function connect(win, onKins) {
       return;
     }
     const request = waiting.get(data.id);
-    if (!request || request.kin !== data.kin || request.path !== data.path) return;
+    if (!request || request.kin !== data.kin || request.path !== data.path || request.name !== data.name) return;
     waiting.delete(data.id);
     request.answer(data);
   });
@@ -343,7 +454,114 @@ function connect(win, onKins) {
       waiting.set(message.id, { kin: message.kin, path, answer: (data) => resolve(data.ok !== false) });
       send(message);
     }),
+
+    /** The summary the app's action ends with. It is asked once: a second message would run it twice. */
+    act: (name, input) => new Promise((resolve) => {
+      const message = { kin: 'action', name, input, id: opened + (lastId += 1) };
+      waiting.set(message.id, { kin: message.kin, name, answer: (data) => resolve(data.summary) });
+      send(message);
+    }),
   };
+}
+
+// --- screen/view.js
+// What the panel concludes from the saved files at this moment. The sentences about it are in texts.js.
+
+/** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
+function stateNow(state, { readAt, now }) {
+  if (!state || !state.sending) return state;
+  const end = Date.parse(state.sending.at) + CUT_OFF_MS;
+  return Math.min(readAt, now) < end ? state : closeCutOff(state); // only a record read after that time can tell
+}
+
+/** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
+function nextSend({ settings, state, now }) {
+  if (!settings || !state) return null;
+  const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
+  const next = nextSlot(settings, known, new Date(now));
+  const soon = new Date(now + SLOT_MS);
+  // Without a saved time to believe, the rule gives the quarter hour of `now`, whatever it is: the send goes at the next start.
+  const isAnyStart = next !== null && next === slotOf(now) && next !== nextSlot(settings, known, soon);
+  return isAnyStart ? slotOf(soon) : next;
+}
+
+/** Whether a record read long after the planned time still shows no start. */
+function hasNoSign({ readAt, now }, next) {
+  const limit = Date.parse(next) + LATE_MS;
+  return now > limit && readAt >= limit;
+}
+
+/** The sends of this count, newest first: the log since Play after Stop, or since this Kin was chosen. */
+function sendsSince({ settings, state }) {
+  const isCounted = ({ slot, result }) => result !== RESULT.MISSED && (settings.since === null || slot >= settings.since);
+  return settings && state ? state.log.filter(isCounted) : [];
+}
+
+/** The one in the middle, by size. */
+const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
+
+/** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
+function problemNow({ settings, state, kins, kin }) {
+  if (kins && !kin) return PROBLEM.NO_KIN;
+  // A problem from before the last Play or the choice of this Kin is over: nothing is being tried again.
+  const over = state.lastSlot === null || (settings.since !== null && state.lastSlot < settings.since);
+  if (over || (state.problem === PROBLEM.NO_KIN && kin)) return null;
+  return state.problem;
+}
+
+/** The last send since the count began. */
+function lastSendOf(view) {
+  const { state, kin } = view;
+  const [last] = sendsSince(view);
+  if (!last || (state.problem === PROBLEM.NO_KIN && kin)) return null; // attached again since then
+  const ok = last.result === RESULT.OK || last.result === RESULT.DISCARDED;
+  const problem = Object.values(PROBLEM).includes(last.result) ? last.result : PROBLEM.FAILED;
+  return { ok, ms: last.ms, problem: ok ? null : problem };
+}
+
+/** What the traffic light decides with. */
+function factsOf(view) {
+  const { settings, state, kins, kinId, kin, ping, readAt, saveFailed } = view;
+  const next = nextSend(view);
+  const isStartMissing = next !== null && hasNoSign(view, next);
+  const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
+  const hasFailed = lastSend !== null && !lastSend.ok;
+  // With several Kins and none chosen yet, nothing is wrong.
+  const isAttached = kins && (kin || kinId || !kins.length) ? Boolean(kin) : null;
+  return {
+    panel: ping,
+    saveFailed,
+    isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
+    isAttached,
+    isDamaged: state === null && readAt !== null,
+    isStartMissing,
+    lastSend,
+    failures: hasFailed ? state.failures : 0,
+    retryAt: hasFailed ? next : null,
+  };
+}
+
+/**
+ * How far the clock of this phone is ahead of Kindroid's, in ms, as far as a start shows it that was not in the record at
+ * `missingAt` and was read at `seenAt`, both by the phone. Below 0 it is behind. 0 when the two agree or cannot be told
+ * apart: most often only a phone that is fast by minutes shows.
+ */
+function aheadBy(startAt, { missingAt, seenAt }) {
+  const least = missingAt - Date.parse(startAt);
+  const most = seenAt - Date.parse(startAt);
+  if (least > most) return 0; // the phone's clock was set meanwhile
+  return Math.max(least, Math.min(0, most));
+}
+
+/**
+ * Until when the Kin test stays closed, in ms by the phone, or null. Kindroid skips a start while a test runs. The start
+ * looked at is the last one that may be near by either clock. The record shows only the starts that saved something.
+ */
+function closedUntil({ state, now, ahead }) {
+  const start = slotOf(now - Math.min(0, ahead) + TEST_GAP_MS);
+  if (state && state.lastStartAt >= start) return null;
+  const end = Date.parse(start) + START_DELAY_MS + TEST_MARGIN_MS + Math.max(0, ahead);
+  return now < end ? end : null;
 }
 
 // --- screen/store.js
@@ -357,6 +575,14 @@ function parse(readFile, text) {
   }
 }
 
+/** `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider. */
+function stampsOf({ run, kinId, intervalMin }, old, at) {
+  const plays = run === RUN.RUNNING;
+  const starts = (plays && old.run === RUN.STOPPED) || (kinId && kinId !== old.kinId);
+  const goesOn = (plays && old.run !== RUN.STOPPED) || (intervalMin && intervalMin !== old.intervalMin);
+  return { ...(starts && { since: at }), ...(goesOn && { changedAt: at }) };
+}
+
 class Store {
   /** `now()` in ms; `changed()` is called after every change of what the panel knows. */
   constructor({ bridge, now, changed }) {
@@ -364,13 +590,17 @@ class Store {
     this.now = now;
     this.changed = changed;
     this.saved = null; // the settings as last confirmed; null until they were read
-    this.pending = null; // changes the person made that are not confirmed yet
-    this.failed = null; // changes that were not saved: { patch, refused, order }
+    this.pending = null; // what is being saved: the choices and the times that belong to them
+    this.choices = {}; // the person's choices in it: { run, intervalMin, kinId }, only those that were made
+    this.failed = null; // the choices that were not saved: { patch, refused }
+    this.saveFailed = false; // no save worked since one failed
     this.settingsDamaged = false;
     this.state = null; // what the run wrote; null when never read or damaged
     this.readFailed = false;
     this.readAt = null; // when the last good reading began
     this.triedAt = null; // when the last reading began
+    this.ping = null; // the last reading: { ok, ms, goodAt }, with the time of the last good one; null before the first
+    this.ahead = 0; // how far the phone's clock is known to be ahead of Kindroid's, in ms
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
@@ -403,44 +633,65 @@ class Store {
     this.bridge.askKins();
     try {
       const [settings, state] = await Promise.all([this.bridge.read(FILES.SETTINGS), this.bridge.read(FILES.STATE)]);
-      this.state = parse(readState, state);
+      this.takeState(parse(readState, state));
       // A reading that crossed a save may hold the older settings.
       if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
       this.readFailed = false;
       this.readAt = began;
+      this.takePing({ ok: true, ms: Math.max(0, this.now() - began) });
     } catch {
       this.readFailed = true;
+      this.takePing({ ok: false, ms: null });
     }
     this.reading = null;
     this.changed();
+  }
+
+  takeState(state) {
+    const startAt = state && state.lastStartAt;
+    const isNew = startAt && this.readAt !== null && startAt !== (this.state && this.state.lastStartAt);
+    if (isNew) this.ahead = aheadBy(startAt, { missingAt: this.readAt, seenAt: this.now() });
+    this.state = state;
+  }
+
+  takePing({ ok, ms }) {
+    if (ms > ANSWER_MS) return; // a phone that slept, or a clock that jumped
+    this.ping = { ok, ms, goodAt: ok ? this.now() : this.ping && this.ping.goodAt };
+  }
+
+  /** The connection test read a file too. When it worked after a reading that failed, the files are read again. */
+  takeTest(result) {
+    this.takePing(result);
+    if (result.ok && this.readFailed) this.refresh();
   }
 
   takeSettings(text) {
     const settings = parse(readSettings, text);
     this.settingsDamaged = settings === null;
     this.saved = settings || readSettings(null);
-    if (this.failed && Object.entries(this.failed.patch).every(([key, value]) => this.saved[key] === value)) this.failed = null;
+    if (this.failed) {
+      this.keepFailed(([key, value]) => this.saved[key] !== value);
+      this.saveFailed = this.saveFailed && this.failed !== null;
+    }
   }
 
   // Saving
 
-  change(patch) {
+  /** `shownKinId`: the Kin on the screen. A Play takes it along when none was saved yet. */
+  change(patch, shownKinId = null) {
     const old = this.settings();
     if (!old) return;
-    const at = new Date(this.now()).toISOString();
-    this.failed = null;
-    this.pending = { ...this.pending, ...patch };
-    // `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
-    const plays = patch.run === RUN.RUNNING;
-    if ((plays && old.run === RUN.STOPPED) || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
-    if ((plays && old.run !== RUN.STOPPED) || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
+    this.keepFailed(([key]) => !(key in patch)); // a new choice replaces only one of its own kind
+    this.choices = { ...this.choices, ...patch };
+    const wanted = patch.run === RUN.RUNNING && !old.kinId ? { kinId: shownKinId, ...patch } : patch;
+    this.pending = { ...this.pending, ...wanted, ...stampsOf(wanted, old, new Date(this.now()).toISOString()) };
     this.changed();
     this.save(Boolean(patch.run));
   }
 
-  /** Try again: the change that failed or, without one, the reading. */
-  retry() {
-    if (this.failed) this.change(this.failed.patch);
+  /** Try again: the choices that failed or, without one, the reading. */
+  retry(shownKinId) {
+    if (this.failed) this.change(this.failed.patch, shownKinId);
     else this.refresh();
   }
 
@@ -459,9 +710,13 @@ class Store {
       result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
       if (this.pending !== patch) return;
     }
+    const { choices } = this;
     this.pending = null;
+    this.choices = {};
     if (result !== 'saved') {
-      this.failed = { patch, refused: result === 'refused', order: this.sent };
+      const before = this.failed || { patch: {}, refused: true };
+      this.failed = { patch: { ...before.patch, ...choices }, refused: before.refused && result === 'refused' };
+      this.saveFailed = true;
       Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
     }
     this.changed();
@@ -500,37 +755,32 @@ class Store {
     this.saved = settings;
     this.newest = settings;
     this.settingsDamaged = false;
-    if (this.failed && this.failed.order === order) this.failed = null;
+    this.saveFailed = false;
+    // A newer save that is still out may bring an older choice back.
+    if (order === this.sent) this.keepFailed(([key, value]) => settings[key] !== value);
     this.changed();
+  }
+
+  keepFailed(isKept) {
+    if (!this.failed) return;
+    const patch = Object.fromEntries(Object.entries(this.failed.patch).filter(isKept));
+    this.failed = Object.keys(patch).length ? { ...this.failed, patch } : null;
   }
 
   /** An older save landed after a newer one, so the file holds the older choice. */
   saveNewestAgain() {
+    const { run, intervalMin, kinId } = this.newest;
+    this.choices = { run, intervalMin, ...(kinId && { kinId }), ...(this.failed && this.failed.patch), ...this.choices };
     this.pending = { ...this.newest, ...this.pending };
     this.save(true);
   }
 }
 
-// --- screen/texts.js
-// Every sentence of the panel: what happens next and when. No page elements here.
+// --- screen/times.js
+// How the panel writes times of day and lengths of time.
 
 const HOUR_MIN = HOUR_MS / MINUTE_MS;
 const MINUTE_S = MINUTE_MS / SECOND_MS;
-
-const PROBLEM_TEXT = {
-  [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
-  [PROBLEM.UPDATING]: ['Kindroid is updating', 'It could not take the question.'],
-  [PROBLEM.BUSY]: ['Kindroid is busy', 'It asked to wait.'],
-  [PROBLEM.SLOW]: ['Slow reply', 'The reply did not come in time.'],
-  [PROBLEM.DENIED]: ['No access', 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.'],
-  [PROBLEM.NO_KIN]: ['Kin not attached', 'The app cannot ask a Kin it is not attached to. Attach the Kin in the app\'s settings.'],
-  [PROBLEM.EMPTY]: ['Empty reply', 'The Kin answered without any text.'],
-  [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
-};
-
-const everyText = (minutes) => (minutes === HOUR_MIN ? '1 hour' : `${minutes} minutes`);
-/** The same under the slider, where there is little room. */
-const tickText = (minutes) => (minutes === HOUR_MIN ? '1 h' : String(minutes));
 
 /** Dates and times in the zone the app runs in; an unknown zone falls back to the one of this device. */
 function timesIn(zone) {
@@ -555,6 +805,12 @@ function timesIn(zone) {
   };
 }
 
+const everyText = (minutes) => (minutes === HOUR_MIN ? '1 hour' : `${minutes} minutes`);
+/** A length in ms that is a whole number of minutes. */
+const minutesText = (ms) => everyText(ms / MINUTE_MS);
+/** The same under the slider, where there is little room. */
+const tickText = (minutes) => (minutes === HOUR_MIN ? '1 h' : String(minutes));
+
 function countdownText(ms) {
   if (ms <= 0) return 'due now';
   const seconds = Math.ceil(ms / SECOND_MS);
@@ -563,32 +819,21 @@ function countdownText(ms) {
   return `in ${minutes} min ${String(seconds % MINUTE_S).padStart(2, '0')} s`;
 }
 
-/** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
-function stateNow(state, { readAt, now }) {
-  if (!state || !state.sending) return state;
-  const end = Date.parse(state.sending.at) + CUT_OFF_MS;
-  return Math.min(readAt, now) < end ? state : closeCutOff(state); // only a record read after that time can tell
-}
+const took = (ms) => `${Math.max(1, Math.round(ms / SECOND_MS))} s`;
 
-/** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
-function nextSend({ settings, state, now }) {
-  if (!settings || !state) return null;
-  const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
-  const next = nextSlot(settings, known, new Date(now));
-  const soon = new Date(now + SLOT_MS);
-  // Without a saved time to believe, the rule gives the quarter hour of `now`, whatever it is: the send goes at the next start.
-  const isAnyStart = next !== null && next === slotOf(now) && next !== nextSlot(settings, known, soon);
-  return isAnyStart ? slotOf(soon) : next;
-}
+// --- screen/texts.js
+// The sentences of the clock: what happens next and when. No page elements here.
 
-/** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
-function problemNow({ settings, state, kins, kin }) {
-  if (kins && !kin) return PROBLEM.NO_KIN;
-  // A problem from before the last Play or the choice of this Kin is over: nothing is being tried again.
-  const over = state.lastSlot === null || (settings.since !== null && state.lastSlot < settings.since);
-  if (over || (state.problem === PROBLEM.NO_KIN && kin)) return null;
-  return state.problem;
-}
+const PROBLEM_TEXT = {
+  [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
+  [PROBLEM.UPDATING]: ['Maintenance or update', 'Kindroid is in maintenance or updating. It could not take the question.'],
+  [PROBLEM.BUSY]: ['Kindroid is busy', 'It asked to wait.'],
+  [PROBLEM.SLOW]: ['Slow reply', 'The reply did not come in time.'],
+  [PROBLEM.DENIED]: ['No access', 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.'],
+  [PROBLEM.NO_KIN]: ['Kin not attached', 'The Kin was detached from this app or deleted. Attach one in the app\'s settings.'],
+  [PROBLEM.EMPTY]: ['Empty reply', 'The Kin answered without any text.'],
+  [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
+};
 
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 
@@ -616,10 +861,11 @@ function idleText(view) {
 function sendingText({ state, now, times }) {
   const at = times.time(state.sending.at);
   return now < Date.parse(state.sending.at) + CUT_OFF_MS
-    ? said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to 2 minutes.`)
+    ? said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to ${minutesText(RUN_ENDS_MS)}.`)
     : said('wait', 'Checking', `Looking up how the ${at} send ended.`);
 }
 
+/** A problem in a title and a sentence, the same for the status and the light. */
 function problemText(problem, { state, times }) {
   const last = state.log[0];
   return problem === PROBLEM.FAILED && last && last.result === RESULT.INTERRUPTED
@@ -628,22 +874,22 @@ function problemText(problem, { state, times }) {
 }
 
 function plannedText(view) {
-  const { settings, kin, readAt, now, times } = view;
+  const { settings, kin, now, times } = view;
   const next = nextSend(view);
   const due = Date.parse(next);
   const slot = times.when(next, now);
   if (now > due + LATE_MS) {
     // Only a record read after that moment can tell that nothing started.
-    return readAt < due + LATE_MS
-      ? said('wait', 'Checking', `Looking up whether the ${slot} send went out.`)
-      : said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every 15 minutes.`);
+    return hasNoSign(view, next)
+      ? said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`)
+      : said('wait', 'Checking', `Looking up whether the ${slot} send went out.`);
   }
   const problem = problemNow(view);
   if (problem) {
     const [title, sentence] = problemText(problem, view);
     return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
   }
-  if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to 2 minutes to start it.`);
+  if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to ${minutesText(START_DELAY_MS)} to start it.`);
   return said('ok', 'Running', `Asks ${kin ? kin.name : 'your Kin'} at ${slot}, then every ${everyText(settings.intervalMin)}.`);
 }
 
@@ -652,7 +898,7 @@ function describe(view) {
   const { settings, state, readFailed } = view;
   if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
   if (settings.run !== RUN.RUNNING) return idleText(view);
-  if (!state) return said('problem', 'The record is damaged', 'The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every 15 minutes.');
+  if (!state) return said('problem', 'The record is damaged', `The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every ${everyText(SLOT_MIN)}.`);
   return state.sending ? sendingText(view) : plannedText(view);
 }
 
@@ -661,7 +907,6 @@ function changeName(patch) {
   const names = [];
   if (patch.run) names.push({ [RUN.RUNNING]: 'Play', [RUN.PAUSED]: 'Pause', [RUN.STOPPED]: 'Stop' }[patch.run]);
   if (patch.intervalMin) names.push(`Every ${everyText(patch.intervalMin)}`);
-  if (patch.kinId && !names.length) names.push('The chosen Kin');
   return names.join(' and ');
 }
 
@@ -669,7 +914,8 @@ function changeName(patch) {
 function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times }) {
   if (failed) {
     const what = changeName(failed.patch);
-    return { text: `${what} was not saved: Kindroid ${failed.refused ? 'refused it' : 'did not confirm it'}. The panel shows what was saved before.`, retry: true };
+    const kin = what && failed.patch.kinId ? ' The chosen Kin was not saved either.' : '';
+    return { text: `${what || 'The chosen Kin'} was not saved: Kindroid ${failed.refused ? 'refused it' : 'did not confirm it'}. The panel shows what was saved before.${kin}`, retry: true };
   }
   if (readFailed) {
     const known = readAt === null ? 'The buttons work once it is read.' : `This is what was known at ${times.when(readAt, now)}.`;
@@ -678,8 +924,6 @@ function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times })
   if (settingsDamaged) return { text: 'The saved choices are damaged, so nothing is sent. Choose the interval and press Play to save them again.', retry: false };
   return null;
 }
-
-const took = (ms) => `${Math.max(1, Math.round(ms / SECOND_MS))} s`;
 
 const RESULT_TEXT = {
   [RESULT.OK]: 'Reply',
@@ -696,6 +940,90 @@ function logLine({ slot, at, ms, result, count }, { now, times }) {
 
 function replyNote(reply, { kin, now, times }) {
   return `${kin ? `${kin.name}, ` : ''}${times.when(reply.at, now)}. The reply took ${took(reply.ms)}.`;
+}
+
+const COSTS = `Each send asks your Kin where they are and what they are doing. Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each send and this panel while it is open use a little of your credits.`;
+
+// --- screen/connection-texts.js
+// The sentences of the traffic light and of the two tests. No page elements here.
+
+/** The outcome of a Kin test without an answer. */
+const SILENT = 'silent';
+const NOTHING = '\u2014';
+const USUAL_FROM = 3; // fewer replies than this say nothing about what is usual
+
+const pingText = (ms) => (ms < SECOND_MS ? `${Math.round(ms)} ms` : `${(ms / SECOND_MS).toFixed(1)} s`);
+
+/** A problem of the clock in one sentence. Where only the person can mend it, what to do. */
+const causeText = (problem, [title, sentence]) => (NEEDS_PERSON.includes(problem) ? sentence : `${title}.`);
+
+function againText({ retryAt }, { state, now, times }) {
+  if (state.sending) return 'The app is asking again now.';
+  if (!retryAt) return '';
+  return Date.parse(retryAt) > now ? `The app tries again at ${times.when(retryAt, now)}.` : 'The app is about to try again.';
+}
+
+const REASON_TEXT = {
+  [REASON.GOOD]: ['Connection good', 'The last reading and the last send worked.'],
+  [REASON.SLOW_READ]: ['This panel is slow', 'Kindroid takes long to answer this panel.'],
+  [REASON.SLOW_REPLY]: ['The Kin is slow', 'The last reply took long.'],
+  [REASON.PANEL_LOST]: ['This panel is offline', 'No internet here, or Kindroid is in maintenance or updating. The app does not need this panel.'],
+  [REASON.NOT_SAVED]: ['A choice was not saved', 'Kindroid answers this panel, but did not save the last choice.'],
+  [REASON.NOT_ATTACHED]: PROBLEM_TEXT[PROBLEM.NO_KIN],
+  [REASON.NO_START]: ['No sign of a start', 'Kindroid did not start the app, or the app could not read or save its files.'],
+  [REASON.DAMAGED]: ['The record is damaged', 'It cannot tell how the last send went. The app starts a new one.'],
+  [REASON.UNKNOWN]: ['Not known yet', 'The panel is reading the files.'],
+  [REASON.OFF]: ['Sending is off', 'The light works while the app sends.'],
+  [REASON.NO_SEND]: ['Not known yet', 'There is no new send to go by.'],
+};
+
+/** The light in words: [title, sentence]. The reason is one of REASON or a problem of the clock. */
+function lightText(reason, facts, view) {
+  if (REASON_TEXT[reason]) return REASON_TEXT[reason];
+  const isFailing = facts.failures >= RED_AFTER;
+  const count = isFailing ? `${facts.failures} in a row. ` : '';
+  return [isFailing ? 'Sends are failing' : 'The last send failed', `${count}${causeText(reason, problemText(reason, view))} ${againText(facts, view)}`.trim()];
+}
+
+/** Between this panel and Kindroid: [number, note]. */
+function pingLine({ ping, now, times }) {
+  if (!ping) return [NOTHING, 'not read yet'];
+  if (ping.ok) return [pingText(ping.ms), `read at ${times.when(ping.goodAt, now)}`];
+  return ['No answer', ping.goodAt === null ? '' : `last one at ${times.when(ping.goodAt, now)}`];
+}
+
+/** Between Kindroid and the Kin: [number, note]. What is known during a send is as old as the last reading. */
+function replyLine(view, { lastSend }) {
+  const { state, readAt, now, times } = view;
+  const replies = sendsSince(view).filter(({ result, ms }) => result === RESULT.OK && ms !== null).map(({ ms }) => ms);
+  const usual = replies.length < USUAL_FROM ? '' : `, usually ${took(middle(replies))}`;
+  if (state && state.sending) {
+    return [`${took(Math.max(0, now - Date.parse(state.sending.at)))} so far`, `no reply by ${times.time(readAt)}${usual}`];
+  }
+  if (!lastSend) return [NOTHING, 'no send to show'];
+  const at = `at ${times.when(sendsSince(view)[0].at, now)}`;
+  return lastSend.ok ? [took(lastSend.ms), `${at}${usual}`] : ['Failed', at];
+}
+
+/** The result of the connection test: [light, sentence]. */
+function panelTestText({ ok, ms }) {
+  const { light } = lightOfRead({ ok, ms });
+  if (!ok) return [light, 'Failed. Kindroid did not answer this panel. Your internet may be down, or Kindroid may be in maintenance.'];
+  return [light, `${light === LIGHT.GREEN ? 'Good' : 'Slow'}. Of three reads, the middle one took ${pingText(ms)}.`];
+}
+
+/** The result of the Kin test: [light, sentence]. `wayMs` is the time from the tap to the answer. */
+function kinTestText({ result, ms, ready, wayMs }) {
+  if (result === SILENT) {
+    return [LIGHT.RED, `No answer in ${minutesText(KIN_TEST_MS)}. The test may still wait for a run of the app. If an answer comes, it shows here.`];
+  }
+  if (result === null) return [LIGHT.RED, 'Not done. The app did not start the test. Try again later.'];
+  const { light, reason } = lightOfTest({ result, ms, ready });
+  if (result === PROBLEM.SLOW) return [light, `Slow. No reply in ${took(ms)}. A send waits longer, so it may still get one.`];
+  if (result !== RESULT.OK) return [light, `Failed. ${causeText(result, PROBLEM_TEXT[result] || PROBLEM_TEXT[PROBLEM.FAILED])}`];
+  const word = { [REASON.GOOD]: 'Good', [REASON.SLOW_REPLY]: 'Slow' }[reason] || 'Works';
+  const form = reason === REASON.NOT_READY ? ' The reply was not in the form that was asked for.' : '';
+  return [light, `${word}. The Kin replied in ${took(ms)}. With the start of the app it took ${took(wayMs)}.${form}`];
 }
 
 // --- screen/draw.js
@@ -756,8 +1084,9 @@ function drawButtons({ settings, kin }) {
   });
 }
 
-/** What the slider offers. Until this is done, clock.css keeps its place free. */
-function drawScale() {
+/** What never changes: the text at the end, and what the slider offers. Until then clock.css keeps the slider's place free. */
+function drawFixed() {
+  setText('costs', COSTS);
   Object.assign($('interval'), { min: SHORTEST, max: LONGEST, step: STEP, value: FIRST_INTERVAL });
   setChildren('ticks', INTERVALS, (minutes) => {
     const tick = document.createElement('span');
@@ -826,6 +1155,135 @@ function draw(view, held) {
   drawSends(view);
 }
 
+// --- screen/light.js
+// The traffic light on the page, with the numbers of the two connections. What it decides with is in view.js.
+
+function drawLight(view) {
+  const facts = factsOf(view);
+  const { light, reason } = lightOf(facts);
+  const [title, sentence] = lightText(reason, facts, view);
+  $('light').dataset.light = light;
+  setText('light-title', title); // the only part that is read aloud by itself, so only when it changes
+  setText('light-sentence', sentence);
+  const lines = { ping: pingLine(view), 'reply-time': replyLine(view, facts) };
+  Object.entries(lines).forEach(([id, [value, note]]) => {
+    setText(id, value);
+    setText(`${id}-note`, note);
+  });
+}
+
+// --- screen/tester.js
+// The two tests a person can start, and their part of the page. Nothing of them is saved.
+
+const PANEL = 'test-panel'; // the tests are named after their buttons
+const KIN = 'test-kin';
+
+/** What the action answered; `result` is null when it was refused or cannot be read. */
+function readAnswerOf(summary) {
+  try {
+    const { result, ms, ready } = JSON.parse(summary);
+    if (typeof result === 'string') return { result, ms: Number.isFinite(ms) ? ms : 0, ready: ready === true };
+  } catch { /* not ours */ }
+  return { result: null };
+}
+
+class Tester {
+  /** `now()` in ms; `changed()` is called when a test starts or ends, `tested()` with the result of a connection test. */
+  constructor({ bridge, now, changed, tested }) {
+    this.bridge = bridge;
+    this.now = now;
+    this.changed = changed;
+    this.tested = tested;
+    this.last = {}; // the newest run of each test: { test, kin, at, outcome, endedAt }
+  }
+
+  isRunning(test) { return Boolean(this.last[test]) && this.last[test].outcome === null; }
+
+  /** The connection test needs no run of the app, so it may go beside a Kin test. The Kin test waits for its three reads. */
+  isBusy(test) { return this.isRunning(test) || this.isRunning(PANEL); }
+
+  begin(test, kin = null) {
+    const run = { test, kin, at: this.now(), outcome: null, endedAt: null };
+    this.last[test] = run;
+    this.changed();
+    return run;
+  }
+
+  /** An answer that comes after the test was given up still counts, unless a newer one has begun. */
+  end(run, outcome) {
+    if (this.last[run.test] !== run) return;
+    Object.assign(run, { outcome, endedAt: this.now() });
+    this.changed();
+  }
+
+  async testPanel() {
+    if (this.isBusy(PANEL)) return;
+    const run = this.begin(PANEL);
+    const times = [];
+    let result = { ok: false, ms: null };
+    try {
+      while (times.length < TEST_READS) {
+        const began = this.now();
+        await this.bridge.read(FILES.SETTINGS);
+        times.push(Math.max(0, this.now() - began));
+      }
+      result = { ok: true, ms: middle(times) };
+    } catch { /* it failed */ }
+    this.tested(result);
+    this.end(run, result);
+  }
+
+  testKin(kinId, kin) {
+    if (this.isBusy(KIN)) return;
+    const run = this.begin(KIN, kin);
+    const giveUp = setTimeout(() => this.end(run, { result: SILENT }), KIN_TEST_MS);
+    this.bridge.act(TEST_ACTION, { kinId }).then((summary) => {
+      clearTimeout(giveUp);
+      this.end(run, { ...readAnswerOf(summary), wayMs: this.now() - run.at });
+    });
+  }
+}
+
+/** Why the Kin test cannot start now, or null. */
+function closedText(view) {
+  if (!view.kinId) return 'Choose a Kin first.';
+  const until = closedUntil(view);
+  return until === null ? null : `Closed until ${view.times.time(until)}: the app starts around now, and a test could make Kindroid skip that start.`;
+}
+
+function drawTest(id, { tester, view, isClosed, describeOutcome }) {
+  setAttribute(id, 'aria-disabled', String(tester.isBusy(id) || isClosed));
+  const run = tester.last[id];
+  const isRunning = tester.isRunning(id);
+  setText(`${id}-seconds`, isRunning ? `${took(Math.max(0, view.now - run.at))} so far` : '');
+  const name = run && run.kin ? run.kin.name : '';
+  let [light, sentence] = ['', isRunning ? `Testing${name && ` ${name}`}.` : ''];
+  if (run && !isRunning) {
+    [light, sentence] = describeOutcome(run.outcome);
+    sentence = `${view.times.time(run.endedAt)}${name && `, ${name}`}: ${sentence}`; // another Kin may be chosen by now
+  }
+  $(`${id}-result`).dataset.light = light;
+  setText(`${id}-result`, sentence);
+}
+
+function drawTests(view, tester) {
+  drawTest(PANEL, { tester, view, isClosed: false, describeOutcome: panelTestText });
+  const closed = closedText(view);
+  drawTest(KIN, { tester, view, isClosed: closed !== null, describeOutcome: kinTestText });
+  const isShown = closed !== null && !tester.isRunning(KIN);
+  $('test-kin-closed').hidden = !isShown;
+  setText('test-kin-closed', isShown ? closed : '');
+}
+
+function listenToTests(tester, look) {
+  const press = (id, begin) => $(id).addEventListener('click', () => { if ($(id).getAttribute('aria-disabled') === 'false') begin(); });
+  press(PANEL, () => tester.testPanel());
+  press(KIN, () => {
+    const view = look(); // what is on the page may be a second old
+    if (closedText(view) === null) tester.testKin(view.kinId, view.kin);
+  });
+}
+
 // --- screen/main.js
 // Joins the page, the store and Kindroid: taps, the slider and when to read again.
 
@@ -841,12 +1299,12 @@ let times = timesIn(null);
 function viewOf(store) {
   const now = Date.now();
   const state = stateNow(store.state, { readAt: store.readAt, now });
-  const { kins, failed, settingsDamaged, readFailed, readAt } = store;
+  const { kins, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead } = store;
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const settings = store.settings();
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, now, times };
+  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -858,18 +1316,18 @@ function readingDue({ triedAt }, view) {
 }
 
 function listenToButtons(store) {
-  const press = (id, patch) => $(id).addEventListener('click', () => {
+  const press = (id, run) => $(id).addEventListener('click', () => {
     // After a change that was not confirmed, the button that looks pressed may still be needed.
     const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
-    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change(patch());
+    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change({ run }, viewOf(store).kinId);
   });
-  press('play', () => (store.settings().kinId ? { run: RUN.RUNNING } : { run: RUN.RUNNING, kinId: viewOf(store).kinId }));
-  press('pause', () => ({ run: RUN.PAUSED }));
-  press('stop', () => ({ run: RUN.STOPPED }));
+  press('play', RUN.RUNNING);
+  press('pause', RUN.PAUSED);
+  press('stop', RUN.STOPPED);
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
   $('retry').addEventListener('click', () => {
     $('status').focus(); // the button goes away
-    store.retry();
+    store.retry(viewOf(store).kinId);
   });
 }
 
@@ -943,7 +1401,7 @@ function listenToSlider(store, hold) {
 function start() {
   let held = false;
   let store = null;
-  drawScale();
+  drawFixed();
   const bridge = connect(window, (kins, current) => store.setKins(kins, current));
   if (!bridge) {
     drawClock({ now: Date.now(), times });
@@ -951,9 +1409,17 @@ function start() {
     setText('sentence', 'This panel works only inside Kindroid. Open it from Apps.');
     return;
   }
-  const redraw = () => draw(viewOf(store), held);
+  let tester = null;
+  const redraw = () => {
+    const view = viewOf(store);
+    draw(view, held);
+    drawLight(view);
+    drawTests(view, tester);
+  };
   store = new Store({ bridge, now: Date.now, changed: redraw });
+  tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
   listenToButtons(store);
+  listenToTests(tester, () => viewOf(store));
   listenToSlider(store, (on) => { held = on; });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.refresh(); });
   setInterval(() => {

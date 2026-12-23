@@ -20,6 +20,26 @@
       "title": "Clotheskin 2"
     }
   ],
+  "actions": [
+    {
+      "name": "test_kin",
+      "description": "Testa a conexão com o Kin: faz uma pergunta curta, fora do chat, e mede quanto tempo a resposta leva. Só o botão do painel usa.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kinId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kinId"
+        ]
+      },
+      "by": [
+        "user"
+      ]
+    }
+  ],
   "grants": [
     "kin:read",
     "chat:read:2"

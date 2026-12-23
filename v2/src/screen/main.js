@@ -5,8 +5,11 @@ import { SECOND_MS } from '../core/time.js';
 import { connect } from './bridge.js';
 import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS } from './config.js';
 import { Store } from './store.js';
-import { nextSend, stateNow, timesIn } from './texts.js';
-import { $, draw, drawClock, drawInterval, drawScale, setText } from './draw.js';
+import { $, draw, drawClock, drawFixed, drawInterval, setText } from './draw.js';
+import { drawLight } from './light.js';
+import { Tester, drawTests, listenToTests } from './tester.js';
+import { timesIn } from './times.js';
+import { nextSend, stateNow } from './view.js';
 
 /** The Kin a send would ask: the chosen one or, before any choice, the one of this chat or the only one. */
 function kinToAsk({ kins, current }, settings) {
@@ -20,12 +23,12 @@ let times = timesIn(null);
 function viewOf(store) {
   const now = Date.now();
   const state = stateNow(store.state, { readAt: store.readAt, now });
-  const { kins, failed, settingsDamaged, readFailed, readAt } = store;
+  const { kins, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead } = store;
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const settings = store.settings();
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, now, times };
+  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -37,18 +40,18 @@ function readingDue({ triedAt }, view) {
 }
 
 function listenToButtons(store) {
-  const press = (id, patch) => $(id).addEventListener('click', () => {
+  const press = (id, run) => $(id).addEventListener('click', () => {
     // After a change that was not confirmed, the button that looks pressed may still be needed.
     const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
-    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change(patch());
+    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change({ run }, viewOf(store).kinId);
   });
-  press('play', () => (store.settings().kinId ? { run: RUN.RUNNING } : { run: RUN.RUNNING, kinId: viewOf(store).kinId }));
-  press('pause', () => ({ run: RUN.PAUSED }));
-  press('stop', () => ({ run: RUN.STOPPED }));
+  press('play', RUN.RUNNING);
+  press('pause', RUN.PAUSED);
+  press('stop', RUN.STOPPED);
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
   $('retry').addEventListener('click', () => {
     $('status').focus(); // the button goes away
-    store.retry();
+    store.retry(viewOf(store).kinId);
   });
 }
 
@@ -122,7 +125,7 @@ function listenToSlider(store, hold) {
 export function start() {
   let held = false;
   let store = null;
-  drawScale();
+  drawFixed();
   const bridge = connect(window, (kins, current) => store.setKins(kins, current));
   if (!bridge) {
     drawClock({ now: Date.now(), times });
@@ -130,9 +133,17 @@ export function start() {
     setText('sentence', 'This panel works only inside Kindroid. Open it from Apps.');
     return;
   }
-  const redraw = () => draw(viewOf(store), held);
+  let tester = null;
+  const redraw = () => {
+    const view = viewOf(store);
+    draw(view, held);
+    drawLight(view);
+    drawTests(view, tester);
+  };
   store = new Store({ bridge, now: Date.now, changed: redraw });
+  tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
   listenToButtons(store);
+  listenToTests(tester, () => viewOf(store));
   listenToSlider(store, (on) => { held = on; });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.refresh(); });
   setInterval(() => {

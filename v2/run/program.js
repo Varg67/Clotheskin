@@ -1,8 +1,8 @@
 // One start of the app, every 15 minutes: read the two files, send when it is time (send.js), then the notes (sync-notes.js).
 // When to send is decided in src/core/clock/schedule.js.
 import { RUN } from '../src/core/clock/config.js';
-import { RESULT, closeCutOff, readSettings, readState, withEntry } from '../src/core/clock/records.js';
-import { isDue, missedSends, nextSlot, slotOf } from '../src/core/clock/schedule.js';
+import { RESULT, closeCutOff, readSettings, readState, withEntry, withoutFailures } from '../src/core/clock/records.js';
+import { isDue, isNewCount, missedSends, nextSlot, slotOf } from '../src/core/clock/schedule.js';
 import { FILES } from '../src/core/saved.js';
 import { VERSION } from '../src/core/version.js';
 import { openFile, read, write } from './files.js';
@@ -36,7 +36,8 @@ async function tick({ settings, stateText, now, io }) {
   }
   const count = isNew ? 0 : missedSends(settings, state, now); // a state that starts over cannot know
   const missed = { slot: nextSlot(settings, state, now), at, ms: null, result: RESULT.MISSED, count };
-  return send({ settings, state: count > 0 ? withEntry(state, missed) : state, save, slot: slotOf(now), at, io });
+  const counted = isNewCount(settings, state, now) ? withoutFailures(state) : state;
+  return send({ settings, state: count > 0 ? withEntry(counted, missed) : counted, save, slot: slotOf(now), at, io });
 }
 
 async function start(io, wantedNotes) {

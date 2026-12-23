@@ -40,18 +40,18 @@ function readingDue({ triedAt }, view) {
 }
 
 function listenToButtons(store) {
-  const press = (id, patch) => $(id).addEventListener('click', () => {
+  const press = (id, run) => $(id).addEventListener('click', () => {
     // After a change that was not confirmed, the button that looks pressed may still be needed.
     const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
-    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change(patch());
+    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change({ run }, viewOf(store).kinId);
   });
-  press('play', () => (store.settings().kinId ? { run: RUN.RUNNING } : { run: RUN.RUNNING, kinId: viewOf(store).kinId }));
-  press('pause', () => ({ run: RUN.PAUSED }));
-  press('stop', () => ({ run: RUN.STOPPED }));
+  press('play', RUN.RUNNING);
+  press('pause', RUN.PAUSED);
+  press('stop', RUN.STOPPED);
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
   $('retry').addEventListener('click', () => {
     $('status').focus(); // the button goes away
-    store.retry();
+    store.retry(viewOf(store).kinId);
   });
 }
 

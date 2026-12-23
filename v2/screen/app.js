@@ -575,6 +575,14 @@ function parse(readFile, text) {
   }
 }
 
+/** `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider. */
+function stampsOf({ run, kinId, intervalMin }, old, at) {
+  const plays = run === RUN.RUNNING;
+  const starts = (plays && old.run === RUN.STOPPED) || (kinId && kinId !== old.kinId);
+  const goesOn = (plays && old.run !== RUN.STOPPED) || (intervalMin && intervalMin !== old.intervalMin);
+  return { ...(starts && { since: at }), ...(goesOn && { changedAt: at }) };
+}
+
 class Store {
   /** `now()` in ms; `changed()` is called after every change of what the panel knows. */
   constructor({ bridge, now, changed }) {
@@ -582,8 +590,9 @@ class Store {
     this.now = now;
     this.changed = changed;
     this.saved = null; // the settings as last confirmed; null until they were read
-    this.pending = null; // changes the person made that are not confirmed yet
-    this.failed = null; // changes that were not saved: { patch, refused, order }
+    this.pending = null; // what is being saved: the choices and the times that belong to them
+    this.choices = {}; // the person's choices in it: { run, intervalMin, kinId }, only those that were made
+    this.failed = null; // the choices that were not saved: { patch, refused }
     this.saveFailed = false; // no save worked since one failed
     this.settingsDamaged = false;
     this.state = null; // what the run wrote; null when never read or damaged
@@ -660,28 +669,29 @@ class Store {
     const settings = parse(readSettings, text);
     this.settingsDamaged = settings === null;
     this.saved = settings || readSettings(null);
-    if (this.failed && Object.entries(this.failed.patch).every(([key, value]) => this.saved[key] === value)) this.forgetFailure();
+    if (this.failed) {
+      this.keepFailed(([key, value]) => this.saved[key] !== value);
+      this.saveFailed = this.saveFailed && this.failed !== null;
+    }
   }
 
   // Saving
 
-  change(patch) {
+  /** `shownKinId`: the Kin on the screen. A Play takes it along when none was saved yet. */
+  change(patch, shownKinId = null) {
     const old = this.settings();
     if (!old) return;
-    const at = new Date(this.now()).toISOString();
-    this.failed = null;
-    this.pending = { ...this.pending, ...patch };
-    // `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
-    const plays = patch.run === RUN.RUNNING;
-    if ((plays && old.run === RUN.STOPPED) || (patch.kinId && patch.kinId !== old.kinId)) this.pending.since = at;
-    if ((plays && old.run !== RUN.STOPPED) || (patch.intervalMin && patch.intervalMin !== old.intervalMin)) this.pending.changedAt = at;
+    this.keepFailed(([key]) => !(key in patch)); // a new choice replaces only one of its own kind
+    this.choices = { ...this.choices, ...patch };
+    const wanted = patch.run === RUN.RUNNING && !old.kinId ? { kinId: shownKinId, ...patch } : patch;
+    this.pending = { ...this.pending, ...wanted, ...stampsOf(wanted, old, new Date(this.now()).toISOString()) };
     this.changed();
     this.save(Boolean(patch.run));
   }
 
-  /** Try again: the change that failed or, without one, the reading. */
-  retry() {
-    if (this.failed) this.change(this.failed.patch);
+  /** Try again: the choices that failed or, without one, the reading. */
+  retry(shownKinId) {
+    if (this.failed) this.change(this.failed.patch, shownKinId);
     else this.refresh();
   }
 
@@ -700,9 +710,12 @@ class Store {
       result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
       if (this.pending !== patch) return;
     }
+    const { choices } = this;
     this.pending = null;
+    this.choices = {};
     if (result !== 'saved') {
-      this.failed = { patch, refused: result === 'refused', order: this.sent };
+      const before = this.failed || { patch: {}, refused: true };
+      this.failed = { patch: { ...before.patch, ...choices }, refused: before.refused && result === 'refused' };
       this.saveFailed = true;
       Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
     }
@@ -743,17 +756,21 @@ class Store {
     this.newest = settings;
     this.settingsDamaged = false;
     this.saveFailed = false;
-    if (this.failed && this.failed.order === order) this.failed = null;
+    // A newer save that is still out may bring an older choice back.
+    if (order === this.sent) this.keepFailed(([key, value]) => settings[key] !== value);
     this.changed();
   }
 
-  forgetFailure() {
-    this.failed = null;
-    this.saveFailed = false;
+  keepFailed(isKept) {
+    if (!this.failed) return;
+    const patch = Object.fromEntries(Object.entries(this.failed.patch).filter(isKept));
+    this.failed = Object.keys(patch).length ? { ...this.failed, patch } : null;
   }
 
   /** An older save landed after a newer one, so the file holds the older choice. */
   saveNewestAgain() {
+    const { run, intervalMin, kinId } = this.newest;
+    this.choices = { run, intervalMin, ...(kinId && { kinId }), ...(this.failed && this.failed.patch), ...this.choices };
     this.pending = { ...this.newest, ...this.pending };
     this.save(true);
   }
@@ -890,7 +907,6 @@ function changeName(patch) {
   const names = [];
   if (patch.run) names.push({ [RUN.RUNNING]: 'Play', [RUN.PAUSED]: 'Pause', [RUN.STOPPED]: 'Stop' }[patch.run]);
   if (patch.intervalMin) names.push(`Every ${everyText(patch.intervalMin)}`);
-  if (patch.kinId && !names.length) names.push('The chosen Kin');
   return names.join(' and ');
 }
 
@@ -898,7 +914,8 @@ function changeName(patch) {
 function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times }) {
   if (failed) {
     const what = changeName(failed.patch);
-    return { text: `${what} was not saved: Kindroid ${failed.refused ? 'refused it' : 'did not confirm it'}. The panel shows what was saved before.`, retry: true };
+    const kin = what && failed.patch.kinId ? ' The chosen Kin was not saved either.' : '';
+    return { text: `${what || 'The chosen Kin'} was not saved: Kindroid ${failed.refused ? 'refused it' : 'did not confirm it'}. The panel shows what was saved before.${kin}`, retry: true };
   }
   if (readFailed) {
     const known = readAt === null ? 'The buttons work once it is read.' : `This is what was known at ${times.when(readAt, now)}.`;
@@ -1299,18 +1316,18 @@ function readingDue({ triedAt }, view) {
 }
 
 function listenToButtons(store) {
-  const press = (id, patch) => $(id).addEventListener('click', () => {
+  const press = (id, run) => $(id).addEventListener('click', () => {
     // After a change that was not confirmed, the button that looks pressed may still be needed.
     const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
-    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change(patch());
+    if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change({ run }, viewOf(store).kinId);
   });
-  press('play', () => (store.settings().kinId ? { run: RUN.RUNNING } : { run: RUN.RUNNING, kinId: viewOf(store).kinId }));
-  press('pause', () => ({ run: RUN.PAUSED }));
-  press('stop', () => ({ run: RUN.STOPPED }));
+  press('play', RUN.RUNNING);
+  press('pause', RUN.PAUSED);
+  press('stop', RUN.STOPPED);
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
   $('retry').addEventListener('click', () => {
     $('status').focus(); // the button goes away
-    store.retry();
+    store.retry(viewOf(store).kinId);
   });
 }
 

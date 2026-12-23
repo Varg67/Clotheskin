@@ -21,7 +21,10 @@ export function savedAnswer({ path, damagedPath, key, read, question, after }, {
   let asked = null; // what the question was made with: a file that arrives later was not in it
 
   return {
-    /** The question for the Kin. Without the file it goes without what is saved. */
+    /**
+     * The question for the Kin. Without the file it goes without what is saved.
+     * @param {{ name?: string }} kin
+     */
     question({ name }) {
       const text = fileText();
       const saved = text === undefined ? null : openFile(read, text);

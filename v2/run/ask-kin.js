@@ -39,7 +39,7 @@ export async function ask({ kinId, question, fields, noChat = false, once = fals
     });
     if (!text) throw failureOf({ empty: true });
     return { result: RESULT.OK, ms: took(), text, ...(fields && { fields: readAnswer(text, fields) }) };
-  } catch (failure) {
+  } catch (/** @type {any} */ failure) {
     return { result: classify(failure), ms: took(), text: null, ...(fields && { fields: null }) };
   }
 }

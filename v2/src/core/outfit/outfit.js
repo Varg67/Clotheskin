@@ -41,8 +41,8 @@ function clothesKept({ upper, lower }, said) {
 }
 
 /** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
-export function outfitAfter(last, { same_outfit: same, shoes, accessories, ...said }, at) {
-  const clothes = clothesOf(said);
+export function outfitAfter(last, { same_outfit: same, upper, lower, shoes, accessories }, at) {
+  const clothes = clothesOf({ upper, lower });
   if (hasClothes(clothes) && (!isCurrent(last) || same === NO)) return { ...clothes, shoes, accessories, ...confirmedNow(at) };
   if (!isCurrent(last)) return last;
   const checked = { ...last, ...checkedAgain(last, same, at) };

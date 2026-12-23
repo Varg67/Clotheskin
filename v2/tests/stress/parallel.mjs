@@ -13,8 +13,8 @@ export const runPart = (script, args) => new Promise((resolve) => {
   });
 });
 
-export async function inParallel(items, work) {
+export async function inParallel(items, work, atOnce = availableParallelism()) {
   const waiting = [...items];
   const worker = async () => { while (waiting.length) await work(waiting.shift()); };
-  await Promise.all(Array.from({ length: availableParallelism() }, worker));
+  await Promise.all(Array.from({ length: atOnce }, worker));
 }

@@ -111,7 +111,7 @@ export const hasEngine = (engine) => engine === 'chromium' || Boolean(process.en
 let shared = null; // one browser for all panels of a part: { browser, users }
 
 /** A page of its own, as on a device of its own. `close()` ends the browser with its last page. */
-async function openPage({ engine = 'chromium', screen = PHONE, panels = 1, look = {}, onError }) {
+async function openPage({ engine = 'chromium', screen = PHONE, panels = 1, look = {}, prepare = async () => {}, onError }) {
   if (!hasEngine(engine)) throw new Error(`${engine} is not here: ENGINES_PATH must name its folder`);
   shared ??= { browser: engineOf(engine).launch(), users: 0 };
   shared.users += 1;
@@ -122,6 +122,7 @@ async function openPage({ engine = 'chromium', screen = PHONE, panels = 1, look 
   await context.addInitScript(() => {
     Object.defineProperty(window.document, 'hidden', { get: () => window.top.isAsleep === true });
   });
+  await prepare(context);
   const page = await context.newPage();
   page.on('pageerror', ({ message }) => onError(message));
   const close = async () => {
@@ -154,11 +155,12 @@ const showAll = (page, isAsleep) => page.evaluate((value) => {
 
 /**
  * Opens the panel of the app in a folder, at the moment `t` of the phone. `onError` hears of every error in the page.
- * `panels`: so many beside each other, with the same files. `screen`: { width, height }. `look`: what else the page is
- * opened with, as Playwright has it. `hasRealClock`: time goes by itself, from now.
+ * `trouble`: see setTrouble. `panels`: so many beside each other, with the same files. `screen`: { width, height }. `look`:
+ * what else the page is opened with, as Playwright has it. `prepare(context)` comes before the page. `hasRealClock`: time
+ * goes by itself, from now.
  */
-export async function openPanel(app, { t, files, kins = KINS, onError, panels, hasRealClock = false, ...how }) {
-  const setup = { files, kins };
+export async function openPanel(app, { t, files, kins = KINS, trouble = {}, onError, panels, hasRealClock = false, ...how }) {
+  const setup = { files, kins, trouble };
   const server = await serve(pageOf(app, { script: IN_MEMORY, setup, screen: how.screen, panels }));
   const { page, close } = await openPage({ ...how, panels, onError });
   if (!hasRealClock) {
@@ -182,7 +184,7 @@ export async function openPanel(app, { t, files, kins = KINS, onError, panels, h
     setKins: (attached) => page.evaluate((all) => { window.host.kins = all; }, attached),
     setFates: (fates) => page.evaluate((all) => { window.host.fates = all; }, fates),
     /** How each kind of message goes from now on: see IN_MEMORY. */
-    setTrouble: (trouble) => page.evaluate((all) => { window.host.trouble = all; }, trouble),
+    setTrouble: (next) => page.evaluate((all) => { window.host.trouble = all; }, next),
     close: async () => { await close(); server.close(); },
   };
 }

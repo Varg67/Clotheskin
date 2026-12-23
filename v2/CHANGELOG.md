@@ -8,4 +8,5 @@
 - **Conexão:** semáforo com o motivo em palavras, ping, tempo da resposta e dois testes, um da conexão e um com o Kin.
 - **Lugar e ação:** a cada envio, uma mensagem pergunta se o Kin ainda está no mesmo lugar, onde está e o que faz. Em uma cena ele relata; sem cena, decide pela rotina e pela hora.
 - **Roupa:** depois da resposta, uma segunda mensagem pergunta se a roupa ainda é a mesma e qual é: parte de cima, parte de baixo, sapatos e acessórios. Um vestido conta como peça única. Cada Kin tem o seu lugar e a sua roupa, e a tela mostra se estão confirmados.
+- **Testes:** uma bateria de estresse para o relógio, com tempo acelerado, caos, arquivos estragados e comparação com a versão anterior.
 - **Organização:** uma pasta por módulo, um lugar só para cada valor, testes que acusam quando isso se perde, documentação e guias próprios.

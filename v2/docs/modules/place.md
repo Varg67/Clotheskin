@@ -1,6 +1,6 @@
 # Place and action
 
-Where the Kin is and what it is doing, in one message. The message is the owner's (approved 23 December 2026), word for word. It replaces the free sentence that the clock asks today: a closed JSON avoids replies in the wrong form, and a directive tells the Kin what this message is, because it may arrive in the middle of a scene.
+Where the Kin is and what it is doing, in one message. The message is the owner's (approved 23 December 2026), word for word. It replaces the free sentence that the clock asked at first: a closed JSON avoids replies in the wrong form, and a directive tells the Kin what this message is, because it may arrive in the middle of a scene.
 
 ## The message
 

@@ -30,6 +30,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 ## Limites conhecidos, deixados como estão
 
 - Com internet lenta, mudar a régua e fechar a tela em 1 segundo pode perder a mudança.
+- Se o Kin demorar muito a responder e `place.json` também falhar, não sobra tempo para ler o arquivo de novo: aquela resposta se perde, e o próximo envio corrige.
 - Um botão apertado numa tela desatualizada, em outro aparelho, traz de volta o Kin e o intervalo antigos.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
 

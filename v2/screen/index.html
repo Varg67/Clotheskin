@@ -35,6 +35,7 @@
       <div id="notice" class="notice" hidden>
         <p id="notice-text" role="alert"></p>
         <button type="button" id="retry">Try again</button>
+        <button type="button" id="keep-kin" hidden></button>
       </div>
 
       <div class="buttons" role="group" aria-label="Play, pause or stop">
@@ -68,6 +69,18 @@
       </dl>
     </section>
 
+    <section class="card outfit" aria-label="Outfit">
+      <div>
+        <h2 id="outfit-title">Outfit</h2>
+        <p id="outfit-sentence"></p>
+      </div>
+      <dl id="outfit" hidden>
+        <div><dt id="clothes-name">Clothes</dt><dd id="clothes" dir="auto"></dd></div>
+        <div><dt id="shoes-name">Shoes</dt><dd id="shoes" dir="auto"></dd></div>
+        <div><dt id="accessories-name">Accessories</dt><dd id="accessories" dir="auto"></dd></div>
+      </dl>
+    </section>
+
     <section class="card" aria-label="Sends">
       <dl>
         <div><dt>Last send</dt><dd id="last"></dd><dd id="last-result" class="muted small"></dd></div>
@@ -93,7 +106,7 @@
       </div>
       <div class="test">
         <button type="button" id="test-kin" aria-disabled="true" aria-describedby="test-kin-about test-kin-closed">Test Kin</button>
-        <p id="test-kin-about" class="muted small">One short question outside the chat. It costs credits, like one send.</p>
+        <p id="test-kin-about" class="muted small">One short question outside the chat. It costs credits. A send asks two or three.</p>
         <p id="test-kin-closed" class="small" hidden></p>
         <p id="test-kin-result" role="status"></p>
         <p id="test-kin-seconds" class="muted small" aria-hidden="true"></p>

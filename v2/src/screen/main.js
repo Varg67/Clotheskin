@@ -7,6 +7,7 @@ import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS } from './config.js';
 import { Store } from './store.js';
 import { $, draw, drawClock, drawFixed, drawInterval, setText } from './draw.js';
 import { drawLight } from './light.js';
+import { Outfits, drawOutfit } from './outfit.js';
 import { Tester, drawTests, listenToTests } from './tester.js';
 import { timesIn } from './times.js';
 import { nextSend, stateNow } from './view.js';
@@ -49,10 +50,12 @@ function listenToButtons(store) {
   press('pause', RUN.PAUSED);
   press('stop', RUN.STOPPED);
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
-  $('retry').addEventListener('click', () => {
+  const answerNotice = (id, answer) => $(id).addEventListener('click', () => {
     $('status').focus(); // the button goes away
-    store.retry(viewOf(store).kinId);
+    answer(viewOf(store).kinId);
   });
+  answerNotice('retry', (kinId) => store.retry(kinId));
+  answerNotice('keep-kin', (kinId) => store.change({ kinId })); // the list shows this Kin already, so it cannot be chosen there
 }
 
 /** The interval under a finger. The centre of the thumb runs from half its width to half its width before the end. */
@@ -134,13 +137,16 @@ export function start() {
     return;
   }
   let tester = null;
+  let outfits = null;
   const redraw = () => {
     const view = viewOf(store);
     draw(view, held);
     drawLight(view);
+    drawOutfit(view, outfits);
     drawTests(view, tester);
   };
-  store = new Store({ bridge, now: Date.now, changed: redraw });
+  outfits = new Outfits({ bridge, now: Date.now, changed: redraw });
+  store = new Store({ bridge, now: Date.now, changed: redraw, tried: () => outfits.follow(store.state && store.state.lastStartAt) });
   tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));

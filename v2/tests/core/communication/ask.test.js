@@ -1,7 +1,8 @@
 // Closed questions and the replies to them, in every form a Kin may give them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TEXT, closedPrompt, readAnswer } from '../../../src/core/communication/ask.js';
+import { closedPrompt, readAnswer } from '../../../src/core/communication/ask.js';
+import { TEXT } from '../../../src/core/field.js';
 
 const FIELDS = { same: ['yes', 'no', 'unknown'], clothes: TEXT };
 const TEMPLATE = '{"same":"[yes|no|unknown]","clothes":"[...]"}';

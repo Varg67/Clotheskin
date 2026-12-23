@@ -248,3 +248,22 @@ test('the official kin.mjs knows the flag of the test', { skip: official ? false
   const { summary } = JSON.parse(calls.find((call) => call.path.endsWith(':end')).body);
   assert.deepEqual({ ...JSON.parse(summary), ms: 0 }, { result: 'ok', ms: 0, ready: true });
 });
+
+test('the outfit from the real entry: asked after the reply, with the chat, and saved', { skip: official ? false : 'set KIN_CLI to its path' }, () => {
+  const dir = folderWith(null);
+  writeFileSync(join(dir, 'bin', 'kin'), `#!/bin/sh\nexec "${process.execPath}" "${official}" "$@"\n`, { mode: 0o755 });
+  const log = join(dir, 'log.jsonl');
+  mkdirSync(`${log}.files`);
+  const file = (name) => join(`${log}.files`, encodeURIComponent(`/files/data/mock/${name}`));
+  writeFileSync(file('settings.json'), PLAYING.replace('k1', 'kin-a'));
+  const r = runMain(dir, { KIN_MOCK: log, KIN_MOCK_ASK: '{"clothes":"PRIVATE robe","shoes":"none","accessories":"none"}' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /PRIVATE/);
+  const calls = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const asked = calls.filter((call) => call.path === '/kin/ask').map((call) => JSON.parse(call.body));
+  assert.equal(asked.length, 2);
+  assert.match(asked[1].question, /^Outfit check/);
+  assert.deepEqual([asked[1].kin, asked[1].noChat], ['kin-a', undefined]);
+  assert.equal(JSON.parse(readFileSync(file('outfit.json'), 'utf8')).outfits['kin-a'].clothes, 'PRIVATE robe');
+  assert.equal(JSON.parse(calls.at(-1).body).summary, 'The Kin replied.');
+});

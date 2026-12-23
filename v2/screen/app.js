@@ -41,9 +41,11 @@ const FILES = {
   SETTINGS: 'settings.json', // what the person chose; the panel writes it
   STATE: 'state.json', // what the clock did; the run writes it
   SCENE: 'scene.json', // what the Kin was told; the run writes it
+  OUTFIT: 'outfit.json', // what each Kin wears; the run writes it
   // a copy of a file that could not be used, kept when it starts over
   STATE_DAMAGED: 'state.damaged.json',
   SCENE_DAMAGED: 'scene.damaged.json',
+  OUTFIT_DAMAGED: 'outfit.damaged.json',
 };
 
 /** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
@@ -58,6 +60,7 @@ const isOneOf = (values) => (v) => values.includes(v);
 const orNull = (check) => (v) => v === null || check(v);
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const hasShape = (shape) => (v) => isObject(v) && Object.entries(shape).every(([key, check]) => check(v[key]));
+const everyValue = (check) => (v) => isObject(v) && Object.values(v).every(check);
 
 /** Missing fields get their defaults, except the version: without it the file is not one of ours. */
 function read(text, defaults, isValid) {
@@ -368,6 +371,61 @@ function lightOf({ panel, saveFailed, isRunning, isAttached, ...app }) {
   return sending.light === GREEN ? worse(reading, sending) : sending;
 }
 
+// --- core/field.js
+// What a field of a closed question can hold. Every module writes its questions with these.
+
+/** A short text, instead of one of a list of options. */
+const TEXT = 'text';
+
+const YES = 'yes';
+const NO = 'no';
+/** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
+const YES_OR_NO = [YES, NO, 'unknown'];
+
+// --- core/outfit/config.js
+/** What is known of a saved outfit: `status`. */
+const OUTFIT_STATUS = {
+  CONFIRMED: 'confirmed', // the Kin said so at `checkedAt`
+  UNCONFIRMED: 'unconfirmed', // the last question had no clear answer
+  CHANGED: 'changed', // the Kin wears something else now, but did not say what
+};
+
+// --- core/outfit/outfit.js
+// The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
+
+const { CONFIRMED, UNCONFIRMED, CHANGED } = OUTFIT_STATUS;
+
+const isOutfit = hasShape({
+  clothes: isText,
+  shoes: orNull(isText), // null: the Kin did not say
+  accessories: orNull(isText),
+  since: isIso, // when the Kin described it
+  checkedAt: isIso, // when it last said that this is what it wears
+  status: isOneOf(Object.values(OUTFIT_STATUS)),
+});
+
+/** outfit.json as text (null: no file yet), as { v, outfits }: an outfit by the id of its Kin. Throws DamagedFile. */
+function readOutfits(text) {
+  return read(text, { v: 1, outfits: {} }, hasShape({ v: isOneOf([1]), outfits: everyValue(isOutfit) }));
+}
+
+const withOutfit = (saved, kinId, outfit) => ({ ...saved, outfits: { ...saved.outfits, [kinId]: outfit } });
+
+/** Whether there is an outfit to ask about. Without one, or after a change, the Kin has to describe it. */
+const isDescribed = (outfit) => outfit !== null && outfit.status !== CHANGED;
+
+/** The outfit after "the same?". `answer` is yes, no, or null for no clear answer. */
+function afterSame(outfit, answer, at) {
+  if (answer === YES) return { ...outfit, checkedAt: at, status: CONFIRMED };
+  const status = answer === NO ? CHANGED : UNCONFIRMED;
+  return outfit.status === status ? outfit : { ...outfit, status };
+}
+
+/** The outfit after a description. It replaces the whole outfit, or nothing when the clothes are unknown. */
+function afterDescription(outfit, { clothes, shoes, accessories }, at) {
+  return clothes === null ? outfit : { clothes, shoes, accessories, since: at, checkedAt: at, status: CONFIRMED };
+}
+
 // --- screen/config.js
 // The times and limits of the panel. What the slider offers belongs to the clock (core/clock/config.js), the names of
 // the files to core/saved.js, colours and measures to screen/clock.css.
@@ -389,6 +447,10 @@ const AFTER_SEND_MS = [30 * SECOND_MS, 2 * MINUTE_MS, LATE_MS]; // extra reading
 // The two tests
 const TEST_READS = 3;
 const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of the clock; then the button is free again
+
+// What a day of sending asks
+const DAY_MIN = (24 * HOUR_MS) / MINUTE_MS;
+const QUESTIONS = { USUAL: 2, CHANGED: 3 }; // in one send: the clock's own and the outfit's (run/check-outfit.js)
 
 const LOG_LINES = 6; // of the list of sends
 const MOVED_PX = 8; // a finger that moved less than this is a tap
@@ -584,11 +646,12 @@ function stampsOf({ run, kinId, intervalMin }, old, at) {
 }
 
 class Store {
-  /** `now()` in ms; `changed()` is called after every change of what the panel knows. */
-  constructor({ bridge, now, changed }) {
+  /** `now()` in ms; `changed()` is called after every change of what the panel knows, `tried()` after every reading. */
+  constructor({ bridge, now, changed, tried = () => {} }) {
     this.bridge = bridge;
     this.now = now;
     this.changed = changed;
+    this.tried = tried;
     this.saved = null; // the settings as last confirmed; null until they were read
     this.pending = null; // what is being saved: the choices and the times that belong to them
     this.choices = {}; // the person's choices in it: { run, intervalMin, kinId }, only those that were made
@@ -608,6 +671,7 @@ class Store {
     this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
     this.confirmed = 0;
+    this.unanswered = new Map(); // the settings of the saves without an answer yet, by number: each may still land
   }
 
   /** The settings with the changes on their way; null until they were read. */
@@ -616,6 +680,7 @@ class Store {
   setKins(kins, current) {
     this.kins = kins;
     this.current = current;
+    this.settleFailed(([key, value]) => key !== 'kinId' || kins.some(({ id }) => id === value)); // one that is detached cannot be chosen
     this.changed();
   }
 
@@ -645,6 +710,7 @@ class Store {
     }
     this.reading = null;
     this.changed();
+    this.tried();
   }
 
   takeState(state) {
@@ -669,10 +735,7 @@ class Store {
     const settings = parse(readSettings, text);
     this.settingsDamaged = settings === null;
     this.saved = settings || readSettings(null);
-    if (this.failed) {
-      this.keepFailed(([key, value]) => this.saved[key] !== value);
-      this.saveFailed = this.saveFailed && this.failed !== null;
-    }
+    this.settleFailed((choice) => this.isMissing(choice));
   }
 
   // Saving
@@ -741,7 +804,9 @@ class Store {
     this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
+    this.unanswered.set(order, settings);
     const answer = this.bridge.write(FILES.SETTINGS, JSON.stringify(settings)).then((ok) => {
+      this.unanswered.delete(order);
       if (!ok) return 'refused';
       if (order > this.confirmed) this.takeConfirmed(settings, order);
       else this.saveNewestAgain();
@@ -756,9 +821,21 @@ class Store {
     this.newest = settings;
     this.settingsDamaged = false;
     this.saveFailed = false;
-    // A newer save that is still out may bring an older choice back.
-    if (order === this.sent) this.keepFailed(([key, value]) => settings[key] !== value);
+    this.keepFailed((choice) => this.isMissing(choice));
     this.changed();
+  }
+
+  /** Whether the file does not hold this choice, or a newer save that is still out may take it away again. */
+  isMissing([key, value]) {
+    const newer = [...this.unanswered].filter(([order]) => order > this.confirmed).map(([, settings]) => settings);
+    return [this.saved, ...newer].some((settings) => settings[key] !== value);
+  }
+
+  /** Forgets the failed choices that no save is needed for any more. Without one left, there is no trouble to show. */
+  settleFailed(isKept) {
+    if (!this.failed) return;
+    this.keepFailed(isKept);
+    if (!this.failed) this.saveFailed = false;
   }
 
   keepFailed(isKept) {
@@ -942,7 +1019,13 @@ function replyNote(reply, { kin, now, times }) {
   return `${kin ? `${kin.name}, ` : ''}${times.when(reply.at, now)}. The reply took ${took(reply.ms)}.`;
 }
 
-const COSTS = `Each send asks your Kin where they are and what they are doing. Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each send and this panel while it is open use a little of your credits.`;
+/** What the app uses. `intervalMin` is null until the settings were read. */
+function costsText(intervalMin) {
+  const sends = intervalMin && DAY_MIN / intervalMin;
+  const day = sends ? ` Sending every ${everyText(intervalMin)} makes about ${sends * QUESTIONS.USUAL} questions a day, and up to ${sends * QUESTIONS.CHANGED} if the outfit changes every time.` : '';
+  return `Each send asks your Kin where they are and what they are doing, then about the outfit: two questions, or three when it changed.${day}`
+    + ` Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each question and this panel while it is open use a little of your credits.`;
+}
 
 // --- screen/connection-texts.js
 // The sentences of the traffic light and of the two tests. No page elements here.
@@ -1073,6 +1156,9 @@ function drawStatus(view) {
   $('notice').hidden = !notice;
   setText('notice-text', notice ? notice.text : '');
   $('retry').hidden = !(notice && notice.retry);
+  const { failed, kin } = view;
+  $('keep-kin').hidden = !(failed && failed.patch.kinId && kin);
+  setText('keep-kin', kin ? `Keep ${kin.name}` : '');
 }
 
 function drawButtons({ settings, kin }) {
@@ -1084,9 +1170,8 @@ function drawButtons({ settings, kin }) {
   });
 }
 
-/** What never changes: the text at the end, and what the slider offers. Until then clock.css keeps the slider's place free. */
+/** What never changes: what the slider offers. Until then clock.css keeps the slider's place free. */
 function drawFixed() {
-  setText('costs', COSTS);
   Object.assign($('interval'), { min: SHORTEST, max: LONGEST, step: STEP, value: FIRST_INTERVAL });
   setChildren('ticks', INTERVALS, (minutes) => {
     const tick = document.createElement('span');
@@ -1153,6 +1238,7 @@ function draw(view, held) {
   drawInterval();
   drawKin(view);
   drawSends(view);
+  setText('costs', costsText(view.settings && view.settings.intervalMin));
 }
 
 // --- screen/light.js
@@ -1169,6 +1255,88 @@ function drawLight(view) {
   Object.entries(lines).forEach(([id, [value, note]]) => {
     setText(id, value);
     setText(`${id}-note`, note);
+  });
+}
+
+// --- screen/outfit.js
+// The outfit of the Kin: when outfit.json is read, and its card. What an answer does is in core/outfit/outfit.js.
+
+/**
+ * What outfit.json holds. The run saves it some time after the start shows in state.json, but before the run ends. So it
+ * is read with the readings of the store from the moment a start is seen until one that began after that run's end, and
+ * then not again before the next start. A reading that fails says nothing about the connection.
+ */
+class Outfits {
+  constructor({ bridge, now, changed }) {
+    this.bridge = bridge;
+    this.now = now;
+    this.changed = changed;
+    this.byKin = null; // the outfits by the id of their Kin; null when never read or damaged
+    this.isDamaged = false;
+    this.hasFailed = false; // the last reading
+    this.readAt = null; // when the last good reading began
+    this.startAt = undefined; // the last start seen, as state.json has it
+    this.runEndsAt = 0;
+    this.isDue = true;
+    this.isReading = false;
+  }
+
+  /** After a reading of the store, with the last start it knows. */
+  async follow(startAt) {
+    const began = this.now();
+    if (startAt !== this.startAt) Object.assign(this, { startAt, runEndsAt: began + RUN_ENDS_MS, isDue: true });
+    if (!this.isDue || this.isReading) return;
+    this.isReading = true;
+    try {
+      const file = parse(readOutfits, await this.bridge.read(FILES.OUTFIT));
+      this.byKin = file && file.outfits;
+      this.isDamaged = file === null;
+      this.hasFailed = false;
+      this.readAt = began;
+      if (began >= this.runEndsAt) this.isDue = false;
+    } catch {
+      this.hasFailed = true;
+    }
+    this.isReading = false;
+    this.changed();
+  }
+}
+
+function unknownText({ isDamaged, hasFailed }) {
+  if (isDamaged) return ['The saved outfits are damaged', 'None can be shown. The app starts over, and asks again after the next reply.'];
+  return hasFailed ? ['Outfit not known', 'Kindroid did not give it to the panel, which tries again within a minute.'] : ['Outfit', 'Reading what was saved.'];
+}
+
+/** The card in words: { title, sentence, outfit, isOld }. `outfit` is null when there is none to show. */
+function outfitText({ kinId, kin, now, times }, outfits) {
+  const said = (title, sentence, outfit = null) => (
+    { title, sentence, outfit, isOld: outfit !== null && outfit.status === OUTFIT_STATUS.CHANGED });
+  if (!outfits.byKin) return said(...unknownText(outfits));
+  const name = kin ? kin.name : 'the Kin';
+  const outfit = outfits.byKin[kinId];
+  if (!outfit) return said('No outfit yet', `Right after a reply, the app asks ${name} what they are wearing.`);
+
+  const checked = times.when(outfit.checkedAt, now);
+  const latest = outfits.hasFailed ? ` Kindroid did not give the panel the latest. This is what was known at ${times.when(outfits.readAt, now)}.` : '';
+  const again = `Last confirmed at ${checked}. The app asks again after the next reply.${latest}`;
+  if (outfit.status === OUTFIT_STATUS.CHANGED) return said('Outfit changed', `The new one is not known yet. This is the one from before. ${again}`, outfit);
+  if (outfit.status === OUTFIT_STATUS.UNCONFIRMED) return said('Outfit not confirmed', `The last question had no clear answer. ${again}`, outfit);
+  const same = outfit.since === outfit.checkedAt ? '' : ` The same since ${times.when(outfit.since, now)}.`;
+  return said('Outfit confirmed', `Confirmed at ${checked}.${same}${latest}`, outfit);
+}
+
+const PARTS = { clothes: 'Clothes', shoes: 'Shoes', accessories: 'Accessories' };
+
+function drawOutfit(view, outfits) {
+  const { title, sentence, outfit, isOld } = outfitText(view, outfits);
+  setText('outfit-title', title);
+  setText('outfit-sentence', sentence);
+  $('outfit').hidden = !outfit;
+  Object.entries(PARTS).forEach(([part, name]) => {
+    setText(`${part}-name`, isOld ? `${name} before` : name);
+    const text = outfit && outfit[part]; // null: the Kin did not say
+    setText(part, outfit ? text || 'Not known' : '');
+    $(part).classList.toggle('unknown', !text);
   });
 }
 
@@ -1325,10 +1493,12 @@ function listenToButtons(store) {
   press('pause', RUN.PAUSED);
   press('stop', RUN.STOPPED);
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
-  $('retry').addEventListener('click', () => {
+  const answerNotice = (id, answer) => $(id).addEventListener('click', () => {
     $('status').focus(); // the button goes away
-    store.retry(viewOf(store).kinId);
+    answer(viewOf(store).kinId);
   });
+  answerNotice('retry', (kinId) => store.retry(kinId));
+  answerNotice('keep-kin', (kinId) => store.change({ kinId })); // the list shows this Kin already, so it cannot be chosen there
 }
 
 /** The interval under a finger. The centre of the thumb runs from half its width to half its width before the end. */
@@ -1410,13 +1580,16 @@ function start() {
     return;
   }
   let tester = null;
+  let outfits = null;
   const redraw = () => {
     const view = viewOf(store);
     draw(view, held);
     drawLight(view);
+    drawOutfit(view, outfits);
     drawTests(view, tester);
   };
-  store = new Store({ bridge, now: Date.now, changed: redraw });
+  outfits = new Outfits({ bridge, now: Date.now, changed: redraw });
+  store = new Store({ bridge, now: Date.now, changed: redraw, tried: () => outfits.follow(store.state && store.state.lastStartAt) });
   tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));

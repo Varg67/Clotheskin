@@ -7,7 +7,7 @@ import { ANSWER_MS, READ_FIRST_MS } from './config.js';
 import { aheadBy } from './view.js';
 
 /** The contents of a file, or null when it is damaged. */
-function parse(readFile, text) {
+export function parse(readFile, text) {
   try { return readFile(text); } catch (error) {
     if (error instanceof DamagedFile) return null;
     throw error;
@@ -23,11 +23,12 @@ function stampsOf({ run, kinId, intervalMin }, old, at) {
 }
 
 export class Store {
-  /** `now()` in ms; `changed()` is called after every change of what the panel knows. */
-  constructor({ bridge, now, changed }) {
+  /** `now()` in ms; `changed()` is called after every change of what the panel knows, `tried()` after every reading. */
+  constructor({ bridge, now, changed, tried = () => {} }) {
     this.bridge = bridge;
     this.now = now;
     this.changed = changed;
+    this.tried = tried;
     this.saved = null; // the settings as last confirmed; null until they were read
     this.pending = null; // what is being saved: the choices and the times that belong to them
     this.choices = {}; // the person's choices in it: { run, intervalMin, kinId }, only those that were made
@@ -47,6 +48,7 @@ export class Store {
     this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
     this.confirmed = 0;
+    this.unanswered = new Map(); // the settings of the saves without an answer yet, by number: each may still land
   }
 
   /** The settings with the changes on their way; null until they were read. */
@@ -55,6 +57,7 @@ export class Store {
   setKins(kins, current) {
     this.kins = kins;
     this.current = current;
+    this.settleFailed(([key, value]) => key !== 'kinId' || kins.some(({ id }) => id === value)); // one that is detached cannot be chosen
     this.changed();
   }
 
@@ -84,6 +87,7 @@ export class Store {
     }
     this.reading = null;
     this.changed();
+    this.tried();
   }
 
   takeState(state) {
@@ -108,10 +112,7 @@ export class Store {
     const settings = parse(readSettings, text);
     this.settingsDamaged = settings === null;
     this.saved = settings || readSettings(null);
-    if (this.failed) {
-      this.keepFailed(([key, value]) => this.saved[key] !== value);
-      this.saveFailed = this.saveFailed && this.failed !== null;
-    }
+    this.settleFailed((choice) => this.isMissing(choice));
   }
 
   // Saving
@@ -180,7 +181,9 @@ export class Store {
     this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
+    this.unanswered.set(order, settings);
     const answer = this.bridge.write(FILES.SETTINGS, JSON.stringify(settings)).then((ok) => {
+      this.unanswered.delete(order);
       if (!ok) return 'refused';
       if (order > this.confirmed) this.takeConfirmed(settings, order);
       else this.saveNewestAgain();
@@ -195,9 +198,21 @@ export class Store {
     this.newest = settings;
     this.settingsDamaged = false;
     this.saveFailed = false;
-    // A newer save that is still out may bring an older choice back.
-    if (order === this.sent) this.keepFailed(([key, value]) => settings[key] !== value);
+    this.keepFailed((choice) => this.isMissing(choice));
     this.changed();
+  }
+
+  /** Whether the file does not hold this choice, or a newer save that is still out may take it away again. */
+  isMissing([key, value]) {
+    const newer = [...this.unanswered].filter(([order]) => order > this.confirmed).map(([, settings]) => settings);
+    return [this.saved, ...newer].some((settings) => settings[key] !== value);
+  }
+
+  /** Forgets the failed choices that no save is needed for any more. Without one left, there is no trouble to show. */
+  settleFailed(isKept) {
+    if (!this.failed) return;
+    this.keepFailed(isKept);
+    if (!this.failed) this.saveFailed = false;
   }
 
   keepFailed(isKept) {

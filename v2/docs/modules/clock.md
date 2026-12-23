@@ -44,7 +44,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
   - Otherwise `lastSlot` + interval.
   - In every case never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45).
   - `since`, `changedAt`, `lastSlot` or `retrySlot` too far in the future are ignored. A phone that is up to 15 minutes ahead is normal: its `since` and `changedAt` count as they are.
-  - The panel gives the later of the phone's time and `lastStartAt`, the last start that Kindroid saved. So a phone that is behind still believes the last send and shows the right next one. What Play writes in `since` stays the phone's time.
+  - A phone's clock can be wrong. The panel works out Kindroid's time as far as it knows it: never before `lastStartAt`, and corrected by what a start that was seen shows. It uses that time for what is believed, for whether a start is missing, and for `since` and `changedAt`. So Stop and Play on a slow phone begins a new count, and a fast phone reports no missing start that came. Until the panel has seen a start it has only the phone's time.
 - `closeCutOff(state)`: the state after a send that was cut off. The run saves it at its next start; the panel uses it to show the right next send before that.
 - `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
 - `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; a problem that only the person can mend (`DENIED`, `NO_KIN`) is 60.
@@ -75,11 +75,21 @@ Its notice and "Try again" stay until it is saved, or replaced by a choice of it
 - A notice about a Kin that is no longer attached ends, since that Kin cannot be chosen.
 - Known limit: when Play and then Stop are both saved but neither gets an answer, the panel shows Stopped beside "not saved" until "Try again" is pressed. The Stop does hold.
 
+## Every choice at once, and no older one back (the owner's decision)
+
+- A button, the slider and the choice of a Kin are saved at the tap itself: the panel may be closed right after it.
+- Each changes only what was touched. Another device may have changed the rest since the last reading, so the panel reads the file at the same moment. When that shows another Kin, interval or state, it saves once more: what the file held, with this choice in it. The panel then shows what is saved.
+- Known limits: closing the panel within that second; a second choice within the second that Kindroid asks between two saves of a file; and a Kindroid that carries out the save before the reading.
+
 ## Pause and Stop (the owner's decision)
 
 - Pause keeps the rhythm. Last send 10:00, every hour, paused at 10:20: Play at 10:40 sends at 11:00, Play at 12:40 sends at 12:45. A retry that was waiting keeps its time in the same way. Sends that fall in a pause are not missed sends.
 - Stop ends the count. Play after it sends at the next quarter hour, and a waiting retry is forgotten.
 - Pause and then Stop is a Stop. The panel says in one sentence what Play will do in each state, with the time that a Pause keeps.
+
+## Another Kin during a send (the owner's decision)
+
+`sending` holds the id of the Kin that was asked. While its question is out and another Kin is chosen, the status says: "The question sent at 11:15 went to Isa, and that reply will not be kept." A Kin that is not on the list any more has no name: "went to another Kin".
 
 ## The safety lock (the owner's decision)
 
@@ -102,7 +112,8 @@ What the panel says, with the real time, interval and count (approved by the own
 | It is `NO_KIN`, that was the last failure, and the Kin is on the list again | "The Kin is attached again. The app tries once an hour, next at 14:15." |
 | Any other lock | "3 sends in a row failed. The app tries once an hour, next at 14:15. When a try works, it goes on every 30 minutes." |
 
-- "To try sooner, press Stop and then Play." follows each of them.
+- "To try sooner, press Stop and then Play." follows each of them, except while the chosen Kin is not on the list: then Play cannot begin.
+- With other Kins on the list, a chosen one that is missing reads everywhere: "The chosen Kin was detached or deleted. Choose another below, or attach it again in the app's settings."
 - `NO_KIN` that was not the last failure, with the Kin on the list again, takes the last row.
 
 ## Run, `v2/run/program.js` and `v2/run/kin.js`

@@ -12,6 +12,8 @@ import { failure, loadApp } from './world.mjs';
 export const SECOND = 1000;
 const TOGETHER = 8; // stories at once: they mostly wait
 const DATE = '2026-08-04';
+/** How far the clock of a phone is ahead. */
+export const AHEAD = { right: 0, slow: -20 * MINUTE, fast: 20 * MINUTE };
 
 export const OFFLINE = () => ({ fails: failure({ offline: true }) });
 export const GOOD = () => ({});
@@ -19,8 +21,11 @@ export const GOOD = () => ({});
 export const green = (next) => ({ light: 'green', title: TITLES.good, next });
 export const DARK = { light: 'none' };
 
-/** A part of the battery that tells the stories of one guide, by their numbers. */
-export const openStories = (numbers) => openPart({ app: APP, engine: ENGINES, story: ['all', ...numbers] });
+/**
+ * A part of the battery that tells the stories of one guide, by their numbers. `--phone` gives them a phone whose clock is
+ * 20 minutes slow or fast: what the guides say then is not said for every story, so the battery leaves it out.
+ */
+export const openStories = (numbers) => openPart({ app: APP, engine: ENGINES, story: ['all', ...numbers], phone: Object.keys(AHEAD) });
 
 /** The moment of a clock on a day: "10:15" or "10:15:30", and "24:15" for the day after it. */
 function momentOf(date, clock) {
@@ -121,7 +126,7 @@ export async function tellStories(part, runs) {
       failed.add(number);
     };
     const story = new Story({ date, report, count: () => { checks += 1; } });
-    await story.open(part, app, how);
+    await story.open(part, app, { ahead: AHEAD[part.phone], ...how });
     await tell(story).finally(story.panel.close);
   }, TOGETHER);
   part.finish({ stories: chosen.length, checks }, { 'of them wrong': [...failed].sort((a, b) => a - b).join(' ') || 'none' });

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
 import { LOCK, TITLES } from './light-model.mjs';
 import { MINUTE } from './model.mjs';
-import { DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './story.mjs';
+import { AHEAD, DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './panel-story.mjs';
 import { KINS, failure } from './world.mjs';
 
 const part = openStories(Array.from({ length: 24 }, (_, i) => String(i + 1)));
@@ -354,6 +354,6 @@ async function wrongClock(s) {
 const RUNS = [
   ...Object.entries({ ...LOCKS, ...PERSON, ...PANEL, ...TESTS }).map(([number, tell]) => [number, tell, number === '18' ? { panels: 2 } : {}]),
   ['7', night, { play: '00:20' }],
-  ...[20, -20].map((minutes) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead: minutes * MINUTE }]),
+  ...[AHEAD.fast, AHEAD.slow].map((ahead) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead }]),
 ];
 await tellStories(part, RUNS);

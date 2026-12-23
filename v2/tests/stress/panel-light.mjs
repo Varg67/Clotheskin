@@ -4,8 +4,8 @@
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
-import { LOCK, TITLES, countedSends, isLockedBy, rightLight } from './light-model.mjs';
-import { EVERY, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
+import { LOCK, TITLES, countedSends, rightLight } from './light-model.mjs';
+import { EVERY, MINUTE, Model, QUARTER, isLockedAt, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, failure, loadApp } from './world.mjs';
@@ -107,7 +107,7 @@ class Life {
       saveFailed: false,
       isDamaged: this.isDamaged,
       isStartMissing: next !== null && next + START_IS_LATE < t,
-      isLocked: state !== null && isLockedBy(settings, state),
+      isLocked: state !== null && isLockedAt(t, state, settings),
       lastSend: last ? { ok: isReply, ms: last.ms, problem: isReply ? null : last.result } : null,
     };
   }

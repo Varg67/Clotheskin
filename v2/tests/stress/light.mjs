@@ -2,7 +2,8 @@
 // light-model.mjs. Where the document does not say which of two it is, the combination is counted as open and not checked.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { LOCKS_AT_ONCE, SLOW_READ, SLOW_REPLY, rightLight } from './light-model.mjs';
+import { SLOW_READ, SLOW_REPLY, rightLight } from './light-model.mjs';
+import { PERSON } from './model.mjs';
 import { APP, openPart } from './part.mjs';
 
 const part = openPart({ app: APP });
@@ -13,7 +14,7 @@ const { PROBLEM } = await load('clock/failures.js');
 const aroundLimit = (limit) => [0, limit - 1, limit, limit + 1, limit * 10];
 
 /** Whether the answer depends on the lock: it holds, or a problem that locks at once did not lock. */
-const isAboutLock = ({ isLocked, lastSend }) => Boolean(isLocked) || LOCKS_AT_ONCE.includes(lastSend?.problem);
+const isAboutLock = ({ isLocked, lastSend }) => Boolean(isLocked) || PERSON.includes(lastSend?.problem);
 
 const checked = { combinations: 0, readings: 0, tests: 0 };
 const more = { 'left open': 0, 'wrong about the lock': 0 };

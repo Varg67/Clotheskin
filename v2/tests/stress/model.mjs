@@ -7,8 +7,34 @@ export const LOG_LENGTH = 24;
 /** A saved time in the future blocks sending no longer than this, in minutes. */
 export const BLOCKED_MAX = 75;
 
+/** Failures in a row that lock, whatever they were. One of `person` locks at once: only the person can mend it. */
+const LOCKED_AFTER = 3;
+/** Minutes between two tries while the safety lock holds. */
+export const LOCKED_WAIT = 60;
 /** Minutes to wait after the first, the second and every later failure in a row. */
-const WAIT = { updating: [30, 60, 60], denied: [60, 60, 60], other: [15, 30, 60] };
+const WAIT = { updating: [30, 60, 60], person: [LOCKED_WAIT, LOCKED_WAIT, LOCKED_WAIT], other: [15, 30, 60] };
+
+/** Results in the log of a problem that only the person can mend. */
+export const PERSON = ['denied', 'no_kin'];
+
+/** Whether the safety lock holds, read from what is saved: for days in which nobody can keep a Model. */
+export function isLockedIn({ failures, log }) {
+  const row = log.filter(({ result }) => result !== 'missed').slice(0, failures);
+  return failures >= LOCKED_AFTER || row.some(({ result }) => PERSON.includes(result));
+}
+
+/** A record as the next start finds it: a send that was cut off is one more failure. */
+export function withCutOff(state) {
+  if (!state.sending) return state;
+  return { ...state, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
+}
+
+/** Whether the lock holds for a start at `t`: a Play or another Kin after the last send has begun a new count. */
+export function isLockedAt(t, record, settings) {
+  if (!record.lastSlot || !isLockedIn(record)) return false;
+  const since = settings?.since ? Date.parse(settings.since) : null;
+  return since === null || since > t + QUARTER || Date.parse(record.lastSlot) > since;
+}
 
 export const quarterOf = (t) => t - (t % QUARTER);
 const quarterAfter = (t) => quarterOf(t) + QUARTER;
@@ -18,7 +44,8 @@ const isoOrNull = (t) => (t === null ? null : new Date(t).toISOString());
 export class Model {
   constructor(fields) {
     Object.assign(this, { run: 'stopped', kin: 'k1', every: 30, since: null, changed: null }); // chosen
-    Object.assign(this, { last: null, retry: null, failures: 0, cut: null }, fields); // `cut`: the quarter hour of a send that was cut off
+    // `cut`: the quarter hour of a send that was cut off. `isLocked`: the safety lock, that only a reply or a new count ends
+    Object.assign(this, { last: null, retry: null, failures: 0, isLocked: false, cut: null }, fields);
   }
 
   // What the person does
@@ -76,15 +103,12 @@ export class Model {
     this.last = quarterOf(t);
   }
 
-  replied() { Object.assign(this, { failures: 0, retry: null }); }
+  replied() { Object.assign(this, { failures: 0, retry: null, isLocked: false }); }
 
   failed(slot, kind) {
     this.failures += 1;
-    this.retry = slot + WAIT[kind][Math.min(this.failures, WAIT[kind].length) - 1] * MINUTE;
-  }
-
-  memory() {
-    const { last, retry, failures, cut } = this;
-    return { last, retry, failures, cut };
+    this.isLocked ||= kind === 'person' || this.failures >= LOCKED_AFTER;
+    const minutes = this.isLocked ? LOCKED_WAIT : WAIT[kind][this.failures - 1];
+    this.retry = slot + minutes * MINUTE;
   }
 }

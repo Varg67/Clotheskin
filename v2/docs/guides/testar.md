@@ -44,24 +44,29 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 
 ## Antes de instalar: a bateria de estresse
 
-Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio mudar. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva alguns minutos:
+Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio mudar. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva uns 15 minutos:
 
 ```
 node v2/tests/stress/run.mjs --against <versão do git>
 ```
 
-Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o comando que o repete, e a bateria termina com código 1. `--seed 2` sorteia outros dias. Sem `--against`, a comparação com a versão anterior fica de fora.
+Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o comando que o repete, e a bateria termina com código 1. `--seed 2` sorteia outros dias. Sem `--against`, a comparação com a versão anterior fica de fora. Sem `KIN_CLI`, o caminho do `kin.mjs` oficial, ficam de fora as partes que precisam dele. A bateria diz o que ficou de fora.
 
 | Parte | O que faz |
 |---|---|
 | `rules` | Dias inteiros com botões apertados e falhas, comparados com as regras de `clock.md`, escritas de novo em `model.mjs`. Com `--quiet`, meses sem falha |
 | `grid` | Todas as combinações de horários em volta de um quarto de hora |
-| `chaos` | Tudo falha ao mesmo tempo. Depois, os envios têm que voltar em até 75 minutos |
+| `chaos` | 5.000 dias em que tudo falha ao mesmo tempo. A trava nunca faz mais de uma tentativa por hora, e depois do problema os envios voltam |
+| `stories` | Os cenários dos guias do [relógio](cenarios-relogio.md) e da [conexão](cenarios-conexao.md) que são do app, pelo número: `--guide clock --story 5` |
 | `fuzz` | Arquivos salvos com dados errados |
-| `kill` | O app de verdade, interrompido no meio e iniciado de novo |
+| `kill` | O app de verdade, interrompido no meio de um envio, da trava ou do teste do Kin, e iniciado de novo |
+| `faults` | Cada chamada do app com tudo o que pode dar errado nela. Usa o `kin` oficial |
+| `app-load` | Muitos inícios seguidos, arquivos enormes e um Kindroid lento para começar. Usa o `kin` oficial |
+| `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa |
 | `zones` | Todos os fusos horários, comparados com o comando `date` |
 | `panel-day`, `panel-storm` | A tela de verdade: a virada do ano, as mudanças de horário, e botões apertados enquanto salvar falha |
-| `regress` | Os mesmos dias na versão anterior. Só pode haver diferença se o relógio mudou de propósito |
+| `panel-stories`, `panel-tests`, `panel-light`, `light`, `network` | A tela: os cenários, os dois testes, o semáforo e as redes ruins |
+| `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se o relógio mudou de propósito; `--explain lock` aceita só as da trava |
 | `mutants` | Quebra uma regra de cada vez e confere se a bateria percebe |
 
 Se uma regra de `clock.md` mudar, mude também `model.mjs`, a partir do documento e não do código.

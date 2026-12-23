@@ -56,6 +56,13 @@ test('a save that did not work is trouble of the panel, also when nothing is sen
   assert.deepEqual(light({ panel: { ok: false, ms: null }, saveFailed: true }), [RED, REASON.PANEL_LOST]);
 });
 
+test('a slow panel hides neither a locked app nor that nothing is sent', () => {
+  const slow = { panel: { ok: true, ms: SLOW_READ_MS + 1 } };
+  assert.deepEqual(light({ ...slow, ...failed(PROBLEM.DENIED, RED_AFTER), isLocked: true }), [RED, PROBLEM.DENIED]);
+  assert.deepEqual(light({ ...slow, isRunning: false }), [NONE, REASON.OFF]);
+  assert.deepEqual(light({ ...slow, lastSend: null }), [NONE, REASON.NO_SEND]);
+});
+
 test('no light while nothing is known, or nothing is being sent', () => {
   assert.deepEqual(light({ panel: null }), [NONE, REASON.UNKNOWN]);
   assert.deepEqual(light({ lastSend: null }), [NONE, REASON.NO_SEND]);

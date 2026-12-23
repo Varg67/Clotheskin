@@ -2,7 +2,7 @@
 // their number. Written from the guide, not from the code. The others (2 to 4, 19, 22 and 24) are for the app alone.
 import { FILES } from '../../src/core/saved.js';
 import { MINUTE, QUARTER } from './model.mjs';
-import { SECOND, green, openStories, tellStories } from './story.mjs';
+import { SECOND, green, openStories, tellStories } from './panel-story.mjs';
 import { KINS } from './world.mjs';
 
 const part = openStories(['1', ...Array.from({ length: 14 }, (_, i) => String(i + 5)), '20', '21', '23']);

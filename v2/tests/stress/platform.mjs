@@ -181,7 +181,7 @@ export async function openPlatform({ files = {}, kins = [], page = () => null } 
     panel: { authorization: `Bearer stress-panel-${port}`, files: `/files/data/${PROGRAM}/` },
     /** Nobody can connect any more: "connection refused". Answers that are under way still come. */
     down: () => { server.close(); },
-    up: () => listen(server, port),
+    up: async () => { if (!server.listening) await listen(server, port); },
     close: () => { server.close(); server.closeAllConnections(); },
   });
 }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { EVENT_MAX_MS, TEST, WATCHDOG_TEST_MS } from '../../run/limits.js';
 import { isKinTest, readEvent } from '../../run/event.js';
-import { testKin } from '../../run/test-kin.js';
+import { HANGING_TEST, testKin } from '../../run/test-kin.js';
 import { OFFLINE, failure, status } from '../helpers/fake-kindroid.js';
 
 /** Tests the Kin in a world where only the list of Kins and a question exist: anything else would throw. */
@@ -60,6 +60,11 @@ test('at its slowest it still ends before its watchdog', async () => {
     const { endedAt } = await tested({ replyMs, callMs, reply });
     assert.ok(endedAt <= TEST.UNTIL_MS && TEST.UNTIL_MS < WATCHDOG_TEST_MS, `${endedAt}`);
   }
+});
+
+test('what the watchdog tells of a hanging test is a slow Kin, in the form of every result', () => {
+  assert.equal(HANGING_TEST.ok, true);
+  assert.deepEqual(JSON.parse(HANGING_TEST.message), { result: 'slow', ms: WATCHDOG_TEST_MS, ready: false });
 });
 
 test('only the action of the test is a test', () => {

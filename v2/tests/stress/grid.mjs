@@ -1,4 +1,5 @@
-// Every combination of saved times near a quarter hour: the app and the model must say the same next send.
+// Every combination of saved times near a quarter hour: the app and the model must say the same next send. And every
+// order of results: they must agree on whether the safety lock holds.
 import { EVERY, MINUTE, Model, QUARTER } from './model.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { loadApp } from './world.mjs';
@@ -30,4 +31,34 @@ for (const [every, last, wait, since, changed, now] of mix(EVERY, LAST, WAITS, S
   compared += 1;
   if (said !== right) part.note(null, `at ${iso(now)} the app says ${said}, the rules ${right}: ${JSON.stringify([settings, state])}`);
 }
-part.finish({ combinations: compared });
+
+const NEW_COUNT = 'a new count'; // Stop and Play, or another Kin: nothing in the log tells of it
+/** What each result in the log is to the rules. `missed` is no attempt, so it is nothing. */
+const LEFT = {
+  ok: null, discarded: null, connection: 'other', updating: 'updating', busy: 'other', slow: 'other', denied: 'person', no_kin: 'person', empty: 'other',
+  failed: 'other', interrupted: 'other', missed: undefined, [NEW_COUNT]: null,
+};
+const LONGEST_ORDER = 4;
+
+/** The record after these results, oldest first, one each quarter hour. */
+function recordOf(results, failures) {
+  const entries = results.map((result, i) => ({ slot: iso(quarter(i)), at: iso(quarter(i)), ms: 0, result }));
+  const log = entries.filter(({ result }) => result !== NEW_COUNT).reverse();
+  return { ...app.readState(null), lastSlot: iso(quarter(results.length - 1)), failures, log };
+}
+
+let orders = 0;
+for (let length = 1; length <= LONGEST_ORDER && app.isLocked; length += 1) {
+  for (const results of mix(...Array(length).fill(Object.keys(LEFT)))) {
+    const model = new Model();
+    results.forEach((result, i) => {
+      if (LEFT[result] === null) model.replied();
+      else if (LEFT[result]) model.failed(quarter(i), LEFT[result]);
+    });
+    const said = app.isLocked(recordOf(results, model.failures));
+    orders += 1;
+    if (said !== model.isLocked) part.note(null, `after ${results} locked is ${said}, the rules say ${model.isLocked}`);
+  }
+}
+if (!app.isLocked) part.note(null, 'the app has no isLocked() in src/core/clock/');
+part.finish({ combinations: compared, 'orders of results': orders });

@@ -1,10 +1,8 @@
-// The rules of the traffic light and of the safety lock, written a second time from docs/modules/connection.md and
-// clock.md. Like model.mjs it imports nothing of the app. The names of the reasons are in part the document's ("problem")
+// The rules of the traffic light, written a second time from docs/modules/connection.md. The rule of the safety lock is in
+// model.mjs, and like that file this one imports nothing of the app. The names of the reasons are in part the document's ("problem")
 // and in part the app's; what the person reads for each is what counts.
 export const SLOW_READ = 2000; // up to and with this it is quick, ms
 export const SLOW_REPLY = 30000;
-const LOCKS_AFTER = 3; // failures in a row
-export const LOCKS_AT_ONCE = ['denied', 'no_kin'];
 
 export const LOCK = 'Safety pause';
 /** What the light is called for a reason, where it has a name of its own. A lock may name the Kin that is not attached. */
@@ -45,16 +43,7 @@ export function rightLight(facts) {
   return isEither ? null : ['yellow', yellow];
 }
 
-const hasReplied = ({ result }) => ['ok', 'discarded'].includes(result);
 const isMissed = ({ result }) => result === 'missed'; // never went out, so it neither failed nor worked
 
 /** The sends of the running count in the log, newest first. */
 export const countedSends = ({ since }, { log }) => log.filter((entry) => !isMissed(entry) && (since === null || entry.slot >= since));
-
-/** Whether the record of a clock holds the safety lock, for the count that is running. */
-export function isLockedBy(settings, state) {
-  const sends = countedSends(settings, state);
-  const reply = sends.findIndex(hasReplied);
-  const failed = reply < 0 ? sends : sends.slice(0, reply);
-  return failed.length > 0 && (state.failures >= LOCKS_AFTER || failed.some(({ result }) => LOCKS_AT_ONCE.includes(result)));
-}

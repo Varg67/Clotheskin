@@ -18,9 +18,15 @@
   --danger-line: #d6a19a;
   --card-line: rgba(255, 255, 255, .85);
   --white: white;
+  --light-off: #59534e;
+  --light-red: #ff7263;
+  --light-yellow: #ffc93c;
+  --light-green: #52d38c;
+  --slow: #7d4a00;
   --shadow: 0 1px 2px rgba(43, 43, 43, .05), 0 10px 28px rgba(155, 68, 49, .09);
   --thumb-shadow: 0 2px 6px rgba(43, 43, 43, .25);
   --small: .88rem;
+  --medium: 1.13rem;
   --large: 1.35rem;
   --strong: 650;
   --box-radius: 18px;
@@ -76,6 +82,18 @@ main > p { padding-inline: .3rem; }
 .second { height: 35%; width: 1px; background: var(--accent-deep); }
 .pin { position: absolute; top: 50%; left: 50%; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-deep); transform: translate(-50%, -50%); }
 
+/* The traffic light. The title beside it says the same in words. */
+.connection { grid-template-columns: auto minmax(0, 1fr); gap: .8rem 1rem; }
+.connection h2 { font-size: var(--medium); }
+.connection dl { grid-column: 1 / -1; }
+/* Room for three lines, so the buttons below stay where they are. */
+#light-sentence { min-height: 4.35rem; }
+#light { display: grid; align-self: start; gap: 5px; padding: 6px; border-radius: 999px; background: var(--text); }
+#light i { width: 14px; height: 14px; border-radius: 50%; background: var(--light-off); }
+#light[data-light="red"] .red { background: var(--light-red); }
+#light[data-light="yellow"] .yellow { background: var(--light-yellow); }
+#light[data-light="green"] .green { background: var(--light-green); }
+
 /* Room for two lines, so the buttons stay where the thumb expects them. */
 .status { min-height: 6.6rem; padding: var(--box-padding); border: 1px solid var(--line); border-radius: var(--box-radius); background: var(--solid); }
 .status[data-tone="ok"] { background: var(--ok-tint); }
@@ -94,7 +112,7 @@ select { border-radius: 14px; padding: .45rem .7rem; max-width: 100%; text-overf
 .buttons button { display: grid; justify-items: center; gap: .1rem; min-height: 80px; padding: .6rem .2rem; border-radius: 22px; }
 .buttons svg { width: 30px; height: 30px; fill: currentColor; }
 .buttons [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--white); }
-.buttons [aria-disabled="true"] { background: transparent; border-style: dashed; color: var(--muted); cursor: default; }
+[aria-disabled="true"] { background: transparent; border-style: dashed; color: var(--muted); cursor: default; }
 
 .row { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .row > * { min-width: 0; }
@@ -121,7 +139,13 @@ input[type="range"]:not([max]) { visibility: hidden; }
 
 dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
 dd { font-variant-numeric: tabular-nums; }
-#last, #next { font-size: 1.13rem; font-weight: var(--strong); }
+.value, #last, #next { font-size: var(--medium); font-weight: var(--strong); }
+.test { display: grid; gap: .3rem; }
+.test p:empty:not([role]) { display: none; }
+.test + .test { padding-top: 1.1rem; border-top: 1px solid var(--line); }
+.test [data-light="green"] { color: var(--ok); }
+.test [data-light="yellow"] { color: var(--slow); }
+.test [data-light="red"] { color: var(--danger); }
 blockquote { margin-block: .2rem; font-size: 1.05rem; white-space: pre-wrap; }
 #log { list-style: none; }
 #log li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding-block: .45rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }

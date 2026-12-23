@@ -27,6 +27,7 @@ export class Store {
     this.readFailed = false;
     this.readAt = null; // when the last good reading began
     this.triedAt = null; // when the last reading began
+    this.ping = null; // how the last reading went: { ok, ms }; null before the first
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
@@ -64,8 +65,11 @@ export class Store {
       if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
       this.readFailed = false;
       this.readAt = began;
+      const ms = Math.max(0, this.now() - began);
+      if (ms <= ANSWER_MS) this.ping = { ok: true, ms }; // more than that is a phone that slept or a clock that jumped
     } catch {
       this.readFailed = true;
+      this.ping = { ok: false, ms: null };
     }
     this.reading = null;
     this.changed();

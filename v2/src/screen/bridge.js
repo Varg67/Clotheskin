@@ -21,7 +21,7 @@ export function connect(win, onKins) {
       return;
     }
     const request = waiting.get(data.id);
-    if (!request || request.kin !== data.kin || request.path !== data.path) return;
+    if (!request || request.kin !== data.kin || request.path !== data.path || request.name !== data.name) return;
     waiting.delete(data.id);
     request.answer(data);
   });
@@ -57,6 +57,13 @@ export function connect(win, onKins) {
     write: (path, body) => new Promise((resolve) => {
       const message = { kin: 'files.write', path, body, id: opened + (lastId += 1) };
       waiting.set(message.id, { kin: message.kin, path, answer: (data) => resolve(data.ok !== false) });
+      send(message);
+    }),
+
+    /** The summary the app's action ends with. It is asked once: a second message would run it twice. */
+    act: (name, input) => new Promise((resolve) => {
+      const message = { kin: 'action', name, input, id: opened + (lastId += 1) };
+      waiting.set(message.id, { kin: message.kin, name, answer: (data) => resolve(data.summary) });
       send(message);
     }),
   };

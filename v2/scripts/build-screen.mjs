@@ -7,7 +7,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const SOURCES = [
   'core/version.js', 'core/time.js', 'core/kindroid.js', 'core/saved.js',
   'core/clock/config.js', 'core/clock/failures.js', 'core/clock/schedule.js', 'core/clock/records.js',
-  'screen/config.js', 'screen/bridge.js', 'screen/store.js', 'screen/texts.js', 'screen/draw.js', 'screen/main.js',
+  'core/connection/config.js', 'core/connection/light.js',
+  'screen/config.js', 'screen/bridge.js', 'screen/store.js', 'screen/times.js', 'screen/view.js', 'screen/texts.js',
+  'screen/connection-texts.js', 'screen/draw.js', 'screen/light.js', 'screen/tester.js', 'screen/main.js',
 ];
 const OUT = new URL('../screen/app.js', import.meta.url);
 

@@ -16,8 +16,9 @@ export const runNode = (words) => new Promise((resolve) => {
 /** Runs a part in a process of its own. */
 export const runPart = (script, args) => runNode([join(import.meta.dirname, script), ...args]);
 
-export async function inParallel(items, work, atOnce = availableParallelism()) {
+/** `workers`: more than one for each processor pays off where the work mostly waits. */
+export async function inParallel(items, work, workers = availableParallelism()) {
   const waiting = [...items];
   const worker = async () => { while (waiting.length) await work(waiting.shift()); };
-  await Promise.all(Array.from({ length: atOnce }, worker));
+  await Promise.all(Array.from({ length: workers }, worker));
 }

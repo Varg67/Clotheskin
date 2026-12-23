@@ -1,4 +1,5 @@
-// The real panel in Chromium, in a page that plays Kindroid, with a clock that runs only when it is told to.
+// The real panel in a browser, inside a page that plays Kindroid. Two kinds of Kindroid stand behind that page: one in the
+// page itself, with a clock that runs only when it is told to (openPanel), and the platform over HTTP (openNetPanel).
 /* global window */
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -6,70 +7,197 @@ import { createRequire } from 'node:module';
 import { basename, extname, join } from 'node:path';
 import { KINS } from './world.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright'); // installed for the whole system, not in this project
-
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const SETTLE_MS = 12; // messages between the page and the panel go by the real clock
+const PHONE = { width: 390, height: 844 };
 
-// Like Kindroid it refuses to write twice within a second. While `host.fates` has numbers from 0 to 1, each save takes one
+// The page around the panels. `host.take(message, panel)` is what Kindroid does with a message: what it answers, or nothing
+// for no answer. `host.heard` holds every message that came.
+const HOST = `
+  const host = window.host = { heard: [] };
+  addEventListener('message', async ({ source, data }) => {
+    host.heard.push({ ...data, at: Date.now() });
+    const said = await host.take(data, source);
+    if (said) source?.postMessage({ kin: data.kin, path: data.path, name: data.name, id: data.id, ...said }, '*');
+  });`;
+
+// Kindroid in the page. `trouble` holds, by the kind of a message, { ms, fails, silent }: late, refused, or never answered.
+// For the app's action also the `summary` that it ends with.
+// Like the real one it refuses to write twice within a second. While `fates` has numbers from 0 to 1, each save takes one
 // that decides how it goes: refused, not answered (with or without the file written), late, or well.
-const HOST = `<!doctype html><iframe src="/index.html" style="width:390px;height:844px;border:0"></iframe><script>
-  const host = window.host = { files: {}, kins: [], fates: [], wroteAt: 0 };
-  addEventListener('message', ({ source, data }) => {
-    const answer = (extra) => source?.postMessage({ kin: data.kin, path: data.path, name: data.name, id: data.id, ...extra }, '*');
-    if (data.kin === 'kins') answer({ ok: true, kins: host.kins });
-    if (data.kin === 'files.read') answer({ ok: true, body: host.files[data.path] ?? null });
-    if (data.kin !== 'files.write') return;
-    if (Date.now() - host.wroteAt < 1000) return answer({ ok: false });
+const IN_MEMORY = `
+  Object.assign(host, { files: {}, kins: [], trouble: {}, fates: [], wroteAt: 0 });
+  const later = (panel, ms) => new Promise((resolve) => { panel.setTimeout(resolve, ms); }); // by the clock of the panel
+  async function write({ path, body }, panel) {
+    if (Date.now() - host.wroteAt < 1000) return { ok: false };
     host.wroteAt = Date.now();
-    const land = () => { host.files[data.path] = data.body; };
     const fate = host.fates.shift() ?? 1;
-    if (fate < 0.15) return answer({ ok: false });
-    if (fate < 0.25) return;
-    if (fate < 0.35) return land();
-    if (fate < 0.6) return source.setTimeout(() => { land(); answer({ ok: true }); }, (fate - 0.35) * 48000);
-    land();
-    answer({ ok: true });
-  });
-</script>`;
+    if (fate < 0.15) return { ok: false };
+    if (fate < 0.25) return null;
+    if (fate >= 0.35 && fate < 0.6) await later(panel, (fate - 0.35) * 48000);
+    host.files[path] = body;
+    return fate < 0.35 ? null : { ok: true };
+  }
+  const effects = {
+    kins: () => ({ ok: true, kins: host.kins }),
+    'files.read': ({ path }) => ({ ok: true, body: host.files[path] ?? null }),
+    'files.write': write,
+    action: (data, panel, { summary }) => ({ ok: true, summary }),
+  };
+  host.take = async (data, panel) => {
+    const trouble = host.trouble[data.kin] ?? {};
+    if (trouble.silent) return null;
+    if (trouble.ms) await later(panel, trouble.ms);
+    return trouble.fails ? { ok: false } : effects[data.kin](data, panel, trouble);
+  };`;
 
-function serve(screen, setup) {
-  const page = HOST.replace('</script>', `Object.assign(host, ${JSON.stringify(setup)});</script>`);
-  return createServer((request, response) => {
-    if (request.url === '/') return response.setHeader('content-type', 'text/html').end(page);
-    const file = join(screen, basename(request.url.split('?')[0]));
-    if (!existsSync(file)) return response.writeHead(404).end();
-    return response.setHeader('content-type', TYPES[extname(file)]).end(readFileSync(file));
-  });
-}
+// Kindroid over HTTP. What its real page tells the panel when a call fails is not known: here it says that it was refused.
+const OVER_HTTP = `
+  const call = async (url, more) => {
+    const answer = await fetch(url, { ...more, headers: { authorization: host.authorization } });
+    if (!answer.ok && answer.status !== 404) throw new Error(answer.status);
+    return answer;
+  };
+  const effects = {
+    kins: async () => ({ ok: true, kins: (await (await call('/kin/kins')).json()).kins }),
+    'files.read': async ({ path }) => {
+      const answer = await call(host.files + path);
+      return { ok: true, body: answer.ok ? await answer.text() : null };
+    },
+    'files.write': async ({ path, body }) => ({ ok: (await call(host.files + path, { method: 'PUT', body })).ok }),
+    action: async ({ name, input }) => (await call('/action', { method: 'POST', body: JSON.stringify({ name, input }) })).json(),
+  };
+  host.take = (data) => effects[data.kin](data).catch(() => ({ ok: false }));`;
 
-/** Opens the panel of the app in a folder, at the moment `t`. `onError` hears of every error in the page. */
-export async function openPanel(app, { t, files, onError }) {
-  const server = serve(join(app, 'screen'), { files, kins: KINS });
-  await new Promise((resolve) => { server.listen(0, resolve); });
-  const browser = await chromium.launch();
-  const page = await (await browser.newContext({ timezoneId: 'UTC' })).newPage();
-  page.on('pageerror', ({ message }) => onError(message));
-  await page.clock.install({ time: new Date(t - 1000) });
-  await page.clock.pauseAt(new Date(t));
-  await page.goto(`http://localhost:${server.address().port}/`);
-  const frame = page.frames().at(-1);
-  await frame.waitForSelector('#play');
-  return {
-    frame,
-    pass: async (ms) => { await page.waitForTimeout(SETTLE_MS); await page.clock.runFor(ms); await page.waitForTimeout(SETTLE_MS); },
-    tap: (id) => frame.click(`#${id}`, { force: true }), // `force`: also a button that cannot be used now
-    slide: async (key) => { await frame.focus('#interval'); await page.keyboard.press(key); },
-    file: (name) => page.evaluate((path) => window.host.files[path], name),
-    setFile: (name, text) => page.evaluate(([path, body]) => { window.host.files[path] = body; }, [name, text]),
-    setFates: (fates) => page.evaluate((all) => { window.host.fates = all; }, fates),
-    close: async () => { await browser.close(); server.close(); },
+const frameTag = ({ width, height }) => `<iframe src="/index.html" style="width:${width}px;height:${height}px;border:0"></iframe>`;
+
+/** The page around the panels, with the panel's own files: gives { type, body } for an address, or null. */
+export function pageOf(app, { script, setup, screen = PHONE, panels = 1 }) {
+  const host = `<!doctype html><meta charset="utf-8"><style>body { margin: 0 }</style>${frameTag(screen).repeat(panels)}
+    <script>${HOST}${script}Object.assign(host, ${JSON.stringify(setup).replaceAll('<', '\\u003c')});</script>`;
+  return (url) => {
+    if (url === '/') return { type: 'text/html', body: host };
+    const file = join(app, 'screen', basename(url.split('?')[0]));
+    return existsSync(file) ? { type: TYPES[extname(file)], body: readFileSync(file) } : null;
   };
 }
 
-/** What the person chose, as the panel shows it. */
-export const readChoice = (panel) => panel.frame.evaluate(() => {
+async function serve(page) {
+  const server = createServer(({ url }, response) => {
+    const file = page(url);
+    if (file) response.setHeader('content-type', file.type).end(file.body);
+    else response.writeHead(404).end();
+  });
+  await new Promise((resolve) => { server.listen(0, resolve); });
+  return server;
+}
+
+export const ENGINES = ['chromium', 'webkit', 'firefox'];
+
+/**
+ * The browser for the parts, installed for the whole system and not in this project. WebKit and Firefox are looked for in
+ * the folder that ENGINES_PATH names. Playwright reads the folder once, so a process has one engine.
+ */
+function engineOf(engine) {
+  if (engine !== 'chromium') process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.ENGINES_PATH;
+  return createRequire(import.meta.url)('playwright')[engine];
+}
+
+/** Whether a part can run in this engine here. */
+export const hasEngine = (engine) => engine === 'chromium' || Boolean(process.env.ENGINES_PATH);
+
+let shared = null; // one browser for all panels of a part: { browser, users }
+
+/** A page of its own, as on a device of its own. `close()` ends the browser with its last page. */
+async function openPage({ engine = 'chromium', screen = PHONE, look = {}, onError }) {
+  if (!hasEngine(engine)) throw new Error(`${engine} is not here: ENGINES_PATH must name its folder`);
+  shared ??= { browser: engineOf(engine).launch(), users: 0 };
+  shared.users += 1;
+  const browser = await shared.browser;
+  const context = await browser.newContext({ timezoneId: 'UTC', viewport: screen, ...look });
+  // Whether the phone shows the panel is up to the part: see sleep() and wake().
+  await context.addInitScript(() => {
+    Object.defineProperty(window.document, 'hidden', { get: () => window.top.isAsleep === true });
+  });
+  const page = await context.newPage();
+  page.on('pageerror', ({ message }) => onError(message));
+  const close = async () => {
+    await context.close();
+    shared.users -= 1;
+    if (shared.users) return;
+    shared = null;
+    await browser.close();
+  };
+  return { page, close };
+}
+
+/** What a part does with a panel, whatever Kindroid it has. */
+function handlesOf(page) {
+  const frames = page.frames().slice(1);
+  const [first] = frames;
+  return {
+    page, frames, frame: first,
+    tap: (id, frame = first) => frame.click(`#${id}`, { force: true }), // `force`: also a button that cannot be used now
+    slide: async (key, frame = first) => { await frame.focus('#interval'); await page.keyboard.press(key); },
+    /** The messages since the last call, oldest first. */
+    heard: () => page.evaluate(() => window.host.heard.splice(0)),
+  };
+}
+
+const showAll = (page, isAsleep) => page.evaluate((value) => {
+  window.isAsleep = value;
+  for (const { document } of Array.from(window.frames)) document.dispatchEvent(new window.Event('visibilitychange'));
+}, isAsleep);
+
+/**
+ * Opens the panel of the app in a folder, at the moment `t` of the phone. `onError` hears of every error in the page.
+ * `panels`: so many beside each other, with the same files. `screen`: { width, height }. `look`: what else the page is
+ * opened with, as Playwright has it.
+ */
+export async function openPanel(app, { t, files, onError, panels, ...how }) {
+  const setup = { files, kins: KINS };
+  const server = await serve(pageOf(app, { script: IN_MEMORY, setup, screen: how.screen, panels }));
+  const { page, close } = await openPage({ ...how, onError });
+  await page.clock.install({ time: new Date(t - 1000) });
+  await page.clock.pauseAt(new Date(t));
+  await page.goto(`http://localhost:${server.address().port}/`);
+  const handles = handlesOf(page);
+  for (const frame of handles.frames) await frame.waitForSelector('#play');
+  const settled = () => page.waitForTimeout(SETTLE_MS);
+  return {
+    ...handles,
+    pass: async (ms) => { await settled(); await page.clock.runFor(ms); await settled(); },
+    /** The same, but each timer runs once, at the end: how a browser treats a page that it holds back. */
+    jump: async (ms) => { await page.clock.fastForward(ms); await settled(); },
+    /** The phone is locked: its page is hidden and nothing in it runs until `wake`, at the moment `at`. */
+    sleep: () => showAll(page, true),
+    wake: async (at) => { await page.clock.setSystemTime(new Date(at)); await showAll(page, false); await settled(); },
+    file: (name) => page.evaluate((path) => window.host.files[path], name),
+    setFile: (name, text) => page.evaluate(([path, body]) => { window.host.files[path] = body; }, [name, text]),
+    setKins: (kins) => page.evaluate((all) => { window.host.kins = all; }, kins),
+    setFates: (fates) => page.evaluate((all) => { window.host.fates = all; }, fates),
+    /** How each kind of message goes from now on: see IN_MEMORY. */
+    setTrouble: (trouble) => page.evaluate((all) => { window.host.trouble = all; }, trouble),
+    close: async () => { await close(); server.close(); },
+  };
+}
+
+/** Opens the panel with the platform (platform.mjs) as its Kindroid, by the real clock. */
+export async function openNetPanel(app, platform, { onError, ...how }) {
+  platform.page = pageOf(app, { script: OVER_HTTP, setup: platform.panel, screen: how.screen });
+  const { page, close } = await openPage({ ...how, onError });
+  await page.goto(`${platform.address}/`);
+  await page.frames().at(-1).waitForSelector('#play');
+  return { ...handlesOf(page), close };
+}
+
+/** What the person chose, as a panel shows it. */
+export const readChoice = ({ frame }) => frame.evaluate(() => {
   const RUNS = { play: 'running', pause: 'paused', stop: 'stopped' };
   const id = Object.keys(RUNS).find((name) => window.document.getElementById(name).getAttribute('aria-pressed') === 'true');
   return { run: RUNS[id], every: Number(window.document.getElementById('interval').value) };
 });
+
+/** The texts and lights on a panel, by the id of their element. A text that is hidden is ''. */
+export const readTexts = ({ frame }) => frame.evaluate(() => Object.fromEntries([...window.document.querySelectorAll('[id]')]
+  .map((element) => [element.id, element.closest('[hidden]') ? '' : element.dataset.light ?? element.textContent])));

@@ -28,13 +28,17 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 23/12/2026 | Peça única, como vestido: vai em `upper`, e `lower` recebe `one piece` |
 | 23/12/2026 | Trava de segurança que solta sozinha: 3 falhas seguidas, sem permissão ou Kin não ligado. Uma tentativa por hora, e volta ao ritmo quando funcionar. Stop e Play soltam na hora; Pause e a régua não |
 | 23/12/2026 | Kin ligado de volta durante a trava: a tela diz que ele voltou, a hora da próxima tentativa e que Stop e Play adiantam |
+| 23/12/2026 | Régua e troca de Kin são salvas no toque, como os botões, e cada escolha muda só o que foi tocado, também com dois aparelhos |
+| 23/12/2026 | A tela diz quando a pergunta da roupa não chegou, quando a resposta não pôde ser lida ou salva, e quando a pergunta em andamento era para outro Kin |
+| 23/12/2026 | Com a hora do celular errada, a tela usa a hora do Kindroid até onde a conhece |
 | 23/12/2026 | O semáforo só mostra a trava. Problema da tela, como celular sem internet, nunca trava |
 
 ## Limites conhecidos, deixados como estão
 
-- Com internet lenta, mudar a régua e fechar a tela em 1 segundo pode perder a mudança.
+- Duas escolhas seguidas em menos de 1 segundo, com a tela fechada logo depois: a segunda pode se perder.
 - Se o Kin demorar muito a responder e `place.json` também falhar, não sobra tempo para ler o arquivo de novo: aquela resposta se perde, e o próximo envio corrige.
-- Um botão apertado numa tela desatualizada, em outro aparelho, traz de volta o Kin e o intervalo antigos.
+- Dois aparelhos: se a tela for fechada no mesmo segundo do toque, a escolha feita no outro aparelho ainda pode ser desfeita.
+- Com a hora do celular errada, a tela só se corrige depois de ver um início do app.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
 - Depois de ligar o Kin de volta ao app, a próxima tentativa pode levar até 1 hora. Stop e Play adianta.
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.

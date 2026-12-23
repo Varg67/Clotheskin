@@ -58,6 +58,8 @@ Only the whole text `one piece` counts: a "one-piece swimsuit" is a garment. The
 
 `{ v: 1, outfits: { kinId: { upper, lower, shoes, accessories, since, checkedAt, status } } }`, `status` one of confirmed, unconfirmed, changed. A part that is unknown is null. Version 2 was never installed, so nothing has to read the older form with `clothes`. A file of its own with one writer, read only when a send is due. A damaged one is copied to `outfit.damaged.json` and starts over.
 
+`outfit.json` also notes, for each Kin, how the last question about the outfit went: it got through and could be read, it got through but not in a form that can be read, or it did not get through. This is there without a saved outfit too.
+
 ## In the run
 
 1. The clock's send comes first and is saved. The outfit never changes its result, its failures or its rhythm.
@@ -69,6 +71,12 @@ Only the whole text `one piece` counts: a "one-piece swimsuit" is a garment. The
 A send costs two questions, always: place and action, then the outfit. Known limit: after a first reply that took about 70 seconds there is no time for the outfit.
 
 ## In the panel
+
+The card tells a question that failed from an answer that says nothing (the owner's decision):
+
+- It did not get through: "The last outfit question did not get through." with "Last confirmed at 09:15." when there is an outfit, and "The app asks again after the next reply."
+- Nothing was ever saved, and the answer could not be read: "Isa answered about the outfit, but not in a form the app can read. The app asks again after the next reply."
+- The outfit never changes the traffic light, which is about the clock's sends.
 
 A card under the traffic light's: upper, lower, shoes and accessories, whether it is confirmed and since when, in words. One piece is one line, "Clothes", in place of upper and lower. `outfit.json` is read when the panel opens, and with the readings of the other files from a start that was seen until two minutes after it, not every minute. The foot of the panel says how many questions a day the chosen interval makes.
 

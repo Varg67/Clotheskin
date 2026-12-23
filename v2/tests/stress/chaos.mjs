@@ -17,8 +17,10 @@ const DAY_QUARTERS = DAY / QUARTER;
 const BAD_QUARTERS = 4 * DAY_QUARTERS;
 const GOOD_QUARTERS = 40;
 const OUTAGE_MAX = 24; // quarter hours
-/** Minutes from the end of all trouble to the next try: the wait of the lock, and the latest start of a planned run. */
-const BACK_MAX = 62;
+const LATEST_START = 2; // minutes after its quarter hour
+/** Minutes from the end of all trouble to the next try, or more when the clock had been wrong. */
+const BACK_MAX = LOCKED_WAIT + LATEST_START;
+const BACK_AFTER_WRONG_CLOCK_MAX = BLOCKED_MAX + LATEST_START;
 
 const DAMAGED = ['', '{', 'null', '[]', '0', '"x"', '{}', '{"v":1}', '{"v":2}', '\u0000\u0001', '{"v":1,"run":"running"}', '{"v":1,"log":[{}]}',
   '{"v":1,"failures":-1}', '{"v":1,"failures":1e999}', '{"v":1,"lastSlot":"x"}', '{"v":1,"lastSlot":"2026-13-45T99:00:00.000Z"}', '{"v":1,"sending":{"slot":1}}',
@@ -157,7 +159,7 @@ async function liveWell(world, random, from, wrong) {
   const last = opened(world.files.get(FILES.SETTINGS)) ?? JSON.parse(settingsAt(random, from));
   const { lastSlot } = recordOf(world);
   const isAhead = [last.since, last.changedAt, lastSlot].some((time) => time !== null && Date.parse(time) > from);
-  const longest = isAhead ? BLOCKED_MAX : BACK_MAX; // a clock that was wrong may cost more
+  const longest = isAhead ? BACK_AFTER_WRONG_CLOCK_MAX : BACK_MAX;
   world.save(JSON.stringify({ ...last, run: 'running', kinId: KINS[0].id, intervalMin: every }));
   Object.assign(world, { kins: KINS, tz: 'UTC', plan: () => ({}), onAsk: () => ({}) });
   const before = world.asks.length;

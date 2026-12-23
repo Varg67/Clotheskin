@@ -24,15 +24,33 @@ export function chance(seed) {
 
 export const iso = (ms) => new Date(ms).toISOString();
 
+const SEED_MAX = 2 ** 32 - 1;
+
+/** The value of an option as it was typed, or an error that says why the part cannot use it. */
+function valueOf(name, given, usual) {
+  const refuse = (wanted) => { throw new Error(`--${name} ${given}: it must be ${wanted}`); };
+  if (Array.isArray(usual)) return usual.includes(given) ? given : refuse(`one of ${usual.join(', ')}`);
+  if (typeof usual !== 'number') return given;
+  const least = name === 'seed' ? 0 : 1;
+  const isUsable = /^\d+$/.test(given) && Number(given) >= least && Number(given) <= SEED_MAX;
+  if (!isUsable) refuse(`a whole number from ${least} to ${SEED_MAX}`);
+  return Number(given);
+}
+
 /**
- * Opens a part: its options from the command line, over the ones given here, and its report.
- * `note(seed, what)` tells of a failure, `finish(numbers)` prints the result and sets the exit code.
+ * Opens a part: its options from the command line, over the usual ones given here, and its report. A list holds the
+ * choices, the usual one first, and an empty text must be given. An option that is not here is refused.
+ * `note(seed, what)` tells of a failure. `finish(checked, more)` prints the result and sets the exit code: a number in
+ * `checked` that is 0 means that the part checked nothing, and that is a failure too.
  */
-export function openPart(defaults = {}) {
-  const all = { app: APP, seed: 1, ...defaults };
-  const options = Object.fromEntries(Object.entries(all).map(([name, value]) => [name, { type: typeof value === 'boolean' ? 'boolean' : 'string' }]));
+export function openPart(usual) {
+  const type = (value) => (typeof value === 'boolean' ? 'boolean' : 'string');
+  const options = Object.fromEntries(Object.entries(usual).map(([name, value]) => [name, { type: type(value) }]));
   const { values } = parseArgs({ options });
-  for (const [name, value] of Object.entries(values)) all[name] = typeof all[name] === 'number' ? Number(value) : value;
+  const all = Object.fromEntries(Object.entries(usual).map(([name, value]) => (
+    [name, name in values ? valueOf(name, values[name], value) : [value].flat()[0]])));
+  for (const [name, value] of Object.entries(all)) if (value === '') throw new Error(`--${name} is missing`);
+
   const script = basename(process.argv[1]);
   const again = Object.entries(values).filter(([name]) => !['seed', 'worlds'].includes(name)).map(([name, value]) => (value === true ? ` --${name}` : ` --${name} ${value}`)).join('');
   let wrong = 0;
@@ -41,13 +59,16 @@ export function openPart(defaults = {}) {
     note(seed, what) {
       wrong += 1;
       if (wrong > SHOWN) return;
-      const repeat = 'worlds' in all ? ` --worlds 1${again}` : again;
+      const repeat = ('seed' in all ? ` --seed ${seed}` : '') + ('worlds' in all ? ' --worlds 1' : '') + again;
       console.log(`  WRONG ${what}`.slice(0, LINE));
-      console.log(`        again: node v2/tests/stress/${script} --seed ${seed}${repeat}`);
+      console.log(`        again: node v2/tests/stress/${script}${repeat}`);
     },
-    finish(numbers) {
-      console.log(`  ${script} seed ${all.seed}: ${Object.entries(numbers).map(([name, value]) => `${value} ${name}`).join(', ')}, ${wrong} wrong`);
-      process.exitCode = wrong ? 1 : 0;
+    finish(checked, more = {}) {
+      const idle = Object.keys(checked).filter((name) => !(checked[name] > 0));
+      if (idle.length) console.log(`  WRONG it checked nothing: no ${idle.join(', no ')}`);
+      const numbers = Object.entries({ ...checked, ...more }).map(([name, value]) => `${value} ${name}`);
+      console.log(`  ${script}${'seed' in all ? ` seed ${all.seed}` : ''}: ${numbers.join(', ')}, ${wrong + idle.length} wrong`);
+      process.exitCode = wrong + idle.length ? 1 : 0;
     },
   };
 }

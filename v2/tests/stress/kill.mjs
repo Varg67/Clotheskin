@@ -5,13 +5,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RESULT, readState } from '../../src/core/clock/records.js';
 import { FILES } from '../../src/core/saved.js';
 import { Model } from './model.mjs';
 import { APP, chance, openPart } from './part.mjs';
-import { PRIVATE } from './world.mjs';
+import { PRIVATE, loadApp } from './world.mjs';
 
-const part = openPart({ worlds: 100 }); // a world here is one pair of processes
+const part = openPart({ app: APP, seed: 1, worlds: 100 }); // a world here is one pair of processes
+const { RESULT, readState } = await loadApp(part.app);
 const AT_ONCE = 3;
 const LONGEST_MS = 1100; // a whole run with the stand-in for `kin` takes less
 const CHILDREN_END_MS = 250; // a `kin` that was running still ends by itself
@@ -27,7 +27,7 @@ function run(folder, killAfterMs) {
     FAKE_KIN: folder, FAKE_ANSWER: `${PRIVATE} at home`,
   };
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ['main.js'], { cwd: APP, env, stdio: ['pipe', 'ignore', 'pipe'] });
+    const child = spawn(process.execPath, ['main.js'], { cwd: part.app, env, stdio: ['pipe', 'ignore', 'pipe'] });
     let said = '';
     child.stderr.on('data', (text) => { said += text; });
     child.stdin.on('error', () => {}); // it was killed before it could read
@@ -73,4 +73,4 @@ async function work() {
   }
 }
 await Promise.all(Array.from({ length: AT_ONCE }, work));
-part.finish({ pairs: part.worlds, ...totals });
+part.finish({ pairs: part.worlds, killed: totals.killed }, { 'during a send': totals['during a send'] });

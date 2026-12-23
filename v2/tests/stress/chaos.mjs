@@ -4,10 +4,10 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
 import { BLOCKED_MAX, EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
-import { chance, iso, openPart } from './part.mjs';
+import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
 
-const part = openPart({ worlds: 250 });
+const part = openPart({ app: APP, seed: 1, worlds: 250 });
 const app = await loadApp(part.app);
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -141,4 +141,5 @@ for (current = part.seed; current < part.seed + part.worlds; current += 1) {
   const seed = current;
   await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
 }
-part.finish({ worlds: part.worlds, ...totals, 'ms in the longest run': longestMs, 'minutes until the sends came back': slowestReturn });
+const { starts, questions, 'cut off': cutOff } = totals;
+part.finish({ worlds: part.worlds, starts, questions }, { 'cut off': cutOff, 'ms in the longest run': longestMs, 'minutes until the sends came back': slowestReturn });

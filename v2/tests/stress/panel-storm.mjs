@@ -3,9 +3,9 @@
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readChoice } from './browser.mjs';
 import { MINUTE, Model } from './model.mjs';
-import { chance, openPart } from './part.mjs';
+import { APP, chance, openPart } from './part.mjs';
 
-const part = openPart({ rounds: 40 });
+const part = openPart({ app: APP, seed: 1, rounds: 40 });
 const random = chance(part.seed);
 const START = Date.parse('2026-08-01T10:02:00Z');
 const PRESSES = 12;

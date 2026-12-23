@@ -3,10 +3,10 @@
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { EVERY, LOG_LENGTH, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
-import { chance, iso, openPart } from './part.mjs';
+import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
 
-const part = openPart({ worlds: 150, days: 5, outfit: false, quiet: false });
+const part = openPart({ app: APP, seed: 1, worlds: 150, days: 5, outfit: false, quiet: false });
 const app = await loadApp(part.app);
 const DAY = 96; // quarter hours
 const YEAR = Date.parse('2026-01-01T00:00:00Z');
@@ -99,7 +99,7 @@ function compareAsks(asks, end, { most, kin }, wrong) {
 }
 
 const isOutfit = (question) => question.includes('What are you wearing');
-const totals = { starts: 0, sends: 0 };
+const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0 }) };
 
 /** One start with one outcome, compared with the rules. */
 async function startOnce(world, model, name, { random, seed }) {
@@ -124,7 +124,9 @@ async function startOnce(world, model, name, { random, seed }) {
 
   totals.starts += 1;
   totals.sends += isDue;
-  const asks = world.asks.slice(before).filter(({ question }) => !isOutfit(question));
+  const all = world.asks.slice(before);
+  const asks = all.filter(({ question }) => !isOutfit(question));
+  if (part.outfit) totals['questions about the outfit'] += all.length - asks.length;
   compareAsks(asks, end, { most: isDue ? outcome.asks : 0, kin }, wrong);
   const state = app.readState(world.files.get(FILES.STATE) ?? null); // throws when the app wrote a damaged one
   if (hasChanged && state.reply?.at >= iso(t)) wrong('a reply was kept after another choice');

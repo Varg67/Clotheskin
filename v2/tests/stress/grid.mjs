@@ -1,9 +1,9 @@
 // Every combination of saved times near a quarter hour: the app and the model must say the same next send.
 import { EVERY, MINUTE, Model, QUARTER } from './model.mjs';
-import { iso, openPart } from './part.mjs';
+import { APP, iso, openPart } from './part.mjs';
 import { loadApp } from './world.mjs';
 
-const part = openPart();
+const part = openPart({ app: APP });
 const app = await loadApp(part.app);
 const NOON = Date.parse('2026-08-01T12:00:00Z');
 const quarter = (n) => NOON + n * QUARTER;
@@ -28,6 +28,6 @@ for (const [every, last, wait, since, changed, now] of mix(EVERY, LAST, WAITS, S
   const said = [app.nextSlot(settings, state, new Date(now)), app.isDue(settings, state, new Date(now))].join();
   const right = [iso(model.next()), model.isDue(now)].join();
   compared += 1;
-  if (said !== right) part.note(part.seed, `at ${iso(now)} the app says ${said}, the rules ${right}: ${JSON.stringify([settings, state])}`);
+  if (said !== right) part.note(null, `at ${iso(now)} the app says ${said}, the rules ${right}: ${JSON.stringify([settings, state])}`);
 }
 part.finish({ combinations: compared });

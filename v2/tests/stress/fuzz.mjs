@@ -1,10 +1,10 @@
 // settings.json and state.json with random changes: each is valid or said to be damaged, and a valid one, however odd,
 // gives a next send that is a quarter hour and not far away.
 import { BLOCKED_MAX, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
-import { chance, iso, openPart } from './part.mjs';
+import { APP, chance, iso, openPart } from './part.mjs';
 import { loadApp } from './world.mjs';
 
-const part = openPart({ files: 400000 });
+const part = openPart({ app: APP, seed: 1, files: 400000 });
 const app = await loadApp(part.app);
 const random = chance(part.seed);
 const NOW = Date.parse('2026-08-01T10:00:00Z');

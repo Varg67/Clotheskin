@@ -3,7 +3,7 @@
 import { FIRST_INTERVAL, INTERVALS, RUN } from '../core/clock/config.js';
 import { RESULT } from '../core/clock/records.js';
 import { LOG_LINES } from './config.js';
-import { COSTS, describe, logLine, noticeText, replyNote } from './texts.js';
+import { costsText, describe, logLine, noticeText, replyNote } from './texts.js';
 import { countdownText, everyText, tickText } from './times.js';
 import { nextSend } from './view.js';
 
@@ -65,9 +65,8 @@ function drawButtons({ settings, kin }) {
   });
 }
 
-/** What never changes: the text at the end, and what the slider offers. Until then clock.css keeps the slider's place free. */
+/** What never changes: what the slider offers. Until then clock.css keeps the slider's place free. */
 export function drawFixed() {
-  setText('costs', COSTS);
   Object.assign($('interval'), { min: SHORTEST, max: LONGEST, step: STEP, value: FIRST_INTERVAL });
   setChildren('ticks', INTERVALS, (minutes) => {
     const tick = document.createElement('span');
@@ -134,4 +133,5 @@ export function draw(view, held) {
   drawInterval();
   drawKin(view);
   drawSends(view);
+  setText('costs', costsText(view.settings && view.settings.intervalMin));
 }

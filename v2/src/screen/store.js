@@ -7,7 +7,7 @@ import { ANSWER_MS, READ_FIRST_MS } from './config.js';
 import { aheadBy } from './view.js';
 
 /** The contents of a file, or null when it is damaged. */
-function parse(readFile, text) {
+export function parse(readFile, text) {
   try { return readFile(text); } catch (error) {
     if (error instanceof DamagedFile) return null;
     throw error;
@@ -23,11 +23,12 @@ function stampsOf({ run, kinId, intervalMin }, old, at) {
 }
 
 export class Store {
-  /** `now()` in ms; `changed()` is called after every change of what the panel knows. */
-  constructor({ bridge, now, changed }) {
+  /** `now()` in ms; `changed()` is called after every change of what the panel knows, `tried()` after every reading. */
+  constructor({ bridge, now, changed, tried = () => {} }) {
     this.bridge = bridge;
     this.now = now;
     this.changed = changed;
+    this.tried = tried;
     this.saved = null; // the settings as last confirmed; null until they were read
     this.pending = null; // what is being saved: the choices and the times that belong to them
     this.choices = {}; // the person's choices in it: { run, intervalMin, kinId }, only those that were made
@@ -86,6 +87,7 @@ export class Store {
     }
     this.reading = null;
     this.changed();
+    this.tried();
   }
 
   takeState(state) {

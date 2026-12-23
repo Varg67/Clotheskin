@@ -4,7 +4,7 @@ import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT } from '../core/clock/records.js';
 import { slotOf } from '../core/clock/schedule.js';
 import { START_DELAY_MS } from '../core/kindroid.js';
-import { CUT_OFF_MS, LATE_MS, RUN_ENDS_MS } from './config.js';
+import { CUT_OFF_MS, DAY_MIN, LATE_MS, QUESTIONS, RUN_ENDS_MS } from './config.js';
 import { everyText, minutesText, took } from './times.js';
 import { hasNoSign, nextSend, problemNow } from './view.js';
 
@@ -126,4 +126,10 @@ export function replyNote(reply, { kin, now, times }) {
   return `${kin ? `${kin.name}, ` : ''}${times.when(reply.at, now)}. The reply took ${took(reply.ms)}.`;
 }
 
-export const COSTS = `Each send asks your Kin where they are and what they are doing. Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each send and this panel while it is open use a little of your credits.`;
+/** What the app uses. `intervalMin` is null until the settings were read. */
+export function costsText(intervalMin) {
+  const sends = intervalMin && DAY_MIN / intervalMin;
+  const day = sends ? ` Sending every ${everyText(intervalMin)} makes about ${sends * QUESTIONS.USUAL} questions a day, and up to ${sends * QUESTIONS.CHANGED} if the outfit changes every time.` : '';
+  return `Each send asks your Kin where they are and what they are doing, then about the outfit: two questions, or three when it changed.${day}`
+    + ` Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each question and this panel while it is open use a little of your credits.`;
+}

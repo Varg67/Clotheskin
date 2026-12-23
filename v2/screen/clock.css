@@ -84,7 +84,7 @@ main > p { padding-inline: .3rem; }
 
 /* The traffic light. The title beside it says the same in words. */
 .connection { grid-template-columns: auto minmax(0, 1fr); gap: .8rem 1rem; }
-.connection h2 { font-size: var(--medium); }
+.connection h2, .outfit h2 { font-size: var(--medium); }
 .connection dl { grid-column: 1 / -1; }
 /* Room for three lines, so what is below stays where it is. */
 #light-sentence { min-height: 4.35rem; }
@@ -93,6 +93,10 @@ main > p { padding-inline: .3rem; }
 #light[data-light="red"] .red { background: var(--light-red); }
 #light[data-light="yellow"] .yellow { background: var(--light-yellow); }
 #light[data-light="green"] .green { background: var(--light-green); }
+
+/* Written by the Kin, so of any length: one below the other. */
+.outfit dl { grid-template-columns: minmax(0, 1fr); }
+.outfit .unknown { color: var(--muted); font-style: italic; }
 
 /* Room for two lines, so the buttons stay where the thumb expects them. */
 .status { min-height: 6.6rem; padding: var(--box-padding); border: 1px solid var(--line); border-radius: var(--box-radius); background: var(--solid); }

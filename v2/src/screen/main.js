@@ -7,6 +7,7 @@ import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS } from './config.js';
 import { Store } from './store.js';
 import { $, draw, drawClock, drawFixed, drawInterval, setText } from './draw.js';
 import { drawLight } from './light.js';
+import { Outfits, drawOutfit } from './outfit.js';
 import { Tester, drawTests, listenToTests } from './tester.js';
 import { timesIn } from './times.js';
 import { nextSend, stateNow } from './view.js';
@@ -136,13 +137,16 @@ export function start() {
     return;
   }
   let tester = null;
+  let outfits = null;
   const redraw = () => {
     const view = viewOf(store);
     draw(view, held);
     drawLight(view);
+    drawOutfit(view, outfits);
     drawTests(view, tester);
   };
-  store = new Store({ bridge, now: Date.now, changed: redraw });
+  outfits = new Outfits({ bridge, now: Date.now, changed: redraw });
+  store = new Store({ bridge, now: Date.now, changed: redraw, tried: () => outfits.follow(store.state && store.state.lastStartAt) });
   tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));

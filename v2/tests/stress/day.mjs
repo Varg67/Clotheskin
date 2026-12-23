@@ -77,6 +77,8 @@ export async function openDay(app, folder, { t, settings, state, ahead = 0, tz =
     wake: async () => { day.isAsleep = false; await panel.wake(day.t + ahead); },
     /** The Kins that are attached to the app now. */
     attach: async (kins) => { world.kins = kins; await panel.setKins(kins); },
+    /** Whether the panel has not got yet what the app saved. */
+    isWaiting: () => waiting.length > 0,
     /** Changes a file as if it was damaged or saved by another device. */
     put: async (path, text) => { Map.prototype.set.call(world.files, path, text); await panel.setFile(path, text); },
     texts: (frame = panel.frame) => readTexts({ frame }),

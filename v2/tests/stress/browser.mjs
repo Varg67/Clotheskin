@@ -22,10 +22,11 @@ const HOST = `
   });`;
 
 // Kindroid in the page. `trouble` holds, by the kind of a message, { ms, fails, silent }: late, refused, or never answered.
+// For the app's action also the `summary` that it ends with.
 // Like the real one it refuses to write twice within a second. While `fates` has numbers from 0 to 1, each save takes one
 // that decides how it goes: refused, not answered (with or without the file written), late, or well.
 const IN_MEMORY = `
-  Object.assign(host, { files: {}, kins: [], trouble: {}, summary: undefined, fates: [], wroteAt: 0 });
+  Object.assign(host, { files: {}, kins: [], trouble: {}, fates: [], wroteAt: 0 });
   const later = (panel, ms) => new Promise((resolve) => { panel.setTimeout(resolve, ms); }); // by the clock of the panel
   async function write({ path, body }, panel) {
     if (Date.now() - host.wroteAt < 1000) return { ok: false };
@@ -41,13 +42,13 @@ const IN_MEMORY = `
     kins: () => ({ ok: true, kins: host.kins }),
     'files.read': ({ path }) => ({ ok: true, body: host.files[path] ?? null }),
     'files.write': write,
-    action: () => ({ ok: true, summary: host.summary }),
+    action: (data, panel, { summary }) => ({ ok: true, summary }),
   };
   host.take = async (data, panel) => {
-    const { ms, fails, silent } = host.trouble[data.kin] ?? {};
-    if (silent) return null;
-    if (ms) await later(panel, ms);
-    return fails ? { ok: false } : effects[data.kin](data, panel);
+    const trouble = host.trouble[data.kin] ?? {};
+    if (trouble.silent) return null;
+    if (trouble.ms) await later(panel, trouble.ms);
+    return trouble.fails ? { ok: false } : effects[data.kin](data, panel, trouble);
   };`;
 
 // Kindroid over HTTP. What its real page tells the panel when a call fails is not known: here it says that it was refused.
@@ -175,8 +176,8 @@ export async function openPanel(app, { t, files, onError, panels, ...how }) {
     setFile: (name, text) => page.evaluate(([path, body]) => { window.host.files[path] = body; }, [name, text]),
     setKins: (kins) => page.evaluate((all) => { window.host.kins = all; }, kins),
     setFates: (fates) => page.evaluate((all) => { window.host.fates = all; }, fates),
-    /** How each kind of message goes from now on (see IN_MEMORY), and with what the app's action ends. */
-    setTrouble: (trouble, summary) => page.evaluate((all) => { Object.assign(window.host, all); }, { trouble, summary }),
+    /** How each kind of message goes from now on: see IN_MEMORY. */
+    setTrouble: (trouble) => page.evaluate((all) => { window.host.trouble = all; }, trouble),
     close: async () => { await close(); server.close(); },
   };
 }

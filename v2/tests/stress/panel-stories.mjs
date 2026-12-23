@@ -328,8 +328,8 @@ const TESTS = {
     await s.until('11:20');
     const before = await s.panel.file(FILES.STATE);
     const io = { kin: { kins: async () => KINS, ask: async () => '{"ready":"yes"}' }, elapsed: () => 0, wait: async () => {} };
-    const { message } = await testKin(ISA.id, io);
-    await s.panel.setTrouble({ action: { ms: 6 * SECOND } }, message);
+    const { message: summary } = await testKin(ISA.id, io);
+    await s.panel.setTrouble({ action: { ms: 6 * SECOND, summary } });
     await s.panel.tap('test-kin');
     await s.day.wait(10 * SECOND);
     s.same('the light of the test', (await s.day.texts())['test-kin-result'], 'green');

@@ -21,7 +21,7 @@ Replace each [...] with one of its options or a short text. Answer only with the
 
 - The first two lines and the time are the directive. It has one home in the communication module, for every question that uses it.
 - "You", with the name once: a name alone makes the Kin talk about somebody else, and "you" alone is unclear in a scene with several characters. Not "out of character": the Kin could answer that it is an AI and is nowhere.
-- Without a saved place, its sentence, the line "Still in the saved place" and the field `same_place` are left out. Without a known name or time zone, that sentence is left out.
+- Without a saved place, or after a change without a clear new place, its sentence, the line "Still in the saved place" and the field `same_place` are left out. Without a known name or time zone, that sentence is left out.
 
 ## What an answer does, `src/core/place/place.js` (pure)
 
@@ -30,7 +30,7 @@ Replace each [...] with one of its options or a short text. Answer only with the
 | nothing saved, a place | saved |
 | yes | the saved place stays word for word, confirmed now, whatever stands in `place` |
 | no, with a place | the new place replaces it |
-| no, without a clear place | the saved one stays, marked as changed |
+| no, without a clear place | the saved one stays, marked as changed, until an answer names a place |
 | unknown, or no clear answer | the saved one stays, marked as not confirmed |
 
 - The action changes nearly every time, so it has no "same". An action that is unknown replaces the last one as unknown: an old action is not what the Kin does now.
@@ -52,7 +52,7 @@ Replace each [...] with one of its options or a short text. Answer only with the
 
 ## In the panel
 
-One card with place and action, in the place where the last reply stood: confirmed and since when, not confirmed, or changed and the new one not known yet; the action with its time.
+One card with place and action, between the traffic light's and the outfit's: confirmed and since when, not confirmed, or changed and the new one not known yet; the action with its time. The last reply as text leaves the card of the sends, except when nothing in it could be read.
 
 ## To settle with real replies from the owner's Kin
 

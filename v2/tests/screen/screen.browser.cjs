@@ -26,7 +26,9 @@ const STATE = {
   v: 1, version: '1.0.0', tz: 'UTC', lastStartAt: at('10:01'), sending: null, lastSlot: at('10:00'), failures: 0, retrySlot: null, problem: null,
   reply: { kinId: 'k1', at: at('10:01'), ms: 9200, text: 'I am in the kitchen, making coffee and humming to myself.' }, log: LOG,
 };
-const OUTFIT = { clothes: 'white shirt, jeans', shoes: 'All Star sneakers', accessories: 'none', since: at('08:31'), checkedAt: at('10:01'), status: 'confirmed' };
+const OUTFIT = {
+  upper: 'white shirt', lower: 'jeans', shoes: 'All Star sneakers', accessories: 'none', since: at('08:31'), checkedAt: at('10:01'), status: 'confirmed',
+};
 const outfitsOf = (outfits) => ({ v: 1, outfits });
 
 // The page around the frame. Like Kindroid it refuses to write a file twice within a second.
@@ -99,7 +101,7 @@ async function open({
     file: (name, value) => page.evaluate(([key, body]) => { window.host.files[key] = body; }, [name, JSON.stringify(value)]),
     /** The card of the outfit as it is read: its title, its sentence and its parts by name. */
     outfit: async () => {
-      const rows = await frame.locator('#outfit:not([hidden]) > div').evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent)));
+      const rows = await frame.locator('#outfit:not([hidden]) > div:not([hidden])').evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent)));
       return [await panel.text('outfit-title'), await panel.text('outfit-sentence'), Object.fromEntries(rows)];
     },
     pass: async (seconds) => { await page.waitForTimeout(30); await page.clock.runFor(seconds * 1000); await page.waitForTimeout(30); },
@@ -1018,7 +1020,7 @@ const tests = {
     await p.close();
   },
   async 'the outfit: confirmed, not confirmed, changed and nothing yet, each in words'() {
-    const parts = { Clothes: 'white shirt, jeans', Shoes: 'All Star sneakers', Accessories: 'none' };
+    const parts = { Upper: 'white shirt', Lower: 'jeans', Shoes: 'All Star sneakers', Accessories: 'none' };
     const shown = async (outfits, name, rest = {}) => {
       const p = await open({ outfits, ...rest });
       const card = await p.outfit();
@@ -1032,26 +1034,40 @@ const tests = {
       'The last question had no clear answer. Last confirmed at 21 Dec, 09:31. The app asks again after the next reply.', { ...parts, Shoes: 'Not known' }]);
     assert.deepEqual(await shown(outfitsOf({ k1: { ...OUTFIT, status: 'changed' } }), 'changed'), ['Outfit changed',
       'The new one is not known yet. This is the one from before. Last confirmed at 10:01. The app asks again after the next reply.',
-      { 'Clothes before': parts.Clothes, 'Shoes before': parts.Shoes, 'Accessories before': 'none' }]);
+      { 'Upper before': parts.Upper, 'Lower before': parts.Lower, 'Shoes before': parts.Shoes, 'Accessories before': 'none' }]);
     assert.deepEqual(await shown(null, 'nothing-yet'), ['No outfit yet', 'Right after a reply, the app asks Isa what they are wearing.', {}]);
     assert.deepEqual(await shown(null, null, { settings: null, state: null, kins: [] }), ['No outfit yet', 'Right after a reply, the app asks the Kin what they are wearing.', {}]);
     for (const damaged of ['{', '{"v":2}', outfitsOf({ k1: { ...OUTFIT, status: 'maybe' } })]) {
       assert.deepEqual(await shown(damaged), ['The saved outfits are damaged', 'None can be shown. The app starts over, and asks again after the next reply.', {}]);
     }
   },
+  async 'one piece is one line, and a part the Kin did not say is not known'() {
+    const parts = async (outfit) => {
+      const p = await open({ outfits: outfitsOf({ k1: { ...OUTFIT, ...outfit } }) });
+      const [, , rows] = await p.outfit();
+      await p.shot(`outfit-${outfit.lower ?? 'half'}-${outfit.status ?? 'confirmed'}`.replace(' ', '-'));
+      await p.close();
+      return Object.entries(rows).map((row) => row.join(': '));
+    };
+    const rest = ['Shoes: All Star sneakers', 'Accessories: none'];
+    assert.deepEqual(await parts({ upper: 'red dress', lower: 'one piece' }), ['Clothes: red dress', ...rest]);
+    assert.deepEqual(await parts({ upper: 'red dress', lower: 'one piece', status: 'changed' }), ['Clothes before: red dress', ...rest.map((row) => row.replace(':', ' before:'))]);
+    assert.deepEqual(await parts({ upper: 'one-piece swimsuit', lower: 'none' }), ['Upper: one-piece swimsuit', 'Lower: none', ...rest]);
+    assert.deepEqual(await parts({ lower: null }), ['Upper: white shirt', 'Lower: Not known', ...rest]);
+  },
   async 'the foot says what a day of the chosen interval asks'() {
     const p = await open();
-    assert.match(await p.text('costs'), /every 30 minutes makes about 96 questions a day, and up to 144 /);
+    assert.match(await p.text('costs'), /every 30 minutes makes about 96 questions a day\./);
     await p.$('interval').focus();
     await p.page.keyboard.press('Home');
     await p.pass(3);
-    assert.match(await p.text('costs'), /every 15 minutes makes about 192 questions a day, and up to 288 /);
+    assert.match(await p.text('costs'), /every 15 minutes makes about 192 questions a day\./);
     await p.page.keyboard.press('End');
     await p.pass(3);
-    assert.match(await p.text('costs'), /every 1 hour makes about 48 questions a day, and up to 72 /);
+    assert.match(await p.text('costs'), /every 1 hour makes about 48 questions a day\./);
     await p.close();
     const unknown = await open({ host: { read: 'refuse' } });
-    assert.doesNotMatch(await unknown.text('costs'), /a day/);
+    assert.match(await unknown.text('costs'), /^Each send asks your Kin two questions: where they are and what they are doing, then what they are wearing\. Kindroid starts/);
     await unknown.close();
   },
   async 'the outfit belongs to its Kin, and choosing one reads nothing'() {
@@ -1060,7 +1076,7 @@ const tests = {
     await p.$('kin').selectOption('k2');
     assert.deepEqual(await p.outfit(), ['No outfit yet', 'Right after a reply, the app asks Bea what they are wearing.', {}]);
     await p.$('kin').selectOption('k1');
-    assert.equal((await p.outfit())[2].Clothes, OUTFIT.clothes);
+    assert.equal((await p.outfit())[2].Upper, OUTFIT.upper);
     assert.equal(await p.reads('outfit.json'), reads);
     await p.close();
   },
@@ -1118,10 +1134,11 @@ const tests = {
   },
   async 'the outfit in any language and of any length is text, and fits'() {
     const evil = '<img src=x onerror="parent.hacked=1"> ';
-    const texts = { clothes: `${evil}${'um vestido de algodão azul-marinho '.repeat(9)}`.slice(0, 300), shoes: '白いスニーカー'.repeat(43).slice(0, 300), accessories: `نظارة ${'x'.repeat(294)}` };
+    const texts = { upper: `${evil}${'um vestido de algodão azul-marinho '.repeat(9)}`.slice(0, 300), lower: 'Hose '.repeat(60).trim(), shoes: '白いスニーカー'.repeat(43).slice(0, 300), accessories: `نظارة ${'x'.repeat(294)}` };
     for (const width of [320, 390]) {
       const p = await open({ width, outfits: outfitsOf({ k1: { ...OUTFIT, ...texts } }) });
-      assert.deepEqual((await p.outfit())[2], { Clothes: texts.clothes, Shoes: texts.shoes, Accessories: texts.accessories });
+      const [, , parts] = await p.outfit();
+      assert.deepEqual(parts, { Upper: texts.upper, Lower: texts.lower, Shoes: texts.shoes, Accessories: texts.accessories });
       assert.equal(await p.frame.locator('#outfit dd *').count(), 0);
       assert.equal(await p.host(() => window.hacked), undefined);
       const [scroll, client] = await p.frame.locator('html').evaluate((html) => [html.scrollWidth, html.clientWidth]);
@@ -1130,7 +1147,7 @@ const tests = {
       await p.close();
     }
   },
-  async 'the outfit from the real run: described, the same, changed, no clear answer, and another Kin'() {
+  async 'the outfit from the real run: described, the same, a dress, a dress with a jacket, no clear answer, changed, and another Kin'() {
     const { createKindroid } = await import('../helpers/fake-kindroid.js');
     const { checkOutfit } = await import('../../run/check-outfit.js');
     const world = createKindroid(NOW, { tz: 'UTC' });
@@ -1140,9 +1157,9 @@ const tests = {
     const p = await open({ settings: files('settings.json'), state: null, kins: [ISA, BEA] });
     assert.equal((await p.outfit())[0], 'No outfit yet');
     /** One start at `slot`: the panel sees state.json first, and outfit.json a minute later. */
-    const send = async (slot, same, wearing) => {
+    const send = async (slot, wearing) => {
       world.jumpTo(at(`${slot}:20`));
-      world.reply = (question) => (/same_outfit/.test(question) ? same : /accessories/.test(question) ? wearing : 'At home.');
+      world.reply = (question) => (/accessories/.test(question) ? JSON.stringify(wearing) : 'At home.');
       await world.start();
       const now = await p.frame.locator('body').evaluate(() => Date.now());
       await p.pass((Date.parse(at(`${slot}:40`)) - now) / 1000);
@@ -1152,24 +1169,26 @@ const tests = {
       await p.pass(130);
       return p.outfit();
     };
-    const robe = '{"clothes":"roupão azul","shoes":"none","accessories":"unknown"}';
-    let [title, sentence, parts] = await send('10:15', null, robe);
-    assert.deepEqual([title, parts], ['Outfit confirmed', { Clothes: 'roupão azul', Shoes: 'none', Accessories: 'Not known' }]);
+    const robe = { upper: 'roupão azul', lower: 'none', shoes: 'none', accessories: 'unknown' };
+    let [title, sentence, parts] = await send('10:15', robe);
+    assert.deepEqual([title, parts], ['Outfit confirmed', { Upper: 'roupão azul', Lower: 'none', Shoes: 'none', Accessories: 'Not known' }]);
     assert.equal(sentence, 'Confirmed at 10:15.');
-    [title, sentence] = await send('10:30', '{"same_outfit":"yes"}', null);
+    [title, sentence] = await send('10:30', { ...robe, same_outfit: 'yes' });
     assert.deepEqual([title, sentence], ['Outfit confirmed', 'Confirmed at 10:30. The same since 10:15.']);
-    [title, sentence, parts] = await send('10:45', '{"same_outfit":"no"}', '{"clothes":"red dress","shoes":"boots","accessories":"none"}');
-    assert.deepEqual([title, sentence, parts.Clothes], ['Outfit confirmed', 'Confirmed at 10:45.', 'red dress']);
-    [title, sentence, parts] = await send('11:00', 'I just smile at you.', null);
-    assert.deepEqual([title, parts.Clothes], ['Outfit not confirmed', 'red dress']);
-    [title, , parts] = await send('11:15', '{"same_outfit":"no"}', 'Guess.');
-    assert.deepEqual([title, parts['Clothes before']], ['Outfit changed', 'red dress']);
+    [title, sentence, parts] = await send('10:45', { same_outfit: 'no', upper: 'red dress', lower: 'one piece', shoes: 'boots', accessories: 'none' });
+    assert.deepEqual([title, sentence, parts], ['Outfit confirmed', 'Confirmed at 10:45.', { Clothes: 'red dress', Shoes: 'boots', Accessories: 'none' }]);
+    [title, , parts] = await send('11:00', { same_outfit: 'no', upper: 'jacket', lower: 'red dress', shoes: 'boots', accessories: 'none' });
+    assert.deepEqual([title, parts], ['Outfit confirmed', { Upper: 'jacket', Lower: 'red dress', Shoes: 'boots', Accessories: 'none' }]);
+    [title, , parts] = await send('11:15', 'I just smile at you.');
+    assert.deepEqual([title, parts.Upper], ['Outfit not confirmed', 'jacket']);
+    [title, , parts] = await send('11:30', { same_outfit: 'no' });
+    assert.deepEqual([title, parts['Lower before']], ['Outfit changed', 'red dress']);
 
     await p.$('kin').selectOption('k2');
     world.files.set('settings.json', JSON.stringify(await p.saved()));
     assert.equal((await p.outfit())[0], 'No outfit yet');
-    [title, , parts] = await send('11:30', null, robe);
-    assert.deepEqual([title, parts.Clothes], ['Outfit confirmed', 'roupão azul']);
+    [title, , parts] = await send('11:45', robe);
+    assert.deepEqual([title, parts.Upper], ['Outfit confirmed', 'roupão azul']);
     await p.$('kin').selectOption('k1');
     assert.equal((await p.outfit())[0], 'Outfit changed', 'the one of Isa is still there');
     await p.close();

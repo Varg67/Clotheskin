@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ONE_PIECE, OUTFIT_STATUS } from '../../../src/core/outfit/config.js';
+import { ANSWER_STATUS } from '../../../src/core/field.js';
+import { ONE_PIECE } from '../../../src/core/outfit/config.js';
 import { outfitAfter, readOutfits } from '../../../src/core/outfit/outfit.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 
-const { CONFIRMED, UNCONFIRMED, CHANGED } = OUTFIT_STATUS;
+const { CONFIRMED, UNCONFIRMED, CHANGED } = ANSWER_STATUS;
 const NOW = '2026-12-22T11:00:00.000Z';
 const NEW = { since: NOW, checkedAt: NOW, status: CONFIRMED };
 const WORN = {

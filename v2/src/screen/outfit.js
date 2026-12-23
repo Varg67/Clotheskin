@@ -1,5 +1,6 @@
 // The outfit of the Kin: when outfit.json is read, and its card. What an answer does is in core/outfit/outfit.js.
-import { OUTFIT_STATUS } from '../core/outfit/config.js';
+import { ANSWER_STATUS } from '../core/field.js';
+import { ONE_PIECE } from '../core/outfit/config.js';
 import { readOutfits } from '../core/outfit/outfit.js';
 import { FILES } from '../core/saved.js';
 import { RUN_ENDS_MS } from './config.js';
@@ -55,7 +56,7 @@ function unknownText({ isDamaged, hasFailed }) {
 /** The card in words: { title, sentence, outfit, isOld }. `outfit` is null when there is none to show. */
 function outfitText({ kinId, kin, now, times }, outfits) {
   const said = (title, sentence, outfit = null) => (
-    { title, sentence, outfit, isOld: outfit !== null && outfit.status === OUTFIT_STATUS.CHANGED });
+    { title, sentence, outfit, isOld: outfit !== null && outfit.status === ANSWER_STATUS.CHANGED });
   if (!outfits.byKin) return said(...unknownText(outfits));
   const name = kin ? kin.name : 'the Kin';
   const outfit = outfits.byKin[kinId];
@@ -64,23 +65,33 @@ function outfitText({ kinId, kin, now, times }, outfits) {
   const checked = times.when(outfit.checkedAt, now);
   const latest = outfits.hasFailed ? ` Kindroid did not give the panel the latest. This is what was known at ${times.when(outfits.readAt, now)}.` : '';
   const again = `Last confirmed at ${checked}. The app asks again after the next reply.${latest}`;
-  if (outfit.status === OUTFIT_STATUS.CHANGED) return said('Outfit changed', `The new one is not known yet. This is the one from before. ${again}`, outfit);
-  if (outfit.status === OUTFIT_STATUS.UNCONFIRMED) return said('Outfit not confirmed', `The last question had no clear answer. ${again}`, outfit);
+  if (outfit.status === ANSWER_STATUS.CHANGED) return said('Outfit changed', `The new one is not known yet. This is the one from before. ${again}`, outfit);
+  if (outfit.status === ANSWER_STATUS.UNCONFIRMED) return said('Outfit not confirmed', `The last question had no clear answer. ${again}`, outfit);
   const same = outfit.since === outfit.checkedAt ? '' : ` The same since ${times.when(outfit.since, now)}.`;
   return said('Outfit confirmed', `Confirmed at ${checked}.${same}${latest}`, outfit);
 }
 
-const PARTS = { clothes: 'Clothes', shoes: 'Shoes', accessories: 'Accessories' };
+/** The lines of the card: [id, name, text or null], a text for what the Kin said. One piece stands in `upper` and has no `lower`. */
+function partsOf({ upper, lower, shoes, accessories }) {
+  const isOnePiece = lower === ONE_PIECE;
+  return [
+    ['upper', isOnePiece ? 'Clothes' : 'Upper', upper],
+    ...(isOnePiece ? [] : [['lower', 'Lower', lower]]),
+    ['shoes', 'Shoes', shoes],
+    ['accessories', 'Accessories', accessories],
+  ];
+}
 
 export function drawOutfit(view, outfits) {
   const { title, sentence, outfit, isOld } = outfitText(view, outfits);
   setText('outfit-title', title);
   setText('outfit-sentence', sentence);
   $('outfit').hidden = !outfit;
-  Object.entries(PARTS).forEach(([part, name]) => {
-    setText(`${part}-name`, isOld ? `${name} before` : name);
-    const text = outfit && outfit[part]; // null: the Kin did not say
-    setText(part, outfit ? text || 'Not known' : '');
-    $(part).classList.toggle('unknown', !text);
+  if (!outfit) return;
+  $('lower').parentElement.hidden = outfit.lower === ONE_PIECE;
+  partsOf(outfit).forEach(([id, name, text]) => {
+    setText(`${id}-name`, isOld ? `${name} before` : name);
+    setText(id, text ?? 'Not known');
+    $(id).classList.toggle('unknown', text === null);
   });
 }

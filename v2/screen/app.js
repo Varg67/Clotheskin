@@ -404,9 +404,6 @@ function checkedAgain({ since, checkedAt }, same, at) {
 }
 
 // --- core/outfit/config.js
-/** What is known of a saved outfit: `status`. */
-const OUTFIT_STATUS = ANSWER_STATUS;
-
 /** `lower` of an outfit whose `upper` is one piece for both, like a dress. */
 const ONE_PIECE = 'one piece';
 
@@ -487,7 +484,7 @@ const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of the clock
 
 // What a day of sending asks
 const DAY_MIN = (24 * HOUR_MS) / MINUTE_MS;
-const QUESTIONS = { USUAL: 2, CHANGED: 3 }; // in one send: the clock's own and the outfit's (run/check-outfit.js)
+const SEND_QUESTIONS = 2; // place and action, then the outfit (run/check-outfit.js)
 
 const LOG_LINES = 6; // of the list of sends
 const MOVED_PX = 8; // a finger that moved less than this is a tap
@@ -1058,9 +1055,9 @@ function replyNote(reply, { kin, now, times }) {
 
 /** What the app uses. `intervalMin` is null until the settings were read. */
 function costsText(intervalMin) {
-  const sends = intervalMin && DAY_MIN / intervalMin;
-  const day = sends ? ` Sending every ${everyText(intervalMin)} makes about ${sends * QUESTIONS.USUAL} questions a day, and up to ${sends * QUESTIONS.CHANGED} if the outfit changes every time.` : '';
-  return `Each send asks your Kin where they are and what they are doing, then about the outfit: two questions, or three when it changed.${day}`
+  const day = intervalMin
+    ? ` Sending every ${everyText(intervalMin)} makes about ${(DAY_MIN / intervalMin) * SEND_QUESTIONS} questions a day.` : '';
+  return `Each send asks your Kin two questions: where they are and what they are doing, then what they are wearing.${day}`
     + ` Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each question and this panel while it is open use a little of your credits.`;
 }
 
@@ -1347,7 +1344,7 @@ function unknownText({ isDamaged, hasFailed }) {
 /** The card in words: { title, sentence, outfit, isOld }. `outfit` is null when there is none to show. */
 function outfitText({ kinId, kin, now, times }, outfits) {
   const said = (title, sentence, outfit = null) => (
-    { title, sentence, outfit, isOld: outfit !== null && outfit.status === OUTFIT_STATUS.CHANGED });
+    { title, sentence, outfit, isOld: outfit !== null && outfit.status === ANSWER_STATUS.CHANGED });
   if (!outfits.byKin) return said(...unknownText(outfits));
   const name = kin ? kin.name : 'the Kin';
   const outfit = outfits.byKin[kinId];
@@ -1356,24 +1353,34 @@ function outfitText({ kinId, kin, now, times }, outfits) {
   const checked = times.when(outfit.checkedAt, now);
   const latest = outfits.hasFailed ? ` Kindroid did not give the panel the latest. This is what was known at ${times.when(outfits.readAt, now)}.` : '';
   const again = `Last confirmed at ${checked}. The app asks again after the next reply.${latest}`;
-  if (outfit.status === OUTFIT_STATUS.CHANGED) return said('Outfit changed', `The new one is not known yet. This is the one from before. ${again}`, outfit);
-  if (outfit.status === OUTFIT_STATUS.UNCONFIRMED) return said('Outfit not confirmed', `The last question had no clear answer. ${again}`, outfit);
+  if (outfit.status === ANSWER_STATUS.CHANGED) return said('Outfit changed', `The new one is not known yet. This is the one from before. ${again}`, outfit);
+  if (outfit.status === ANSWER_STATUS.UNCONFIRMED) return said('Outfit not confirmed', `The last question had no clear answer. ${again}`, outfit);
   const same = outfit.since === outfit.checkedAt ? '' : ` The same since ${times.when(outfit.since, now)}.`;
   return said('Outfit confirmed', `Confirmed at ${checked}.${same}${latest}`, outfit);
 }
 
-const PARTS = { clothes: 'Clothes', shoes: 'Shoes', accessories: 'Accessories' };
+/** The lines of the card: [id, name, text or null], a text for what the Kin said. One piece stands in `upper` and has no `lower`. */
+function partsOf({ upper, lower, shoes, accessories }) {
+  const isOnePiece = lower === ONE_PIECE;
+  return [
+    ['upper', isOnePiece ? 'Clothes' : 'Upper', upper],
+    ...(isOnePiece ? [] : [['lower', 'Lower', lower]]),
+    ['shoes', 'Shoes', shoes],
+    ['accessories', 'Accessories', accessories],
+  ];
+}
 
 function drawOutfit(view, outfits) {
   const { title, sentence, outfit, isOld } = outfitText(view, outfits);
   setText('outfit-title', title);
   setText('outfit-sentence', sentence);
   $('outfit').hidden = !outfit;
-  Object.entries(PARTS).forEach(([part, name]) => {
-    setText(`${part}-name`, isOld ? `${name} before` : name);
-    const text = outfit && outfit[part]; // null: the Kin did not say
-    setText(part, outfit ? text || 'Not known' : '');
-    $(part).classList.toggle('unknown', !text);
+  if (!outfit) return;
+  $('lower').parentElement.hidden = outfit.lower === ONE_PIECE;
+  partsOf(outfit).forEach(([id, name, text]) => {
+    setText(`${id}-name`, isOld ? `${name} before` : name);
+    setText(id, text ?? 'Not known');
+    $(id).classList.toggle('unknown', text === null);
   });
 }
 

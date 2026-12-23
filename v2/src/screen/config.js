@@ -22,7 +22,7 @@ export const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of th
 
 // What a day of sending asks
 export const DAY_MIN = (24 * HOUR_MS) / MINUTE_MS;
-export const QUESTIONS = { USUAL: 2, CHANGED: 3 }; // in one send: the clock's own and the outfit's (run/check-outfit.js)
+export const SEND_QUESTIONS = 2; // place and action, then the outfit (run/check-outfit.js)
 
 export const LOG_LINES = 6; // of the list of sends
 export const MOVED_PX = 8; // a finger that moved less than this is a tap

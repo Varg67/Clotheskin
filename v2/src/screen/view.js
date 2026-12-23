@@ -21,10 +21,11 @@ export function stateNow(state, { readAt, now }) {
 export function nextSend({ settings, state, now }) {
   if (!settings || !state) return null;
   const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
-  const next = nextSlot(settings, known, new Date(now));
-  const soon = new Date(now + SLOT_MS);
-  // Without a saved time to believe, the rule gives the quarter hour of `now`, whatever it is: the send goes at the next start.
-  const isAnyStart = next !== null && next === slotOf(now) && next !== nextSlot(settings, known, soon);
+  const latest = Math.max(now, state.lastStartAt ? Date.parse(state.lastStartAt) : 0); // Kindroid's clock, when the phone is behind it
+  const next = nextSlot(settings, known, new Date(latest));
+  const soon = new Date(latest + SLOT_MS);
+  // Without a saved time to believe, the rule gives the quarter hour of now, whatever it is: the send goes at the next start.
+  const isAnyStart = next !== null && next === slotOf(latest) && next !== nextSlot(settings, known, soon);
   return isAnyStart ? slotOf(soon) : next;
 }
 

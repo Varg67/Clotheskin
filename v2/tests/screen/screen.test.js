@@ -120,6 +120,14 @@ test('times saved by a clock that was wrong are not promised', () => {
   assert.equal(nextSend(view('10:05', { settings: { since: '2027-05-01T10:00:00.000Z' }, state: { lastSlot: null } })), at('10:15'));
 });
 
+test('a phone that is behind still believes the last send, by the last start that Kindroid saved', () => {
+  const behind = (time, more = {}) => nextSend(view(time, { state: { lastSlot: at('10:15'), lastStartAt: at('10:15:20'), ...more } }));
+  assert.equal(behind('09:56'), at('10:45'), 'at 10:16');
+  assert.equal(behind('09:56', { retrySlot: at('11:15') }), at('11:15'), 'a try in an hour too');
+  assert.equal(behind('09:56', { lastSlot: '2027-05-01T10:00:00.000Z' }), at('10:30'), 'without a time to believe: the start after that one');
+  assert.equal(behind('10:36'), at('10:45'), 'a phone that is ahead goes by its own time');
+});
+
 test('notices say what was not saved and what is shown instead', () => {
   const notice = (fields) => noticeText({ failed: null, settingsDamaged: false, readFailed: false, readAt: ms('10:00'), now: ms('10:05'), times: timesIn('UTC'), ...fields });
   assert.equal(notice({}), null);

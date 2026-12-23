@@ -44,8 +44,11 @@ const isoOrNull = (t) => (t === null ? null : new Date(t).toISOString());
 export class Model {
   constructor(fields) {
     Object.assign(this, { run: 'stopped', kin: 'k1', every: 30, since: null, changed: null }); // chosen
-    // `cut`: the quarter hour of a send that was cut off. `isLocked`: the safety lock, that only a reply or a new count ends
-    Object.assign(this, { last: null, retry: null, failures: 0, isLocked: false, cut: null }, fields);
+    // `cut`: the quarter hour of a send that was cut off, and `cutKin` the Kin that it asked.
+    // `isLocked`: the safety lock, that only a reply or a new count ends
+    Object.assign(this, { last: null, retry: null, failures: 0, isLocked: false, cut: null, cutKin: null });
+    this.lastQuestion = {}; // how the last question about the outfit went, by Kin
+    Object.assign(this, fields);
   }
 
   // What the person does
@@ -89,6 +92,11 @@ export class Model {
   }
 
   // What a send leaves behind
+
+  cutOff(slot, kin) { Object.assign(this, { cut: slot, cutKin: kin }); }
+
+  /** After the question about the outfit; `how` is null when the run ended in it. After another choice the answer is thrown away. */
+  noted(kin, how) { if (how && this.run === 'running' && this.kin === kin) this.lastQuestion[kin] = how; }
 
   /** A new start notes a send that was cut off as a failure. */
   closeCut() {

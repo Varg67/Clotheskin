@@ -26,10 +26,11 @@ export function openHome(script) {
     leftovers: () => readdirSync(tmp),
     remove: () => rmSync(folder, { recursive: true, force: true }),
     /**
-     * One run of the app in the folder `app`. It gets no variable of this process, so no key and no address either.
+     * One run of the app in the folder `app`. It gets no variable of this process, so no key and no address either. It is
+     * killed when the promise `killed` is kept.
      * @returns {Promise<{ code: number|null, isKilled: boolean, said: string }>} `said` is what it logged
      */
-    run: (app, { env, event = SCHEDULE, killAfterMs = null }) => new Promise((resolve, reject) => {
+    run: (app, { env, event = SCHEDULE, killed }) => new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ['main.js'], {
         cwd: app, stdio: ['pipe', 'ignore', 'pipe'],
         env: { PATH: [bin, process.env.PATH].join(delimiter), TMPDIR: tmp, TZ: TIME_ZONE, NODE_OPTIONS: `--import=${PRELOAD}`, ...env },
@@ -38,9 +39,9 @@ export function openHome(script) {
       child.stderr.on('data', (text) => { said += text; });
       child.stdin.on('error', () => {}); // it was killed before it could read
       child.stdin.end(JSON.stringify(event));
-      const timer = killAfterMs === null ? null : setTimeout(() => child.kill('SIGKILL'), killAfterMs);
+      killed?.then(() => child.kill('SIGKILL'));
       child.on('error', reject);
-      child.on('close', (code, signal) => { clearTimeout(timer); resolve({ code, isKilled: signal !== null, said }); });
+      child.on('close', (code, signal) => resolve({ code, isKilled: signal !== null, said }));
     }),
   };
 }

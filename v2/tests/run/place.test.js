@@ -49,8 +49,12 @@ test('the first message is without a place, the next one with it; yes, no and un
   world.says = { same_place: 'no', place: 'unknown', action: 'unknown' };
   await world.askedAt('10:30');
   assert.deepEqual(world.places().k1, { ...same, status: 'changed', action: null, actionAt: null });
-  world.says = { same_place: 'no', place: 'garden', action: 'unknown' };
-  await world.askedAt('10:45');
+  world.says = 'What?';
+  assert.equal((await world.askedAt('10:45'))[2], 'It is Tuesday, 07:45.', 'after a change the old place is not in the message');
+  assert.doesNotMatch(world.asks.at(-1).question, /same_place|Still in/);
+  assert.deepEqual([world.places().k1.place, world.places().k1.status], [KITCHEN.place, 'changed']);
+  world.says = { place: 'garden', action: 'unknown' };
+  await world.askedAt('11:00');
   assert.deepEqual([world.places().k1.place, world.places().k1.status], ['garden', 'confirmed']);
   assert.equal(world.tells.length, 0, 'nothing is told to the Kin');
 });

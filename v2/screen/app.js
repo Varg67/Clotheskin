@@ -395,6 +395,9 @@ const ANSWER_STATUS = {
   CHANGED: 'changed', // it is something else now, but the Kin did not say what
 };
 
+/** Whether a saved answer can be asked about again. After a change that was not described there is none. */
+const isCurrent = (saved) => saved !== null && saved.status !== ANSWER_STATUS.CHANGED;
+
 const confirmedNow = (at) => ({ since: at, checkedAt: at, status: ANSWER_STATUS.CONFIRMED });
 
 /** The same of a saved answer that stays, after the Kin was asked whether it is still so: yes, no, or no clear answer. */
@@ -427,9 +430,6 @@ const isInShape = hasShape({
 
 /** outfit.json as text (null: no file yet), as { v, outfits }: an outfit by the id of its Kin. Throws DamagedFile. */
 const readOutfits = (text) => readByKin(text, 'outfits', (outfit) => isInShape(outfit) && hasClothes(outfit));
-
-/** Whether there is an outfit to ask about. After a change that was not described there is none. */
-const isCurrent = (outfit) => outfit !== null && outfit.status !== ANSWER_STATUS.CHANGED;
 
 /** Whether a part names something that is worn. */
 const isGarment = (part) => part !== null && !/^none\.?$/i.test(part.trim());

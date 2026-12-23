@@ -12,7 +12,7 @@ const READS = { action: 'reading', actionAt: NOW };
 const answer = (same, place, action = 'reading') => ({ ...(same !== undefined && { same_place: same }), place, action });
 
 test('every row of the table, whatever the saved place was', () => {
-  for (const status of [CONFIRMED, UNCONFIRMED, CHANGED]) {
+  for (const status of [CONFIRMED, UNCONFIRMED]) {
     const last = { ...HOME, status };
     for (const place of [null, 'garden', HOME.place]) {
       assert.deepEqual(placeAfter(last, answer('yes', place), NOW), { ...HOME, checkedAt: NOW, ...READS }, 'yes');
@@ -21,6 +21,13 @@ test('every row of the table, whatever the saved place was', () => {
     assert.deepEqual(placeAfter(last, answer('no', 'garden'), NOW), { place: 'garden', since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
     assert.deepEqual(placeAfter(last, answer('no', null), NOW), { ...HOME, status: CHANGED, ...READS });
   }
+});
+
+test('after a change that was not described any place is the new one, and until then it stays changed', () => {
+  const last = { ...HOME, status: CHANGED };
+  assert.deepEqual(placeAfter(last, answer(undefined, 'garden'), NOW), { place: 'garden', since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
+  assert.deepEqual(placeAfter(last, answer(undefined, null), NOW), { ...last, ...READS }, 'the action is still taken');
+  assert.deepEqual(placeAfter(last, answer(undefined, null, null), NOW), { ...last, action: null, actionAt: null });
 });
 
 test('nothing saved: a place is saved; without one only the action is; with neither there is nothing', () => {

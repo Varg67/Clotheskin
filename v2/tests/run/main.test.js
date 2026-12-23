@@ -129,6 +129,13 @@ test('a run that hangs is ended by the app itself, and the next one notes it', (
   assert.equal(next.state.sending, null);
 });
 
+test('a run that comes to its end while the watchdog is ending it says nothing more', () => {
+  // The question hangs for less than the first end does, so its answer arrives in between.
+  const r = run({ fail: { ask: { hang: 3000, code: 0 }, end: { hang: 3000, code: 0 } }, env: { CLOCK_WATCHDOG_MS: '2000' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.ends.map((end) => end[1]), ['--failed']);
+});
+
 test('kin end failing, or no kin command at all: exit code 1 and one plain line', () => {
   const failed = run({ fail: { end: { stderr: 'kin: 500 PRIVATE', code: 75 } } });
   assert.equal(failed.status, 1);

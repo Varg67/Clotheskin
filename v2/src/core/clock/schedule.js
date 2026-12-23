@@ -56,8 +56,9 @@ export function isDue(settings, state, now) {
   return next !== null && next <= slot && state.lastSlot !== slot;
 }
 
-/** When a send is due: how many were lost before it, because the app was not started. The overdue one itself is not lost. */
+/** How many sends were lost before this one, because the app was not started. The overdue one itself is not lost. */
 export function missedSends(settings, state, now) {
-  const lateMs = Date.parse(slotOf(now)) - Date.parse(nextSlot(settings, state, now));
+  const next = nextSlot(settings, state, now);
+  const lateMs = next === null ? 0 : Date.parse(slotOf(now)) - Date.parse(next);
   return Math.max(0, Math.floor(lateMs / (settings.intervalMin * MINUTE_MS)));
 }

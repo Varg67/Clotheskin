@@ -9,6 +9,9 @@ import { CALL_MAX_MS, RETRY_AFTER_MAX_MS, RETRY_MARGIN_MS } from './limits.js';
 
 const EXIT_TRY_LATER = 75; // for a 429, a 5xx, or no connection at all
 
+/** An answer that broke off: the official kin does not catch that, so Node prints it. No line of an answer looks like both. */
+const CUT_ANSWER = /^TypeError: terminated\r?\n {4}at /m;
+
 /** Why a call failed, in the form classify() reads. It never carries what `kin` printed: that can be private. */
 class KinFailure extends Error {
   constructor({ timedOut = false, exitCode = null, stderr = '' }) {
@@ -16,7 +19,7 @@ class KinFailure extends Error {
     const status = /^kin: (\d{3})\b/m.exec(stderr)?.[1];
     this.timedOut = timedOut;
     this.status = status ? Number(status) : null;
-    this.offline = exitCode === EXIT_TRY_LATER && !status;
+    this.offline = !status && (exitCode === EXIT_TRY_LATER || CUT_ANSWER.test(stderr));
     const seconds = /\bRetry-After:\s*(\d+)/i.exec(stderr)?.[1] ?? 1;
     this.retryAfterMs = Math.min(RETRY_AFTER_MAX_MS, Number(seconds) * SECOND_MS + RETRY_MARGIN_MS);
   }

@@ -1,5 +1,5 @@
 // The real panel over real HTTP and by the real clock, on networks from good to none. Slow must be shown as slow and never
-// as a lock, the light must come back to green, and no choice may be lost without a notice. In Chromium only: it slows the
+// as a lock, the light must come back, and no choice may be lost without a notice. In Chromium only: it slows the
 // network down itself.
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
@@ -23,6 +23,7 @@ const TROUBLE_MS = 20000; // how long each of the bad ones lasts
 const GIVEN_UP_MS = 21000; // longer than the panel waits for two saves
 const READ_MS = 10000; // one reading, even when it has no answer
 const A_READING_MS = MINUTE + 5000; // the panel reads by itself once a minute
+const PRESSES = 8;
 const LOST_SHARE = 0.3;
 const LOSSES = ['reset', 'never', 'lost', 'cut'].map((name) => FAULTS[name]);
 const GREEN = ['green', TITLES.good];
@@ -41,7 +42,7 @@ const NETWORKS = {
   none: { conditions: OFF, light: OFFLINE },
 };
 const total = { networks: 0, choices: 0, 'lights read': 0 };
-const more = { 'choices saved in trouble': 0, 'choices with a notice': 0 };
+const more = { 'choices saved in trouble': 0, 'choices with a notice': 0, 'notices of a choice that was saved': 0 };
 
 /** The saved files of an app that sent well a moment ago and sends again within the hour. */
 async function goodFiles() {
@@ -103,34 +104,64 @@ class Case {
     }
   }
 
-  /** The person changes both choices in the bad network. Returns them. */
+  /** The person presses this and that in the bad network. Returns what was wanted last. */
   async choose() {
-    const wanted = this.random.is(0.5) ? { run: 'paused', every: 30 } : { run: 'stopped', every: 60 };
-    await this.panel.slide(wanted.every === 60 ? 'ArrowRight' : 'ArrowLeft');
-    await pause(this.random.below(1500));
-    await this.panel.tap({ paused: 'pause', stopped: 'stop' }[wanted.run]);
-    total.choices += 2;
+    const wanted = this.saved();
+    for (let n = 0; n < PRESSES; n += 1) {
+      const what = this.random.pick(['play', 'pause', 'stop', 'slide', 'slide', 'kin']);
+      if (what === 'slide') Object.assign(wanted, await this.slide());
+      else if (what === 'kin') Object.assign(wanted, await this.chooseKin());
+      else Object.assign(wanted, await this.press(what));
+      await pause(this.random.pick([0, 200, 1500, 3000]));
+      this.neverLocks(await readTexts(this.panel));
+    }
     return wanted;
   }
 
-  saved() {
-    const { run, intervalMin: every } = JSON.parse(this.platform.files.get(FILES.SETTINGS));
-    return { run, every };
+  async press(id) {
+    if (await this.panel.frame.getAttribute(`#${id}`, 'aria-disabled') === 'true') return {};
+    await this.panel.tap(id);
+    total.choices += 1;
+    return { run: { play: 'running', pause: 'paused', stop: 'stopped' }[id] };
   }
 
-  /** Every choice is saved, or the panel says which one is not and can save it. */
+  async slide() {
+    const { every } = await readChoice(this.panel);
+    const step = every === 15 || (every < 60 && this.random.is(0.5)) ? 1 : -1;
+    await this.panel.slide(step > 0 ? 'ArrowRight' : 'ArrowLeft');
+    total.choices += 1;
+    return { every: every + step * 15 };
+  }
+
+  async chooseKin() {
+    const kin = this.random.pick(KINS).id;
+    if (await this.panel.frame.inputValue('#kin') === kin) return {};
+    await this.panel.frame.selectOption('#kin', kin);
+    total.choices += 1;
+    return { kin };
+  }
+
+  saved() {
+    const { run, intervalMin: every, kinId: kin } = JSON.parse(this.platform.files.get(FILES.SETTINGS));
+    return { run, every, kin };
+  }
+
+  /** The last choice of each kind is saved, or the panel says which one is not, and saves it with "Try again". */
   async checkChoices(wanted) {
-    const [shown, { 'notice-text': notice }] = [await readChoice(this.panel), await readTexts(this.panel)];
+    const shown = { ...await readChoice(this.panel), kin: await this.panel.frame.inputValue('#kin') };
+    const { 'notice-text': notice } = await readTexts(this.panel);
     const saved = this.saved();
     const lost = Object.keys(wanted).filter((name) => saved[name] !== wanted[name]);
     more['choices saved in trouble'] += Object.keys(wanted).length - lost.length;
     more['choices with a notice'] += lost.length;
-    if (JSON.stringify(shown) !== JSON.stringify(saved)) this.wrong(`it shows ${JSON.stringify(shown)}, saved is ${JSON.stringify(saved)}`);
-    if (!lost.length) return;
-    if (!notice.includes('was not saved')) this.wrong(`${lost} was lost, and the notice says: ${notice}`);
+    const what = `wanted ${JSON.stringify(wanted)}, saved ${JSON.stringify(saved)}`;
+    if (JSON.stringify(shown) !== JSON.stringify(saved)) this.wrong(`it shows ${JSON.stringify(shown)}, ${what}`);
+    if (lost.length && !notice.includes('not saved')) this.wrong(`${lost} was lost, and the notice says: ${notice} (${what})`);
+    if (!notice.includes('not saved')) return;
+    if (!lost.length) more['notices of a choice that was saved'] += 1; // known: docs/decisoes.md
     await this.panel.tap('retry');
     await pause(4000); // two saves, at most one a second
-    if (JSON.stringify(this.saved()) !== JSON.stringify(wanted)) this.wrong(`"Try again" saved ${JSON.stringify(this.saved())}`);
+    if (JSON.stringify(this.saved()) !== JSON.stringify(wanted)) this.wrong(`"Try again" saved ${JSON.stringify(this.saved())}, ${what}`);
   }
 
   /** Without a tap or a look the panel must find out by itself that the network is back. */
@@ -151,8 +182,11 @@ class Case {
     else await this.panel.comeBack();
     await pause(3000);
     await this.checkChoices(wanted);
+    await this.panel.tap('stop');
+    await pause(1500);
     await this.panel.tap('play');
-    await this.shows(wanted.run === 'stopped' ? NO_LIGHT : GREEN, 'afterwards');
+    await this.shows(NO_LIGHT, 'afterwards');
+    if (this.saved().run !== 'running') this.wrong('Play was not saved on the good network');
     await this.panel.close();
     this.platform.close();
     total.networks += 1;

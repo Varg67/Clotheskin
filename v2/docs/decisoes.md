@@ -19,6 +19,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 23/12/2026 | O semáforo fica abaixo dos botões |
 | 23/12/2026 | As falhas seguidas pertencem à contagem em andamento: outro Kin, ou Stop e Play, começa do zero |
 | 23/12/2026 | O aviso de que algo não foi salvo fica na tela até ser salvo ou substituído |
+| 23/12/2026 | Aprovados os textos das duas perguntas de roupa, com "If you wear none, write none." na segunda |
 
 ## Limites conhecidos, deixados como estão
 
@@ -27,4 +28,4 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Os textos das perguntas de roupa.
+- Nada no momento.

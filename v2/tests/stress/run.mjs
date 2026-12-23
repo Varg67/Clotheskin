@@ -23,10 +23,12 @@ const PARTS = [
 ];
 if (values.against) PARTS.push(['regress.mjs', '--worlds', 300, '--against', values.against]);
 
+const WITHOUT_CHANCE = ['mutants.mjs', 'grid.mjs']; // these take no seed
+
 let failed = 0;
 const startedAt = Date.now();
 await inParallel(PARTS, async ([script, ...args]) => {
-  const { ok, said } = await runPart(script, script === 'mutants.mjs' ? args : [...args, '--seed', values.seed]);
+  const { ok, said } = await runPart(script, WITHOUT_CHANCE.includes(script) ? args : [...args, '--seed', values.seed]);
   failed += !ok;
   console.log(`${ok ? 'ok    ' : 'FAILED'} ${[script, ...args].join(' ')}\n${said.trimEnd()}`);
 });

@@ -11,8 +11,7 @@ import { EVERY, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { createWorld, failure, loadApp } from './world.mjs';
 
-const part = openPart({ worlds: 250, against: '' });
-if (!part.against) throw new Error('say which version to compare with: --against <git revision>');
+const part = openPart({ app: APP, seed: 1, worlds: 250, against: '' });
 
 /** The app as it was at a git revision, in a folder of its own. */
 function checkOut(revision) {

@@ -6,7 +6,7 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readChoice } from './browser.mjs';
 import { EVERY, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
-import { chance, iso, openPart } from './part.mjs';
+import { APP, chance, iso, openPart } from './part.mjs';
 import { createWorld, loadApp } from './world.mjs';
 
 const DAYS = {
@@ -14,7 +14,7 @@ const DAYS = {
   autumn: { tz: 'America/New_York', from: '2026-11-01T04:10:00Z' },
   spring: { tz: 'Europe/London', from: '2027-03-27T23:10:00Z' },
 };
-const part = openPart({ day: 'newYear', hours: 3 });
+const part = openPart({ app: APP, seed: 1, day: Object.keys(DAYS), hours: 3 });
 const { tz, from } = DAYS[part.day];
 const app = await loadApp(part.app);
 const random = chance(part.seed);

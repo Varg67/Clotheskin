@@ -77,6 +77,7 @@ function kinOf(world, life) {
  * `during(question)` is what the person does while the Kin replies.
  */
 export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = false }) {
+  if (withOutfit && !app.checkOutfit) throw new Error('this app has no checkOutfit() in run/check-outfit.js');
   const world = {
     t, tz, kins: KINS, callMs: CALL_MS, files: new Map(),
     plan: () => ({}), onAsk: () => ({}), during: () => {},

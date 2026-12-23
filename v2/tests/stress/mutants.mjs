@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { inParallel, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const part = openPart();
+const part = openPart({});
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
 const RECORDS = 'src/core/clock/records.js';
@@ -61,10 +61,10 @@ async function noticedBy([file, right, broken]) {
 
 const counts = {};
 const objection = await noticedBy(NONE);
-if (objection) part.note(part.seed, `${objection} objects to a copy in which nothing is broken`);
+if (objection) part.note(null, `${objection} objects to a copy in which nothing is broken`);
 await inParallel(objection ? [] : MUTANTS, async (mutant) => {
   const judge = await noticedBy(mutant).catch(({ message }) => message);
   if (judge?.endsWith('.mjs')) counts[`by ${judge}`] = (counts[`by ${judge}`] ?? 0) + 1;
-  else part.note(part.seed, judge ?? `nobody noticed: ${mutant.join(' -> ')}`);
+  else part.note(null, judge ?? `nobody noticed: ${mutant.join(' -> ')}`);
 });
 part.finish({ 'broken rules': MUTANTS.length, ...counts });

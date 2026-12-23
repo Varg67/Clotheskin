@@ -8,7 +8,7 @@ import { timesIn } from '../../src/screen/times.js';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { chance, iso, openPart } from './part.mjs';
 
-const part = openPart();
+const part = openPart({ seed: 1 });
 const random = chance(part.seed);
 const [FROM, TO] = [Date.parse('2026-01-01T00:00:00Z'), Date.parse('2036-01-01T00:00:00Z')];
 const STEP = 7 * 24 * 60 * MINUTE + QUARTER; // every week, and another time of the day
@@ -40,4 +40,4 @@ for (const zone of zones) {
     if (shown.join() !== right.join()) part.note(part.seed, `${zone} at ${iso(moments[i])}: the app says ${shown}, the system ${right}`);
   });
 }
-part.finish({ zones: zones.length, moments: zones.length * SAMPLES, 'names left out, which this system does not have': all.length - zones.length });
+part.finish({ zones: zones.length, moments: zones.length * SAMPLES }, { 'names left out, which this system does not have': all.length - zones.length });

@@ -156,7 +156,9 @@ class Case {
     more['choices with a notice'] += lost.length;
     const what = `wanted ${JSON.stringify(wanted)}, saved ${JSON.stringify(saved)}`;
     if (JSON.stringify(shown) !== JSON.stringify(saved)) this.wrong(`it shows ${JSON.stringify(shown)}, ${what}`);
-    if (lost.length && !notice.includes('not saved')) this.wrong(`${lost} was lost, and the notice says: ${notice} (${what})`);
+    const said = { run: { running: 'Play', paused: 'Pause', stopped: 'Stop' }[wanted.run], every: 'Every', kin: 'The chosen Kin' };
+    const isTold = (name) => notice.includes('was not saved: Kindroid') && notice.includes(said[name]);
+    if (!lost.every(isTold)) this.wrong(`${lost} was lost, and the notice says: ${notice} (${what})`);
     if (!notice.includes('not saved')) return;
     if (!lost.length) more['notices of a choice that was saved'] += 1; // known: docs/decisoes.md
     await this.panel.tap('retry');

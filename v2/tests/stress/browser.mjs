@@ -74,7 +74,7 @@ const frameTag = ({ width, height }) => `<iframe src="/index.html" style="width:
 
 /** The page around the panels, with the panel's own files: gives { type, body } for an address, or null. */
 export function pageOf(app, { script, setup, screen = PHONE, panels = 1 }) {
-  const host = `<!doctype html><meta charset="utf-8"><style>body { margin: 0 }</style>${frameTag(screen).repeat(panels)}
+  const host = `<!doctype html><meta charset="utf-8"><style>body { margin: 0; display: flex } iframe { flex: none }</style>${frameTag(screen).repeat(panels)}
     <script>${HOST}${script}Object.assign(host, ${JSON.stringify(setup).replaceAll('<', '\\u003c')});</script>`;
   return (url) => {
     if (url === '/') return { type: 'text/html', body: host };
@@ -110,12 +110,13 @@ export const hasEngine = (engine) => engine === 'chromium' || Boolean(process.en
 let shared = null; // one browser for all panels of a part: { browser, users }
 
 /** A page of its own, as on a device of its own. `close()` ends the browser with its last page. */
-async function openPage({ engine = 'chromium', screen = PHONE, look = {}, onError }) {
+async function openPage({ engine = 'chromium', screen = PHONE, panels = 1, look = {}, onError }) {
   if (!hasEngine(engine)) throw new Error(`${engine} is not here: ENGINES_PATH must name its folder`);
   shared ??= { browser: engineOf(engine).launch(), users: 0 };
   shared.users += 1;
   const browser = await shared.browser;
-  const context = await browser.newContext({ timezoneId: 'UTC', viewport: screen, ...look });
+  const viewport = { ...screen, width: screen.width * panels }; // a panel that is out of sight is held back by WebKit
+  const context = await browser.newContext({ timezoneId: 'UTC', viewport, ...look });
   // Whether the phone shows the panel is up to the part: see sleep() and wake().
   await context.addInitScript(() => {
     Object.defineProperty(window.document, 'hidden', { get: () => window.top.isAsleep === true });
@@ -153,14 +154,16 @@ const showAll = (page, isAsleep) => page.evaluate((value) => {
 /**
  * Opens the panel of the app in a folder, at the moment `t` of the phone. `onError` hears of every error in the page.
  * `panels`: so many beside each other, with the same files. `screen`: { width, height }. `look`: what else the page is
- * opened with, as Playwright has it.
+ * opened with, as Playwright has it. `hasRealClock`: time goes by itself, from now.
  */
-export async function openPanel(app, { t, files, onError, panels, ...how }) {
-  const setup = { files, kins: KINS };
+export async function openPanel(app, { t, files, kins = KINS, onError, panels, hasRealClock = false, ...how }) {
+  const setup = { files, kins };
   const server = await serve(pageOf(app, { script: IN_MEMORY, setup, screen: how.screen, panels }));
-  const { page, close } = await openPage({ ...how, onError });
-  await page.clock.install({ time: new Date(t - 1000) });
-  await page.clock.pauseAt(new Date(t));
+  const { page, close } = await openPage({ ...how, panels, onError });
+  if (!hasRealClock) {
+    await page.clock.install({ time: new Date(t - 1000) });
+    await page.clock.pauseAt(new Date(t));
+  }
   await page.goto(`http://localhost:${server.address().port}/`);
   const handles = handlesOf(page);
   for (const frame of handles.frames) await frame.waitForSelector('#play');
@@ -175,7 +178,7 @@ export async function openPanel(app, { t, files, onError, panels, ...how }) {
     wake: async (at) => { await page.clock.setSystemTime(new Date(at)); await showAll(page, false); await settled(); },
     file: (name) => page.evaluate((path) => window.host.files[path], name),
     setFile: (name, text) => page.evaluate(([path, body]) => { window.host.files[path] = body; }, [name, text]),
-    setKins: (kins) => page.evaluate((all) => { window.host.kins = all; }, kins),
+    setKins: (attached) => page.evaluate((all) => { window.host.kins = all; }, attached),
     setFates: (fates) => page.evaluate((all) => { window.host.fates = all; }, fates),
     /** How each kind of message goes from now on: see IN_MEMORY. */
     setTrouble: (trouble) => page.evaluate((all) => { window.host.trouble = all; }, trouble),

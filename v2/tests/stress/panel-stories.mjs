@@ -7,6 +7,7 @@ import { ENGINES } from './browser.mjs';
 import { openDay } from './day.mjs';
 import { LOCK, TITLES } from './light-model.mjs';
 import { MINUTE, Model } from './model.mjs';
+import { inParallel } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 import { KINS, failure, loadApp } from './world.mjs';
 
@@ -14,6 +15,7 @@ const part = openPart({ app: APP, engine: ENGINES, story: ['all', ...Array.from(
 const app = await loadApp(part.app);
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
 
+const TOGETHER = 8; // stories at once: they mostly wait
 const SECOND = 1000;
 /** The moment of "10:15" or "10:15:30" on the day of the stories. */
 const at = (clock) => Date.parse(`2026-08-04T${clock.padEnd('10:15:00'.length, ':00')}Z`);
@@ -424,8 +426,8 @@ const RUNS = [
   ...[20, -20].map((minutes) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead: minutes * MINUTE }]),
 ].filter(([number]) => ['all', number].includes(part.story));
 
-await Promise.all(RUNS.map(async ([number, tell, how]) => {
+await inParallel(RUNS, async ([number, tell, how]) => {
   const story = await open(number, how);
   await tell(story).finally(story.panel.close);
-}));
+}, TOGETHER);
 part.finish({ stories: RUNS.length, checks }, { 'of them wrong': [...failed].sort((a, b) => a - b).join(' ') || 'none' });

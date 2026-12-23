@@ -125,11 +125,14 @@ class Round {
   }
 
   async pressPanel() {
-    const isOver = !this.isReading(-NEAR); // both sides of the limit
-    if (isOver) this.reading = this.random.pick(READINGS);
+    // Close to its end only the page knows whether the last connection test is over, and so whether this press begins one.
+    const isFree = await this.day.panel.frame.getAttribute('#test-panel', 'aria-disabled') === 'false';
+    const isNearEnd = this.isReading(-NEAR) !== this.isReading(NEAR);
+    if (!isNearEnd && isFree === this.isReading()) this.wrong(`the connection test is ${isFree ? '' : 'not '}free`);
+    if (isFree) this.reading = this.random.pick(READINGS);
     await this.day.panel.setTrouble({ 'files.read': this.reading });
     await this.day.panel.tap('test-panel');
-    if (!isOver) return;
+    if (!isFree) return;
     const { ms = 0, fails, silent } = this.reading;
     this.panelEnds = this.day.t + (silent ? SILENCE : fails ? ms : READS * ms);
     total['connection tests'] += 1;
@@ -141,6 +144,7 @@ class Round {
     this.kin = KINS.find((kin) => kin !== this.kin);
     await this.day.panel.frame.selectOption('#kin', this.kin.id);
     await this.day.wait(3 * SECOND); // it saves
+    this.panelEnds = Math.min(this.panelEnds, this.day.t); // without the trouble, a connection test that was out is over too
     this.settings = await this.day.panel.file(FILES.SETTINGS);
     if (JSON.parse(this.settings).kinId !== this.kin.id) this.wrong('the other Kin was not saved');
     await this.day.panel.heard();

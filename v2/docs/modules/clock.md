@@ -66,6 +66,10 @@ The rules for every module are in [the guide on organization](../guides/organiza
 
 Its notice and "Try again" stay until it is saved, or replaced by a choice of its own kind: a button, an interval or a Kin. The app never sends it by itself.
 
+- When another Kin was not saved, the notice also offers "Keep <name>": the Kin of before is chosen again, which the list cannot do because it shows that Kin already.
+- A notice about a Kin that is no longer attached ends, since that Kin cannot be chosen.
+- Known limit: when Play and then Stop are both saved but neither gets an answer, the panel shows Stopped beside "not saved" until "Try again" is pressed. The Stop does hold.
+
 ## Pause and Stop (the owner's decision)
 
 - Pause keeps the rhythm. Last send 10:00, every hour, paused at 10:20: Play at 10:40 sends at 11:00, Play at 12:40 sends at 12:45. A retry that was waiting keeps its time in the same way. Sends that fall in a pause are not missed sends.

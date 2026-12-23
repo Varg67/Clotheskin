@@ -27,8 +27,9 @@ export async function send({ settings, state, save, slot, at, io }) {
   const result = replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result;
   io.log(`${result} after ${ms} ms`);
 
-  const sent = withEntry({ ...state, lastSlot: slot, sending: null }, { slot, at, ms, result });
-  const after = replied ? withoutFailures(sent) : withFailure(sent, slot, result);
+  const sent = { ...state, lastSlot: slot, sending: null };
+  const entry = { slot, at, ms, result };
+  const after = replied ? withoutFailures(withEntry(sent, entry)) : withFailure(sent, entry, result);
   if (result === RESULT.OK) after.reply = { kinId: settings.kinId, at: io.now().toISOString(), ms, text };
   await save(after);
   if (result === RESULT.OK) await place.keep(text);

@@ -1,7 +1,7 @@
 // What the clock saves: the person's settings (settings.json) and its own record (state.json).
 import { hasShape, isCount, isIso, isOneOf, isText, orNull, read } from '../saved.js';
-import { FIRST_INTERVAL, INTERVALS, LOG_LENGTH, RUN } from './config.js';
-import { PROBLEM, retryAfter } from './failures.js';
+import { FIRST_INTERVAL, INTERVALS, LOCKED_AFTER, LOG_LENGTH, RUN } from './config.js';
+import { PROBLEM, needsPerson, retryAfter } from './failures.js';
 import { plus, slotOf } from './schedule.js';
 
 /** The results in the log, besides the problems. */
@@ -53,15 +53,26 @@ export function readState(text) {
   }, isState);
 }
 
+// The safety lock
+
+/** The latest problem that only the person can mend, among the failures in a row; null when there is none. */
+export function personProblem({ failures, log }) {
+  const sent = log.filter(({ result }) => result !== RESULT.MISSED);
+  return sent.slice(0, failures).find(({ result }) => needsPerson(result))?.result ?? null;
+}
+
+/** Whether the safety lock holds: then the app tries once an hour until a reply comes, or a new count starts. */
+export const isLocked = (state) => state.failures >= LOCKED_AFTER || personProblem(state) !== null;
+
 // Changing the record
 
 /** The state with one more entry in its log. */
 export const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
 
-/** The state with one more failure in a row. */
-export function withFailure(state, slot, problem) {
-  const failures = state.failures + 1;
-  return { ...state, failures, problem, retrySlot: plus(slot, retryAfter(problem, failures)) };
+/** The state with one more failure in a row, that `entry` tells of. */
+export function withFailure(state, entry, problem) {
+  const failed = withEntry({ ...state, failures: state.failures + 1, problem }, entry); // a wait depends on all of them
+  return { ...failed, retrySlot: plus(entry.slot, retryAfter(personProblem(failed) ?? problem, failed.failures)) };
 }
 
 /** The state with nothing to try again: after a reply, and when a new count starts. */
@@ -71,6 +82,5 @@ export const withoutFailures = (state) => ({ ...state, failures: 0, retrySlot: n
 export function closeCutOff(state) {
   if (state.sending === null) return state;
   const { slot, at } = state.sending;
-  const failed = withFailure({ ...state, sending: null, lastSlot: slot }, slot, PROBLEM.FAILED);
-  return withEntry(failed, { slot, at, ms: null, result: RESULT.INTERRUPTED });
+  return withFailure({ ...state, sending: null, lastSlot: slot }, { slot, at, ms: null, result: RESULT.INTERRUPTED }, PROBLEM.FAILED);
 }

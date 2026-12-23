@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROBLEM } from '../../../src/core/clock/failures.js';
-import { closeCutOff, readSettings, readState } from '../../../src/core/clock/records.js';
+import { LOCKED_AFTER, LOCKED_WAIT, LOG_LENGTH } from '../../../src/core/clock/config.js';
+import { RESULT, closeCutOff, isLocked, personProblem, readSettings, readState, withEntry, withFailure, withoutFailures } from '../../../src/core/clock/records.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 import { at, next, settings, state } from '../../helpers/clock.js';
 
@@ -44,4 +45,55 @@ test('a send that was cut off counts as a failure, and the state given is left a
   });
   assert.equal(next(settings(), closed, '10:20'), at('10:45'));
   assert.equal(closeCutOff(closed), closed, 'nothing to close');
+});
+
+/** The record after these results, oldest first, a quarter hour apart from 10:00 on. */
+function after(...results) {
+  let st = state();
+  results.forEach((result, i) => {
+    const entry = { slot: new Date(Date.parse(at('10:00')) + i * 15 * 60000).toISOString(), at: at('10:00'), ms: 1, result };
+    if (Object.values(PROBLEM).includes(result)) st = withFailure(st, entry, result);
+    else st = result === RESULT.MISSED ? withEntry(st, entry) : withoutFailures(withEntry(st, entry));
+  });
+  return st;
+}
+/** Minutes from the last send to the next try. */
+const waitOf = (st) => (Date.parse(st.retrySlot) - Date.parse(st.log[0].slot)) / 60000;
+
+test('the safety lock holds from the third failure in a row on, and a reply ends it', () => {
+  const { CONNECTION, SLOW, UPDATING } = PROBLEM;
+  assert.equal(isLocked(state()), false);
+  assert.equal(isLocked(after(CONNECTION, SLOW)), false);
+  const locked = after(CONNECTION, SLOW, UPDATING);
+  assert.equal(locked.failures, LOCKED_AFTER);
+  assert.equal(isLocked(locked), true);
+  assert.equal(personProblem(locked), null, 'the way may mend itself');
+  assert.equal(isLocked(after(CONNECTION, SLOW, RESULT.OK, UPDATING)), false, 'three, but not in a row');
+  assert.equal(isLocked(after(CONNECTION, SLOW, SLOW, RESULT.DISCARDED)), false, 'a reply that is thrown away is a reply');
+  assert.equal(isLocked(withoutFailures(locked)), false, 'a new count');
+});
+
+test('a problem that only the person can mend locks at once, and no other failure after it hides it', () => {
+  const { CONNECTION, DENIED, NO_KIN } = PROBLEM;
+  for (const problem of [DENIED, NO_KIN]) {
+    for (const st of [after(problem), after(problem, CONNECTION), after(problem, RESULT.MISSED, CONNECTION), after(CONNECTION, problem)]) {
+      assert.deepEqual([isLocked(st), personProblem(st), waitOf(st)], [true, problem, LOCKED_WAIT]);
+    }
+    assert.equal(isLocked(after(problem, RESULT.OK, CONNECTION)), false, 'one from before the last reply');
+  }
+  assert.equal(personProblem(after(DENIED, CONNECTION, NO_KIN)), NO_KIN, 'the latest');
+  assert.equal(personProblem(after(DENIED, ...Array(LOG_LENGTH).fill(CONNECTION))), null, 'out of the log');
+});
+
+test('the third wait is an hour, and so is every one while locked', () => {
+  const { CONNECTION, UPDATING } = PROBLEM;
+  const waits = (problem) => [1, 2, 3, 4].map((n) => waitOf(after(...Array(n).fill(problem))));
+  assert.deepEqual(waits(CONNECTION), [15, 30, 60, 60]);
+  assert.deepEqual(waits(UPDATING), [30, 60, 60, 60]);
+});
+
+test('a try that was cut off while locked is one more failure, and keeps the lock', () => {
+  const locked = after(PROBLEM.DENIED);
+  const closed = closeCutOff({ ...locked, sending: { slot: at('11:00'), at: at('11:01') }, lastSlot: at('11:00') });
+  assert.deepEqual([closed.failures, isLocked(closed), personProblem(closed), closed.retrySlot], [2, true, PROBLEM.DENIED, at('12:00')]);
 });

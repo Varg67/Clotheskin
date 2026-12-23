@@ -1,8 +1,8 @@
 // What the panel concludes from the saved files at this moment. The sentences about it are in texts.js.
 import { RUN, SLOT_MS } from '../core/clock/config.js';
 import { PROBLEM } from '../core/clock/failures.js';
-import { RESULT, closeCutOff } from '../core/clock/records.js';
-import { nextSlot, slotOf } from '../core/clock/schedule.js';
+import { RESULT, closeCutOff, isLocked } from '../core/clock/records.js';
+import { isNewCount, nextSlot, slotOf } from '../core/clock/schedule.js';
 import { TEST_GAP_MS, TEST_MARGIN_MS } from '../core/connection/config.js';
 import { readAnswer } from '../core/communication/ask.js';
 import { YES_OR_NO } from '../core/field.js';
@@ -17,15 +17,18 @@ export function stateNow(state, { readAt, now }) {
   return Math.min(readAt, now) < end ? state : closeCutOff(state); // only a record read after that time can tell
 }
 
+/** The time that the saved times are judged by: Kindroid's last start, for a phone that is behind it. */
+const latest = ({ state, now }) => Math.max(now, state.lastStartAt ? Date.parse(state.lastStartAt) : 0);
+
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
 export function nextSend({ settings, state, now }) {
   if (!settings || !state) return null;
   const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
-  const latest = Math.max(now, state.lastStartAt ? Date.parse(state.lastStartAt) : 0); // Kindroid's clock, when the phone is behind it
-  const next = nextSlot(settings, known, new Date(latest));
-  const soon = new Date(latest + SLOT_MS);
+  const time = latest({ state, now });
+  const next = nextSlot(settings, known, new Date(time));
+  const soon = new Date(time + SLOT_MS);
   // Without a saved time to believe, the rule gives the quarter hour of now, whatever it is: the send goes at the next start.
-  const isAnyStart = next !== null && next === slotOf(latest) && next !== nextSlot(settings, known, soon);
+  const isAnyStart = next !== null && next === slotOf(time) && next !== nextSlot(settings, known, soon);
   return isAnyStart ? slotOf(soon) : next;
 }
 
@@ -54,20 +57,26 @@ export function unreadReply({ state, kinId }) {
 /** The one in the middle, by size. */
 export const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
 
+/** Whether the failures of the record belong to the count that runs now, and not to one before the last Play or another Kin. */
+const isSameCount = ({ settings, state, now }) => !isNewCount(settings, state, new Date(latest({ state, now })));
+
+/** Whether the safety lock stops the usual sends now. */
+export function isHeld(view) {
+  const { settings, state } = view;
+  return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
+}
+
 /** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
-export function problemNow({ settings, state, kins, kin }) {
+export function problemNow(view) {
+  const { state, kins, kin } = view;
   if (kins && !kin) return PROBLEM.NO_KIN;
-  // A problem from before the last Play or the choice of this Kin is over: nothing is being tried again.
-  const over = state.lastSlot === null || (settings.since !== null && state.lastSlot < settings.since);
-  if (over || (state.problem === PROBLEM.NO_KIN && kin)) return null;
-  return state.problem;
+  return isSameCount(view) ? state.problem : null;
 }
 
 /** The last send since the count began. */
 function lastSendOf(view) {
-  const { state, kin } = view;
   const [last] = sendsSince(view);
-  if (!last || (state.problem === PROBLEM.NO_KIN && kin)) return null; // attached again since then
+  if (!last) return null;
   const ok = last.result === RESULT.OK || last.result === RESULT.DISCARDED;
   const problem = Object.values(PROBLEM).includes(last.result) ? last.result : PROBLEM.FAILED;
   return { ok, ms: last.ms, problem: ok ? null : problem };
@@ -79,7 +88,6 @@ export function factsOf(view) {
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
-  const hasFailed = lastSend !== null && !lastSend.ok;
   // With several Kins and none chosen yet, nothing is wrong.
   const isAttached = kins && (kin || kinId || !kins.length) ? Boolean(kin) : null;
   return {
@@ -87,11 +95,10 @@ export function factsOf(view) {
     saveFailed,
     isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
     isAttached,
+    isLocked: isHeld(view),
     isDamaged: state === null && readAt !== null,
     isStartMissing,
     lastSend,
-    failures: hasFailed ? state.failures : 0,
-    retryAt: hasFailed ? next : null,
   };
 }
 

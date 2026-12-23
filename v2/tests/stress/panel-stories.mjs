@@ -68,7 +68,7 @@ const LOCKS = {
   async 4(s) {
     await s.day.attach([BO]);
     await s.until('10:18');
-    await s.sees({ ...lockedFor('11:15', NOT_ATTACHED), title: TITLES.not_attached });
+    await s.sees(lockedFor('11:15', NOT_ATTACHED));
     s.sent();
   },
   async 5(s) {
@@ -76,7 +76,7 @@ const LOCKS = {
     await s.until('10:40');
     await s.day.attach(KINS);
     await s.until('10:43');
-    await s.sees({ light: 'red', title: [LOCK], next: '11:15', says: ['attached again', '11:15'] });
+    await s.sees(lockedFor('11:15', 'The Kin is attached again.'));
     await s.until('11:18');
     await s.sees(green('11:45'));
     s.sent('11:15');

@@ -1,6 +1,7 @@
 // The traffic light and the tests in words, one state at a time. The page itself is tested in screen.browser.cjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { LOCKED_WAIT } from '../../src/core/clock/config.js';
 import { PROBLEM } from '../../src/core/clock/failures.js';
 import { readSettings, readState } from '../../src/core/clock/records.js';
 import { lightOf } from '../../src/core/connection/light.js';
@@ -22,21 +23,67 @@ function light(time, { settings, state, ...rest } = {}) {
   };
   const facts = factsOf(view);
   const shown = lightOf(facts);
-  return { light: shown.light, text: lightText(shown.reason, facts, view).join(': '), card: describe(view), reply: replyLine(view, facts) };
+  return { light: shown.light, text: lightText(shown.reason, view).join(': '), card: describe(view), reply: replyLine(view, facts) };
 }
 const failed = (problem, failures = 1) => ({ problem, failures, retrySlot: at('10:15'), log: [entry('10:00', problem, 3000)] });
 
+const { DENIED, NO_KIN, ...OTHERS } = PROBLEM;
+const NO_KINS = { kins: [], kin: null };
+
 test('every problem of the clock has a light, a sentence and the next try', () => {
-  const texts = Object.values(PROBLEM).map((problem) => {
-    const once = light('10:05', { state: failed(problem), ...(problem === PROBLEM.NO_KIN && { kins: null, kin: null }) });
-    assert.equal(once.light, [PROBLEM.DENIED, PROBLEM.NO_KIN].includes(problem) ? 'red' : 'yellow', problem);
+  const texts = Object.values(OTHERS).map((problem) => {
+    const once = light('10:05', { state: failed(problem) });
+    assert.equal(once.light, 'yellow', problem);
     assert.match(once.text, /^The last send failed: .*The app tries again at 10:15\.$/, problem);
     assert.doesNotMatch(once.text, /undefined|null/);
     return once.text;
   });
   assert.equal(new Set(texts).size, texts.length);
-  const often = light('10:05', { state: failed(PROBLEM.UPDATING, 4) });
-  assert.deepEqual([often.light, often.text], ['red', 'Sends are failing: 4 in a row. Maintenance or update. The app tries again at 10:15.']);
+});
+
+/** A lock as the light and the status show it: both must say the same. */
+function lock(time, fields) {
+  const { light: colour, text, card } = light(time, fields);
+  assert.deepEqual([colour, card.tone, `${card.title}: ${card.sentence}`], ['red', 'problem', text]);
+  const [title, sentence] = text.split(/: (.*)/s);
+  assert.equal(title, 'Safety pause');
+  return sentence;
+}
+const AN_HOUR = 'The app tries once an hour, next at 11:00.';
+const SOONER = 'To try sooner, press Stop and then Play.';
+const locked = (problem, ...before) => ({
+  problem, failures: 1 + before.length, retrySlot: at('11:00'),
+  log: [entry('10:00', problem, 3000), ...before.map((result, i) => entry(`09:${45 - 15 * i}`, result, 3000))],
+});
+
+test('the safety lock says why it holds, when the app tries and how to try sooner', () => {
+  assert.equal(LOCKED_WAIT, 60, 'the sentences say "once an hour"');
+  assert.equal(lock('10:05', { state: locked(OTHERS.SLOW, OTHERS.SLOW, OTHERS.CONNECTION) }), `3 sends in a row failed. ${AN_HOUR} When a try works, it goes on every 30 minutes. ${SOONER}`);
+  assert.equal(lock('10:05', { state: locked(DENIED) }), `Kindroid did not let the app ask. Check what the app is allowed to do in its settings. ${AN_HOUR} ${SOONER}`);
+  const gone = `The Kin was detached from this app or deleted. Attach one in the app's settings. ${AN_HOUR} ${SOONER}`;
+  assert.equal(lock('10:05', { state: locked(NO_KIN), ...NO_KINS }), gone);
+  assert.equal(lock('10:05', { state: locked(NO_KIN), kins: null, kin: null }), gone, 'before the list of Kins came');
+  assert.equal(lock('10:05', { state: locked(NO_KIN) }), `The Kin is attached again. ${AN_HOUR} ${SOONER}`);
+  assert.match(lock('10:05', { state: locked(OTHERS.SLOW, NO_KIN), ...NO_KINS }), /^The Kin was detached/, 'another failure does not hide it');
+  assert.match(lock('10:05', { state: locked(OTHERS.SLOW, NO_KIN) }), /^2 sends in a row failed\./, 'attached again, and it failed since');
+  assert.match(lock('10:05', { state: locked(OTHERS.SLOW, DENIED) }), /^Kindroid did not let the app ask\./);
+});
+
+test('a try of the lock that is due, out or missing never keeps a time that is over', () => {
+  const state = locked(OTHERS.SLOW, OTHERS.SLOW, OTHERS.SLOW);
+  assert.equal(lock('11:01', { state }), '3 sends in a row failed. The app is about to try again.');
+  assert.match(lock('11:20', { state }), /^No sign of the 11:00 start\. The question goes out at the next start;/);
+  assert.equal(lock('11:20', { state, readAt: ms('10:59') }), '3 sends in a row failed. Looking up whether the 11:00 send went out.');
+  const out = { ...state, lastSlot: at('11:00'), sending: { slot: at('11:00'), at: at('11:00') } };
+  assert.equal(lock('11:01', { state: out }), '3 sends in a row failed. The app is asking again now.');
+  assert.equal(lock('11:20', { state: out, readAt: ms('11:01') }), '3 sends in a row failed. Looking up how the 11:00 send ended.');
+});
+
+test('the lock is over with a new count, and not shown while nothing is sent', () => {
+  const state = locked(DENIED);
+  assert.match(light('10:05', { settings: { since: at('10:04') }, state }).text, /^Not known yet/);
+  assert.match(light('10:05', { settings: { run: 'paused' }, state }).text, /^Sending is off/);
+  assert.match(light('10:05', { ping: { ok: false, ms: null, goodAt: ms('10:01') }, state }).text, /^This panel is offline: .*does not need this panel/);
 });
 
 test('the light says nothing about sends that do not count now', () => {
@@ -44,7 +91,6 @@ test('the light says nothing about sends that do not count now', () => {
   assert.equal(light('10:05', { settings: { since: at('10:04') }, state: failed(PROBLEM.SLOW, 5) }).light, 'none', 'from before Play');
   assert.equal(light('10:05', { settings: { run: 'stopped' } }).light, 'none');
   assert.equal(light('10:05', { settings: { run: 'paused' }, state: failed(PROBLEM.SLOW, 5) }).light, 'none');
-  assert.equal(light('10:05', { state: failed(PROBLEM.NO_KIN) }).light, 'none', 'attached again since then');
   assert.match(Object.values(light('10:45')).join(' '), /^yellow No sign of a start: /);
   assert.equal(light('10:05', { state: { log: [] } }).light, 'none');
   assert.match(Object.values(light('10:05', { state: null })).join(' '), /^yellow The record is damaged: /);
@@ -55,7 +101,7 @@ test('the light says nothing about sends that do not count now', () => {
 });
 
 test('a Kin that is gone is red, one that was not chosen yet is not', () => {
-  const gone = light('10:05', { kins: [], kin: null });
+  const gone = light('10:05', NO_KINS);
   assert.match(`${gone.light} ${gone.text}`, /^red Kin not attached: The Kin was detached from this app or deleted\./);
   assert.equal(light('10:05', { kins: [KIN], kin: null, kinId: null, settings: { run: 'stopped' } }).light, 'none');
 });
@@ -100,12 +146,12 @@ test('the results of the tests begin with a word, never colour alone', () => {
 
 test('light and status card use the same words for the same problem', () => {
   const names = (time, fields) => { const { text, card } = light(time, fields); return [text, card]; };
-  for (const problem of Object.values(PROBLEM)) {
-    const [text, card] = names('10:05', { state: failed(problem), ...(problem === PROBLEM.NO_KIN && { kins: [], kin: null }) });
+  for (const problem of Object.values(OTHERS)) {
+    const [text, card] = names('10:05', { state: failed(problem) });
     assert.ok(text.includes(card.title) || text.includes(card.sentence.split('. ')[0]), `${card.title} / ${text}`);
   }
   const interrupted = { ...failed(PROBLEM.FAILED), log: [{ ...entry('10:00', 'interrupted'), ms: null }] };
-  for (const [time, fields] of [['10:05', { state: interrupted }], ['10:45', {}], ['10:05', { state: null }]]) {
+  for (const [time, fields] of [['10:05', { state: interrupted }], ['10:05', NO_KINS], ['10:45', {}], ['10:05', { state: null }]]) {
     const [text, card] = names(time, fields);
     assert.ok(text.includes(card.title), `${card.title} / ${text}`);
   }

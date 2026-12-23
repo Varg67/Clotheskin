@@ -106,10 +106,16 @@ class Story {
     for (const [id, text] of Object.entries(right)) this.same(id, texts[id], text);
   }
 
-  /** Compares the light, its words and the next send with what they should be. Without the lock, nothing may name it. */
+  /** The lock is told in the same words by the status and by the light. Without it, nothing may name it. */
+  checkLock(isLocked, texts) {
+    if (isLocked) this.same('the status', `${texts.title}: ${texts.sentence}`, `${texts['light-title']}: ${texts['light-sentence']}`);
+    else this.same(`"${LOCK}" on the page`, Object.values(texts).some((text) => text.includes(LOCK)), false);
+  }
+
+  /** Compares the light, its words and the next send with what they should be. */
   async sees({ light, title, next, says = [] }, frame) {
     const texts = await this.day.texts(frame);
-    if (!title?.includes(LOCK)) this.same(`"${LOCK}" on the page`, Object.values(texts).some((text) => text.includes(LOCK)), false);
+    this.checkLock(Boolean(title?.includes(LOCK)), texts);
     const [shown, sentence] = [texts['light-title'], texts['light-sentence']];
     const isRight = texts.light === light && (!title || title.includes(shown)) && says.every((text) => sentence.includes(text));
     this.count();

@@ -133,7 +133,10 @@ class Life {
       more['wrong about a lock'] += facts.isLocked;
       this.wrong(wrong);
     }
-    if (!facts.isLocked && Object.values(texts).some((text) => text.includes(LOCK))) this.wrong(`"${LOCK}" on the page without one`);
+    // Without a reading the status shows the last one, and a notice says of when it is.
+    const isNamed = Object.values(texts).some((text) => text.includes(LOCK));
+    if (facts.panel.ok && isNamed !== reasons.includes('locked')) this.wrong(`"${LOCK}" is on the page: ${isNamed}, the light has ${reasons}`);
+    if (reasons.includes('locked') && texts.sentence !== texts['light-sentence']) this.wrong(`the status says ${texts.sentence}, the light ${texts['light-sentence']}`);
     if (facts.panel.ok && facts.next > this.day.t && !texts.next.endsWith(clockOf(facts.next))) {
       this.wrong(`next send: ${texts.next}, right is ${clockOf(facts.next)}`);
     }

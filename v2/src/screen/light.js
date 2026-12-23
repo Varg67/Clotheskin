@@ -7,7 +7,7 @@ import { factsOf } from './view.js';
 export function drawLight(view) {
   const facts = factsOf(view);
   const { light, reason } = lightOf(facts);
-  const [title, sentence] = lightText(reason, facts, view);
+  const [title, sentence] = lightText(reason, view);
   $('light').dataset.light = light;
   setText('light-title', title); // the only part that is read aloud by itself, so only when it changes
   setText('light-sentence', sentence);

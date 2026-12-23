@@ -1,13 +1,13 @@
 // The sentences of the traffic light and of the two tests. No page elements here.
 import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT } from '../core/clock/records.js';
-import { LIGHT, NEEDS_PERSON, REASON, RED_AFTER } from '../core/connection/config.js';
+import { LIGHT, NEEDS_PERSON, REASON } from '../core/connection/config.js';
 import { lightOfRead, lightOfTest } from '../core/connection/light.js';
 import { SECOND_MS } from '../core/time.js';
 import { KIN_TEST_MS } from './config.js';
-import { PROBLEM_TEXT, problemText } from './texts.js';
+import { LOCK_TITLE, PROBLEM_TEXT, TRYING, lockText, problemText } from './texts.js';
 import { minutesText, took } from './times.js';
-import { middle, sendsSince } from './view.js';
+import { middle, nextSend, sendsSince } from './view.js';
 
 /** The outcome of a Kin test without an answer. */
 export const SILENT = 'silent';
@@ -22,10 +22,11 @@ const pingText = (ms) => (ms < SECOND_MS ? `${Math.round(ms)} ms` : `${(ms / SEC
  */
 const causeText = (problem, [title, sentence]) => (NEEDS_PERSON.includes(problem) ? sentence : `${title}.`);
 
-function againText({ retryAt }, { state, now, times }) {
-  if (state.sending) return 'The app is asking again now.';
-  if (!retryAt) return '';
-  return Date.parse(retryAt) > now ? `The app tries again at ${times.when(retryAt, now)}.` : 'The app is about to try again.';
+function againText(view) {
+  const { state, now, times } = view;
+  if (state.sending) return TRYING.NOW;
+  const next = nextSend(view);
+  return Date.parse(next) > now ? `The app tries again at ${times.when(next, now)}.` : TRYING.SOON;
 }
 
 const REASON_TEXT = {
@@ -43,11 +44,10 @@ const REASON_TEXT = {
 };
 
 /** The light in words: [title, sentence]. The reason is one of REASON or a problem of the clock. */
-export function lightText(reason, facts, view) {
+export function lightText(reason, view) {
+  if (reason === REASON.LOCKED) return [LOCK_TITLE, lockText(view)];
   if (REASON_TEXT[reason]) return REASON_TEXT[reason];
-  const isFailing = facts.failures >= RED_AFTER;
-  const count = isFailing ? `${facts.failures} in a row. ` : '';
-  return [isFailing ? 'Sends are failing' : 'The last send failed', `${count}${causeText(reason, problemText(reason, view))} ${againText(facts, view)}`.trim()];
+  return ['The last send failed', `${problemText(reason, view)[0]}. ${againText(view)}`]; // one that only the person can mend locks at once
 }
 
 /** Between this panel and Kindroid: [number, note]. */

@@ -1,12 +1,12 @@
 // The sentences of the clock: what happens next and when. No page elements here.
 import { RUN, SLOT_MIN, SLOT_MS } from '../core/clock/config.js';
 import { PROBLEM } from '../core/clock/failures.js';
-import { RESULT } from '../core/clock/records.js';
+import { RESULT, personProblem } from '../core/clock/records.js';
 import { slotOf } from '../core/clock/schedule.js';
 import { START_DELAY_MS } from '../core/kindroid.js';
 import { CUT_OFF_MS, DAY_MIN, LATE_MS, RUN_ENDS_MS, SEND_QUESTIONS } from './config.js';
 import { everyText, minutesText, took } from './times.js';
-import { hasNoSign, nextSend, problemNow } from './view.js';
+import { hasNoSign, isHeld, nextSend, problemNow } from './view.js';
 
 export const PROBLEM_TEXT = {
   [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
@@ -18,6 +18,14 @@ export const PROBLEM_TEXT = {
   [PROBLEM.EMPTY]: ['Empty reply', 'The Kin answered without any text.'],
   [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
 };
+
+/** What the app does about a send that failed, when no time can be named. */
+export const TRYING = { NOW: 'The app is asking again now.', SOON: 'The app is about to try again.' };
+const lookingFor = (what) => `Looking up ${what}.`;
+const noStart = (slot) => `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`;
+const whetherItWent = (slot) => lookingFor(`whether the ${slot} send went out`);
+const isOut = ({ sending }, now) => now < Date.parse(sending.at) + CUT_OFF_MS;
+const howItEnded = ({ sending }, times) => lookingFor(`how the ${times.time(sending.at)} send ended`);
 
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 
@@ -33,7 +41,7 @@ function playText(view) {
 
 function idleText(view) {
   const { settings, state, kins, kin, now, times } = view;
-  const asking = state && state.sending && now - Date.parse(state.sending.at) < CUT_OFF_MS;
+  const asking = state && state.sending && isOut(state, now);
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
   const title = settings.run === RUN.PAUSED ? 'Paused' : 'Stopped';
   let start = playText(view);
@@ -43,10 +51,9 @@ function idleText(view) {
 }
 
 function sendingText({ state, now, times }) {
-  const at = times.time(state.sending.at);
-  return now < Date.parse(state.sending.at) + CUT_OFF_MS
-    ? said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to ${minutesText(RUN_ENDS_MS)}.`)
-    : said('wait', 'Checking', `Looking up how the ${at} send ended.`);
+  return isOut(state, now)
+    ? said('wait', 'Waiting for the reply', `The question went out at ${times.time(state.sending.at)}. The app waits up to ${minutesText(RUN_ENDS_MS)}.`)
+    : said('wait', 'Checking', howItEnded(state, times));
 }
 
 /** A problem in a title and a sentence, the same for the status and the light. */
@@ -57,6 +64,31 @@ export function problemText(problem, { state, times }) {
     : PROBLEM_TEXT[problem];
 }
 
+export const LOCK_TITLE = 'Safety pause';
+
+/** What only the person could mend, or that it is mended; null when the lock holds for the number of failures alone. */
+function personText({ state, kin }) {
+  const problem = personProblem(state);
+  if (problem !== PROBLEM.NO_KIN || !kin) return problem && PROBLEM_TEXT[problem][1];
+  return state.problem === problem ? 'The Kin is attached again.' : null; // the list of Kins is newer than the record
+}
+
+/** Why the safety lock holds, and what the app does about it: the same for the status and the light. */
+export function lockText(view) {
+  const { settings, state, now, times } = view;
+  const forPerson = personText(view);
+  const cause = forPerson || `${state.failures} sends in a row failed.`;
+  if (state.sending) return `${cause} ${isOut(state, now) ? TRYING.NOW : howItEnded(state, times)}`;
+  const next = nextSend(view);
+  const slot = times.when(next, now);
+  if (now >= Date.parse(next)) {
+    if (hasNoSign(view, next)) return noStart(slot);
+    return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot) : TRYING.SOON}`;
+  }
+  const goesOn = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
+  return `${cause} The app tries once an hour, next at ${slot}.${goesOn} To try sooner, press Stop and then Play.`;
+}
+
 function plannedText(view) {
   const { settings, kin, now, times } = view;
   const next = nextSend(view);
@@ -65,8 +97,8 @@ function plannedText(view) {
   if (now > due + LATE_MS) {
     // Only a record read after that moment can tell that nothing started.
     return hasNoSign(view, next)
-      ? said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`)
-      : said('wait', 'Checking', `Looking up whether the ${slot} send went out.`);
+      ? said('problem', 'No sign of a start', noStart(slot))
+      : said('wait', 'Checking', whetherItWent(slot));
   }
   const problem = problemNow(view);
   if (problem) {
@@ -83,6 +115,7 @@ export function describe(view) {
   if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
   if (settings.run !== RUN.RUNNING) return idleText(view);
   if (!state) return said('problem', 'The record is damaged', `The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every ${everyText(SLOT_MIN)}.`);
+  if (isHeld(view)) return said('problem', LOCK_TITLE, lockText(view));
   return state.sending ? sendingText(view) : plannedText(view);
 }
 

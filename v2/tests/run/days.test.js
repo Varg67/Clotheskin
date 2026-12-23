@@ -147,7 +147,8 @@ test('each problem is noted, waits as agreed and returns to the rhythm once it i
   const cases = [
     [PROBLEM.CONNECTION, OFFLINE, [15, 30, 60, 60], 2], [PROBLEM.UPDATING, status(503), [30, 60, 60, 60], 2],
     [PROBLEM.FAILED, status(500), [15, 30, 60, 60], 2], [PROBLEM.BUSY, status(429), [15, 30, 60, 60], 1],
-    [PROBLEM.DENIED, status(403), [60, 60, 60, 60], 1], [PROBLEM.FAILED, failure({}), [15, 30, 60, 60], 1],
+    [PROBLEM.DENIED, status(403), [60, 60, 60, 60], 1], [PROBLEM.NO_KIN, status(404), [60, 60, 60, 60], 1],
+    [PROBLEM.FAILED, failure({}), [15, 30, 60, 60], 1],
   ];
   for (const [problem, error, waits, tries] of cases) {
     const world = playing(45);
@@ -155,7 +156,8 @@ test('each problem is noted, waits as agreed and returns to the rhythm once it i
     await world.runUntil(at('14:20'));
     const slots = [...new Set(slotsOf(world))];
     assert.deepEqual(minutesBetween(slots).slice(0, 4), waits.slice(0, slots.length - 1), problem);
-    assert.equal(world.asks.length, slots.length * tries, `${problem}: questions in one run`);
+    const questions = slots.map((slot) => slotsOf(world).filter((asked) => asked === slot).length);
+    assert.deepEqual(questions, slots.map((_, i) => (i < 3 ? tries : 1)), `${problem}: from the fourth send on it is locked, and asks once`);
     assert.equal(world.state().problem, problem);
     assert.equal(world.state().failures, slots.length);
     world.reply = () => 'Back.';
@@ -163,8 +165,29 @@ test('each problem is noted, waits as agreed and returns to the rhythm once it i
     await world.runUntil(at('17:00'));
     const after = slotsOf(world).slice(world.asks.findIndex((ask) => slotOf(ask.at) === retrySlot));
     assert.equal(after[0], retrySlot);
+    assert.ok(after.length > 2, 'enough sends to see a rhythm');
     assert.ok(minutesBetween(after).every((gap) => gap === 45), 'the chosen rhythm again');
     assert.equal(world.state().problem, null);
+    assert.equal(world.state().failures, 0);
+  }
+});
+
+test('before any question: a Kin that is not attached locks at once, a list of Kins that is not found after three', async () => {
+  const cases = [
+    [PROBLEM.NO_KIN, (world) => { world.kinIds = ['k2']; }, (world) => { world.kinIds = ['k1', 'k2']; }, [60, 60, 60]],
+    [PROBLEM.FAILED, (world) => { world.broken = (call) => (call === 'kinIds' ? status(404) : null); }, (world) => { world.broken = () => null; }, [15, 30, 60, 60]],
+  ];
+  for (const [problem, breakIt, mendIt, waits] of cases) {
+    const world = playing(45);
+    breakIt(world);
+    await world.runUntil(at('13:10'));
+    const { log, retrySlot } = world.state();
+    assert.deepEqual(minutesBetween(log.map(({ slot }) => slot).reverse()), waits);
+    assert.ok(log.every(({ result }) => result === problem));
+    assert.equal(world.asks.length, 0);
+    mendIt(world);
+    await world.runUntil(at('15:40'));
+    assert.deepEqual(slotsOf(world).slice(0, 2), [retrySlot, new Date(Date.parse(retrySlot) + 45 * MINUTE).toISOString()], 'the waiting try, then the rhythm');
     assert.equal(world.state().failures, 0);
   }
 });

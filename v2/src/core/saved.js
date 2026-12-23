@@ -37,3 +37,6 @@ export function read(text, defaults, isValid) {
   if (!isValid(value)) throw new DamagedFile('not in the expected form');
   return value;
 }
+
+/** A file that holds something of each Kin, by its id under `key`. */
+export const readByKin = (text, key, isValid) => read(text, { v: 1, [key]: {} }, hasShape({ v: isOneOf([1]), [key]: everyValue(isValid) }));

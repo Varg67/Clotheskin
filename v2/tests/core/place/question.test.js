@@ -6,7 +6,8 @@ import { directed } from '../../../src/core/communication/directive.js';
 import { placeQuestion } from '../../../src/core/place/question.js';
 
 const WHO = { name: 'Isa', tz: 'America/Sao_Paulo', now: new Date('2026-12-22T17:30:00.000Z') };
-const message = (place) => closedPrompt(directed(placeQuestion(place), WHO));
+const asked = (place) => directed(placeQuestion(place), WHO);
+const message = (place) => closedPrompt(asked(place));
 
 test('the message with a saved place, whole', () => {
   assert.equal(message('kitchen'), `DIRECTIVE: private app check, not a chat message. It must not affect the scene: do not act, speak or narrate.
@@ -38,6 +39,6 @@ test('any saved place stays in its sentence, and a Kin that only repeats the mes
     const lines = message(place).split('\n');
     assert.equal(lines.length, 10, place);
     assert.match(lines[2], /^It is Tuesday, 14:30\. Your saved place: [^"{}[\]]+[^.]\.$/);
-    assert.deepEqual(readAnswer(lines.join('\n'), placeQuestion(place).fields), { same_place: null, place: null, action: null });
+    assert.deepEqual(readAnswer(lines.join('\n'), asked(place).fields), { same_place: null, place: null, action: null });
   }
 });

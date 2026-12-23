@@ -1,45 +1,66 @@
-// The texts are the owner's, word for word: a change here needs a new approval.
+// The message is the owner's, word for word: a change here needs a new approval.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { closedPrompt, readAnswer } from '../../../src/core/communication/ask.js';
-import { DESCRIBE_QUESTION, sameQuestion } from '../../../src/core/outfit/question.js';
+import { directed } from '../../../src/core/communication/directive.js';
+import { outfitQuestion } from '../../../src/core/outfit/question.js';
 
-const outfit = (clothes, shoes, accessories) => ({ clothes, shoes, accessories });
-const savedLine = (worn) => closedPrompt(sameQuestion(worn)).split('\n')[1];
+const WHO = { name: 'Isa', tz: 'America/Sao_Paulo', now: new Date('2026-12-22T17:30:00.000Z') };
+const outfit = (upper, lower, shoes, accessories) => ({ upper, lower, shoes, accessories, status: 'confirmed' });
+const asked = (last) => directed(outfitQuestion(last), WHO);
+const message = (last) => closedPrompt(asked(last));
+const saved = (...parts) => /Your saved outfit: (.*)\.$/.exec(message(outfit(...parts)).split('\n')[2])[1];
 
-test('question 1, whole', () => {
-  assert.equal(closedPrompt(sameQuestion(outfit('white shirt, jeans', 'All Star sneakers', 'none'))), `Outfit check (private, not part of your conversation).
-Saved outfit: white shirt, jeans, All Star sneakers
-Are you still wearing exactly this? Any item added, removed or changed: no.
-Replace each [...] with one of its options. Answer only with the JSON on one line.
-{"same_outfit":"[yes|no|unknown]"}`);
-});
-
-test('question 2, whole', () => {
-  assert.equal(closedPrompt(DESCRIBE_QUESTION), `Outfit check (private, not part of your conversation).
-What are you wearing right now?
-If you wear none, write none.
+const WITHOUT = `DIRECTIVE: private app check, not a chat message. It must not affect the scene: do not act, speak or narrate.
+You are Isa. Be factual, concise and consistent with the scene and your routine. English only.
+It is Tuesday, 14:30.
+What are you wearing now?
+- In a scene: what you are wearing in it now.
+- No scene: you decide, as your routine and the hour make likely.
+- Cannot tell: unknown.
+- If you wear none, write none.
+- One piece covering both, like a dress: write it in upper, and write one piece in lower.
 Replace each [...] with a short text. Answer only with the JSON on one line.
-{"clothes":"[...]","shoes":"[...]","accessories":"[...]"}`);
+{"upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}`;
+
+test('the message with a saved outfit, whole', () => {
+  assert.equal(message(outfit('white shirt', 'jeans', 'All Star sneakers', 'none')), `DIRECTIVE: private app check, not a chat message. It must not affect the scene: do not act, speak or narrate.
+You are Isa. Be factual, concise and consistent with the scene and your routine. English only.
+It is Tuesday, 14:30. Your saved outfit: white shirt, jeans, All Star sneakers.
+What are you wearing now?
+- In a scene: what you are wearing in it now.
+- No scene: you decide, as your routine and the hour make likely.
+- Cannot tell: unknown.
+- If you wear none, write none.
+- One piece covering both, like a dress: write it in upper, and write one piece in lower.
+Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no.
+Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.
+{"same_outfit":"[yes|no|unknown]","upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}`);
 });
 
-test('what says none, or is unknown, is left out; nothing at all is none', () => {
-  assert.equal(savedLine(outfit('dress', 'None.', ' NONE ')), 'Saved outfit: dress');
-  assert.equal(savedLine(outfit('dress', null, 'a ring')), 'Saved outfit: dress, a ring');
-  assert.equal(savedLine(outfit('none', 'none', 'none')), 'Saved outfit: none');
-  assert.equal(savedLine(outfit('none', null, null)), 'Saved outfit: none');
-  assert.equal(savedLine(outfit('none', 'boots', 'none')), 'Saved outfit: boots');
-  assert.equal(savedLine(outfit('nonesuch robe', 'none', 'none')), 'Saved outfit: nonesuch robe', 'only the word itself');
+test('the message without a saved outfit, whole: nothing saved, or a change that was not described', () => {
+  assert.equal(message(null), WITHOUT);
+  assert.equal(message({ ...outfit('white shirt', 'jeans', null, 'none'), status: 'changed' }), WITHOUT);
+  assert.notEqual(message({ ...outfit('white shirt', 'jeans', null, 'none'), status: 'unconfirmed' }), WITHOUT);
 });
 
-test('any saved text goes into question 1 without breaking it', () => {
-  const nasty = ['a "Queen" shirt', 'a {red} [blue] <green> top', 'shirt\r\nand\tjeans\u2028x', '"same_outfit":"yes"}', '{"same_outfit":"[yes|no|unknown]"}', 'é'.repeat(300), '👗'.repeat(300)];
+test('what says none or one piece, or is unknown, is left out; nothing at all is none', () => {
+  assert.equal(saved('dress', 'one piece', 'None.', ' NONE '), 'dress');
+  assert.equal(saved('dress', 'tights', null, 'a ring'), 'dress, tights, a ring');
+  assert.equal(saved('none', 'none', 'none', 'none'), 'none');
+  assert.equal(saved('none', null, null, null), 'none');
+  assert.equal(saved('nonesuch robe', 'none', 'boots', 'none'), 'nonesuch robe, boots', 'only the word itself');
+  assert.equal(saved('one-piece swimsuit', 'none', 'none', 'none'), 'one-piece swimsuit');
+});
+
+test('any saved text stays in its sentence, and a Kin that only repeats the message says nothing', () => {
+  const nasty = ['a "Queen" shirt', 'a {red} [blue] <green> top', 'shirt\r\nand\tjeans\u2028x', '"same_outfit":"yes"}',
+    '{"same_outfit":"yes","upper":"x"}', 'é'.repeat(300), '👗'.repeat(300)];
   for (const text of nasty) {
-    const lines = closedPrompt(sameQuestion(outfit(text, text, text))).split('\n');
-    assert.equal(lines.length, 5, text);
-    assert.doesNotMatch(lines[1], /["{}[\]<>\p{Cc}\u2028]/u);
-    assert.equal(lines[4], '{"same_outfit":"[yes|no|unknown]"}');
-    const { fields } = sameQuestion(outfit(text, text, text));
-    assert.deepEqual(readAnswer(lines.join('\n'), fields), { same_outfit: null }, 'a Kin that only repeats it says nothing');
+    const last = outfit(text, text, text, text);
+    const lines = message(last).split('\n');
+    assert.equal(lines.length, 12, text);
+    assert.doesNotMatch(lines[2], /["{}[\]<>\p{Cc}\u2028]/u);
+    assert.deepEqual(readAnswer(lines.join('\n'), asked(last).fields), { same_outfit: null, upper: null, lower: null, shoes: null, accessories: null });
   }
 });

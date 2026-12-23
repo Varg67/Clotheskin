@@ -1,55 +1,91 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OUTFIT_STATUS } from '../../../src/core/outfit/config.js';
-import { afterDescription, afterSame, isDescribed, readOutfits, withOutfit } from '../../../src/core/outfit/outfit.js';
+import { ONE_PIECE, OUTFIT_STATUS } from '../../../src/core/outfit/config.js';
+import { outfitAfter, readOutfits } from '../../../src/core/outfit/outfit.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 
 const { CONFIRMED, UNCONFIRMED, CHANGED } = OUTFIT_STATUS;
 const NOW = '2026-12-22T11:00:00.000Z';
+const NEW = { since: NOW, checkedAt: NOW, status: CONFIRMED };
 const WORN = {
-  clothes: 'camisa “branca”', shoes: null, accessories: 'none',
+  upper: 'camisa “branca”', lower: 'jeans', shoes: 'boots', accessories: 'none',
   since: '2026-12-22T09:00:00.000Z', checkedAt: '2026-12-22T10:00:00.000Z', status: CONFIRMED,
 };
+const parts = (upper, lower, shoes = null, accessories = null) => ({ upper, lower, shoes, accessories });
+const answer = (same, ...said) => ({ same_outfit: same, ...parts(...said) });
+const clothes = (upper, lower) => { const o = outfitAfter(null, parts(upper, lower), NOW); return o && [o.upper, o.lower]; };
 
-test('yes keeps every word and is confirmed now, whatever it was', () => {
-  for (const status of [CONFIRMED, UNCONFIRMED]) assert.deepEqual(afterSame({ ...WORN, status }, 'yes', NOW), { ...WORN, checkedAt: NOW });
+test('nothing saved: an outfit is saved, with what is unknown as unknown', () => {
+  assert.deepEqual(outfitAfter(null, parts('shirt', 'jeans', 'boots', null), NOW), { ...parts('shirt', 'jeans', 'boots'), ...NEW });
+  assert.deepEqual([clothes('shirt', null), clothes(null, 'jeans')], [['shirt', null], [null, 'jeans']], 'one part is enough');
+  assert.equal(outfitAfter(null, parts(null, null, 'boots', 'ring'), NOW), null, 'shoes alone are no outfit');
 });
 
-test('no is changed, no clear answer is not confirmed; the outfit and its last confirmation stay', () => {
-  assert.deepEqual(afterSame(WORN, 'no', NOW), { ...WORN, status: CHANGED });
-  assert.deepEqual(afterSame(WORN, null, NOW), { ...WORN, status: UNCONFIRMED });
-  const unconfirmed = { ...WORN, status: UNCONFIRMED };
-  assert.equal(afterSame(unconfirmed, null, NOW), unconfirmed, 'nothing new to save');
-});
-
-test('a description replaces the whole outfit, and unknown parts are never filled in', () => {
-  const said = { clothes: 'dress', shoes: 'boots', accessories: null };
-  for (const last of [null, WORN, { ...WORN, status: CHANGED }]) {
-    assert.deepEqual(afterDescription(last, said, NOW), { ...said, since: NOW, checkedAt: NOW, status: CONFIRMED });
-    assert.equal(afterDescription(last, { ...said, clothes: null }, NOW), last, 'without clothes it cannot be used');
+test('yes keeps every word, whatever stands beside it', () => {
+  const others = [parts(null, null), parts('dress', ONE_PIECE, 'heels', 'ring'), parts('CAMISA', 'shorts', 'none', 'none')];
+  for (const status of [CONFIRMED, UNCONFIRMED]) for (const other of others) {
+    assert.deepEqual(outfitAfter({ ...WORN, status }, { same_outfit: 'yes', ...other }, NOW), { ...WORN, checkedAt: NOW });
   }
-  assert.equal(afterDescription(null, { clothes: 'none', shoes: 'none', accessories: 'none' }, NOW).clothes, 'none');
 });
 
-test('only an outfit that is there and has not changed can be asked about', () => {
-  const outfits = [null, ...[CONFIRMED, UNCONFIRMED, CHANGED].map((status) => ({ ...WORN, status }))];
-  assert.deepEqual(outfits.map(isDescribed), [false, true, true, false]);
+test('yes fills in only a part that was unknown', () => {
+  const filled = (last, ...said) => {
+    const { upper, lower, shoes, accessories } = outfitAfter({ ...WORN, ...last }, answer('yes', ...said), NOW);
+    return [upper, lower, shoes, accessories];
+  };
+  assert.deepEqual(filled({ shoes: null }, 'x', 'y', 'heels', 'ring'), [WORN.upper, 'jeans', 'heels', 'none']);
+  assert.deepEqual(filled({ lower: null }, 'x', 'skirt'), [WORN.upper, 'skirt', 'boots', 'none']);
+  assert.deepEqual(filled({ upper: null }, 'top', null), ['top', 'jeans', 'boots', 'none']);
+  assert.deepEqual(filled({ upper: 'Dress', lower: null }, 'dress.', ONE_PIECE), ['Dress', ONE_PIECE, 'boots', 'none']);
+  assert.deepEqual(filled({ upper: null, lower: 'dress' }, 'dress', ONE_PIECE), ['dress', ONE_PIECE, 'boots', 'none']);
+  assert.deepEqual(filled({ upper: 'shirt', lower: null }, 'dress', ONE_PIECE), ['shirt', null, 'boots', 'none'], 'a shirt is not made one piece');
+  assert.deepEqual(filled({ upper: null, lower: 'jeans' }, 'dress', ONE_PIECE), [null, 'jeans', 'boots', 'none']);
 });
 
-test('every Kin has its own', () => {
-  const one = withOutfit(readOutfits(null), 'k1', WORN);
-  const two = withOutfit(one, 'k2', { ...WORN, clothes: 'robe' });
-  assert.deepEqual([two.outfits.k1.clothes, two.outfits.k2.clothes], ['camisa “branca”', 'robe']);
-  assert.deepEqual(Object.keys(one.outfits), ['k1'], 'the one given is left alone');
+test('no: a new outfit replaces the whole one, and without one it is marked as changed', () => {
+  assert.deepEqual(outfitAfter(WORN, answer('no', 'top', null), NOW), { ...parts('top', null), ...NEW }, 'never a part of the old one');
+  assert.deepEqual(outfitAfter(WORN, answer('no', null, null, 'heels'), NOW), { ...WORN, status: CHANGED });
+});
+
+test('no clear answer: not confirmed, also beside a full outfit', () => {
+  for (const same of [null, undefined]) for (const said of [parts(null, null), parts('dress', ONE_PIECE)]) {
+    assert.deepEqual(outfitAfter(WORN, { same_outfit: same, ...said }, NOW), { ...WORN, status: UNCONFIRMED });
+  }
+});
+
+test('only a yes fills in a part', () => {
+  const last = { ...WORN, lower: null, shoes: null };
+  assert.deepEqual(outfitAfter(last, answer(null, WORN.upper, 'skirt', 'heels'), NOW), { ...last, status: UNCONFIRMED });
+  assert.deepEqual(outfitAfter(last, answer('no', null, null, 'heels'), NOW), { ...last, status: CHANGED });
+});
+
+test('after a change that was not described any outfit is the new one, and until then it stays changed', () => {
+  const last = { ...WORN, status: CHANGED };
+  assert.deepEqual(outfitAfter(last, parts('top', null, 'heels'), NOW), { ...parts('top', null, 'heels'), ...NEW });
+  assert.deepEqual(outfitAfter(last, parts(null, null, 'heels'), NOW), last);
+});
+
+test('one piece, however it is written', () => {
+  for (const said of ['one piece', 'One-Piece', 'ONE PIECE', ' one  piece. ', 'one\u2011piece', 'one – piece']) {
+    assert.deepEqual(clothes('red dress', said), ['red dress', ONE_PIECE], said);
+    assert.deepEqual(clothes(said, 'red dress'), ['red dress', ONE_PIECE], said);
+    assert.deepEqual([clothes(said, 'none'), clothes('none', said)], [[null, 'none'], ['none', null]], said);
+    assert.deepEqual([clothes(said, null), clothes(null, said), clothes(said, said)], [null, null, null], said);
+  }
+  assert.deepEqual(clothes('Red dress', 'red  dress.'), ['Red dress', ONE_PIECE], 'the same piece twice');
+});
+
+test('two parts stay two parts, as written', () => {
+  for (const two of [['dress', 'black tights'], ['none', 'none'], ['None.', 'jeans'], ['one-piece swimsuit', 'none'],
+    ['one-piece swimsuit', 'shorts'], ['two piece', 'a one piece'], ['camisa', 'calça']]) assert.deepEqual(clothes(...two), two);
 });
 
 test('outfit.json: missing is none, damaged is said to be damaged', () => {
   assert.deepEqual(readOutfits(null), { v: 1, outfits: {} });
-  const saved = { v: 1, outfits: { k1: WORN } };
-  assert.deepEqual(readOutfits(JSON.stringify(saved)), saved);
-  const bad = (fields) => JSON.stringify({ v: 1, outfits: { k1: { ...WORN, ...fields } } });
-  for (const text of ['', '{"v":1,', '{}', '{"v":2,"outfits":{}}', '{"v":1,"outfits":[]}', '{"v":1,"outfits":{"k1":null}}', bad({ clothes: null }),
-    bad({ clothes: '' }), bad({ shoes: 3 }), bad({ status: 'odd' }), bad({ since: 'soon' }), bad({ checkedAt: undefined })]) {
+  const file = (fields) => JSON.stringify({ v: 1, outfits: { k1: { ...WORN, ...fields } } });
+  for (const good of [{}, { upper: null }, parts('dress', null)]) assert.deepEqual(readOutfits(file(good)).outfits.k1, { ...WORN, ...good });
+  for (const text of ['', '{"v":1,', '{}', '{"v":2,"outfits":{}}', '{"v":1,"outfits":[]}', '{"v":1,"outfits":{"k1":null}}',
+    ...[parts(null, null), { upper: '' }, { lower: undefined }, { shoes: 3 }, { status: 'odd' }, { since: 'soon' }, { checkedAt: null }].map(file)]) {
     assert.throws(() => readOutfits(text), DamagedFile, text);
   }
 });

@@ -1,5 +1,6 @@
 // The directive: what a question tells the Kin about itself, because it may arrive in the middle of a scene. Its words are
 // the owner's: a change needs a new approval.
+import { YES_OR_NO } from '../field.js';
 import { plainLine } from './ask.js';
 
 const DIRECTIVE = 'DIRECTIVE: private app check, not a chat message. It must not affect the scene: do not act, speak or narrate.';
@@ -19,12 +20,16 @@ function timeSentence(now, tz) {
 
 /**
  * A question with the directive before it, for closedPrompt. What is not known is left out.
- * @param {{ context?: string, lines: string[], fields: Record<string, string[]|'text'> }} question
- *   `context` is what the app knows already, in the line of the time
+ * @param {{ topic: string, saved: string|null, lines: string[], still: string, fields: Record<string, string[]|'text'> }} question
+ *   `saved` is what the app knows of the topic. With it the Kin is asked whether it is still so: `still` says how to
+ *   answer, in the field `same_<topic>`
  * @param {{ name?: string|null, tz: string|null, now: Date }} who the Kin's name and the person's time zone
  */
-export function directed({ context = '', lines, fields }, { name, tz, now }) {
+export function directed({ topic, saved, lines, still, fields }, { name, tz, now }) {
   const called = plainLine(String(name ?? ''));
-  const situation = [timeSentence(now, tz), context].filter(Boolean).join(' ');
-  return { title: DIRECTIVE, lines: [called ? `You are ${called}. ${MANNER}` : MANNER, situation, ...lines].filter(Boolean), fields };
+  const who = called ? `You are ${called}. ${MANNER}` : MANNER;
+  const time = timeSentence(now, tz);
+  if (saved === null) return { title: DIRECTIVE, lines: [who, time, ...lines].filter(Boolean), fields };
+  const known = `Your saved ${topic}: ${saved.replace(/[.\s]+$/, '')}.`;
+  return { title: DIRECTIVE, lines: [who, `${time} ${known}`, ...lines, still], fields: { [`same_${topic}`]: YES_OR_NO, ...fields } };
 }

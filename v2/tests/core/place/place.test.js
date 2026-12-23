@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ANSWER_STATUS } from '../../../src/core/field.js';
-import { afterAnswer, readPlaces, withPlace } from '../../../src/core/place/place.js';
+import { placeAfter, readPlaces } from '../../../src/core/place/place.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 
 const { CONFIRMED, UNCONFIRMED, CHANGED } = ANSWER_STATUS;
@@ -15,32 +15,26 @@ test('every row of the table, whatever the saved place was', () => {
   for (const status of [CONFIRMED, UNCONFIRMED, CHANGED]) {
     const last = { ...HOME, status };
     for (const place of [null, 'garden', HOME.place]) {
-      assert.deepEqual(afterAnswer(last, answer('yes', place), NOW), { ...HOME, checkedAt: NOW, ...READS }, 'yes');
-      assert.deepEqual(afterAnswer(last, answer(null, place), NOW), { ...HOME, status: UNCONFIRMED, ...READS }, 'no clear answer');
+      assert.deepEqual(placeAfter(last, answer('yes', place), NOW), { ...HOME, checkedAt: NOW, ...READS }, 'yes');
+      assert.deepEqual(placeAfter(last, answer(null, place), NOW), { ...HOME, status: UNCONFIRMED, ...READS }, 'no clear answer');
     }
-    assert.deepEqual(afterAnswer(last, answer('no', 'garden'), NOW), { place: 'garden', since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
-    assert.deepEqual(afterAnswer(last, answer('no', null), NOW), { ...HOME, status: CHANGED, ...READS });
+    assert.deepEqual(placeAfter(last, answer('no', 'garden'), NOW), { place: 'garden', since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
+    assert.deepEqual(placeAfter(last, answer('no', null), NOW), { ...HOME, status: CHANGED, ...READS });
   }
 });
 
 test('nothing saved: a place is saved; without one only the action is; with neither there is nothing', () => {
   const none = { place: null, since: null, checkedAt: null, status: UNCONFIRMED };
   const garden = { place: 'garden', since: NOW, checkedAt: NOW, status: CONFIRMED };
-  assert.deepEqual(afterAnswer(null, answer(undefined, 'garden'), NOW), { ...garden, ...READS });
-  assert.deepEqual(afterAnswer(null, answer(undefined, 'garden', null), NOW), { ...garden, action: null, actionAt: null });
-  assert.deepEqual(afterAnswer(null, answer(undefined, null), NOW), { ...none, ...READS });
-  assert.deepEqual(afterAnswer({ ...none, ...READS }, answer(undefined, 'garden'), NOW), { ...garden, ...READS });
-  assert.equal(afterAnswer(null, answer(undefined, null, null), NOW), null);
+  assert.deepEqual(placeAfter(null, answer(undefined, 'garden'), NOW), { ...garden, ...READS });
+  assert.deepEqual(placeAfter(null, answer(undefined, 'garden', null), NOW), { ...garden, action: null, actionAt: null });
+  assert.deepEqual(placeAfter(null, answer(undefined, null), NOW), { ...none, ...READS });
+  assert.deepEqual(placeAfter({ ...none, ...READS }, answer(undefined, 'garden'), NOW), { ...garden, ...READS });
+  assert.equal(placeAfter(null, answer(undefined, null, null), NOW), null);
 });
 
 test('an unknown action replaces the last one', () => {
-  assert.deepEqual(afterAnswer(HOME, answer('yes', null, null), NOW), { ...HOME, checkedAt: NOW, action: null, actionAt: null });
-});
-
-test('every Kin has its own', () => {
-  const one = withPlace(readPlaces(null), 'k1', HOME);
-  const two = withPlace(one, 'k2', { ...HOME, place: 'bar' });
-  assert.deepEqual([two.places.k1.place, two.places.k2.place, Object.keys(one.places)], [HOME.place, 'bar', ['k1']]);
+  assert.deepEqual(placeAfter(HOME, answer('yes', null, null), NOW), { ...HOME, checkedAt: NOW, action: null, actionAt: null });
 });
 
 test('place.json: missing is none, damaged is said to be damaged', () => {

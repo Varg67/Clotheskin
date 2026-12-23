@@ -5,15 +5,17 @@ import { directed } from '../../../src/core/communication/directive.js';
 
 const NOW = new Date('2026-12-22T17:30:00.000Z');
 const MANNER = 'Be factual, concise and consistent with the scene and your routine. English only.';
-const linesOf = (who, context) => closedPrompt(directed({ context, lines: ['Q?'], fields: { a: ['yes', 'no'] } }, { name: 'Isa', tz: 'America/Sao_Paulo', now: NOW, ...who })).split('\n');
+const QUESTION = { topic: 'thing', saved: null, lines: ['Q?'], still: 'Still?', fields: { a: ['yes', 'no'] } };
+const linesOf = (who, saved = null) => closedPrompt(directed({ ...QUESTION, saved }, { name: 'Isa', tz: 'America/Sao_Paulo', now: NOW, ...who })).split('\n');
 const second = (name) => linesOf({ name })[1];
 const third = (tz, iso) => linesOf({ tz, now: new Date(iso) })[2];
 
 test('the directive is the first two lines and the time, before what the question says', () => {
-  assert.deepEqual(linesOf({}, 'Your saved place: kitchen.').slice(0, 4), [
+  assert.deepEqual(linesOf({}, 'kitchen. ').slice(0, 5), [
     'DIRECTIVE: private app check, not a chat message. It must not affect the scene: do not act, speak or narrate.',
-    `You are Isa. ${MANNER}`, 'It is Tuesday, 14:30. Your saved place: kitchen.', 'Q?',
+    `You are Isa. ${MANNER}`, 'It is Tuesday, 14:30. Your saved thing: kitchen.', 'Q?', 'Still?',
   ]);
+  assert.equal(linesOf({}, 'kitchen').at(-1), '{"same_thing":"[yes|no|unknown]","a":"[yes|no]"}');
   assert.deepEqual(linesOf({}).slice(2, 4), ['It is Tuesday, 14:30.', 'Q?']);
 });
 
@@ -21,7 +23,7 @@ test('no known name or time zone: only that sentence is left out, and never an e
   for (const name of [undefined, null, '', '  ', '[]\n']) assert.equal(second(name), MANNER);
   for (const tz of [undefined, null, '', 'Mars/Base', '../etc']) {
     assert.equal(linesOf({ tz })[2], 'Q?', String(tz));
-    assert.equal(linesOf({ tz }, 'Your saved place: x.')[2], 'Your saved place: x.');
+    assert.equal(linesOf({ tz }, 'x')[2], 'Your saved thing: x.');
   }
 });
 

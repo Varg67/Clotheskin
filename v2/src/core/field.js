@@ -1,4 +1,5 @@
-// What a field of a closed question can hold. Every module writes its questions with these.
+// What a field of a closed question can hold, and how sure the app is of an answer that it saves and asks about again.
+// Every module writes its questions with these.
 
 /** A short text, instead of one of a list of options. */
 export const TEXT = 'text';
@@ -8,9 +9,17 @@ export const NO = 'no';
 /** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
 export const YES_OR_NO = [YES, NO, 'unknown'];
 
-/** How sure a saved answer is: its `status`. */
+/** How sure a saved answer is: its `status`. `since` is when the Kin gave it, `checkedAt` when it last confirmed it. */
 export const ANSWER_STATUS = {
-  CONFIRMED: 'confirmed', // the Kin said so at `checkedAt`
+  CONFIRMED: 'confirmed',
   UNCONFIRMED: 'unconfirmed', // the last question had no clear answer
   CHANGED: 'changed', // it is something else now, but the Kin did not say what
 };
+
+export const confirmedNow = (at) => ({ since: at, checkedAt: at, status: ANSWER_STATUS.CONFIRMED });
+
+/** The same of a saved answer that stays, after the Kin was asked whether it is still so: yes, no, or no clear answer. */
+export function checkedAgain({ since, checkedAt }, same, at) {
+  if (same === YES) return { since, checkedAt: at, status: ANSWER_STATUS.CONFIRMED };
+  return { since, checkedAt, status: same === NO ? ANSWER_STATUS.CHANGED : ANSWER_STATUS.UNCONFIRMED };
+}

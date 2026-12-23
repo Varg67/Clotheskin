@@ -256,15 +256,15 @@ test('the outfit from the real entry: asked after the reply, with the chat, and 
   mkdirSync(`${log}.files`);
   const file = (name) => join(`${log}.files`, encodeURIComponent(`/files/data/mock/${name}`));
   writeFileSync(file('settings.json'), PLAYING.replace('k1', 'kin-a'));
-  const r = runMain(dir, { KIN_MOCK: log, KIN_MOCK_ASK: '{"clothes":"PRIVATE robe","shoes":"none","accessories":"none"}' });
+  const r = runMain(dir, { KIN_MOCK: log, KIN_MOCK_ASK: '{"upper":"PRIVATE robe","lower":"one-piece","shoes":"none","accessories":"none"}' });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /PRIVATE/);
   const calls = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const asked = calls.filter((call) => call.path === '/kin/ask').map((call) => JSON.parse(call.body));
   assert.equal(asked.length, 2);
-  assert.match(asked[1].question, /^Outfit check/);
+  assert.match(asked[1].question, /\nWhat are you wearing now\?\n/);
   assert.deepEqual([asked[1].kin, asked[1].noChat], ['kin-a', undefined]);
-  assert.equal(JSON.parse(readFileSync(file('outfit.json'), 'utf8')).outfits['kin-a'].clothes, 'PRIVATE robe');
+  assert.equal(JSON.parse(readFileSync(file('outfit.json'), 'utf8')).outfits['kin-a'].upper, 'PRIVATE robe');
   assert.equal(JSON.parse(calls.at(-1).body).summary, 'The Kin replied.');
 });
 

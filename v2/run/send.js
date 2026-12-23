@@ -18,7 +18,7 @@ const ENDINGS = {
   [PROBLEM.FAILED]: 'The question failed.',
 };
 
-/** Sends, and saves the state before and after. `save` takes the state. `isKept`: there is a reply, and it still counts. */
+/** Sends, and saves the state before and after. `save` takes the state. `answered`: the Kin whose reply still counts, or null. */
 export async function send({ settings, state, save, slot, at, io }) {
   const place = openPlace({ kinId: settings.kinId, tz: state.tz }, io);
   await save({ ...state, lastSlot: slot, sending: { slot, at } });
@@ -32,5 +32,5 @@ export async function send({ settings, state, save, slot, at, io }) {
   if (result === RESULT.OK) after.reply = { kinId: settings.kinId, at: io.now().toISOString(), ms, text };
   await save(after);
   if (result === RESULT.OK) await place.keep(text);
-  return { ok: replied, message: ENDINGS[result], isKept: result === RESULT.OK };
+  return { ok: replied, message: ENDINGS[result], answered: result === RESULT.OK ? { kinId: settings.kinId, tz: state.tz } : null };
 }

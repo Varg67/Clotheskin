@@ -47,10 +47,10 @@ async function start(io, wantedNotes, afterSend) {
   const settings = openFile(readSettings, settingsText);
   let attached = null;
   const kin = { ...io.kin, kins: async () => { attached ??= await io.kin.kins(); return attached; } };
-  const { isKept, ...result } = await tick({ settings, stateText, now, io: { ...io, kin } });
+  const { answered, ...result } = await tick({ settings, stateText, now, io: { ...io, kin } });
   const kinIds = attached?.map(({ id }) => id) ?? null;
   if (settings) await syncNotes({ settings, wantedNotes, attached: kinIds }, io); // after the send, so it never costs one its time
-  if (isKept) await afterSend(settings.kinId, { ...io, kin });
+  if (answered) await afterSend(answered, { ...io, kin });
   return result;
 }
 
@@ -59,7 +59,8 @@ async function start(io, wantedNotes, afterSend) {
  * @param {{ kin: typeof import('./kin.js').kin, now: () => Date, elapsed: () => number, wait: (ms: number) => Promise<void>,
  *   tz: string|undefined, log: (line: string) => void }} io `elapsed` is the time since the process started, in ms
  * @param {() => Record<string, { text: string, hours: number }>} [wantedNotes] what the Kin should know now, by key
- * @param {(kinId: string, io: object) => Promise<void>} [afterSend] what follows a send with a reply. It must not throw
+ * @param {(answered: { kinId: string, tz: string|null }, io: object) => Promise<void>} [afterSend] what follows a send with a
+ *   reply. It must not throw
  */
 export async function runProgram(io, wantedNotes = () => ({}), afterSend = async () => {}) {
   try {

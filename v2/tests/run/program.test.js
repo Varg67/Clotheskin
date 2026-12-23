@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VERSION } from '../../src/core/version.js';
-import { OFFLINE, createKindroid, failure } from '../helpers/fake-kindroid.js';
+import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const at = (time) => `2026-12-22T${time}:00.000Z`;
 const playing = () => {
@@ -293,4 +293,45 @@ test('a year above 9999 in a file is damage: it is said, or the record starts ov
   world.files.set('state.json', JSON.stringify({ v: 1, lastSlot: FAR, retrySlot: FAR }));
   assert.equal((await world.start()).message, 'The Kin replied.');
   assert.ok(world.files.has('state.damaged.json'));
+});
+
+test('the safety lock: from the third failure in a row on, one try an hour that asks once, until any reply', async () => {
+  const world = playing();
+  world.reply = () => { throw OFFLINE; };
+  await world.runUntil(at('10:46'));
+  assert.equal(world.asks.length, 4, 'two sends, each with a second try');
+  await world.runUntil(at('12:40'));
+  const sends = () => world.state().log.filter(({ ms }) => ms !== null).map(({ slot }) => slot.slice(11, 16)).reverse();
+  assert.deepEqual(sends(), ['10:15', '10:30', '11:00', '12:00']);
+  assert.equal(world.asks.length, 7, 'the third was not locked yet: two calls; the fourth is a try');
+  world.reply = () => 'At home.';
+  await world.runUntil(at('13:20'));
+  assert.deepEqual(sends(), ['10:15', '10:30', '11:00', '12:00', '13:00', '13:15'], 'back to the chosen interval');
+  assert.equal(world.state().failures, 0);
+});
+
+test('a problem that only the person can mend locks at once; the list of Kins is asked for once too', async () => {
+  const world = playing();
+  world.reply = () => { throw status(403); };
+  await world.start();
+  let lists = 0;
+  world.broken = (call) => { if (call !== 'kinIds') return null; lists += 1; return OFFLINE; };
+  await world.runUntil(at('11:55'));
+  assert.deepEqual(world.state().log.map(({ slot, result }) => [slot.slice(11, 16), result]), [['11:00', 'connection'], ['10:00', 'denied']]);
+  assert.equal(lists, 1, 'no second try');
+  assert.equal(world.state().retrySlot, at('12:00'), 'still an hour: another failure does not hide it');
+});
+
+test('Stop and Play ends the lock at once: the first send of the new count has its second try again', async () => {
+  const world = playing();
+  world.reply = () => { throw status(403); };
+  await world.start();
+  world.set({ run: 'stopped' });
+  world.jumpTo(at('10:05'));
+  world.play();
+  world.reply = () => { throw OFFLINE; };
+  await world.runUntil(at('10:20'));
+  assert.equal(world.asks.length, 3);
+  assert.equal(world.state().failures, 1);
+  assert.equal(world.state().retrySlot, at('10:30'));
 });

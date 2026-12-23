@@ -1,6 +1,6 @@
 // One send: ask the Kin, and note how it went. What it says is read in place.js, after the send is saved.
 import { PROBLEM } from '../src/core/clock/failures.js';
-import { RESULT, withEntry, withFailure, withoutFailures } from '../src/core/clock/records.js';
+import { RESULT, isLocked, withEntry, withFailure, withoutFailures } from '../src/core/clock/records.js';
 import { ask } from './ask-kin.js';
 import { hasChangedMind } from './changed-mind.js';
 import { openPlace } from './place.js';
@@ -18,11 +18,14 @@ const ENDINGS = {
   [PROBLEM.FAILED]: 'The question failed.',
 };
 
-/** Sends, and saves the state before and after. `save` takes the state. `answered`: the Kin whose reply still counts, or null. */
+/**
+ * Sends, and saves the state before and after. While the safety lock holds it asks only once.
+ * `save` takes the state. `answered`: the Kin whose reply still counts, or null.
+ */
 export async function send({ settings, state, save, slot, at, io }) {
   const place = openPlace({ kinId: settings.kinId, tz: state.tz }, io);
   await save({ ...state, lastSlot: slot, sending: { slot, at } });
-  const { ms, text, ...answer } = await ask({ kinId: settings.kinId, question: place.question }, io);
+  const { ms, text, ...answer } = await ask({ kinId: settings.kinId, question: place.question, once: isLocked(state) }, io);
   const replied = answer.result === RESULT.OK;
   const result = replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result;
   io.log(`${result} after ${ms} ms`);

@@ -7,8 +7,6 @@ import { createRequire } from 'node:module';
 import { basename, extname, join } from 'node:path';
 import { KINS } from './world.mjs';
 
-const playwright = createRequire(import.meta.url)('playwright'); // installed for the whole system, not in this project
-
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const SETTLE_MS = 12; // messages between the page and the panel go by the real clock
 const PHONE = { width: 390, height: 844 };
@@ -93,17 +91,29 @@ async function serve(page) {
   return server;
 }
 
-/** Whether this browser is on the computer. */
-export const hasEngine = (engine) => existsSync(playwright[engine].executablePath());
+export const ENGINES = ['chromium', 'webkit', 'firefox'];
 
-const running = new Map(); // one browser of each engine for all panels of a part: { browser, users }
+/**
+ * The browser for the parts, installed for the whole system and not in this project. WebKit and Firefox are looked for in
+ * the folder that ENGINES_PATH names. Playwright reads the folder once, so a process has one engine.
+ */
+function engineOf(engine) {
+  if (engine !== 'chromium') process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.ENGINES_PATH;
+  return createRequire(import.meta.url)('playwright')[engine];
+}
+
+/** Whether a part can run in this engine here. */
+export const hasEngine = (engine) => engine === 'chromium' || Boolean(process.env.ENGINES_PATH);
+
+let shared = null; // one browser for all panels of a part: { browser, users }
 
 /** A page of its own, as on a device of its own. `close()` ends the browser with its last page. */
 async function openPage({ engine = 'chromium', screen = PHONE, look = {}, onError }) {
-  if (!running.has(engine)) running.set(engine, { browser: playwright[engine].launch(), users: 0 });
-  const shared = running.get(engine);
+  if (!hasEngine(engine)) throw new Error(`${engine} is not here: ENGINES_PATH must name its folder`);
+  shared ??= { browser: engineOf(engine).launch(), users: 0 };
   shared.users += 1;
-  const context = await (await shared.browser).newContext({ timezoneId: 'UTC', viewport: screen, ...look });
+  const browser = await shared.browser;
+  const context = await browser.newContext({ timezoneId: 'UTC', viewport: screen, ...look });
   // Whether the phone shows the panel is up to the part: see sleep() and wake().
   await context.addInitScript(() => {
     Object.defineProperty(window.document, 'hidden', { get: () => window.top.isAsleep === true });
@@ -114,8 +124,8 @@ async function openPage({ engine = 'chromium', screen = PHONE, look = {}, onErro
     await context.close();
     shared.users -= 1;
     if (shared.users) return;
-    running.delete(engine);
-    await (await shared.browser).close();
+    shared = null;
+    await browser.close();
   };
   return { page, close };
 }
@@ -135,7 +145,7 @@ function handlesOf(page) {
 
 const showAll = (page, isAsleep) => page.evaluate((value) => {
   window.isAsleep = value;
-  for (const { document } of [...window.frames]) document.dispatchEvent(new window.Event('visibilitychange'));
+  for (const { document } of Array.from(window.frames)) document.dispatchEvent(new window.Event('visibilitychange'));
 }, isAsleep);
 
 /**

@@ -11,6 +11,7 @@ const app = await loadApp(part.app);
 const DAY = 96; // quarter hours
 const YEAR = Date.parse('2026-01-01T00:00:00Z');
 const ENDLESS = 1e10;
+const MANY = 10; // worlds: among so many there is always a lock
 
 const OFFLINE = failure({ offline: true });
 const status = (code) => failure({ status: code });
@@ -20,27 +21,30 @@ const once = (answer) => (n) => (n === 1 ? answer : {});
 
 /**
  * What can happen to a start. `leaves`: what the rules make of it: a reply, a failure of that kind, `cut` (the send stays
- * open until the next start) or `nothing` (nothing could be saved). `asks`: the most questions it may ask.
+ * open until the next start) or `nothing` (nothing could be saved). `asks`: the most questions it may ask. While the
+ * safety lock holds there is no second try: then `alone` is what the first one
+ * leaves, with `asksAlone` questions.
  * `plan` also gets whether a send is due and how many questions went out.
  */
 const OUTCOMES = {
   ok: {},
   late: { onAsk: always({ ms: 74000 }) },
-  offlineOnce: { onAsk: once({ ms: 1000, fails: OFFLINE }), asks: 2 },
-  unavailableOnce: { onAsk: once({ ms: 500, fails: status(503) }), asks: 2 },
+  offlineOnce: { onAsk: once({ ms: 1000, fails: OFFLINE }), asks: 2, alone: 'other' },
+  unavailableOnce: { onAsk: once({ ms: 500, fails: status(503) }), asks: 2, alone: 'updating' },
   offline: { onAsk: always({ ms: 1000, fails: OFFLINE }), asks: 2, leaves: 'other' },
   serverError: { onAsk: always({ ms: 500, fails: status(500) }), asks: 2, leaves: 'other' },
   badGateway: { onAsk: always({ ms: 500, fails: status(502) }), asks: 2, leaves: 'updating' },
   unavailable: { onAsk: always({ ms: 500, fails: status(503) }), asks: 2, leaves: 'updating' },
   gatewayTimeout: { onAsk: always({ ms: 60000, fails: status(504) }), leaves: 'other' },
   tooMany: { onAsk: always({ ms: 500, fails: status(429) }), leaves: 'other' },
-  forbidden: { onAsk: always({ ms: 300, fails: status(403) }), leaves: 'denied' },
-  notSignedIn: { onAsk: always({ ms: 300, fails: status(401) }), leaves: 'denied' },
-  notFound: { onAsk: always({ ms: 300, fails: status(404) }), leaves: 'other' },
+  forbidden: { onAsk: always({ ms: 300, fails: status(403) }), leaves: 'person' },
+  notSignedIn: { onAsk: always({ ms: 300, fails: status(401) }), leaves: 'person' },
+  notFound: { onAsk: always({ ms: 300, fails: status(404) }), leaves: 'person' },
   empty: { onAsk: always({ ms: 3000, text: '' }), leaves: 'other' },
   tooSlow: { onAsk: always({ ms: ENDLESS }), leaves: 'other' },
-  notAttached: { kins: [{ id: 'other', name: 'Other' }], asks: 0, leaves: 'other' },
+  notAttached: { kins: [{ id: 'other', name: 'Other' }], asks: 0, leaves: 'person' },
   noList: { plan: (call) => call === 'kins' && { fails: OFFLINE }, asks: 0, leaves: 'other' },
+  noListOnce: { plan: (call, path, n) => call === 'kins' && n === 1 && { fails: OFFLINE }, alone: 'other', asksAlone: 0 },
   readFailsOnce: { plan: (call, path, n) => call === 'read' && path !== FILES.PLACE && n === 1 && { fails: status(503) } },
   noRead: { plan: (call, path) => call === 'read' && path === FILES.STATE && { fails: OFFLINE }, asks: 0, leaves: 'nothing' },
   noSaveBefore: { plan: (call, path) => isState(call, path) && { fails: status(500) }, asks: 0, leaves: 'nothing' },
@@ -59,22 +63,24 @@ function press(model, random, t) {
   model[what](...{ slide: [random.pick(EVERY), t], choose: [random.pick(KINS).id, t] }[what] ?? [t]);
 }
 
-/** What the rules make of a start at `t`: the model afterwards, and whether a send was due. */
-function follow(model, { leaves }, t) {
+/** What the rules make of a start at `t`: the model afterwards, whether a send was due, and whether it was a try of the safety lock. */
+function follow(model, { leaves, alone }, t) {
   if (leaves === 'nothing') {
     const later = new Model(model);
     later.closeCut();
-    return { isDue: later.isDue(t), settle: () => {} };
+    return { isDue: later.isDue(t), isLocked: false, settle: () => {} };
   }
   model.closeCut();
-  if (!model.isDue(t)) return { isDue: false, settle: () => {} };
+  if (!model.isDue(t)) return { isDue: false, isLocked: false, settle: () => {} };
+  model.began(t);
+  const { isLocked } = model;
+  const result = (isLocked && alone) || leaves;
   const settle = () => { // after the person may have pressed something during the question
-    if (leaves === 'cut') model.cut = quarterOf(t);
-    else if (leaves) model.failed(quarterOf(t), leaves);
+    if (result === 'cut') model.cut = quarterOf(t);
+    else if (result) model.failed(quarterOf(t), result);
     else model.replied();
   };
-  model.began(t);
-  return { isDue: true, settle };
+  return { isDue: true, isLocked, settle };
 }
 
 /** What the record holds and what the panel promises, against the model. */
@@ -89,6 +95,7 @@ function compareRecord(world, model, state, wrong) {
   const said = [time(state.lastSlot), state.failures, time(promised)];
   const right = [model.last, model.failures, model.next()];
   if (said.join() !== right.join()) wrong(`last send, failures and next send are ${said}, the rules say ${right}`);
+  if (app.isLocked && app.isLocked(state) !== model.isLocked) wrong(`locked: ${app.isLocked(state)}, the rules say ${model.isLocked}`);
 }
 
 /** What went out in a start: `most` questions at the most, to the chosen Kin, and an end that tells nothing private. */
@@ -101,13 +108,15 @@ function compareAsks(asks, end, { most, kin }, wrong) {
 const isOutfit = (question) => question.includes('What are you wearing');
 const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0 }) };
 
+let triesOfTheLock = 0;
+
 /** One start with one outcome, compared with the rules. */
 async function startOnce(world, model, name, { random, seed }) {
   const outcome = { onAsk: always({}), plan: always({}), kins: KINS, asks: 1, ...OUTCOMES[name] };
   const t = world.t;
   const { kin, run } = model;
   const wrong = (what) => part.note(seed, `${iso(t)} ${name}: ${what}`);
-  const { isDue, settle } = follow(model, outcome, t);
+  const { isDue, isLocked, settle } = follow(model, outcome, t);
   let hasChanged = false; // to another choice, while the clock's own question was out
   world.kins = outcome.kins;
   world.onAsk = outcome.onAsk;
@@ -124,10 +133,13 @@ async function startOnce(world, model, name, { random, seed }) {
 
   totals.starts += 1;
   totals.sends += isDue;
+  triesOfTheLock += isLocked;
   const all = world.asks.slice(before);
   const asks = all.filter(({ question }) => !isOutfit(question));
   if (part.outfit) totals['questions about the outfit'] += all.length - asks.length;
-  compareAsks(asks, end, { most: isDue ? outcome.asks : 0, kin }, wrong);
+  if (isLocked && world.tries > 1) wrong(`${world.tries} tries in one start while it was locked`);
+  const mostNow = isLocked ? outcome.asksAlone ?? Math.min(1, outcome.asks) : outcome.asks;
+  compareAsks(asks, end, { most: isDue ? mostNow : 0, kin }, wrong);
   const state = app.readState(world.files.get(FILES.STATE) ?? null); // throws when the app wrote a damaged one
   if (hasChanged && state.reply?.at >= iso(t)) wrong('a reply was kept after another choice');
   if (world.files.has(FILES.STATE)) compareRecord(world, model, state, wrong);
@@ -180,7 +192,8 @@ function checkGaps(world, { every }, seed) {
   if (slots.length < part.days * (DAY / 4) - 1 || [...gaps].join() !== String(every)) part.note(seed, `${slots.length} sends, every ${every} minutes, with gaps of ${[...gaps]}`);
 }
 
+if (!app.isLocked && !part.quiet) part.note(part.seed, 'the app has no isLocked() in src/core/clock/');
 for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) {
   await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
 }
-part.finish({ worlds: part.worlds, days: part.worlds * part.days, ...totals });
+part.finish({ worlds: part.worlds, days: part.worlds * part.days, ...totals, ...(part.worlds >= MANY && !part.quiet && { 'tries of the lock': triesOfTheLock }) });

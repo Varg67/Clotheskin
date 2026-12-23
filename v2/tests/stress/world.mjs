@@ -13,11 +13,11 @@ const PROCESS_MS = 500; // from the start of the process to the first line of th
 export const PRIVATE = 'PRIVATE';
 export const KINS = [{ id: 'k1', name: `${PRIVATE} Isa` }, { id: 'k2', name: `${PRIVATE} Bo` }];
 
-/** The parts of the app in a folder. The outfit is not in every version. */
+/** The parts of the app in a folder. The outfit and the safety lock are not in every version. */
 export async function loadApp(folder) {
   const load = (path) => import(pathToFileURL(join(folder, path)).href);
   return {
-    ...await load('run/program.js'), ...await load('src/core/clock/schedule.js'), ...await load('src/core/clock/records.js'),
+    ...await load('src/core/clock/failures.js'), ...await load('run/program.js'), ...await load('run/test-kin.js'), ...await load('src/core/clock/schedule.js'), ...await load('src/core/clock/records.js'),
     ...await load('src/core/saved.js'), checkOutfit: await load('run/check-outfit.js').then((module) => module.checkOutfit, () => undefined),
   };
 }
@@ -59,7 +59,7 @@ function kinOf(world, life) {
     return text;
   }
 
-  const kins = () => step('kins', '', () => world.kins.map((kin) => ({ ...kin })));
+  const kins = () => { world.tries += 1; return step('kins', '', () => world.kins.map((kin) => ({ ...kin }))); };
   return {
     ask, kins,
     kinIds: async () => (await kins()).map(({ id }) => id), // older versions
@@ -81,19 +81,24 @@ export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = fal
   const world = {
     t, tz, kins: KINS, callMs: CALL_MS, files: new Map(),
     plan: () => ({}), onAsk: () => ({}), during: () => {},
-    asks: [], writes: [], lines: [], asked: 0, // `asked`: questions of this start
+    asks: [], writes: [], lines: [], asked: 0, tries: 0, // of this start: questions, and times that it asked for the list of Kins
   };
   const save = (text) => world.files.set(FILES.SETTINGS, text);
-  /** One start of the app: how it told `kin end`, or null when it was ended before that. */
-  world.start = async () => {
+  /** One run of the app, `what` of it: how it told `kin end`, or null when it was ended before that. */
+  async function run(what) {
     const life = { startedAt: world.t, isOver: false };
     const over = new Promise((resolve) => { life.end = () => { life.isOver = true; resolve(null); }; });
-    world.asked = 0;
+    Object.assign(world, { asked: 0, tries: 0 });
     const io = {
       kin: kinOf(world, life), tz: world.tz, now: () => new Date(world.t), elapsed: () => world.t - life.startedAt + PROCESS_MS,
       wait: async (ms) => { world.t += ms; }, log: (line) => world.lines.push(line),
     };
-    return Promise.race([app.runProgram(io, undefined, withOutfit ? app.checkOutfit : undefined), over]);
-  };
-  return Object.assign(world, { save });
+    return Promise.race([what(io), over]);
+  }
+  return Object.assign(world, {
+    save,
+    start: () => run((io) => app.runProgram(io, undefined, withOutfit ? app.checkOutfit : undefined)),
+    /** The test with the Kin, as the button of the panel starts it. */
+    testKin: (kinId) => run((io) => app.testKin(kinId, io)),
+  });
 }

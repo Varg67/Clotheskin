@@ -1,20 +1,26 @@
-// The battery itself: one rule of the clock is broken at a time, in a copy of the app, and a part must notice.
+// The battery itself: one rule of the clock is broken at a time, in a copy of the app, and a part must notice. The light
+// and the test with the Kin have rules too: those the app's own tests must notice.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inParallel, runPart } from './parallel.mjs';
+import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const part = openPart({});
+const part = openPart({ app: APP });
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
 const RECORDS = 'src/core/clock/records.js';
 const FAILURES = 'src/core/clock/failures.js';
 const SEND = 'run/send.js';
+const ASK = 'run/ask-kin.js';
+const LIMITS = 'run/limits.js';
+const LIGHT = 'src/core/connection/light.js';
+const LIGHT_CONFIG = 'src/core/connection/config.js';
+const KIN_TEST = 'run/test-kin.js';
 
 /** A file, what stands there once, and what it becomes. This one breaks nothing, so nobody may object to it. */
 const NONE = [SCHEDULE, 'retrySlot ?? plus', 'retrySlot ?? plus'];
-const MUTANTS = [
+const OF_THE_CLOCK = [
   [SCHEDULE, 'state.lastSlot <= since', 'state.lastSlot < since'],
   [SCHEDULE, 'if (settings.run !== RUN.RUNNING) return null;', 'if (settings.run === RUN.STOPPED) return null;'],
   [SCHEDULE, 'retrySlot ?? plus', 'null ?? plus'],
@@ -27,6 +33,20 @@ const MUTANTS = [
   [CONFIG, 'WAITS = [15, 30, 60]', 'WAITS = [15, 30, 45]'],
   [CONFIG, 'WAITS_UPDATING = [30, 60]', 'WAITS_UPDATING = [15, 60]'],
   [CONFIG, 'WAITS_DENIED = [60]', 'WAITS_DENIED = [30]'],
+  [CONFIG, 'WAITS = [15, 30, 60]', 'WAITS = [30, 30, 60]'],
+  [CONFIG, 'WAITS = [15, 30, 60]', 'WAITS = [15, 60, 60]'],
+  [CONFIG, 'WAITS_UPDATING = [30, 60]', 'WAITS_UPDATING = [30, 30]'],
+  [FAILURES, '[PROBLEM.UPDATING]: WAITS_UPDATING, ', ''],
+  [FAILURES, 'if (timedOut) return PROBLEM.SLOW;', 'if (timedOut) return PROBLEM.UPDATING;'],
+  [FAILURES, 'if (noKin) return PROBLEM.NO_KIN;', 'if (noKin) return PROBLEM.UPDATING;'],
+  [RECORDS, 'state.failures + 1', '1'],
+  [RECORDS, 'plus(slot, retryAfter', 'plus(state.lastSlot ?? slot, retryAfter'],
+  [RECORDS, 'retrySlot: null, problem: null });', 'problem: null });'],
+  [ASK, 'when: (failure, tookMs) => isBrief(failure)', 'when: () => false && isBrief(failure)'],
+  [ASK, 'limits) => twice(attempt', 'limits) => twice(() => twice(attempt, io, { until: 1e9, waitMs: 1 })'],
+  [ASK, ' && tookMs < QUICK_FAILURE_MS', ''],
+  [ASK, ' && failure.status !== STATUS.TOO_MANY', ''],
+  [LIMITS, 'ASK_AGAIN_MS = 3000', 'ASK_AGAIN_MS = 70000'],
   [CONFIG, 'LOG_LENGTH = 24', 'LOG_LENGTH = 25'],
   [CONFIG, 'AHEAD_MAX = 15', 'AHEAD_MAX = 9000'],
   [FAILURES, 'waits[Math.min(failures, waits.length) - 1]', 'waits[0]'],
@@ -40,19 +60,59 @@ const MUTANTS = [
   [SEND, '  await save({ ...state, lastSlot: slot, sending: { slot, at } });\n', ''],
   ['run/changed-mind.js', '|| settings.kinId !== kinId', ''],
 ];
+const OF_THE_CONNECTION = [
+  [LIGHT, 'if (!ok) return show(RED', 'if (!ok) return show(YELLOW'],
+  [LIGHT, 'ms > SLOW_READ_MS', 'ms > SLOW_REPLY_MS'],
+  [LIGHT, 'ms > SLOW_REPLY_MS', 'ms > SLOW_READ_MS'],
+  [LIGHT, "return lightOfProblem(result, 1);", 'return lightOfReply(ms);'],
+  [LIGHT, 'return ready ? lightOfReply(ms) : show(YELLOW, REASON.NOT_READY);', 'return lightOfReply(ms);'],
+  [LIGHT, 'if (reading.light === RED) return reading;', ''],
+  [LIGHT, 'if (isAttached === false) return', 'if (!isAttached) return'],
+  [LIGHT, 'if (!panel) return show(NONE, REASON.UNKNOWN);', 'if (!panel) return show(GREEN, REASON.GOOD);'],
+  [LIGHT, 'isRunning ? lightOfApp(app) : show(NONE, REASON.OFF)', 'lightOfApp(app)'],
+  [LIGHT, 'if (saveFailed && sending.light !== RED)', 'if (saveFailed)'],
+  [LIGHT, 'sending.light === GREEN ? worse(reading, sending) : sending', 'sending'],
+  [LIGHT, 'sending.light === GREEN ? worse(reading, sending) : sending', 'worse(reading, sending)'],
+  [LIGHT, 'if (!lastSend) return show(NONE, REASON.NO_SEND);', 'if (!lastSend) return show(GREEN, REASON.GOOD);'],
+  [LIGHT, "  if (isStartMissing) return show(YELLOW, REASON.NO_START);\n", ''],
+  [LIGHT, "  if (isDamaged) return show(YELLOW, REASON.DAMAGED);\n", ''],
+  [LIGHT_CONFIG, "NEEDS_PERSON = ['denied', 'no_kin']", "NEEDS_PERSON = ['denied']"],
+  [KIN_TEST, 'fields, noChat: true', 'fields, noChat: false'],
+  [KIN_TEST, ', limits: TEST }', ' }'],
+  [KIN_TEST, '{ result: PROBLEM.SLOW, ms', "{ result: 'ok', ms"],
+  [KIN_TEST, 'Boolean(answer.fields?.ready)', "answer.result === 'ok'"],
+  [KIN_TEST, '({ ok: true, message', "({ ok: result === 'ok', message"],
+  [KIN_TEST, 'message: JSON.stringify({ result, ms, ready }) });', 'message: JSON.stringify({ result, ms, ready, text: result }) });'],
+  [LIMITS, 'WATCHDOG_TEST_MS = LAST_END_TEST_MS - 2000', 'WATCHDOG_TEST_MS = LAST_END_TEST_MS + 2000'],
+  ['src/core/connection/question.js', "ready: ['yes', 'no']", "ready: ['yes']"],
+];
+const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });
+const OWN_TESTS = ['tests/core/connection/light.test.js', 'tests/run/test-kin.test.js', 'tests/run/limits.test.js'];
 /** The first one that notices is enough. */
-const JUDGES = [['grid.mjs'], ['fuzz.mjs', '--files', 40000], ['rules.mjs', '--worlds', 12, '--days', 4], ['chaos.mjs', '--worlds', 20]];
+const JUDGES = {
+  clock: [
+    judge('rules.mjs', '--worlds', 12, '--days', 4), judge('stories.mjs'), judge('fuzz.mjs', '--files', 40000),
+    judge('chaos.mjs', '--worlds', 20), judge('grid.mjs'),
+  ],
+  connection: [{
+    name: "the app's own tests",
+    notices: async (folder) => !(await runNode(['--test', ...OWN_TESTS.map((path) => join(folder, path))])).ok,
+  }],
+};
+const MUTANTS = [
+  ...OF_THE_CLOCK.map((mutant) => [mutant, JUDGES.clock]), ...OF_THE_CONNECTION.map((mutant) => [mutant, JUDGES.connection]),
+];
 
-/** The part that notices, or null. */
-async function noticedBy([file, right, broken]) {
+/** The judge that notices, or null. */
+async function noticedBy([file, right, broken], judges) {
   const folder = mkdtempSync(join(tmpdir(), 'clotheskin-mutant-'));
   try {
-    for (const name of ['run', 'src', 'package.json']) cpSync(join(APP, name), join(folder, name), { recursive: true });
+    cpSync(part.app, folder, { recursive: true });
     const path = join(folder, file);
     const source = readFileSync(path, 'utf8');
     if (source.split(right).length !== 2) throw new Error(`${file} does not hold this once any more: ${right}`);
     writeFileSync(path, source.replace(right, () => broken));
-    for (const [script, ...args] of JUDGES) if (!(await runPart(script, [...args, '--app', folder])).ok) return script;
+    for (const { name, notices } of judges) if (await notices(folder)) return name;
     return null;
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -60,11 +120,20 @@ async function noticedBy([file, right, broken]) {
 }
 
 const counts = {};
-const objection = await noticedBy(NONE);
-if (objection) part.note(null, `${objection} objects to a copy in which nothing is broken`);
-await inParallel(objection ? [] : MUTANTS, async (mutant) => {
-  const judge = await noticedBy(mutant).catch(({ message }) => message);
-  if (judge?.endsWith('.mjs')) counts[`by ${judge}`] = (counts[`by ${judge}`] ?? 0) + 1;
-  else part.note(null, judge ?? `nobody noticed: ${mutant.join(' -> ')}`);
+const objecting = [];
+for (const judges of Object.values(JUDGES)) {
+  const objection = await noticedBy(NONE, judges);
+  if (!objection) continue;
+  objecting.push(judges);
+  part.note(null, `${objection} objects to a copy in which nothing is broken`);
+}
+await inParallel(MUTANTS.filter(([, judges]) => !objecting.includes(judges)), async ([mutant, judges]) => {
+  try {
+    const name = await noticedBy(mutant, judges);
+    if (name) counts[`by ${name}`] = (counts[`by ${name}`] ?? 0) + 1;
+    else part.note(null, `nobody noticed: ${mutant.join(' -> ')}`);
+  } catch ({ message }) {
+    part.note(null, message);
+  }
 });
 part.finish({ 'broken rules': MUTANTS.length, ...counts });

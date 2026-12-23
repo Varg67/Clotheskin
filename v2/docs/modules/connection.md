@@ -18,7 +18,7 @@ It shows how the connection is. It decides nothing: when to send, when to try ag
 | red | the panel cannot read, the Kin is not attached now, or the app is locked |
 | none | nothing is known yet, or nothing was sent since a Stop |
 
-- What comes first: the panel cannot read; the Kin is not attached; the lock; then the yellow ones. A locked app is red whatever else is wrong with it, and the sentence tells what is.
+- What comes first: the panel cannot read; the lock; the Kin is not attached; then the yellow ones: a choice that was not saved, a damaged record, a start that never came, the last send, a slow read. A locked app is red whatever else is wrong with it. Its title is "Safety pause", and the [sentence](clock.md#the-safety-lock-the-owners-decision) tells what is.
 - The panel's own trouble never locks: offline, slow, a choice that was not saved, a start that never came. The sentence says that the app goes on without the panel.
 - A Kin that was attached again while the lock holds: still red, and the sentence says that it is attached again and when the next try is.
 - Paused or stopped: no light, whatever the record says.

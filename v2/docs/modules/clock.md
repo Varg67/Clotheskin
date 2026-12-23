@@ -44,10 +44,12 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
   - Otherwise `lastSlot` + interval.
   - In every case never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45).
   - `since`, `changedAt`, `lastSlot` or `retrySlot` too far in the future are ignored. A phone that is up to 15 minutes ahead is normal: its `since` and `changedAt` count as they are.
+  - The panel gives the later of the phone's time and `lastStartAt`, the last start that Kindroid saved. So a phone that is behind still believes the last send and shows the right next one. What Play writes in `since` stays the phone's time.
 - `closeCutOff(state)`: the state after a send that was cut off. The run saves it at its next start; the panel uses it to show the right next send before that.
 - `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
 - `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; a problem that only the person can mend (`DENIED`, `NO_KIN`) is 60.
 - `isLocked(state)`: whether the safety lock holds. See below.
+- `personProblem(state)`: the latest `DENIED` or `NO_KIN` among the failures in a row, or null. It tells the panel why the lock holds.
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
   - A 404 is `NO_KIN` only for the question. The list of Kins that answers 404 says nothing about this Kin: `FAILED`, so it does not lock at once.
   - A 408 is `FAILED`. The official guide does not name it.
@@ -90,7 +92,18 @@ The app stops its usual sends when the way to the Kin is broken, and lets go by 
 - **It holds** through a Pause and Play and through a change of the slider, with the same time for the next try.
 - A damaged record (an empty file is one too) loses the count. The app starts a new one, which locks again by the same rules.
 - A Kin that was attached again waits for the next try, an hour at most.
-- The panel calls it "Safety pause". It shows one from the record of the running count only.
+- The panel calls it "Safety pause", in the status and in the light. It shows one from the record of the running count only.
+
+What the panel says, with the real time, interval and count (approved by the owner):
+
+| When | Sentence |
+|---|---|
+| `personProblem` is there | Its sentence, then "The app tries once an hour, next at 14:15." |
+| It is `NO_KIN`, that was the last failure, and the Kin is on the list again | "The Kin is attached again. The app tries once an hour, next at 14:15." |
+| Any other lock | "3 sends in a row failed. The app tries once an hour, next at 14:15. When a try works, it goes on every 30 minutes." |
+
+- "To try sooner, press Stop and then Play." follows each of them.
+- `NO_KIN` that was not the last failure, with the Kin on the list again, takes the last row.
 
 ## Run, `v2/run/program.js` and `v2/run/kin.js`
 

@@ -18,7 +18,11 @@ const LOG = 24; // entries, from docs/modules/clock.md, and so many sends fill i
 const KINS = 100;
 const NAME_LENGTH = 200;
 const LONGEST = 300; // of what a Kin writes for one field, and in the language that takes the most bytes
-const REPLY = 100000; // state.json keeps a reply as it came; Kindroid promises about 1,900 characters
+/**
+ * state.json keeps a reply as it came. Kindroid promises about 1,900 characters, so one word is no longer than that: with a
+ * word of 10,000 letters Chromium itself needs a second for the lines, with 100,000 half a minute.
+ */
+const REPLY = 'W'.repeat(1900).padEnd(100000, ' and more');
 
 const PANELS = 20;
 const SLOWDOWN = 6; // Chromium's own measure for a cheap phone
@@ -61,7 +65,7 @@ async function largest() {
   }
   const files = Object.fromEntries(world.files);
   if (JSON.parse(files[FILES.STATE]).log.length !== LOG) wrong('the log is not full');
-  const reply = { kinId: 'k1', at: iso(FROM - MINUTE), ms: 9000, text: 'W'.repeat(REPLY) };
+  const reply = { kinId: 'k1', at: iso(FROM - MINUTE), ms: 9000, text: REPLY };
   const unread = JSON.stringify({ ...JSON.parse(files[FILES.STATE]), reply });
   for (const state of [files[FILES.STATE], unread]) {
     const name = state === unread ? 'a reply that cannot be read' : 'the usual reply';
@@ -70,7 +74,7 @@ async function largest() {
     const texts = await readTexts(panel);
     if (texts.light !== 'green') wrong(`with ${name} the light is ${texts.light}: ${texts['light-sentence']}`);
     if (texts.upper.length !== LONGEST || texts.place.length !== LONGEST) wrong(`with ${name} the cards do not show the whole texts`);
-    if (texts['reply-text'].length !== (state === unread ? REPLY : 0)) wrong(`with ${name} it shows ${texts['reply-text'].length} characters of it`);
+    if (texts['reply-text'].length !== (state === unread ? REPLY.length : 0)) wrong(`with ${name} it shows ${texts['reply-text'].length} characters of it`);
     const over = await rowsOver(panel);
     if (over.length) wrong(`with ${name} these go over the edge: ${over}`);
     await panel.close();

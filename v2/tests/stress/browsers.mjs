@@ -11,7 +11,7 @@ import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { KINS, failure, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, engine: ENGINES });
+const part = openPart({ app: APP, engine: ENGINES }, { shown: 48 });
 const app = await loadApp(part.app);
 const AT = Date.parse('2026-08-07T11:20:00Z');
 const TOGETHER = 4;
@@ -114,6 +114,7 @@ const checkPage = ({ frame }, touch) => frame.evaluate((smallest) => {
   return { found, colour: globalThis.getComputedStyle(document.body).backgroundColor };
 }, touch);
 
+const faults = new Map(); // what does not fit in a look, and in which states
 const usual = {}; // what the first look shows, by the state
 
 async function checkLook(state, look) {
@@ -124,7 +125,7 @@ async function checkLook(state, look) {
   if (texts.light !== light || (title && !title.includes(texts['light-title']))) wrong(`${where}: it shows ${texts.light}, ${texts['light-title']}`);
   const { count, found } = await checkTexts(panel, WORD);
   const { colour, found: more } = await checkPage(panel, TOUCH);
-  [...found, ...more].forEach((what) => wrong(`${where}: ${what}`));
+  for (const what of [...found, ...more]) faults.set(`${look}: ${what}`, new Set(faults.get(`${look}: ${what}`)).add(state));
   usual[state] ??= { texts, colour };
   const other = Object.keys(texts).filter((id) => texts[id] !== usual[state].texts[id]);
   if (other.length) wrong(`${where}: ${other[0]} says "${texts[other[0]]}", usually "${usual[state].texts[other[0]]}"`);
@@ -269,6 +270,10 @@ for (const state of Object.keys(STATES)) await checkLook(state, 'usual');
 const others = Object.keys(LOOKS).slice(1).flatMap((look) => Object.keys(STATES).map((state) => [state, look]));
 await inParallel(others, (one) => checkLook(...one), TOGETHER);
 await Promise.all([byKeyboard(), byFinger(), byEar(), ...NIGHTS.map(night)]);
+for (const [what, states] of faults) {
+  const when = Object.keys(STATES).filter((state) => states.has(state)).join(', ');
+  wrong(`${what} (${states.size === Object.keys(STATES).length ? 'always' : when})`);
+}
 // The same number in every browser means the same words.
 const words = createHash('sha256').update(JSON.stringify(Object.values(usual).map(({ texts }) => texts))).digest('hex').slice(0, 8);
 part.finish(checked, { [`(${part.engine})`]: `words ${words}` });

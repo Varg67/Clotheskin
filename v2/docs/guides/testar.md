@@ -50,7 +50,7 @@ Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o 
 node v2/tests/stress/run.mjs --against <versão do git>
 ```
 
-Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o comando que o repete, e a bateria termina com código 1. `--seed 2` sorteia outros dias. Sem `--against`, a comparação com a versão anterior fica de fora. Sem `KIN_CLI`, o caminho do `kin.mjs` oficial, ficam de fora as partes que precisam dele. A bateria diz o que ficou de fora.
+Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o comando que o repete, e a bateria termina com código 1. `--seed 2` sorteia outros dias. Sem `--against`, a comparação com a versão anterior fica de fora. Sem `KIN_CLI`, o caminho do `kin.mjs` oficial, ficam de fora as partes que precisam dele. Sem `ENGINES_PATH`, a pasta em que o Playwright guardou o WebKit e o Firefox, a tela só é testada no Chromium. A bateria diz o que ficou de fora.
 
 | Parte | O que faz |
 |---|---|
@@ -65,7 +65,12 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa |
 | `zones` | Todos os fusos horários, comparados com o comando `date` |
 | `panel-day`, `panel-storm` | A tela de verdade: a virada do ano, as mudanças de horário, e botões apertados enquanto salvar falha |
-| `panel-stories`, `panel-tests`, `panel-light`, `light`, `network` | A tela: os cenários, os dois testes, o semáforo e as redes ruins |
+| `panel-stories`, `panel-clock` | A tela de verdade nos cenários da [conexão](cenarios-conexao.md) e do [relógio](cenarios-relogio.md), pelo número: `--story 5`. `--phone slow` ou `fast` põe a hora do celular 20 minutos errada |
+| `light`, `panel-light`, `panel-tests` | O semáforo em todas as combinações e em dias com defeitos sorteados, e os dois botões de teste |
+| `network` | A tela em redes boas e ruins, sem rede, e com escolhas feitas no meio |
+| `browsers` | Celular pequeno e grande, deitado, letra a 200%, escuro, só teclado, dedo e leitor de tela. `--engine webkit` ou `firefox` escolhe o navegador, também nas outras partes da tela |
+| `load` | Arquivos enormes, 20 telas juntas, celular 6 vezes mais lento e uma tela aberta por 7 dias |
+| `unused` | Frases que nunca aparecem, e partes da tela ou do estilo que ninguém usa |
 | `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se o relógio mudou de propósito; `--explain lock` aceita só as da trava |
 | `mutants` | Quebra uma regra de cada vez e confere se a bateria percebe |
 

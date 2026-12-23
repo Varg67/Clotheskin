@@ -25,7 +25,7 @@ export const DARK = { light: 'none' };
  * A part of the battery that tells the stories of one guide, by their numbers. `--phone` gives them a phone whose clock is
  * 20 minutes slow or fast: what the guides say then is not said for every story, so the battery leaves it out.
  */
-export const openStories = (numbers) => openPart({ app: APP, engine: ENGINES, story: ['all', ...numbers], phone: Object.keys(AHEAD) });
+export const openStories = (numbers) => openPart({ app: APP, engine: ENGINES, story: ['all', ...numbers], phone: Object.keys(AHEAD) }, { shown: 48 });
 
 /** The moment of a clock on a day: "10:15" or "10:15:30", and "24:15" for the day after it. */
 function momentOf(date, clock) {

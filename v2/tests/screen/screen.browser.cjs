@@ -1097,6 +1097,25 @@ const tests = {
     assert.equal(await p.light(), 'green');
     await p.close();
   },
+  async 'a reading of the outfit that failed is forgotten after a good one'() {
+    const p = await open({ outfits: outfitsOf({ k1: OUTFIT }) });
+    await p.host(() => { window.host.noOutfit = true; });
+    await p.pass(61);
+    assert.match((await p.outfit())[1], /did not give the panel the latest/);
+    await p.host(() => { window.host.noOutfit = false; });
+    await p.pass(61);
+    assert.equal((await p.outfit())[1], 'Confirmed at 10:01. The same since 08:31.');
+    await p.close();
+  },
+  async 'an outfit file that gets damaged while the panel is open takes the old outfit off the card'() {
+    const p = await open({ outfits: outfitsOf({ k1: OUTFIT }) });
+    assert.equal((await p.outfit())[0], 'Outfit confirmed');
+    await p.file('outfit.json', { v: 2 });
+    await p.pass(61);
+    const [title, , parts] = await p.outfit();
+    assert.deepEqual([title, parts], ['The saved outfits are damaged', {}]);
+    await p.close();
+  },
   async 'the outfit in any language and of any length is text, and fits'() {
     const evil = '<img src=x onerror="parent.hacked=1"> ';
     const texts = { clothes: `${evil}${'um vestido de algodão azul-marinho '.repeat(9)}`.slice(0, 300), shoes: '白いスニーカー'.repeat(43).slice(0, 300), accessories: `نظارة ${'x'.repeat(294)}` };

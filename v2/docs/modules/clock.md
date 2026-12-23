@@ -13,7 +13,7 @@ The owner's decision (22 Dec 2026): go back to the base and rebuild the app one 
 
 A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles the core it needs into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
 
-One send = one `kin ask` to the selected Kin: "Where are you and what are you doing right now? Answer in one short sentence." The panel shows the reply word for word, with the time it took.
+One send = one `kin ask` to the selected Kin: the message about [place and action](place.md), and after a reply the one about the [outfit](outfit.md). Any reply is a send that worked; what it says is not the clock's subject.
 
 Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; no actions. The clock tells the Kin nothing; notes belong to the communication module. The guide says that the Kin may still see recent app activity, including its latest answer.
 
@@ -58,7 +58,6 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 | `schedule.js` | When: `slotOf`, `nextSlot`, `isDue`, `missedSends` |
 | `failures.js` | What went wrong and how long to wait |
 | `records.js` | The shape of `settings.json` and `state.json`, and the changes of the state |
-| `question.js` | The question, until the outfit and the place bring theirs |
 
 The rules for every module are in [the guide on organization](../guides/organizacao.md).
 
@@ -90,7 +89,7 @@ Its notice and "Try again" stay until it is saved, or replaced by a choice of it
 
 ## Panel, `v2/screen/`
 
-In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`): date, digital time with seconds, dial, zone. Then the state, Play / Pause / Stop, the slider "Send every" (15, 30, 45 min, 1 h) with its value beside it, the Kin, "Last send", "Next send" with a countdown, the last reply and how long it took, and a short list of the last sends.
+In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`): date, digital time with seconds, dial, zone. Then the state, Play / Pause / Stop, the slider "Send every" (15, 30, 45 min, 1 h) with its value beside it, the Kin, "Last send", "Next send" with a countdown, and a short list of the last sends, each with the time its reply took. The last reply itself is shown only when nothing in it could be used.
 
 - English texts, phone first (390 points), keyboard and screen reader, warm and sage colours not needed yet.
 - A tap changes the panel at once and is saved with `files.write`. Not confirmed within 8 s: go back to the saved value and say so, with "Try again".

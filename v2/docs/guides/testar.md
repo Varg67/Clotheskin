@@ -1,6 +1,6 @@
 # Um dia de teste no seu Kindroid
 
-**Rascunho: ainda não é hora de instalar.** Por enquanto só cobre o relógio. Cada módulo novo acrescenta os seus passos, e as mensagens de instalação são geradas no fim. É um app separado: instalar não muda o Clotheskin antigo nem os dados dele.
+**Rascunho: ainda não é hora de instalar.** Por enquanto só cobre o relógio, com uma olhada em lugar, ação e roupa. Cada módulo novo acrescenta os seus passos, e as mensagens de instalação são geradas no fim. É um app separado: instalar não muda o Clotheskin antigo nem os dados dele.
 
 ## Antes
 
@@ -18,7 +18,7 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 |---|---|---|
 | 1 | Abra a tela | Hora certa e o fuso do seu celular ou do Kindroid. Estado "Stopped" |
 | 2 | Régua em 15, Play | A tela diz a hora do próximo envio, no próximo quarto de hora |
-| 3 | Espere esse envio | A resposta do Kin aparece como ele escreveu, com o tempo que levou. Pode demorar uns 4 minutos depois do horário |
+| 3 | Espere esse envio | Aparecem o lugar e a ação do Kin e, até uns 2 minutos depois, a roupa. Pode demorar uns 4 minutos depois do horário. Se a tela disser "Nothing in the last reply could be used", tire uma foto: ela mostra o que o Kin escreveu |
 | 4 | Espere mais dois envios | Saem de 15 em 15 minutos |
 | 5 | Role a tela com o dedo começando em cima da régua | O intervalo não muda |
 | 6 | Régua em 1 hora | O próximo envio passa para 1 hora depois do último |

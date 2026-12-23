@@ -45,7 +45,7 @@ It shows how the connection is. It decides nothing: when to send and when to try
 ## Parts
 
 - `src/core/connection/config.js`: the limits of quick and slow, how many failures make red, the action's name, the times before a start.
-- `src/core/connection/light.js`: `lightOf(facts)`, `{ light, reason }`. A module does not use another, so the clock's facts come in as plain values: `{ panel: { ms, ok } | null, isRunning, isAttached, lastSend: { ok, ms, problem } | null, failures }`. The panel brings them together.
+- `src/core/connection/light.js`: `lightOf(facts)`, `{ light, reason }`. A module does not use another, so the clock's facts come in as plain values: `{ panel: { ms, ok } | null, isRunning, isAttached, saveFailed, isDamaged, isStartMissing, lastSend: { ok, ms, problem } | null, failures }`. The panel brings them together.
 - `src/core/connection/question.js`: the closed question of the test.
 - `run/test-kin.js`: the action, chosen in `main.js` by the JSON on stdin. Its `summary` is one line of JSON for the panel: `{ "result", "ms", "ready" }`.
 - The panel: one new file for the light and one for the tests, each with its own part of the screen.

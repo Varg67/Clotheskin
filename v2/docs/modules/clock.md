@@ -49,6 +49,9 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 - `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; a problem that only the person can mend (`DENIED`, `NO_KIN`) is 60.
 - `isLocked(state)`: whether the safety lock holds. See below.
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
+  - A 404 is `NO_KIN` only for the question. The list of Kins that answers 404 says nothing about this Kin: `FAILED`, so it does not lock at once.
+  - A 408 is `FAILED`. The official guide does not name it.
+  - An answer that is cut in the middle is a lost connection, like one that never began: `CONNECTION`, with the second try. The `kin` command ends with 1 and no status then, so `run/kin.js` has to tell it apart.
 - A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it.
 
 ## Parts
@@ -85,7 +88,7 @@ The app stops its usual sends when the way to the Kin is broken, and lets go by 
 - **While locked** the app makes one try an hour, at `retrySlot`. A try asks once: no second try in the same start, whatever the failure. The outfit is asked only after a reply, so only when the try worked.
 - **It lets go** when a try gets any reply, also one that is thrown away because the person changed something meanwhile; the next send is one interval later. Or at once with a new count: Stop and then Play, or another Kin.
 - **It holds** through a Pause and Play and through a change of the slider, with the same time for the next try.
-- A damaged record loses the count. The app starts a new one, which locks again by the same rules.
+- A damaged record (an empty file is one too) loses the count. The app starts a new one, which locks again by the same rules.
 - A Kin that was attached again waits for the next try, an hour at most.
 - The panel calls it "Safety pause". It shows one from the record of the running count only.
 

@@ -25,7 +25,7 @@ const PARTS = [
   ['panel-day.mjs', '--day', 'spring'],
   ['panel-storm.mjs'],
   ['panel-stories.mjs'],
-  ['panel-clock.mjs'],
+  ...['right', 'slow', 'fast'].map((phone) => ['panel-clock.mjs', '--phone', phone]),
   ['panel-tests.mjs'],
   ['panel-light.mjs'],
   ['light.mjs'],

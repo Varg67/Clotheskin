@@ -67,7 +67,19 @@ function ruleOfTheLock({ now, then, found, settings, t }) {
   if (wasLocked && found.sending && now.tries === 0) return 'an hour after a try that was cut off';
   return withoutRetry(now) === withoutRetry(then) ? 'an hour while locked' : null;
 }
+
+const BLAMED = 'The selected Kin is not attached to the app.';
+
+/** The same start of the older version, told as this one tells it: a list of Kins that is not found (404) blames no Kin. */
+function withoutBlame({ end, state, ...start }) {
+  const [last, ...earlier] = state.log;
+  return {
+    ...start, end: end?.message === BLAMED ? { ...end, message: 'The question failed.' } : end,
+    state: { ...state, problem: 'failed', log: [{ ...last, result: 'failed' }, ...earlier] },
+  };
+}
 const EXPLAINS = { nothing: () => null, lock: ruleOfTheLock };
+const NOT_FOUND = 404;
 
 const totals = { starts: 0, questions: 0 };
 const explained = {};
@@ -85,10 +97,15 @@ async function live(apps, seed) {
   const model = new Model();
   model.play(from);
   let n = 0;
+  let isListMissing = false; // Kindroid answered 404 for the list of Kins
   const plan = (call, path, nth) => {
     if (path === FILES.PLACE) return {}; // not in every version
     const own = chanceOf(seed, n, call, path, nth);
-    if (own.is(share)) return { fails: own.pick(FAILURES), lands: own.is(0.4) };
+    if (own.is(share)) {
+      const fails = own.pick(FAILURES);
+      if (call === 'kins' && fails.status === NOT_FOUND) isListMissing = true;
+      return { fails, lands: own.is(0.4) };
+    }
     return own.is(0.005) ? { kill: own.pick(['before', 'after']) } : {};
   };
   const onAsk = (nth) => {
@@ -108,16 +125,24 @@ async function live(apps, seed) {
     const found = recordOf(now);
     then.files = new Map(now.files);
     both.forEach((world) => Object.assign(world, { t, kins }));
-    compare({ now: await startOf(now), then: await startOf(then), found, settings: JSON.parse(model.file()), t }, seed);
+    isListMissing = false;
+    compare({ now: await startOf(now), then: await startOf(then), found, settings: JSON.parse(model.file()), t, isListMissing }, seed);
   }
 }
 
+/** Which rule makes this start differ, or null. With `isBlamed` the older version blamed the Kin for a list that was missing. */
+function explanationOf(start, isBlamed) {
+  if (!isBlamed) return EXPLAINS[part.explain](start);
+  const then = withoutBlame(start.then);
+  return told(start.now) === told(then) ? 'a missing list of Kins blames no Kin' : EXPLAINS[part.explain]({ ...start, then });
+}
+
 function compare(start, seed) {
-  const { now, then, t } = start;
+  const { now, then, t, isListMissing } = start;
   totals.starts += 1;
   totals.questions += now.asks.length;
   if (told(now) === told(then)) return;
-  const rule = EXPLAINS[part.explain](start);
+  const rule = explanationOf(start, isListMissing && part.explain === 'lock' && then.state.problem === 'no_kin');
   if (rule) explained[rule] = (explained[rule] ?? 0) + 1;
   else part.note(seed, `${iso(t)} is not the same\n    now  ${told(now).slice(0, 400)}\n    then ${told(then).slice(0, 400)}`);
 }

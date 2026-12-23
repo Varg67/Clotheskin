@@ -92,10 +92,13 @@ const SLOT_MS = SLOT_MIN * MINUTE_MS;
 const INTERVALS = [15, 30, 45, 60];
 const FIRST_INTERVAL = 30; // before the person chose one
 
-/** The waits after the first, second and later failures in a row. */
-const WAITS = [15, 30, 60];
+/** The waits after the first and the second failure in a row. Then the safety lock holds. */
+const WAITS = [15, 30];
 const WAITS_UPDATING = [30, 60]; // an update of Kindroid takes longer
-const WAITS_DENIED = [60]; // only the person can mend it
+
+/** The safety lock: it holds from this many failures in a row, and tries again after LOCKED_WAIT. No wait is longer. */
+const LOCKED_AFTER = 3;
+const LOCKED_WAIT = 60;
 
 /** A saved time further ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ. */
 const AHEAD_MAX = 15;
@@ -140,12 +143,14 @@ function classify({ timedOut, offline, noKin, empty, status }) {
   return PROBLEM_OF_STATUS[status] ?? PROBLEM.FAILED;
 }
 
-const WAITS_AFTER = { [PROBLEM.UPDATING]: WAITS_UPDATING, [PROBLEM.DENIED]: WAITS_DENIED };
+/** Whether no new try can mend it, only the person. */
+const needsPerson = (problem) => problem === PROBLEM.DENIED || problem === PROBLEM.NO_KIN;
 
 /** Minutes to wait after the `failures`-th failure in a row. */
 function retryAfter(problem, failures) {
-  const waits = WAITS_AFTER[problem] ?? WAITS;
-  return waits[Math.min(failures, waits.length) - 1];
+  if (needsPerson(problem)) return LOCKED_WAIT;
+  const waits = problem === PROBLEM.UPDATING ? WAITS_UPDATING : WAITS;
+  return waits[failures - 1] ?? LOCKED_WAIT;
 }
 
 // --- core/clock/schedule.js
@@ -186,7 +191,7 @@ function nextSlot(settings, state, now) {
   const since = believed(settings.since, now);
   const changedAt = believed(settings.changedAt, now);
   const lastSlot = believed(state.lastSlot, now);
-  const retrySlot = believed(state.retrySlot, now, AHEAD_MAX + Math.max(...WAITS)); // no wait is longer
+  const retrySlot = believed(state.retrySlot, now, AHEAD_MAX + LOCKED_WAIT); // no wait is longer
 
   let next;
   if (lastSlot !== null && !isNewCount(settings, state, now)) {
@@ -264,15 +269,26 @@ function readState(text) {
   }, isState);
 }
 
+// The safety lock
+
+/** The latest problem that only the person can mend, among the failures in a row; null when there is none. */
+function personProblem({ failures, log }) {
+  const sent = log.filter(({ result }) => result !== RESULT.MISSED);
+  return sent.slice(0, failures).find(({ result }) => needsPerson(result))?.result ?? null;
+}
+
+/** Whether the safety lock holds: then the app tries once an hour until a reply comes, or a new count starts. */
+const isLocked = (state) => state.failures >= LOCKED_AFTER || personProblem(state) !== null;
+
 // Changing the record
 
 /** The state with one more entry in its log. */
 const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
 
-/** The state with one more failure in a row. */
-function withFailure(state, slot, problem) {
-  const failures = state.failures + 1;
-  return { ...state, failures, problem, retrySlot: plus(slot, retryAfter(problem, failures)) };
+/** The state with one more failure in a row, that `entry` tells of. */
+function withFailure(state, entry, problem) {
+  const failed = withEntry({ ...state, failures: state.failures + 1, problem }, entry); // a wait depends on all of them
+  return { ...failed, retrySlot: plus(entry.slot, retryAfter(personProblem(failed) ?? problem, failed.failures)) };
 }
 
 /** The state with nothing to try again: after a reply, and when a new count starts. */
@@ -282,8 +298,7 @@ const withoutFailures = (state) => ({ ...state, failures: 0, retrySlot: null, pr
 function closeCutOff(state) {
   if (state.sending === null) return state;
   const { slot, at } = state.sending;
-  const failed = withFailure({ ...state, sending: null, lastSlot: slot }, slot, PROBLEM.FAILED);
-  return withEntry(failed, { slot, at, ms: null, result: RESULT.INTERRUPTED });
+  return withFailure({ ...state, sending: null, lastSlot: slot }, { slot, at, ms: null, result: RESULT.INTERRUPTED }, PROBLEM.FAILED);
 }
 
 // --- core/connection/config.js
@@ -297,6 +312,7 @@ const REASON = {
   SLOW_READ: 'slow_read', // the panel's way is slow
   SLOW_REPLY: 'slow_reply', // the Kin's way is slow
   PANEL_LOST: 'panel_lost', // the panel cannot read
+  LOCKED: 'locked', // the safety lock of the clock holds
   NOT_ATTACHED: 'not_attached', // the selected Kin is not on the list, now
   NOT_READY: 'not_ready', // the Kin replied to the test, but not as it was asked
   NOT_SAVED: 'not_saved', // the panel can read, but its last choice was not saved
@@ -311,7 +327,6 @@ const REASON = {
 const SLOW_READ_MS = 2 * SECOND_MS;
 const SLOW_REPLY_MS = 30 * SECOND_MS;
 
-const RED_AFTER = 3; // failures in a row
 /** Problems of the clock that no new try can mend. A test compares them with core/clock/failures.js. */
 const NEEDS_PERSON = ['denied', 'no_kin'];
 
@@ -338,12 +353,11 @@ function lightOfRead({ ok, ms }) {
   return ms > SLOW_READ_MS ? show(YELLOW, REASON.SLOW_READ) : show(GREEN, REASON.GOOD);
 }
 
-const lightOfProblem = (problem, failures) => show(NEEDS_PERSON.includes(problem) || failures >= RED_AFTER ? RED : YELLOW, problem);
 const lightOfReply = (ms) => (ms > SLOW_REPLY_MS ? show(YELLOW, REASON.SLOW_REPLY) : show(GREEN, REASON.GOOD));
 
 /** The result of the test with the Kin: the summary of run/test-kin.js. */
 function lightOfTest({ result, ms, ready }) {
-  if (result !== 'ok') return lightOfProblem(result, 1);
+  if (result !== 'ok') return show(NEEDS_PERSON.includes(result) ? RED : YELLOW, result);
   return ready ? lightOfReply(ms) : show(YELLOW, REASON.NOT_READY);
 }
 
@@ -351,33 +365,34 @@ function lightOfTest({ result, ms, ready }) {
 const worse = (reading, sending) => (reading.light === YELLOW ? reading : sending);
 
 /**
- * The app's way to the Kin, while it sends.
- * @param {{ isDamaged?: boolean, isStartMissing?: boolean, lastSend: { ok: boolean, ms: number, problem: string|null }|null,
- *   failures: number }} facts
+ * The app's way to the Kin, while it sends and is not locked.
+ * @param {{ isDamaged?: boolean, isStartMissing?: boolean, lastSend: { ok: boolean, ms: number, problem: string|null }|null }} facts
  */
-function lightOfApp({ isDamaged, isStartMissing, lastSend, failures }) {
+function lightOfApp({ isDamaged, isStartMissing, lastSend }) {
   if (isDamaged) return show(YELLOW, REASON.DAMAGED);
   if (isStartMissing) return show(YELLOW, REASON.NO_START);
   if (!lastSend) return show(NONE, REASON.NO_SEND);
-  return lastSend.ok ? lightOfReply(lastSend.ms) : lightOfProblem(lastSend.problem, failures);
+  return lastSend.ok ? lightOfReply(lastSend.ms) : show(YELLOW, lastSend.problem);
 }
 
 /**
  * The light for what the panel knows, as { light, reason }: the reason is one of REASON or a problem of the clock.
  * @param {{ panel: { ok: boolean, ms: number }|null, saveFailed?: boolean, isRunning: boolean, isAttached: boolean|null,
- *   isDamaged?: boolean, isStartMissing?: boolean,
- *   lastSend: { ok: boolean, ms: number, problem: string|null }|null, failures: number }} facts
+ *   isLocked?: boolean, isDamaged?: boolean, isStartMissing?: boolean,
+ *   lastSend: { ok: boolean, ms: number, problem: string|null }|null }} facts
  *   `panel` is its last reading, `saveFailed` tells that no save worked since one failed, `isAttached` is null until the
- *   list of Kins came, `isDamaged` is about the record of the clock, and `lastSend` is null when nothing was sent since
- *   Play
+ *   list of Kins came, `isLocked` is what the clock says of its safety lock in the running count, `isDamaged` is about the
+ *   record of the clock, and `lastSend` is null when nothing was sent since Play
  */
-function lightOf({ panel, saveFailed, isRunning, isAttached, ...app }) {
+function lightOf({ panel, saveFailed, isRunning, isAttached, isLocked, ...app }) {
   if (!panel) return show(NONE, REASON.UNKNOWN);
   const reading = lightOfRead(panel);
   if (reading.light === RED) return reading;
+  if (isRunning && isLocked) return show(RED, REASON.LOCKED);
   if (isAttached === false) return show(RED, REASON.NOT_ATTACHED);
-  const sending = isRunning ? lightOfApp(app) : show(NONE, REASON.OFF);
-  if (saveFailed && sending.light !== RED) return show(YELLOW, REASON.NOT_SAVED);
+  if (saveFailed) return show(YELLOW, REASON.NOT_SAVED);
+  if (!isRunning) return show(NONE, REASON.OFF);
+  const sending = lightOfApp(app);
   return sending.light === GREEN ? worse(reading, sending) : sending;
 }
 
@@ -740,14 +755,18 @@ function stateNow(state, { readAt, now }) {
   return Math.min(readAt, now) < end ? state : closeCutOff(state); // only a record read after that time can tell
 }
 
+/** The time that the saved times are judged by: Kindroid's last start, for a phone that is behind it. */
+const latest = ({ state, now }) => Math.max(now, state.lastStartAt ? Date.parse(state.lastStartAt) : 0);
+
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
 function nextSend({ settings, state, now }) {
   if (!settings || !state) return null;
   const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
-  const next = nextSlot(settings, known, new Date(now));
-  const soon = new Date(now + SLOT_MS);
-  // Without a saved time to believe, the rule gives the quarter hour of `now`, whatever it is: the send goes at the next start.
-  const isAnyStart = next !== null && next === slotOf(now) && next !== nextSlot(settings, known, soon);
+  const time = latest({ state, now });
+  const next = nextSlot(settings, known, new Date(time));
+  const soon = new Date(time + SLOT_MS);
+  // Without a saved time to believe, the rule gives the quarter hour of now, whatever it is: the send goes at the next start.
+  const isAnyStart = next !== null && next === slotOf(time) && next !== nextSlot(settings, known, soon);
   return isAnyStart ? slotOf(soon) : next;
 }
 
@@ -776,20 +795,26 @@ function unreadReply({ state, kinId }) {
 /** The one in the middle, by size. */
 const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
 
+/** Whether the failures of the record belong to the count that runs now, and not to one before the last Play or another Kin. */
+const isSameCount = ({ settings, state, now }) => !isNewCount(settings, state, new Date(latest({ state, now })));
+
+/** Whether the safety lock stops the usual sends now. */
+function isHeld(view) {
+  const { settings, state } = view;
+  return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
+}
+
 /** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
-function problemNow({ settings, state, kins, kin }) {
+function problemNow(view) {
+  const { state, kins, kin } = view;
   if (kins && !kin) return PROBLEM.NO_KIN;
-  // A problem from before the last Play or the choice of this Kin is over: nothing is being tried again.
-  const over = state.lastSlot === null || (settings.since !== null && state.lastSlot < settings.since);
-  if (over || (state.problem === PROBLEM.NO_KIN && kin)) return null;
-  return state.problem;
+  return isSameCount(view) ? state.problem : null;
 }
 
 /** The last send since the count began. */
 function lastSendOf(view) {
-  const { state, kin } = view;
   const [last] = sendsSince(view);
-  if (!last || (state.problem === PROBLEM.NO_KIN && kin)) return null; // attached again since then
+  if (!last) return null;
   const ok = last.result === RESULT.OK || last.result === RESULT.DISCARDED;
   const problem = Object.values(PROBLEM).includes(last.result) ? last.result : PROBLEM.FAILED;
   return { ok, ms: last.ms, problem: ok ? null : problem };
@@ -801,7 +826,6 @@ function factsOf(view) {
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
-  const hasFailed = lastSend !== null && !lastSend.ok;
   // With several Kins and none chosen yet, nothing is wrong.
   const isAttached = kins && (kin || kinId || !kins.length) ? Boolean(kin) : null;
   return {
@@ -809,11 +833,10 @@ function factsOf(view) {
     saveFailed,
     isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
     isAttached,
+    isLocked: isHeld(view),
     isDamaged: state === null && readAt !== null,
     isStartMissing,
     lastSend,
-    failures: hasFailed ? state.failures : 0,
-    retryAt: hasFailed ? next : null,
   };
 }
 
@@ -1129,6 +1152,14 @@ const PROBLEM_TEXT = {
   [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
 };
 
+/** What the app does about a send that failed, when no time can be named. */
+const TRYING = { NOW: 'The app is asking again now.', SOON: 'The app is about to try again.' };
+const lookingFor = (what) => `Looking up ${what}.`;
+const noStart = (slot) => `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`;
+const whetherItWent = (slot) => lookingFor(`whether the ${slot} send went out`);
+const isOut = ({ sending }, now) => now < Date.parse(sending.at) + CUT_OFF_MS;
+const howItEnded = ({ sending }, times) => lookingFor(`how the ${times.time(sending.at)} send ended`);
+
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 
 /** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
@@ -1143,7 +1174,7 @@ function playText(view) {
 
 function idleText(view) {
   const { settings, state, kins, kin, now, times } = view;
-  const asking = state && state.sending && now - Date.parse(state.sending.at) < CUT_OFF_MS;
+  const asking = state && state.sending && isOut(state, now);
   const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
   const title = settings.run === RUN.PAUSED ? 'Paused' : 'Stopped';
   let start = playText(view);
@@ -1153,10 +1184,9 @@ function idleText(view) {
 }
 
 function sendingText({ state, now, times }) {
-  const at = times.time(state.sending.at);
-  return now < Date.parse(state.sending.at) + CUT_OFF_MS
-    ? said('wait', 'Waiting for the reply', `The question went out at ${at}. The app waits up to ${minutesText(RUN_ENDS_MS)}.`)
-    : said('wait', 'Checking', `Looking up how the ${at} send ended.`);
+  return isOut(state, now)
+    ? said('wait', 'Waiting for the reply', `The question went out at ${times.time(state.sending.at)}. The app waits up to ${minutesText(RUN_ENDS_MS)}.`)
+    : said('wait', 'Checking', howItEnded(state, times));
 }
 
 /** A problem in a title and a sentence, the same for the status and the light. */
@@ -1167,6 +1197,31 @@ function problemText(problem, { state, times }) {
     : PROBLEM_TEXT[problem];
 }
 
+const LOCK_TITLE = 'Safety pause';
+
+/** What only the person could mend, or that it is mended; null when the lock holds for the number of failures alone. */
+function personText({ state, kin }) {
+  const problem = personProblem(state);
+  if (problem !== PROBLEM.NO_KIN || !kin) return problem && PROBLEM_TEXT[problem][1];
+  return state.problem === problem ? 'The Kin is attached again.' : null; // the list of Kins is newer than the record
+}
+
+/** Why the safety lock holds, and what the app does about it: the same for the status and the light. */
+function lockText(view) {
+  const { settings, state, now, times } = view;
+  const forPerson = personText(view);
+  const cause = forPerson || `${state.failures} sends in a row failed.`;
+  if (state.sending) return `${cause} ${isOut(state, now) ? TRYING.NOW : howItEnded(state, times)}`;
+  const next = nextSend(view);
+  const slot = times.when(next, now);
+  if (now >= Date.parse(next)) {
+    if (hasNoSign(view, next)) return noStart(slot);
+    return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot) : TRYING.SOON}`;
+  }
+  const goesOn = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
+  return `${cause} The app tries once an hour, next at ${slot}.${goesOn} To try sooner, press Stop and then Play.`;
+}
+
 function plannedText(view) {
   const { settings, kin, now, times } = view;
   const next = nextSend(view);
@@ -1175,8 +1230,8 @@ function plannedText(view) {
   if (now > due + LATE_MS) {
     // Only a record read after that moment can tell that nothing started.
     return hasNoSign(view, next)
-      ? said('problem', 'No sign of a start', `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`)
-      : said('wait', 'Checking', `Looking up whether the ${slot} send went out.`);
+      ? said('problem', 'No sign of a start', noStart(slot))
+      : said('wait', 'Checking', whetherItWent(slot));
   }
   const problem = problemNow(view);
   if (problem) {
@@ -1193,6 +1248,7 @@ function describe(view) {
   if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
   if (settings.run !== RUN.RUNNING) return idleText(view);
   if (!state) return said('problem', 'The record is damaged', `The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every ${everyText(SLOT_MIN)}.`);
+  if (isHeld(view)) return said('problem', LOCK_TITLE, lockText(view));
   return state.sending ? sendingText(view) : plannedText(view);
 }
 
@@ -1260,10 +1316,11 @@ const pingText = (ms) => (ms < SECOND_MS ? `${Math.round(ms)} ms` : `${(ms / SEC
  */
 const causeText = (problem, [title, sentence]) => (NEEDS_PERSON.includes(problem) ? sentence : `${title}.`);
 
-function againText({ retryAt }, { state, now, times }) {
-  if (state.sending) return 'The app is asking again now.';
-  if (!retryAt) return '';
-  return Date.parse(retryAt) > now ? `The app tries again at ${times.when(retryAt, now)}.` : 'The app is about to try again.';
+function againText(view) {
+  const { state, now, times } = view;
+  if (state.sending) return TRYING.NOW;
+  const next = nextSend(view);
+  return Date.parse(next) > now ? `The app tries again at ${times.when(next, now)}.` : TRYING.SOON;
 }
 
 const REASON_TEXT = {
@@ -1281,11 +1338,10 @@ const REASON_TEXT = {
 };
 
 /** The light in words: [title, sentence]. The reason is one of REASON or a problem of the clock. */
-function lightText(reason, facts, view) {
+function lightText(reason, view) {
+  if (reason === REASON.LOCKED) return [LOCK_TITLE, lockText(view)];
   if (REASON_TEXT[reason]) return REASON_TEXT[reason];
-  const isFailing = facts.failures >= RED_AFTER;
-  const count = isFailing ? `${facts.failures} in a row. ` : '';
-  return [isFailing ? 'Sends are failing' : 'The last send failed', `${count}${causeText(reason, problemText(reason, view))} ${againText(facts, view)}`.trim()];
+  return ['The last send failed', `${problemText(reason, view)[0]}. ${againText(view)}`]; // one that only the person can mend locks at once
 }
 
 /** Between this panel and Kindroid: [number, note]. */
@@ -1467,7 +1523,7 @@ function draw(view, held) {
 function drawLight(view) {
   const facts = factsOf(view);
   const { light, reason } = lightOf(facts);
-  const [title, sentence] = lightText(reason, facts, view);
+  const [title, sentence] = lightText(reason, view);
   $('light').dataset.light = light;
   setText('light-title', title); // the only part that is read aloud by itself, so only when it changes
   setText('light-sentence', sentence);

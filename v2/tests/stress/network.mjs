@@ -22,6 +22,7 @@ const ON_AND_OFF_MS = 1000;
 const TROUBLE_MS = 20000; // how long each of the bad ones lasts
 const GIVEN_UP_MS = 21000; // longer than the panel waits for two saves
 const READ_MS = 10000; // one reading, even when it has no answer
+const SAVED_MS = 1500; // a button on a good network: the panel shows it at the tap, the file has it a moment later
 const A_READING_MS = MINUTE + 5000; // the panel reads by itself once a minute
 const PRESSES = 8;
 const LOST_SHARE = 0.3;
@@ -185,9 +186,11 @@ class Case {
     await pause(3000);
     await this.checkChoices(wanted);
     await this.panel.tap('stop');
-    await pause(1500);
+    await pause(SAVED_MS);
     await this.panel.tap('play');
+    const until = Date.now() + SAVED_MS;
     await this.shows(NO_LIGHT, 'afterwards');
+    while (this.saved().run !== 'running' && Date.now() < until) await pause(10);
     if (this.saved().run !== 'running') this.wrong('Play was not saved on the good network');
     await this.panel.close();
     this.platform.close();

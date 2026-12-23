@@ -2,9 +2,9 @@
 // with what the person does and what must be so afterwards.
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
-import { openDay } from './day.mjs';
+import { clockOf, openDay } from './day.mjs';
 import { LOCK, TITLES } from './light-model.mjs';
-import { MINUTE, Model } from './model.mjs';
+import { MINUTE, Model, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { failure, loadApp } from './world.mjs';
@@ -23,7 +23,7 @@ export const DARK = { light: 'none' };
 
 /**
  * A part of the battery that tells the stories of one guide, by their numbers. `--phone` gives them a phone whose clock is
- * 20 minutes slow or fast: what the guides say then is not said for every story, so the battery leaves it out.
+ * 20 minutes slow or fast. Then Play was pressed while it was still right, and the app has started once since the hour.
  */
 export const openStories = (numbers) => openPart({ app: APP, engine: ENGINES, story: ['all', ...numbers], phone: Object.keys(AHEAD) }, { shown: 48 });
 
@@ -37,18 +37,22 @@ function momentOf(date, clock) {
 class Story {
   constructor({ date, report, count }) { Object.assign(this, { date, report, count }); }
 
-  async open(part, app, { play = '10:02', every = 30, isRunning = false, ...how }) {
+  async open(part, app, { play = '10:02', every = 30, isRunning = false, ahead = AHEAD[part.phone], ...how }) {
     const t = this.at(play);
     const choices = new Model({ every });
-    if (isRunning) choices.play(t);
+    if (isRunning || ahead) choices.play(t);
+    const state = ahead ? JSON.stringify({ v: 1, lastStartAt: iso(quarterOf(t) + 20 * SECOND) }) : null;
     const onError = (message) => this.wrong(`an error in the page: ${message}`);
-    this.day = await openDay(app, part.app, { t, settings: choices.file(), engine: part.engine, onError, ...how });
-    Object.assign(this, { panel: this.day.panel, world: this.day.world });
+    this.day = await openDay(app, part.app, { t, settings: choices.file(), engine: part.engine, ahead, state, onError, ...how });
+    Object.assign(this, { ahead, panel: this.day.panel, world: this.day.world });
     await this.day.wait(3 * SECOND); // the panel reads its files
-    if (!isRunning) await this.tap('play');
+    if (!isRunning && !ahead) await this.tap('play');
   }
 
   at(clock) { return momentOf(this.date, clock); }
+
+  /** What the phone shows at that moment. */
+  onPhone(clock) { return clockOf(this.at(clock) + this.ahead); }
 
   wrong(what) { this.report(`${this.day ? iso(this.day.t) : 'at the beginning'}: ${what}`); }
 
@@ -102,10 +106,16 @@ class Story {
     for (const [id, text] of Object.entries(right)) this.same(id, texts[id], text);
   }
 
-  /** Compares the light, its words and the next send with what they should be. Without the lock, nothing may name it. */
+  /** The lock is told in the same words by the status and by the light. Without it, nothing may name it. */
+  checkLock(isLocked, texts) {
+    if (isLocked) this.same('the status', `${texts.title}: ${texts.sentence}`, `${texts['light-title']}: ${texts['light-sentence']}`);
+    else this.same(`"${LOCK}" on the page`, Object.values(texts).some((text) => text.includes(LOCK)), false);
+  }
+
+  /** Compares the light, its words and the next send with what they should be. */
   async sees({ light, title, next, says = [] }, frame) {
     const texts = await this.day.texts(frame);
-    if (!title?.includes(LOCK)) this.same(`"${LOCK}" on the page`, Object.values(texts).some((text) => text.includes(LOCK)), false);
+    this.checkLock(Boolean(title?.includes(LOCK)), texts);
     const [shown, sentence] = [texts['light-title'], texts['light-sentence']];
     const isRight = texts.light === light && (!title || title.includes(shown)) && says.every((text) => sentence.includes(text));
     this.count();
@@ -126,7 +136,7 @@ export async function tellStories(part, runs) {
       failed.add(number);
     };
     const story = new Story({ date, report, count: () => { checks += 1; } });
-    await story.open(part, app, { ahead: AHEAD[part.phone], ...how });
+    await story.open(part, app, how);
     await tell(story).finally(story.panel.close);
   }, TOGETHER);
   part.finish({ stories: chosen.length, checks }, { 'of them wrong': [...failed].sort((a, b) => a - b).join(' ') || 'none' });

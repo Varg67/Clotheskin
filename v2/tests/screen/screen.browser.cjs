@@ -704,7 +704,7 @@ const tests = {
     await chat.close();
   },
   async 'the chosen Kin is not attached any more'() {
-    const p = await open({ kins: [BEA], state: { ...NOT_JSON, problem: 'slow', failures: 3, retrySlot: at('11:00') } });
+    const p = await open({ kins: [BEA], state: { ...NOT_JSON, problem: 'slow', failures: 1, retrySlot: at('11:00') } });
     assert.equal(await p.text('title'), 'Kin not attached');
     assert.equal(await p.$('kin').evaluate((el) => el.selectedOptions[0].text), 'Not attached. Choose another');
     await p.$('kin').selectOption('k2');
@@ -807,7 +807,7 @@ const tests = {
     assert.deepEqual(await p.tests(), []);
     await p.close();
   },
-  async 'the light: a slow panel, a failure that is tried again, three in a row'() {
+  async 'the light: a slow panel, a failure that is tried again, three in a row that lock'() {
     const slow = await open({ host: { read: 3000 } });
     await slow.steps(3);
     assert.deepEqual([await slow.light(), await slow.text('light-title')], ['yellow', 'This panel is slow']);
@@ -823,7 +823,8 @@ const tests = {
     await p.state(failed(3));
     await p.steps(59);
     await p.steps(1.4, 0.1);
-    assert.deepEqual([await p.light(), await p.text('light-title')], ['red', 'Sends are failing']);
+    assert.deepEqual([await p.light(), await p.text('light-title')], ['red', 'Safety pause']);
+    assert.deepEqual([await p.text('title'), await p.text('sentence')], ['Safety pause', await p.text('light-sentence')]);
     await p.shot('light-red');
     await p.close();
   },
@@ -1020,9 +1021,9 @@ const tests = {
     assert.deepEqual(order, ['Clock', 'Sending', 'Connection', 'Place and action', 'Outfit', 'Sends', 'Tests']);
     const top = () => p.frame.locator('#test-panel').evaluate((button) => button.getBoundingClientRect().top);
     const before = await top();
-    await p.state({ ...STATE, problem: 'connection', failures: 3, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'connection' }, ...LOG.slice(1)] });
+    await p.state({ ...STATE, problem: 'connection', failures: 1, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'connection' }, ...LOG.slice(1)] });
     await p.pass(61);
-    assert.equal(await p.text('light-title'), 'Sends are failing');
+    assert.equal(await p.text('light-title'), 'The last send failed');
     assert.equal(await top(), before);
     await p.close();
   },

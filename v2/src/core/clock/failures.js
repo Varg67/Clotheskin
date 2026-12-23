@@ -1,6 +1,6 @@
 // What went wrong with a send, and how long to wait before the next try.
 import { STATUS } from '../kindroid.js';
-import { WAITS, WAITS_DENIED, WAITS_UPDATING } from './config.js';
+import { LOCKED_WAIT, WAITS, WAITS_UPDATING } from './config.js';
 
 /** `state.problem`, and the result of that send in the log. */
 export const PROBLEM = {
@@ -37,10 +37,12 @@ export function classify({ timedOut, offline, noKin, empty, status }) {
   return PROBLEM_OF_STATUS[status] ?? PROBLEM.FAILED;
 }
 
-const WAITS_AFTER = { [PROBLEM.UPDATING]: WAITS_UPDATING, [PROBLEM.DENIED]: WAITS_DENIED };
+/** Whether no new try can mend it, only the person. */
+export const needsPerson = (problem) => problem === PROBLEM.DENIED || problem === PROBLEM.NO_KIN;
 
 /** Minutes to wait after the `failures`-th failure in a row. */
 export function retryAfter(problem, failures) {
-  const waits = WAITS_AFTER[problem] ?? WAITS;
-  return waits[Math.min(failures, waits.length) - 1];
+  if (needsPerson(problem)) return LOCKED_WAIT;
+  const waits = problem === PROBLEM.UPDATING ? WAITS_UPDATING : WAITS;
+  return waits[failures - 1] ?? LOCKED_WAIT;
 }

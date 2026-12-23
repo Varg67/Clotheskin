@@ -5,7 +5,7 @@ export const SLOW_READ = 2000; // up to and with this it is quick, ms
 export const SLOW_REPLY = 30000;
 
 export const LOCK = 'Safety pause';
-/** What the light is called for a reason, where it has a name of its own. A lock may name the Kin that is not attached. */
+/** What the light is called for a reason, where it has a name of its own. */
 export const TITLES = {
   good: ['Connection good'],
   panel_lost: ['This panel is offline'],
@@ -14,11 +14,11 @@ export const TITLES = {
   not_saved: ['A choice was not saved'],
   damaged: ['The record is damaged'],
   no_start: ['No sign of a start'],
-  not_attached: ['Kin not attached', LOCK],
+  not_attached: ['Kin not attached'],
   locked: [LOCK],
 };
 
-/** Every yellow thing that is so. Which one is named when there are several is not said. */
+/** Every yellow thing that is so, the one that is named first. */
 const yellowOf = ({ panel, saveFailed, isDamaged, isStartMissing, lastSend }) => [
   [saveFailed, 'not_saved'],
   [isDamaged, 'damaged'],
@@ -33,14 +33,14 @@ export function rightLight(facts) {
   const { panel, isRunning, isAttached, saveFailed, isLocked, lastSend } = facts;
   if (!panel) return ['none', ['unknown']];
   if (!panel.ok) return ['red', ['panel_lost']];
+  if (isRunning && isLocked) return ['red', ['locked']];
   if (isAttached === false) return ['red', ['not_attached']];
   // Paused or stopped there is no light, whatever the record says. A save that failed is not in the record.
   if (!isRunning) return saveFailed ? ['yellow', ['not_saved']] : ['none', ['off']];
-  if (isLocked) return ['red', ['locked']];
   const yellow = yellowOf(facts);
   if (yellow.length === 0) return lastSend ? ['green', ['good']] : ['none', ['no_send']];
   const isEither = !lastSend && String(yellow) === 'slow_read'; // a slow read, or nothing sent yet
-  return isEither ? null : ['yellow', yellow];
+  return isEither ? null : ['yellow', yellow.slice(0, 1)];
 }
 
 const isMissed = ({ result }) => result === 'missed'; // never went out, so it neither failed nor worked

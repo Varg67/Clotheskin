@@ -118,6 +118,9 @@ class Life {
     const shown = `${texts.light}, ${title}: ${sentence}`;
     const titles = reasons.flatMap((reason) => TITLES[reason] ?? title);
     if (texts.light !== light || !titles.includes(title)) return `${shown} Right is ${light}, ${reasons}`;
+    if (reasons.includes('locked') && facts.isStartMissing !== sentence.startsWith(`No sign of the ${clockOf(facts.next)} start.`)) {
+      return `a start of ${clockOf(facts.next)} is missing: ${facts.isStartMissing}, and it says ${shown}`;
+    }
     const isTrying = reasons.includes('locked') || reasons.includes(facts.lastSend?.problem);
     return isTrying && facts.next > this.day.t && !sentence.includes(clockOf(facts.next)) ? `it does not say ${clockOf(facts.next)}: ${shown}` : null;
   }
@@ -133,7 +136,10 @@ class Life {
       more['wrong about a lock'] += facts.isLocked;
       this.wrong(wrong);
     }
-    if (!facts.isLocked && Object.values(texts).some((text) => text.includes(LOCK))) this.wrong(`"${LOCK}" on the page without one`);
+    // Without a reading the status shows the last one, and a notice says of when it is.
+    const isNamed = Object.values(texts).some((text) => text.includes(LOCK));
+    if (facts.panel.ok && isNamed !== reasons.includes('locked')) this.wrong(`"${LOCK}" is on the page: ${isNamed}, the light has ${reasons}`);
+    if (reasons.includes('locked') && texts.sentence !== texts['light-sentence']) this.wrong(`the status says ${texts.sentence}, the light ${texts['light-sentence']}`);
     if (facts.panel.ok && facts.next > this.day.t && !texts.next.endsWith(clockOf(facts.next))) {
       this.wrong(`next send: ${texts.next}, right is ${clockOf(facts.next)}`);
     }

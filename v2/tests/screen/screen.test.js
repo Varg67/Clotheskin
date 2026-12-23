@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { INTERVALS } from '../../src/core/clock/config.js';
-import { PROBLEM } from '../../src/core/clock/failures.js';
+import { PROBLEM, needsPerson } from '../../src/core/clock/failures.js';
 import { readSettings, readState } from '../../src/core/clock/records.js';
 import { slotOf } from '../../src/core/clock/schedule.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
@@ -74,9 +74,9 @@ test('a send that never came to its end: what is known, and the time of the next
 });
 
 test('every problem has its own sentence with the time of the next try', () => {
-  const seen = Object.values(PROBLEM).map((problem) => {
-    const kins = problem === PROBLEM.NO_KIN ? { kins: [], kin: null } : {};
-    const text = said('10:05', { state: { problem, failures: 1, retrySlot: at('10:15') }, ...kins });
+  // One that only the person can mend locks at once: connection.test.js.
+  const seen = Object.values(PROBLEM).filter((problem) => !needsPerson(problem)).map((problem) => {
+    const text = said('10:05', { state: { problem, failures: 1, retrySlot: at('10:15') } });
     assert.match(text, /Tries again at 10:15\.$/, problem);
     return text.split(':')[0];
   });
@@ -87,7 +87,6 @@ test('a problem that is over is not shown as current', () => {
   const problem = { problem: PROBLEM.CONNECTION, failures: 1, retrySlot: at('10:15') };
   assert.match(said('11:01', { settings: { since: at('11:00') }, state: problem }), /^Running: Asks Isa at 11:15/);
   assert.match(said('10:06', { settings: { since: at('10:05') }, state: problem }), /^Running: Asks Isa at 10:15/, 'even when the times agree');
-  assert.match(said('10:05', { state: { ...problem, problem: PROBLEM.NO_KIN } }), /^Running/, 'the Kin is attached again');
   assert.match(said('10:05', { kins: [], kin: null }), /^Kin not attached/, 'detached since the last send');
 });
 
@@ -118,6 +117,14 @@ test('times saved by a clock that was wrong are not promised', () => {
   assert.equal(nextSend(view('10:05', { state: { lastSlot: '2027-05-01T10:00:00.000Z' } })), at('10:15'));
   assert.match(said('10:14', { state: { lastSlot: '2027-05-01T10:00:00.000Z' } }), /^Running: Asks Isa at 10:15/, 'and not as overdue');
   assert.equal(nextSend(view('10:05', { settings: { since: '2027-05-01T10:00:00.000Z' }, state: { lastSlot: null } })), at('10:15'));
+});
+
+test('a phone that is behind still believes the last send, by the last start that Kindroid saved', () => {
+  const behind = (time, more = {}) => nextSend(view(time, { state: { lastSlot: at('10:15'), lastStartAt: at('10:15:20'), ...more } }));
+  assert.equal(behind('09:56'), at('10:45'), 'at 10:16');
+  assert.equal(behind('09:56', { retrySlot: at('11:15') }), at('11:15'), 'a try in an hour too');
+  assert.equal(behind('09:56', { lastSlot: '2027-05-01T10:00:00.000Z' }), at('10:30'), 'without a time to believe: the start after that one');
+  assert.equal(behind('10:36'), at('10:45'), 'a phone that is ahead goes by its own time');
 });
 
 test('notices say what was not saved and what is shown instead', () => {
@@ -171,10 +178,10 @@ test('three days of the real run: a question goes out exactly when the panel sai
       assert.doesNotMatch(sentence, /undefined|NaN|Invalid|1970/);
       const next = nextSend(shown); // in the past: overdue, "at the next start"
       if (next <= slot && slot.slice(11, 13) !== '03') promised.push(slot);
-      assert.equal(title === 'No sign of a start', next < slot, slot);
+      assert.equal(sentence.startsWith('No sign of the'), next < slot, slot);
     },
   });
   assert.deepEqual(world.asks.map((ask) => slotOf(ask.at)).filter((slot, i, all) => slot !== all[i - 1]), promised);
   for (const title of ['Running', 'Lost connection', 'Maintenance or update', 'Kindroid is busy', 'Slow reply',
-    'No access', 'Empty reply', 'No sign of a start']) assert.ok(titles.has(title), title);
+    'Safety pause', 'Empty reply', 'No sign of a start']) assert.ok(titles.has(title), title);
 });

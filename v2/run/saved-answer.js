@@ -10,8 +10,6 @@ async function save(path, text, io) {
   await write(io, path, text);
 }
 
-const notRead = () => Promise.reject(new Error('the file was not read'));
-
 /**
  * @param {{ path: string, damagedPath: string, key: string, read: (text: string|null) => object,
  *   question: (last: object|null) => object, after: (last: object|null, said: object, at: string) => object|null }} about
@@ -20,7 +18,7 @@ const notRead = () => Promise.reject(new Error('the file was not read'));
  *   `fileText`: the file at the moment of the question; null when there is none yet, undefined when it could not be read.
  *   `readAgain`: reads it for the answer then; needed only where the question does not wait for the file
  */
-export function savedAnswer({ path, damagedPath, key, read, question, after }, { kinId, tz, fileText, readAgain = notRead }, io) {
+export function savedAnswer({ path, damagedPath, key, read, question, after }, { kinId, tz, fileText, readAgain }, io) {
   let asked = null; // what the question was made with: a file that arrives later was not in it
 
   const opened = (text) => {
@@ -44,7 +42,7 @@ export function savedAnswer({ path, damagedPath, key, read, question, after }, {
     async keep(reply) {
       const at = io.now().toISOString();
       try {
-        const { text, saved, last } = asked.file ?? opened(await readAgain());
+        const { text, saved, last } = asked.file ?? opened(await (/** @type {() => Promise<string|null>} */ (readAgain))());
         const now = after(last, readAnswer(reply, asked.fields), at);
         const before = saved ?? read(null);
         const changed = JSON.stringify(now ? { ...before, [key]: { ...before[key], [kinId]: now } } : before);

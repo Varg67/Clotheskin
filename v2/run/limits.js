@@ -18,6 +18,9 @@ export const ASK = {
   MIN_MS: 10000, // with less than this left, it is not worth starting
 };
 
+/** The latest start of a question after the clock's own. */
+export const LAST_ASK_MS = ASK.UNTIL_MS - ASK.MIN_MS;
+
 /** The test with the Kin: the whole run fits in a minute, so it is over before the next start. */
 export const LAST_END_TEST_MS = MINUTE_MS - CALL_MAX_MS;
 export const WATCHDOG_TEST_MS = LAST_END_TEST_MS - 2000;

@@ -18,21 +18,23 @@ const askTwice = (attempt, io, limits) => twice(attempt, io, {
 /**
  * Asks the Kin. Returns { result, ms, text }; `ms` is the time of the last call made. With the `fields` of a closed
  * question it returns them too; a reply that is not the JSON is no failure, only all of them unknown.
- * @param {{ kinId: string|null, question: string, fields?: Record<string, string[]|'text'>, noChat?: boolean, limits?: typeof ASK }} what
- *   `noChat`: the Kin answers without the recent chat
+ * @param {{ kinId: string|null, question: string, fields?: Record<string, string[]|'text'>, noChat?: boolean, once?: boolean,
+ *   limits?: typeof ASK }} what
+ *   `noChat`: the Kin answers without the recent chat. `once`: no second try
  */
-export async function ask({ kinId, question, fields, noChat = false, limits = ASK }, io) {
+export async function ask({ kinId, question, fields, noChat = false, once = false, limits = ASK }, io) {
+  const attempts = once ? (attempt) => attempt() : (attempt) => askTwice(attempt, io, limits);
   let startedAt = io.elapsed();
   const took = () => Math.round(io.elapsed() - startedAt);
   try {
-    const kinIds = await askTwice(() => { startedAt = io.elapsed(); return io.kin.kinIds(); }, io, limits);
+    const kinIds = await attempts(() => { startedAt = io.elapsed(); return io.kin.kinIds(); });
     if (!kinIds.includes(kinId)) throw failureOf({ noKin: true });
-    const text = await askTwice(() => {
+    const text = await attempts(() => {
       startedAt = io.elapsed();
       const timeoutMs = Math.min(limits.MAX_MS, limits.UNTIL_MS - startedAt);
       if (timeoutMs < limits.MIN_MS) throw failureOf({ timedOut: true });
       return io.kin.ask(kinId, question, timeoutMs, { noChat });
-    }, io, limits);
+    });
     if (!text) throw failureOf({ empty: true });
     return { result: RESULT.OK, ms: took(), text, ...(fields && { fields: readAnswer(text, fields) }) };
   } catch (failure) {

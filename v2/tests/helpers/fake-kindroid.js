@@ -20,10 +20,10 @@ function fakeKin(world) {
     async kinIds() { check('kinIds'); return world.kinIds; },
     async ask(kinId, question, timeoutMs) {
       world.asks.push({ kinId, question, timeoutMs, at: new Date(world.now()).toISOString() });
-      world.during();
+      world.during(question);
       if (world.replyMs > timeoutMs) { world.pass(timeoutMs); throw failure({ timedOut: true }); }
       world.pass(world.replyMs);
-      return world.reply();
+      return world.reply(question);
     },
     async tell(kinId, key, text, hours) {
       check('tell', key);
@@ -51,6 +51,7 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
     callMs: 300, // every other call
     during: () => {}, // what the person does while the Kin is replying
     broken: () => null, // (call, path) => a failure, for every other call; `told` and `takenBack` fail after they worked
+    afterSend: undefined, // what follows a send that had a reply: checkOutfit, or nothing
     wantedNotes: () => ({}), // what a module wants the Kin to know
     drawers: new Map(), // what Kindroid holds, by Kin and key
     /** What the Kin sees now, as { '<kin> <key>': text }. */
@@ -77,7 +78,7 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
     const result = await runProgram({
       kin, tz: world.tz, now: () => new Date(time), elapsed: () => time - startedAt + 500,
       wait: async (ms) => { time += ms; }, log: (line) => world.lines.push(line),
-    }, world.wantedNotes);
+    }, world.wantedNotes, world.afterSend);
     world.ends.push({ ...result, ms: time - startedAt });
     return result;
   };

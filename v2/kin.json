@@ -1,7 +1,7 @@
 {
   "kin": 1,
   "name": "Clotheskin 2",
-  "purpose": "Pergunta ao seu Kin onde ele está e o que está fazendo, a cada 15 minutos a 1 hora, como você escolher, e mostra a resposta.",
+  "purpose": "Pergunta ao seu Kin onde ele está, o que está fazendo e o que está vestindo, a cada 15 minutos a 1 hora, como você escolher, e mostra as respostas.",
   "triggers": [
     {
       "on": "schedule",

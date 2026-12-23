@@ -5,9 +5,11 @@ export const FILES = {
   SETTINGS: 'settings.json', // what the person chose; the panel writes it
   STATE: 'state.json', // what the clock did; the run writes it
   SCENE: 'scene.json', // what the Kin was told; the run writes it
+  OUTFIT: 'outfit.json', // what each Kin wears; the run writes it
   // a copy of a file that could not be used, kept when it starts over
   STATE_DAMAGED: 'state.damaged.json',
   SCENE_DAMAGED: 'scene.damaged.json',
+  OUTFIT_DAMAGED: 'outfit.damaged.json',
 };
 
 /** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
@@ -20,8 +22,9 @@ export const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
 export const isIso = (v) => isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 export const isOneOf = (values) => (v) => values.includes(v);
 export const orNull = (check) => (v) => v === null || check(v);
-export const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const hasShape = (shape) => (v) => isObject(v) && Object.entries(shape).every(([key, check]) => check(v[key]));
+export const everyValue = (check) => (v) => isObject(v) && Object.values(v).every(check);
 
 /** Missing fields get their defaults, except the version: without it the file is not one of ours. */
 export function read(text, defaults, isValid) {

@@ -1,9 +1,7 @@
 // Closed questions: the Kin completes one line of JSON, and only what it clearly filled in counts.
+import { TEXT } from '../field.js';
 import { ASK_LENGTH } from '../kindroid.js';
 import { ANSWER_LENGTH, REPLY_LENGTH } from './config.js';
-
-/** A field that takes a short text instead of one of a list of options. */
-export const TEXT = 'text';
 
 const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
 

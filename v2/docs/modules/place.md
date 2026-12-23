@@ -44,7 +44,7 @@ Replace each [...] with one of its options or a short text. Answer only with the
 ## In the run
 
 1. This message is now the clock's question, so a send costs no more than before. `src/core/clock/question.js` goes away. The clock's rhythm, failures, waits and records do not change.
-2. `place.json` is read when a send is due, before the question. A file that cannot be read never stops a send: then the message goes without a saved place, and nothing in the file is overwritten.
+2. `place.json` is read when a send is due, before the question. A file that cannot be read never stops a send: then the message goes without a saved place. After the send is saved the file is read again for the answer: a place in it replaces the saved one, without one the saved one stays, marked as not confirmed. A file that still cannot be read is not overwritten, and that answer is lost.
 3. Any reply is a send that worked, also one that is not the JSON: then place and action are unknown. `state.json` is saved first, `place.json` after it.
 4. After Pause, Stop or another Kin during the question the answer is thrown away, as today.
 5. `state.json` keeps the last reply as the Kin wrote it. The panel shows it only when nothing in it could be read, so that the person can see why.

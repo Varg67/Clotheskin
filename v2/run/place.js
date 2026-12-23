@@ -4,6 +4,8 @@ import { isCurrent } from '../src/core/field.js';
 import { placeAfter, readPlaces } from '../src/core/place/place.js';
 import { placeQuestion } from '../src/core/place/question.js';
 import { FILES } from '../src/core/saved.js';
+import { read } from './files.js';
+import { LAST_READ_MS } from './limits.js';
 import { savedAnswer } from './saved-answer.js';
 
 const PLACE = {
@@ -15,9 +17,13 @@ const PLACE = {
   after: placeAfter,
 };
 
-/** Starts to read place.json, beside what the clock does before its question. */
+/** Starts to read place.json, beside what the clock does before its question. When that fails, it is read again for the answer. */
 export function openPlace({ kinId, tz }, io) {
   let text;
   io.kin.read(FILES.PLACE).then((found) => { text = found; }, () => io.log(`${FILES.PLACE} could not be read`));
-  return savedAnswer(PLACE, { kinId, tz, fileText: () => text }, io);
+  const readAgain = async () => {
+    if (io.elapsed() > LAST_READ_MS) throw new Error('no time');
+    return read(io, FILES.PLACE);
+  };
+  return savedAnswer(PLACE, { kinId, tz, fileText: () => text, readAgain }, io);
 }

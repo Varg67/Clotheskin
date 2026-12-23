@@ -1,7 +1,7 @@
 // Place and action through whole starts of the app: they come with the clock's question, and the clock never notices.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WATCHDOG_MS } from '../../run/limits.js';
+import { ASK, CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
 import { runProgram } from '../../run/program.js';
 import { readPlaces } from '../../src/core/place/place.js';
 import { OFFLINE, createKindroid, status } from '../helpers/fake-kindroid.js';
@@ -148,22 +148,44 @@ test('a place.json that cannot be read: asked without a place, and nothing in it
 });
 
 test('a place.json that is read too slowly, or not at all, does not hold the question back', async () => {
-  for (const readsAfter of [false, true]) {
+  for (const readsAfter of [false, true]) for (const replyMs of [CALL_MAX_MS, 40000, ASK.MAX_MS]) {
     const world = living();
     await world.askedAt('10:00');
     const saved = world.files.get('place.json');
+    let ms = 500; // since the start of the run
+    let reads = 0;
     let arrive;
-    const reading = new Promise((resolve) => { arrive = resolve; });
+    let fail;
+    const reading = new Promise((resolve, reject) => { arrive = resolve; fail = reject; });
+    const readPlace = () => {
+      reads += 1;
+      if (reads === 1) return reading;
+      assert.equal(world.state().sending, null, 'the send is saved before the second read');
+      ms += CALL_MAX_MS; // as long as run/kin.js lets a call take
+      return readsAfter ? saved : Promise.reject(OFFLINE);
+    };
+    const ask = async (kinId, question) => {
+      world.asks.push({ question, ms });
+      ms += replyMs;
+      if (readsAfter) arrive(saved);
+      else fail(OFFLINE);
+      return JSON.stringify({ place: 'garden', action: 'reading' });
+    };
     const kin = {
       kins: async () => [{ id: 'k1', name: 'Isa' }],
-      read: async (path) => (path === 'place.json' ? reading : world.files.get(path) ?? null),
+      read: async (path) => (path === 'place.json' ? readPlace() : world.files.get(path) ?? null),
       write: async (path, text) => { world.files.set(path, text); },
-      ask: async (kinId, question) => { world.asks.push({ question }); if (readsAfter) arrive(saved); return JSON.stringify(KITCHEN); },
+      ask,
     };
-    const io = { kin, tz: world.tz, now: () => new Date(world.now()), elapsed: () => 1000, wait: async () => {}, log: () => {} };
+    const wait = async (pause) => { ms += pause; };
+    const io = { kin, tz: world.tz, now: () => new Date(world.now()), elapsed: () => ms, wait, log: () => {} };
     const lines = await world.askedAt('10:15', async () => assert.equal((await runProgram(io)).ok, true));
     assert.equal(lines[2], 'It is Tuesday, 07:15.');
-    assert.equal(world.files.get('place.json'), saved, 'asked without the saved place, so the answer cannot be compared with it');
+    assert.equal(world.asks.at(-1).ms, 500, 'the question did not wait');
+    assert.deepEqual([world.state().lastSlot, world.state().log[0].result, world.state().failures], [at('10:15'), 'ok', 0]);
+    assert.ok(reads > 1 && ms < WATCHDOG_MS, `${reads} reads, ${ms} ms`);
+    if (readsAfter) assert.equal(world.places().k1.place, 'garden', 'asked without the saved place, so the answer replaces it');
+    else assert.equal(world.files.get('place.json'), saved);
   }
 });
 
@@ -267,4 +289,83 @@ test('days with failures and buttons: the clock is the same whatever happens to 
     };
     assert.deepEqual(await live(true), await live(false), `day ${seed}`);
   }
+});
+
+/** The first `n` reads of place.json fail. */
+const failingReads = (world, n) => {
+  let left = n;
+  world.broken = (call, path) => {
+    if (call !== 'read' || path !== 'place.json' || left === 0) return null;
+    left -= 1;
+    return OFFLINE;
+  };
+};
+
+test('a place.json that could not be read before the question is read again after the send, for the answer', async () => {
+  const other = { ...KITCHEN, since: at('08:00'), checkedAt: at('08:00'), status: 'confirmed', actionAt: at('08:00') };
+  const says = [
+    [{ place: 'garden', action: 'reading' }, 'garden', 'confirmed', 'reading'],
+    [{ place: KITCHEN.place, action: 'eating' }, KITCHEN.place, 'confirmed', 'eating'],
+    [{ place: 'unknown', action: 'reading' }, KITCHEN.place, 'unconfirmed', 'reading'],
+    ['What?', KITCHEN.place, 'unconfirmed', null],
+  ];
+  for (const failures of [1, 2]) for (const [said, place, known, action] of says) {
+    const world = living();
+    world.files.set('place.json', JSON.stringify({ v: 1, places: { k1: other, k2: other } }));
+    failingReads(world, failures);
+    world.says = said;
+    assert.equal((await world.askedAt('10:00'))[2], 'It is Tuesday, 07:00.');
+    const { k1, k2 } = world.places();
+    assert.deepEqual([k1.place, k1.status, k1.action], [place, known, action]);
+    assert.equal(k1.since > at('10:00'), known === 'confirmed', 'a new place is known since now');
+    assert.deepEqual(k2, other);
+    assert.deepEqual([world.asks.length, world.state().log[0].result], [1, 'ok']);
+  }
+});
+
+test('read again: a file that is damaged is copied, one that is not there yet is made, and one that still fails is left alone', async () => {
+  const world = living();
+  world.files.set('place.json', 'x');
+  failingReads(world, 1);
+  await world.askedAt('10:00');
+  assert.deepEqual([world.files.get('place.damaged.json'), world.places().k1.place], ['x', KITCHEN.place]);
+
+  const fresh = living();
+  failingReads(fresh, 1);
+  await fresh.askedAt('10:00');
+  assert.equal(fresh.places().k1.place, KITCHEN.place);
+
+  const lost = living();
+  lost.files.set('place.json', 'x');
+  failingReads(lost, 3);
+  await lost.askedAt('10:00');
+  assert.deepEqual([lost.files.get('place.json'), lost.files.has('place.damaged.json'), lost.ends.at(-1).ok], ['x', false, true]);
+});
+
+test('a second read waits for the send to be saved, and a late one leaves the end its room', async () => {
+  let unsaved = 0;
+  const cases = [30000, 60000, 72000, 76000, 79400].flatMap((replyAt) => [300, 3000, 5000, 7900].flatMap((callMs) => (
+    [1, 2, 3].map((failures) => ({ replyAt, callMs, failures })))));
+  for (const { replyAt, callMs, failures } of cases) {
+    const world = living();
+    world.files.set('place.json', 'x'); // damaged: the most to save
+    world.callMs = callMs;
+    world.during = () => { world.replyMs = Math.min(74900, Math.max(1000, replyAt - (world.now() - Date.parse(at('10:00'))))); };
+    let reads = 0;
+    world.broken = (call, path) => {
+      if (call !== 'read' || path !== 'place.json') return null;
+      reads += 1;
+      if (reads > 1) {
+        assert.equal(world.state().sending, null, 'the send is already saved');
+        world.jumpTo(new Date(world.now() + callMs).toISOString()); // nothing runs beside this one
+      }
+      return reads <= failures ? OFFLINE : null;
+    };
+    await world.askedAt('10:00');
+    const { ok, ms } = world.ends.at(-1);
+    assert.ok(ms + 500 < WATCHDOG_MS, `${JSON.stringify({ replyAt, callMs, failures })}: ${ms}`);
+    assert.deepEqual([ok, world.state().log[0].result], [true, 'ok']);
+    unsaved += failures === 1 && world.files.get('place.json') === 'x';
+  }
+  assert.ok(unsaved > 0, 'the case without time was reached');
 });

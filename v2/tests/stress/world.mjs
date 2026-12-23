@@ -37,7 +37,7 @@ function kinOf(world, life) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const { kill, ms = world.callMs, fails, lands } = world.plan(call, path, counts.get(key)) ?? {};
     if (kill === 'before') return die();
-    if (key !== `read ${FILES.PLACE}`) world.t += ms; // that one is read beside the other calls
+    if (key !== `read ${FILES.PLACE}` || counts.get(key) > 1) world.t += ms; // the first read of that one is beside the other calls
     if (fails && !lands) throw fails;
     const result = effect();
     if (kill === 'after') return die();

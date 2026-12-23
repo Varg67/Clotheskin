@@ -14,7 +14,7 @@ It shows how the connection is. It decides nothing: when to send and when to try
 | Light | When |
 |---|---|
 | green | the panel's last read was quick and the last send worked |
-| yellow | a slow read or a slow reply, or a failure that the clock is about to try again |
+| yellow | a slow read or a slow reply, a failure that the clock is about to try again, a start that never came, a damaged record, or a change that was not saved |
 | red | the panel cannot read, the Kin is not attached, no permission, or three failures in a row |
 | none | nothing is known yet, or nothing was sent since a Stop |
 
@@ -38,8 +38,8 @@ It shows how the connection is. It decides nothing: when to send and when to try
 - It asks `{"ready":"[yes|no]"}` through the communication module; either answer is a reply as asked. (With `[yes]` alone, a Kin that copies the line would look as if it had not answered.) Any reply proves the way; one that is not the JSON is a yellow light.
 - It never touches `state.json`: no send, no failure, no change of the rhythm. The result goes back to the panel as the action's `summary` and is not saved.
 - It works when the app is paused or stopped, for the selected Kin.
-- One run at a time: Kindroid **skips** a scheduled start while a test runs. A start comes up to two minutes after its quarter hour. So the button waits from two minutes before a quarter hour until that start was seen or those minutes are over, and the whole test takes at most one minute. A test right after a start waits for that run.
-- One test at a time. The button shows that it is busy, and gives up after three and a half minutes without an answer: the test may first wait for a run of the clock. A summary that is not the JSON means that the test was not done.
+- One run at a time: Kindroid **skips** a scheduled start while a test runs. A start comes up to two minutes after its quarter hour. So the button waits from two minutes before a quarter hour until that start was seen, or until three minutes after it (one of them a margin, because a phone's clock can be fast), and the whole test takes at most one minute. A test right after a start waits for that run.
+- The connection test may run beside a Kin test; a Kin test waits for the connection test. The result names the Kin that was asked. The button shows that it is busy, and gives up after three and a half minutes without an answer: the test may first wait for a run of the clock. A summary that is not the JSON means that the test was not done.
 - The Kin may see this app's latest answer, as it may with every question. The cost is said near the button.
 
 ## Parts

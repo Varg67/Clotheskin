@@ -16,6 +16,14 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 22/12/2026 | Só sono e sonho são contados ao Kin, com key. Roupa e lugar são só perguntados |
 | 22/12/2026 | O relógio se divide em `config`, `schedule`, `failures` e `records`. Todo módulo segue as mesmas regras: um assunto por arquivo, números num lugar só, testes por arquivo e nenhum código sem uso |
 | 22/12/2026 | Módulo de conexão: semáforo, ping e tempo de resposta. Dois testes, um da conexão e um com o Kin, e a pessoa escolhe qual fazer |
+| 23/12/2026 | O semáforo fica abaixo dos botões |
+| 23/12/2026 | As falhas seguidas pertencem à contagem em andamento: outro Kin, ou Stop e Play, começa do zero |
+| 23/12/2026 | O aviso de que algo não foi salvo fica na tela até ser salvo ou substituído |
+
+## Limites conhecidos, deixados como estão
+
+- Com internet lenta, mudar a régua e fechar a tela em 1 segundo pode perder a mudança.
+- Um botão apertado numa tela desatualizada, em outro aparelho, traz de volta o Kin e o intervalo antigos.
 
 ## Em aberto
 

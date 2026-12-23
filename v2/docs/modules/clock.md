@@ -75,7 +75,7 @@ The rules for every module are in [the guide on organization](../guides/organiza
 3. Save `sending`, then check that the Kin is attached, then ask. A `sending` left by an earlier run means that it was cut off: log it as `interrupted` and count a failure.
 4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run.
 5. After the reply, read the settings again. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`. If they cannot be read, even at a second try, the reply is kept: losing it is worse than showing one more.
-6. Success clears the failures and returns to the chosen rhythm.
+6. Success clears the failures and returns to the chosen rhythm. So does a new count: failures belong to the count that began at `since`, so another Kin, or Stop and Play, starts again at the first wait. A Pause and the slider keep them. Known limit: with a phone clock that is behind, `since` may fall before the last send, and the old failures stay.
 7. A 429 on a file write waits for its Retry-After (at most 5 s) and tries once more.
 8. The time zone comes from `TZ`. The Workshop does not always set it (seen in KiStates): then the saved one stays.
 9. Logs and `kin end` never contain the reply, a Kin's name or raw errors.

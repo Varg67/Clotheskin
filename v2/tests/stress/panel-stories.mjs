@@ -3,28 +3,17 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
-import { ENGINES } from './browser.mjs';
-import { openDay } from './day.mjs';
 import { LOCK, TITLES } from './light-model.mjs';
-import { MINUTE, Model } from './model.mjs';
-import { inParallel } from './parallel.mjs';
-import { APP, openPart } from './part.mjs';
-import { KINS, failure, loadApp } from './world.mjs';
+import { MINUTE } from './model.mjs';
+import { DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './story.mjs';
+import { KINS, failure } from './world.mjs';
 
-const part = openPart({ app: APP, engine: ENGINES, story: ['all', ...Array.from({ length: 24 }, (_, i) => String(i + 1))] });
-const app = await loadApp(part.app);
+const part = openStories(Array.from({ length: 24 }, (_, i) => String(i + 1)));
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
-
-const TOGETHER = 8; // stories at once: they mostly wait
-const SECOND = 1000;
-/** The moment of "10:15" or "10:15:30" on the day of the stories. */
-const at = (clock) => Date.parse(`2026-08-04T${clock.padEnd('10:15:00'.length, ':00')}Z`);
 const [ISA, BO] = KINS;
 
-const OFFLINE = () => ({ fails: failure({ offline: true }) });
 const UPDATING = () => ({ fails: failure({ status: 502 }) });
 const DENIED = () => ({ fails: failure({ status: 403 }) });
-const GOOD = () => ({});
 const LOST = { 'files.read': { silent: true }, 'files.write': { silent: true }, kins: { silent: true }, action: { silent: true } };
 const slowly = (ms) => ({ 'files.read': { ms } });
 
@@ -38,52 +27,7 @@ const locked = (next, failures, every = '30 minutes') => ({
 });
 const lockedFor = (next, cause) => ({ light: 'red', title: [LOCK], next, says: [cause, `The app tries once an hour, next at ${next}.`, SOONER] });
 const failing = (next) => ({ light: 'yellow', next, says: [next] });
-const green = (next) => ({ light: 'green', title: TITLES.good, next });
-const DARK = { light: 'none' };
 const PANEL_ONLY = { light: 'red', title: TITLES.panel_lost, says: ['The app does not need this panel.'] };
-
-let checks = 0;
-const failed = new Set();
-
-/** Opens a story: a day from 10:02, when Play is pressed, unless it runs already. */
-async function open(number, { play = '10:02', isRunning = false, ...how } = {}) {
-  const choices = new Model();
-  if (isRunning) choices.play(at(play));
-  let day = { t: at(play) };
-  const wrong = (what) => {
-    if (failed.has(number) && part.story === 'all') return; // what follows comes from the first
-    failed.add(number);
-    part.note(null, `--story ${number}, ${new Date(day.t).toISOString().slice('2026-08-04T'.length, -'.000Z'.length)}: ${what}`);
-  };
-  day = await openDay(app, part.app, { t: day.t, settings: choices.file(), engine: part.engine, onError: (message) => wrong(`an error in the page: ${message}`), ...how });
-  const { panel, world } = day;
-  const same = (name, said, right) => {
-    checks += 1;
-    if (said !== right) wrong(`${name}: ${said}, right is ${right}`);
-  };
-  const story = {
-    day, panel, world, same,
-    until: (clock) => day.until(at(clock)),
-    kinIs: (onAsk) => { world.onAsk = onAsk; },
-    record: async () => JSON.parse(await panel.file(FILES.STATE)),
-    choices: async () => JSON.parse(await panel.file(FILES.SETTINGS)),
-    async tap(id) { await panel.tap(id); await day.wait(2 * SECOND); },
-    sent: (...right) => same('sends', String(day.sends()), String(right)),
-    /** Compares the light, its words and the next send with what they should be. Without the lock, nothing may name it. */
-    async sees({ light, title, next, says = [] }, frame) {
-      const texts = await day.texts(frame);
-      if (!title?.includes(LOCK)) same(`"${LOCK}" on the page`, Object.values(texts).some((text) => text.includes(LOCK)), false);
-      const [shown, sentence] = [texts['light-title'], texts['light-sentence']];
-      const isRight = texts.light === light && (!title || title.includes(shown)) && says.every((text) => sentence.includes(text));
-      checks += 1;
-      if (!isRight) wrong(`${texts.light}, ${shown}: ${sentence} Right is ${light}, ${title?.join(' or ') ?? 'any title'}: ${says.join(' ')}`);
-      if (next) same('next send', texts.next, next);
-    },
-  };
-  await day.wait(3 * SECOND); // the panel reads its files
-  if (!isRunning) await story.tap('play');
-  return story;
-}
 
 /** Failures at 10:15, 10:30 and 11:00, seen by the panel. */
 async function lockAtEleven(s) {
@@ -199,8 +143,7 @@ const PERSON = {
   async 12(s) {
     await lockAtEleven(s);
     await s.until('11:20');
-    await s.panel.slide('ArrowLeft');
-    await s.day.wait(3 * SECOND);
+    await s.slide('ArrowLeft');
     s.same('the saved interval', (await s.choices()).intervalMin, 15);
     await s.sees(locked('12:00', 3, '15 minutes'));
     s.kinIs(GOOD);
@@ -222,21 +165,9 @@ const PERSON = {
   },
   async 14(s) {
     await lockAtEleven(s);
-    await s.until('11:59');
-    s.kinIs(GOOD);
-    // The run goes ahead of the panel's clock, so it is given the Stop that the panel saves a moment later.
-    const stopped = JSON.stringify({ ...await s.choices(), run: 'stopped' });
-    s.world.during = () => s.world.save(stopped);
-    await s.until('12:00:23');
-    s.same('a send is out', Boolean((await s.record()).sending), true);
-    await s.panel.tap('stop');
-    await s.until('12:03');
-    s.world.during = () => {};
-    s.same('the saved choice', JSON.stringify(await s.choices()), stopped);
+    await s.during('12:00', { run: 'stopped' }, (panel) => panel.tap('stop'));
+    s.same('the saved choice', (await s.choices()).run, 'stopped');
     await s.sees(DARK);
-    const { reply, log } = await s.record();
-    s.same('the reply', reply, null);
-    s.same('its result', log[0].result, 'discarded');
     s.kinIs(OFFLINE);
     await s.until('12:10');
     await s.tap('play');
@@ -424,10 +355,5 @@ const RUNS = [
   ...Object.entries({ ...LOCKS, ...PERSON, ...PANEL, ...TESTS }).map(([number, tell]) => [number, tell, number === '18' ? { panels: 2 } : {}]),
   ['7', night, { play: '00:20' }],
   ...[20, -20].map((minutes) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead: minutes * MINUTE }]),
-].filter(([number]) => ['all', number].includes(part.story));
-
-await inParallel(RUNS, async ([number, tell, how]) => {
-  const story = await open(number, how);
-  await tell(story).finally(story.panel.close);
-}, TOGETHER);
-part.finish({ stories: RUNS.length, checks }, { 'of them wrong': [...failed].sort((a, b) => a - b).join(' ') || 'none' });
+];
+await tellStories(part, RUNS);

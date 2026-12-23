@@ -4,13 +4,14 @@
 //
 // The calls wait in real time. Only a question that is never answered is made shorter, with CLOCK_WATCHDOG_MS: then the
 // watchdog ends the run. One such question is waited for to its real end, 75 seconds.
+import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { SCHEDULE, officialKin, openHome } from './app-process.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
-import { KINS, PRIVATE, loadApp } from './world.mjs';
+import { KINS, PRIVATE, createWorld, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'outfit', 'test'], only: 'all' }, { shown: 60 });
 const app = await loadApp(part.app);
@@ -21,6 +22,9 @@ const SLOW_MS = 3000;
 const REPLY_TIME = { ms: 1100 }; // a file takes one save a second, and the record is saved before and after the question
 const LONGEST_RUN_MS = 110000;
 const LONGEST_TEST_MS = MINUTE;
+const STARTUP_MS = 5000; // the longest that `node` takes to start here
+const SAME_QUARTER = QUARTER - 1; // its last moment
+const GAP = 5 * 60 * MINUTE;
 const [{ id: KIN }, { id: OTHER }] = KINS;
 const KIN_TEST = { trigger: 'action', action: 'test_kin', input: { kinId: KIN } };
 const isTest = part.calls === 'test';
@@ -251,6 +255,38 @@ async function checkNext(platform, same) {
     platform.calls.filter(({ call }) => call === 'ask').length].join(), ['interrupted', 1, FIRST_WAIT, null, 0].join());
 }
 
+/** The questions about the place in one more start, with everything well: in memory, from the files that the run left. */
+async function asksOf(world, t) {
+  const before = world.asks.length;
+  world.t = t;
+  await world.start();
+  return world.asks.slice(before).filter(({ question }) => !isOutfit({ body: { question } })).length;
+}
+
+/**
+ * What the clock promises, whatever went wrong in a run that began at `t`: one send in a quarter hour, the next one at its
+ * time, and one single send after a gap.
+ */
+async function checkClock(platform, right, t, same) {
+  const slot = quarterOf(t);
+  const asked = platform.calls.some((call) => call.call === 'ask' && !isOutfit(call));
+  const world = createWorld(app, { t, withOutfit: true });
+  world.files = new Map(platform.files);
+  const hasSent = app.readState(world.files.get(FILES.STATE)).lastSlot === iso(slot);
+  if (asked && !hasSent) same('the send that went out is in the record', false, true);
+  same('questions in a second start in the same quarter hour', await asksOf(world, slot + SAME_QUARTER), Number(!hasSent));
+  const [settings, state] = [app.readSettings(world.files.get(FILES.SETTINGS)), app.readState(world.files.get(FILES.STATE))];
+  if (right !== OPEN) same('next send', app.nextSlot(settings, state, new Date(world.t)), iso(slot + (WAIT[right.send] ?? FIRST_WAIT) * MINUTE));
+  same('questions after a gap', await asksOf(world, slot + GAP), 1);
+  same('questions in a second start after the gap', await asksOf(world, slot + GAP + SAME_QUARTER), 0);
+}
+
+/** Now, or in a moment when a quarter hour is about to end: a run and its checks belong to one. */
+async function inOneQuarter() {
+  const left = QUARTER - (Date.now() % QUARTER);
+  if (left < STARTUP_MS) await pause(left);
+}
+
 async function check(platform, right, before, same) {
   if (isTest) { checkTest(platform, right, before, same); return; }
   checkRight(platform, right, before, same);
@@ -264,6 +300,7 @@ async function oneRun(where, fault, right) {
   const said = new Set();
   const wrong = (what) => said.add(what);
   const same = (what, is, should) => { if (String(is) !== String(should)) wrong(`${what}: ${is}, right is ${should}`.slice(0, 300)); };
+  await inOneQuarter();
   const before = filesAt(Date.now());
   const platform = await openPlatform({ files: before, kins: KINS });
   const hits = breakAt(platform, where, fault);
@@ -276,6 +313,7 @@ async function oneRun(where, fault, right) {
     totals['faults that happened'] += Math.min(1, hits());
     checkAlways(platform, { ...run, ms: Date.now() - startedAt }, before, wrong);
     if (hits() === 0) wrong('this step never came');
+    if (!isTest) await checkClock(platform, right, startedAt, same);
     if (right === OPEN) totals.open += 1;
     else await check(platform, right, before, same);
   } catch (error) {

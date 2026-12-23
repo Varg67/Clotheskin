@@ -15,7 +15,7 @@ A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime
 
 One send = one `kin ask` to the selected Kin: the message about [place and action](place.md), and after a reply the one about the [outfit](outfit.md). Any reply is a send that worked; what it says is not the clock's subject.
 
-Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; no actions. The clock tells the Kin nothing; notes belong to the communication module. The guide says that the Kin may still see recent app activity, including its latest answer.
+Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; one action, `test_kin`, for the [test with the Kin](connection.md). The clock tells the Kin nothing; notes belong to the communication module. The guide says that the Kin may still see recent app activity, including its latest answer.
 
 ## Files of the app (one writer each)
 
@@ -51,7 +51,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 - `isLocked(state)`: whether the safety lock holds. See below.
 - `personProblem(state)`: the latest `DENIED` or `NO_KIN` among the failures in a row, or null. It tells the panel why the lock holds.
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
-  - A 404 is `NO_KIN` only for the question. The list of Kins that answers 404 says nothing about this Kin: `FAILED`, so it does not lock at once.
+  - Only the list of Kins says whether a Kin is attached: one that is missing from it is `NO_KIN`. A 404, whatever call it answers, is `FAILED`, so the first one does not lock. A Kin that was detached after the list came is missing from it at the next try, and that locks.
   - A 408 is `FAILED`. The official guide does not name it.
   - An answer that is cut in the middle is a lost connection, like one that never began: `CONNECTION`, with the second try. The `kin` command ends with 1 and no status then, so `run/kin.js` has to tell it apart.
 - A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it.

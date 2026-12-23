@@ -18,7 +18,7 @@ test('every kind of failure has its problem', () => {
     [{ offline: true }, PROBLEM.CONNECTION], [{ status: 502 }, PROBLEM.UPDATING], [{ status: 503 }, PROBLEM.UPDATING],
     [{ status: 429 }, PROBLEM.BUSY], [{ timedOut: true }, PROBLEM.SLOW], [{ status: 504 }, PROBLEM.SLOW],
     [{ status: 401 }, PROBLEM.DENIED], [{ status: 403 }, PROBLEM.DENIED], [{ noKin: true }, PROBLEM.NO_KIN],
-    [{ status: 404 }, PROBLEM.NO_KIN], [{ empty: true }, PROBLEM.EMPTY], [{ status: 500 }, PROBLEM.FAILED],
+    [{ status: 404 }, PROBLEM.FAILED], [{ empty: true }, PROBLEM.EMPTY], [{ status: 500 }, PROBLEM.FAILED],
     [{ status: 400 }, PROBLEM.FAILED], [{}, PROBLEM.FAILED],
   ];
   for (const [failure, problem] of cases) assert.equal(classify(failure), problem, JSON.stringify(failure));

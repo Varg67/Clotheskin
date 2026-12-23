@@ -147,7 +147,7 @@ test('each problem is noted, waits as agreed and returns to the rhythm once it i
   const cases = [
     [PROBLEM.CONNECTION, OFFLINE, [15, 30, 60, 60], 2], [PROBLEM.UPDATING, status(503), [30, 60, 60, 60], 2],
     [PROBLEM.FAILED, status(500), [15, 30, 60, 60], 2], [PROBLEM.BUSY, status(429), [15, 30, 60, 60], 1],
-    [PROBLEM.DENIED, status(403), [60, 60, 60, 60], 1], [PROBLEM.NO_KIN, status(404), [60, 60, 60, 60], 1],
+    [PROBLEM.DENIED, status(403), [60, 60, 60, 60], 1], [PROBLEM.FAILED, status(404), [15, 30, 60, 60], 1],
     [PROBLEM.FAILED, failure({}), [15, 30, 60, 60], 1],
   ];
   for (const [problem, error, waits, tries] of cases) {
@@ -190,6 +190,16 @@ test('before any question: a Kin that is not attached locks at once, a list of K
     assert.deepEqual(slotsOf(world).slice(0, 2), [retrySlot, new Date(Date.parse(retrySlot) + 45 * MINUTE).toISOString()], 'the waiting try, then the rhythm');
     assert.equal(world.state().failures, 0);
   }
+});
+
+test('a Kin that is detached after the list came: no lock at that 404, but at the next try, where it is missing from the list', async () => {
+  const world = playing(45);
+  world.reply = () => { world.kinIds = ['k2']; throw status(404); };
+  await world.runUntil(at('10:20'));
+  const { log, retrySlot } = world.state();
+  assert.deepEqual(log.map(({ slot, result }) => [slot, result]), [[at('10:15'), PROBLEM.NO_KIN], [at('10:00'), PROBLEM.FAILED]]);
+  assert.equal(world.asks.length, 1);
+  assert.equal(retrySlot, at('11:15'), 'an hour');
 });
 
 test('a slow Kin, an empty reply and a Kin that is not attached', async () => {

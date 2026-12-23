@@ -39,7 +39,7 @@ const OUTCOMES = {
   tooMany: { onAsk: always({ ms: 500, fails: status(429) }), leaves: 'other' },
   forbidden: { onAsk: always({ ms: 300, fails: status(403) }), leaves: 'person' },
   notSignedIn: { onAsk: always({ ms: 300, fails: status(401) }), leaves: 'person' },
-  notFound: { onAsk: always({ ms: 300, fails: status(404) }), leaves: 'person' },
+  notFound: { onAsk: always({ ms: 300, fails: status(404) }), leaves: 'other' },
   empty: { onAsk: always({ ms: 3000, text: '' }), leaves: 'other' },
   tooSlow: { onAsk: always({ ms: ENDLESS }), leaves: 'other' },
   notAttached: { kins: [{ id: 'other', name: 'Other' }], asks: 0, leaves: 'person' },

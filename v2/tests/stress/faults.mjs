@@ -33,15 +33,15 @@ const isTest = part.calls === 'test';
 
 const OPEN = null;
 
-/** What each problem of the question is called. For the list of Kins too, except that its 404 blames no Kin. */
+/** What each problem is called, for the list of Kins and for the question. */
 const PROBLEM = {
-  400: 'failed', 401: 'denied', 403: 'denied', 404: 'no_kin', 408: 'failed', 429: 'busy', 500: 'failed', 502: 'updating', 503: 'updating', 504: 'slow',
+  400: 'failed', 401: 'denied', 403: 'denied', 404: 'failed', 408: 'failed', 429: 'busy', 500: 'failed', 502: 'updating', 503: 'updating', 504: 'slow',
   reset: 'connection', lost: 'connection', cut: 'connection', never: 'slow', empty: 'failed', half: 'failed', garbage: 'failed', huge: 'failed',
 };
 /** Minutes from a first failure to the next try. */
-const WAIT = { updating: 30, denied: 60, no_kin: 60 };
+const WAIT = { updating: 30, denied: 60 };
 const FIRST_WAIT = 15;
-const LOCKS = ['denied', 'no_kin'];
+const LOCKS = ['denied'];
 /** Tried once more in the same run: a lost connection, or a 5xx. */
 const TWICE = ['500', '502', '503', '504', 'reset', 'lost', 'cut'];
 
@@ -79,7 +79,7 @@ const RIGHT = {
     'state before': { ...savedOr(NOTHING, { ...NOTHING, send: 'open' }), closes: CUT_BEFORE },
   },
   question: {
-    kins: { ...problemOf(() => 0), 404: failing('failed', 0), slow: GOOD, closes: CUT_BEFORE },
+    kins: { ...problemOf(() => 0), slow: GOOD, closes: CUT_BEFORE },
     question: {
       ...problemOf((name) => (TWICE.includes(name) ? 2 : 1)), slow: GOOD, never: { ...NOTHING, send: 'open', questions: 1 },
       closes: { ...CUT_BEFORE, questions: 1 }, 'says nothing': failing('empty', 1), 'says much': { ...GOOD, place: OPEN }, 'never, to the end': failing('slow', 1),
@@ -114,7 +114,7 @@ const RIGHT = {
 
 /** The result that the test with the Kin gives to the panel. */
 const RIGHT_TEST = {
-  kins: { ...PROBLEM, 404: 'failed', slow: 'ok' },
+  kins: { ...PROBLEM, slow: 'ok' },
   question: { ...PROBLEM, slow: 'ok', 'says nothing': 'empty', 'says much': 'ok' },
   end: { ...each(ANSWERED, 'ok'), closes: 'ok' },
 };

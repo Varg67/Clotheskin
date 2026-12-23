@@ -6,7 +6,7 @@ import {
   ASK, CALL_MAX_MS, EVENT_MAX_MS, LAST_END_MS, LAST_END_TEST_MS, LAST_READ_MS, LAST_SAVE_MS, NOTE, NOTE_MARGIN_MS,
   RETRY_AFTER_MAX_MS, RUN_MAX_MS, TEST, WATCHDOG_MS, WATCHDOG_TEST_MS,
 } from '../../run/limits.js';
-import { INTERVALS, SLOT_MIN, WAITS, WAITS_DENIED, WAITS_UPDATING } from '../../src/core/clock/config.js';
+import { INTERVALS, LOCKED_WAIT, SLOT_MIN, WAITS, WAITS_UPDATING } from '../../src/core/clock/config.js';
 import { NOTE_WAIT_MAX_MS } from '../../src/core/communication/config.js';
 import { SAVE_EVERY_MS } from '../../src/core/kindroid.js';
 import { SLOW_REPLY_MS, TEST_GAP_MS } from '../../src/core/connection/config.js';
@@ -21,8 +21,8 @@ test('kin.json starts the app at every slot, and asks for the time that a run co
 });
 
 test('every interval and every wait is a whole number of slots', () => {
-  for (const minutes of [...INTERVALS, ...WAITS, ...WAITS_UPDATING, ...WAITS_DENIED]) assert.equal(minutes % SLOT_MIN, 0, String(minutes));
-  assert.equal(NOTE_WAIT_MAX_MS, Math.max(...WAITS) * MINUTE_MS, 'a note waits as long as the clock at most');
+  for (const minutes of [...INTERVALS, ...WAITS, ...WAITS_UPDATING, LOCKED_WAIT]) assert.equal(minutes % SLOT_MIN, 0, String(minutes));
+  assert.equal(NOTE_WAIT_MAX_MS, LOCKED_WAIT * MINUTE_MS, 'a note waits as long as the clock at most');
 });
 
 test('whatever starts at the latest moment still ends before the next one', () => {

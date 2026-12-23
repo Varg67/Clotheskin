@@ -94,6 +94,10 @@ test('missed sends are counted by the chosen interval', () => {
   assert.equal(missed(30, at('15:00'), '11:00'), 0, 'the clock went back');
 });
 
+test('while nothing is sent, nothing is missed', () => {
+  for (const run of ['paused', 'stopped']) assert.equal(missedSends(settings({ run }), state(), new Date(at('15:01'))), 0);
+});
+
 test('a slider moved to a shorter interval invents no missed sends', () => {
   const s = settings({ intervalMin: 15, changedAt: at('10:40') });
   assert.equal(missedSends(s, state({ lastSlot: at('10:00') }), new Date(at('10:46'))), 0);

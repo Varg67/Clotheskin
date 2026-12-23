@@ -24,8 +24,12 @@ const LOG = [
 ];
 const STATE = {
   v: 1, version: '1.0.0', tz: 'UTC', lastStartAt: at('10:01'), sending: null, lastSlot: at('10:00'), failures: 0, retrySlot: null, problem: null,
-  reply: { kinId: 'k1', at: at('10:01'), ms: 9200, text: 'I am in the kitchen, making coffee and humming to myself.' }, log: LOG,
+  reply: { kinId: 'k1', at: at('10:01'), ms: 9200, text: '{"same_place":"yes","place":"kitchen","action":"making coffee"}' }, log: LOG,
 };
+const replied = (text) => ({ ...STATE, reply: { ...STATE.reply, text } });
+const NOT_JSON = replied('I am in the kitchen, making coffee and humming to myself.');
+const PLACE = { place: 'kitchen', since: at('08:31'), checkedAt: at('10:01'), status: 'confirmed', action: 'making coffee', actionAt: at('10:01') };
+const placesOf = (places) => ({ v: 1, places });
 const OUTFIT = {
   upper: 'white shirt', lower: 'jeans', shoes: 'All Star sneakers', accessories: 'none', since: at('08:31'), checkedAt: at('10:01'), status: 'confirmed',
 };
@@ -47,7 +51,7 @@ const HOST = `<!doctype html><meta name="viewport" content="width=device-width, 
     if (data.kin === 'kins') { if (host.kins) source?.postMessage({ kin: 'kins', ...host.kins }, '*'); }
     if (data.kin === 'files.read') { 
       const body = host.files[data.path] ?? null;
-      by(host.noOutfit && data.path === 'outfit.json' ? 'refuse' : host.read, () => {}, () => ({ body }));
+      by(host.refused === data.path ? 'refuse' : host.read, () => {}, () => ({ body }));
     }
     if (data.kin === 'action') by(host.act, () => {}, () => ({ summary: host.summary }));
     if (data.kin === 'files.write') {
@@ -72,7 +76,7 @@ const errors = [];
 
 /** A panel in its own browser context. `files` may hold objects or raw text. */
 async function open({
-  settings = SETTINGS, state = STATE, outfits = null, kins = [ISA], host = {}, now = NOW, width = 390, touch = false,
+  settings = SETTINGS, state = STATE, places = null, outfits = null, kins = [ISA], host = {}, now = NOW, width = 390, touch = false,
 } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 2, timezoneId: 'UTC', hasTouch: touch, isMobile: touch });
   const page = await context.newPage();
@@ -82,7 +86,7 @@ async function open({
   await page.clock.pauseAt(new Date(Date.parse(now) + 1000));
   const text = (value) => (value === null || typeof value === 'string' ? value : JSON.stringify(value));
   await page.route('**/', async (route) => {
-    const setup = { files: { 'settings.json': text(settings), 'state.json': text(state), 'outfit.json': text(outfits) }, kins: kins && { ok: true, kins }, ...host };
+    const setup = { files: { 'settings.json': text(settings), 'state.json': text(state), 'place.json': text(places), 'outfit.json': text(outfits) }, kins: kins && { ok: true, kins }, ...host };
     await route.fulfill({ contentType: 'text/html; charset=utf-8', body: HOST.replace('</script>', `Object.assign(host, ${JSON.stringify(setup).replace(/</g, '\\u003c')});</script>`) });
   });
   await page.goto(base);
@@ -99,11 +103,14 @@ async function open({
     light: () => frame.locator('#light').getAttribute('data-light'),
     reads: (file = 'state.json') => page.evaluate((name) => window.host.heard.filter((m) => m.path === name).length, file),
     file: (name, value) => page.evaluate(([key, body]) => { window.host.files[key] = body; }, [name, JSON.stringify(value)]),
-    /** The card of the outfit as it is read: its title, its sentence and its parts by name. */
-    outfit: async () => {
-      const rows = await frame.locator('#outfit:not([hidden]) > div:not([hidden])').evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent)));
-      return [await panel.text('outfit-title'), await panel.text('outfit-sentence'), Object.fromEntries(rows)];
+    /** A card as it is read: its title, its sentence and its parts by name. */
+    card: async (name) => {
+      const rows = await frame.locator(`#${name}-parts:not([hidden]) > div:not([hidden])`)
+        .evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent).filter(Boolean)));
+      return [await panel.text(`${name}-title`), await panel.text(`${name}-sentence`), Object.fromEntries(rows.map(([part, ...said]) => [part, said.join(', ')]))];
     },
+    outfit: () => panel.card('outfit'),
+    place: () => panel.card('place'),
     pass: async (seconds) => { await page.waitForTimeout(30); await page.clock.runFor(seconds * 1000); await page.waitForTimeout(30); },
     state: (value) => page.evaluate((body) => { window.host.files['state.json'] = body; }, JSON.stringify(value)),
     shot: async (name) => { if (SHOTS) { await page.setViewportSize({ width, height: await panel.height() }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } },
@@ -127,7 +134,7 @@ const tests = {
     assert.equal(await p.text('countdown'), 'in 24 min 58 s');
     assert.equal(await p.text('last'), '10:01');
     assert.equal(await p.text('last-result'), 'Reply in 9 s');
-    assert.match(await p.text('reply-text'), /making coffee/);
+    assert.equal(await p.$('reply').isVisible(), false, 'it is in the cards');
     assert.equal(await p.frame.locator('#log li').count(), 3);
     assert.equal(await p.$('notice').isVisible(), false);
     await p.shot('running');
@@ -682,7 +689,7 @@ const tests = {
     await p.close();
   },
   async 'several Kins: one is chosen before Play, and a reply stays with its Kin'() {
-    const p = await open({ settings: null, kins: [ISA, BEA] });
+    const p = await open({ settings: null, state: NOT_JSON, kins: [ISA, BEA] });
     assert.equal(await p.$('play').getAttribute('aria-disabled'), 'true');
     assert.equal(await p.$('kin').evaluate((el) => el.selectedOptions[0].text), 'Choose a Kin');
     await p.$('kin').selectOption('k2');
@@ -697,7 +704,7 @@ const tests = {
     await chat.close();
   },
   async 'the chosen Kin is not attached any more'() {
-    const p = await open({ kins: [BEA], state: { ...STATE, problem: 'slow', failures: 3, retrySlot: at('11:00') } });
+    const p = await open({ kins: [BEA], state: { ...NOT_JSON, problem: 'slow', failures: 3, retrySlot: at('11:00') } });
     assert.equal(await p.text('title'), 'Kin not attached');
     assert.equal(await p.$('kin').evaluate((el) => el.selectedOptions[0].text), 'Not attached. Choose another');
     await p.$('kin').selectOption('k2');
@@ -1010,13 +1017,99 @@ const tests = {
   async 'the light is below the buttons, and what is on the page stays in its place when the light changes'() {
     const p = await open();
     const order = await p.frame.locator('main > section').evaluateAll((all) => all.map((section) => section.getAttribute('aria-label')));
-    assert.deepEqual(order, ['Clock', 'Sending', 'Connection', 'Outfit', 'Sends', 'Tests']);
+    assert.deepEqual(order, ['Clock', 'Sending', 'Connection', 'Place and action', 'Outfit', 'Sends', 'Tests']);
     const top = () => p.frame.locator('#test-panel').evaluate((button) => button.getBoundingClientRect().top);
     const before = await top();
     await p.state({ ...STATE, problem: 'connection', failures: 3, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'connection' }, ...LOG.slice(1)] });
     await p.pass(61);
     assert.equal(await p.text('light-title'), 'Sends are failing');
     assert.equal(await top(), before);
+    await p.close();
+  },
+  async 'place and action: confirmed, not confirmed, changed, only the action and nothing yet, each in words'() {
+    const shown = async (places, name, rest = {}) => {
+      const p = await open({ places, outfits: outfitsOf({ k1: OUTFIT }), ...rest });
+      const card = await p.place();
+      if (name) await p.shot(name);
+      await p.close();
+      return card;
+    };
+    const again = 'Last confirmed at 10:01. The app asks again at the next send.';
+    const parts = { Place: 'kitchen', Action: 'making coffee, at 10:01' };
+    assert.deepEqual(await shown(placesOf({ k1: PLACE }), 'place-normal'), ['Place confirmed', 'Confirmed at 10:01. The same since 08:31.', parts]);
+    assert.deepEqual(await shown(placesOf({ k1: { ...PLACE, status: 'unconfirmed', action: null, actionAt: null } }), 'place-not-confirmed'),
+      ['Place not confirmed', `The last reply was not clear about the place. ${again}`, { ...parts, Action: 'Not known' }]);
+    assert.deepEqual(await shown(placesOf({ k1: { ...PLACE, status: 'changed', actionAt: at('10:02') } }), 'place-changed'),
+      ['Place changed', `The new one is not known yet. This is the one from before. ${again}`, { 'Place before': 'kitchen', Action: 'making coffee, at 10:02' }]);
+    assert.deepEqual(await shown(placesOf({ k1: { ...PLACE, place: null, since: null, checkedAt: null, status: 'unconfirmed' } }), 'place-only-action'),
+      ['Place not known', 'The last reply was not clear about the place. The app asks again at the next send.', { ...parts, Place: 'Not known' }]);
+    assert.deepEqual(await shown(null, 'place-nothing-yet', { state: null, outfits: null }), ['No place yet', 'The next send asks Isa where they are and what they are doing.', {}]);
+    assert.deepEqual((await shown(null, null, { settings: null, state: null, kins: [] }))[1], 'The next send asks the Kin where they are and what they are doing.');
+    for (const damaged of ['{', '{"v":2}', placesOf({ k1: { ...PLACE, status: 'maybe' } })]) {
+      assert.deepEqual(await shown(damaged), ['The saved places are damaged', 'None can be shown. The app starts over, and asks again at the next send.', {}]);
+    }
+  },
+  async 'place and action belong to their Kin, and choosing one reads nothing'() {
+    const p = await open({ kins: [ISA, BEA], places: placesOf({ k1: PLACE, k2: { ...PLACE, place: 'park' } }) });
+    const reads = await p.reads('place.json');
+    await p.$('kin').selectOption('k2');
+    assert.equal((await p.place())[2].Place, 'park');
+    await p.$('kin').selectOption('k1');
+    assert.equal((await p.place())[2].Place, 'kitchen');
+    assert.equal(await p.reads('place.json'), reads);
+    await p.close();
+  },
+  async 'place.json is read after a start, and one that is refused or damaged says so only in its own card'() {
+    const p = await open({ places: placesOf({ k1: PLACE }), outfits: outfitsOf({ k1: OUTFIT }), host: { refused: 'place.json' } });
+    assert.deepEqual(await p.place(), ['Place not known', 'Kindroid did not give it to the panel, which tries again within a minute.', {}]);
+    assert.equal((await p.outfit())[0], 'Outfit confirmed');
+    assert.deepEqual([await p.light(), await p.$('notice').isVisible()], ['green', false]);
+    await p.host(() => { window.host.refused = null; });
+    await p.pass(61);
+    assert.equal((await p.place())[1], 'Confirmed at 10:01. The same since 08:31.');
+    await p.host(() => { window.host.refused = 'place.json'; });
+    await p.pass(61);
+    assert.match((await p.place())[1], /same since 08:31\. Kindroid did not give the panel the latest\. This is what was known at 10:06\.$/);
+    await p.host(() => { window.host.refused = null; });
+    await p.pass(61);
+    assert.equal((await p.place())[1], 'Confirmed at 10:01. The same since 08:31.');
+    await p.pass(300);
+    const before = await p.reads('place.json');
+    await p.pass(600);
+    assert.equal(await p.reads('place.json'), before, 'no start, no reading');
+    await p.state({ ...STATE, lastStartAt: at('10:30:30') });
+    await p.file('place.json', { v: 2 });
+    await p.pass(61);
+    assert.deepEqual([(await p.place())[0], (await p.place())[2]], ['The saved places are damaged', {}]);
+    assert.equal((await p.outfit())[0], 'Outfit confirmed');
+    await p.close();
+  },
+  async 'place and action in any language and of any length are text, and fit'() {
+    const texts = { place: `<img src=x onerror="parent.hacked=1"> ${'x'.repeat(262)}`, action: '料理をしている'.repeat(43).slice(0, 300) };
+    for (const width of [320, 390]) {
+      const p = await open({ width, places: placesOf({ k1: { ...PLACE, ...texts } }) });
+      assert.deepEqual((await p.place())[2], { Place: texts.place, Action: `${texts.action}, at 10:01` });
+      assert.equal(await p.frame.locator('#place-parts dd *').count(), 0);
+      assert.equal(await p.host(() => window.hacked), undefined);
+      const [scroll, client] = await p.frame.locator('html').evaluate((html) => [html.scrollWidth, html.clientWidth]);
+      assert.ok(scroll <= client, `${width}: ${scroll} > ${client}`);
+      await p.close();
+    }
+  },
+  async 'the last reply is shown only when nothing in it could be read'() {
+    const shown = async (text) => {
+      const p = await open({ state: replied(text) });
+      const isShown = await p.$('reply').isVisible();
+      if (isShown) assert.equal(await p.text('reply-text'), text);
+      await p.close();
+      return isShown;
+    };
+    for (const text of ['{"same_place":"yes"}', '{"place":"park"}', 'Sure! {"place":"unknown","action":"reading"} *smiles*']) assert.equal(await shown(text), false, text);
+    for (const text of ['{"same_place":"unknown","place":"unknown","action":"unknown"}', '{"place":"[...]"}', '{"mood":"good"}']) assert.equal(await shown(text), true, text);
+    const p = await open({ state: NOT_JSON, places: placesOf({ k1: { ...PLACE, status: 'unconfirmed', action: null, actionAt: null } }) });
+    assert.match(await p.text('reply'), /^Nothing in the last reply could be used\s+I am in the kitchen/);
+    assert.match(await p.text('reply-note'), /^Isa, 10:01\. The reply took 9 s\.$/);
+    await p.shot('place-unreadable-reply');
     await p.close();
   },
   async 'the outfit: confirmed, not confirmed, changed and nothing yet, each in words'() {
@@ -1100,14 +1193,14 @@ const tests = {
     await p.close();
   },
   async 'an outfit that cannot be read says nothing about the connection'() {
-    const p = await open({ outfits: outfitsOf({ k1: OUTFIT }), host: { noOutfit: true } });
+    const p = await open({ outfits: outfitsOf({ k1: OUTFIT }), host: { refused: 'outfit.json' } });
     assert.deepEqual(await p.outfit(), ['Outfit not known', 'Kindroid did not give it to the panel, which tries again within a minute.', {}]);
     assert.equal(await p.light(), 'green');
     assert.equal(await p.$('notice').isVisible(), false);
-    await p.host(() => { window.host.noOutfit = false; });
+    await p.host(() => { window.host.refused = null; });
     await p.pass(61);
     assert.equal((await p.outfit())[0], 'Outfit confirmed');
-    await p.host(() => { window.host.noOutfit = true; });
+    await p.host(() => { window.host.refused = 'outfit.json'; });
     await p.pass(61);
     assert.equal((await p.outfit())[1], 'Confirmed at 10:01. The same since 08:31. Kindroid did not give the panel the latest. This is what was known at 10:06.');
     assert.equal(await p.light(), 'green');
@@ -1115,10 +1208,10 @@ const tests = {
   },
   async 'a reading of the outfit that failed is forgotten after a good one'() {
     const p = await open({ outfits: outfitsOf({ k1: OUTFIT }) });
-    await p.host(() => { window.host.noOutfit = true; });
+    await p.host(() => { window.host.refused = 'outfit.json'; });
     await p.pass(61);
     assert.match((await p.outfit())[1], /did not give the panel the latest/);
-    await p.host(() => { window.host.noOutfit = false; });
+    await p.host(() => { window.host.refused = null; });
     await p.pass(61);
     assert.equal((await p.outfit())[1], 'Confirmed at 10:01. The same since 08:31.');
     await p.close();
@@ -1139,7 +1232,7 @@ const tests = {
       const p = await open({ width, outfits: outfitsOf({ k1: { ...OUTFIT, ...texts } }) });
       const [, , parts] = await p.outfit();
       assert.deepEqual(parts, { Upper: texts.upper, Lower: texts.lower, Shoes: texts.shoes, Accessories: texts.accessories });
-      assert.equal(await p.frame.locator('#outfit dd *').count(), 0);
+      assert.equal(await p.frame.locator('#outfit-parts dd *').count(), 0);
       assert.equal(await p.host(() => window.hacked), undefined);
       const [scroll, client] = await p.frame.locator('html').evaluate((html) => [html.scrollWidth, html.clientWidth]);
       assert.ok(scroll <= client, `${width}: ${scroll} > ${client}`);
@@ -1191,6 +1284,43 @@ const tests = {
     assert.deepEqual([title, parts.Upper], ['Outfit confirmed', 'roupão azul']);
     await p.$('kin').selectOption('k1');
     assert.equal((await p.outfit())[0], 'Outfit changed', 'the one of Isa is still there');
+    await p.close();
+  },
+  async 'place and action from the real run: described, the same, changed, a reply that is not JSON, and another Kin'() {
+    const { createKindroid } = await import('../helpers/fake-kindroid.js');
+    const world = createKindroid(NOW, { tz: 'UTC' });
+    world.play({ intervalMin: 15 });
+    const files = (name) => JSON.parse(world.files.get(name) ?? 'null');
+    const p = await open({ settings: files('settings.json'), state: null, kins: [ISA, BEA] });
+    assert.equal((await p.place())[0], 'No place yet');
+    const send = async (slot, reply) => {
+      world.jumpTo(at(`${slot}:20`));
+      world.reply = () => (typeof reply === 'string' ? reply : JSON.stringify(reply));
+      await world.start();
+      const now = await p.frame.locator('body').evaluate(() => Date.now());
+      await p.pass((Date.parse(at(`${slot}:40`)) - now) / 1000);
+      await p.state(files('state.json'));
+      await p.file('place.json', files('place.json'));
+      await p.pass(130);
+      return [...await p.place(), await p.$('reply').isVisible()];
+    };
+    assert.deepEqual(await send('10:15', { place: 'cozinha', action: 'cooking' }), ['Place confirmed', 'Confirmed at 10:15.', { Place: 'cozinha', Action: 'cooking, at 10:15' }, false]);
+    assert.deepEqual(await send('10:30', { same_place: 'yes', place: 'kitchen', action: 'eating' }),
+      ['Place confirmed', 'Confirmed at 10:30. The same since 10:15.', { Place: 'cozinha', Action: 'eating, at 10:30' }, false]);
+    let [title, , parts, isReplyShown] = await send('10:45', 'I just smile at you.');
+    assert.deepEqual([title, parts, isReplyShown], ['Place not confirmed', { Place: 'cozinha', Action: 'Not known' }, true]);
+    [title, , parts, isReplyShown] = await send('11:00', { same_place: 'no', place: 'unknown', action: 'walking' });
+    assert.deepEqual([title, parts, isReplyShown], ['Place changed', { 'Place before': 'cozinha', Action: 'walking, at 11:00' }, false]);
+    [title, , parts] = await send('11:15', { same_place: 'no', place: 'park', action: 'walking' });
+    assert.deepEqual([title, parts.Place], ['Place confirmed', 'park']);
+
+    await p.$('kin').selectOption('k2');
+    world.files.set('settings.json', JSON.stringify(await p.saved()));
+    assert.equal((await p.place())[0], 'No place yet');
+    [title, , parts] = await send('11:30', { place: 'unknown', action: 'reading' });
+    assert.deepEqual([title, parts], ['Place not known', { Place: 'Not known', Action: 'reading, at 11:30' }]);
+    await p.$('kin').selectOption('k1');
+    assert.equal((await p.place())[2].Place, 'park', 'the one of Isa is still there');
     await p.close();
   },
   async 'opened outside Kindroid it says where to open it'() {

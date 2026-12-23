@@ -7,7 +7,7 @@ import { ANSWER_MS, READ_FIRST_MS } from './config.js';
 import { aheadBy } from './view.js';
 
 /** The contents of a file, or null when it is damaged. */
-export function parse(readFile, text) {
+export function opened(readFile, text) {
   try { return readFile(text); } catch (error) {
     if (error instanceof DamagedFile) return null;
     throw error;
@@ -75,7 +75,7 @@ export class Store {
     this.bridge.askKins();
     try {
       const [settings, state] = await Promise.all([this.bridge.read(FILES.SETTINGS), this.bridge.read(FILES.STATE)]);
-      this.takeState(parse(readState, state));
+      this.takeState(opened(readState, state));
       // A reading that crossed a save may hold the older settings.
       if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
       this.readFailed = false;
@@ -109,7 +109,7 @@ export class Store {
   }
 
   takeSettings(text) {
-    const settings = parse(readSettings, text);
+    const settings = opened(readSettings, text);
     this.settingsDamaged = settings === null;
     this.saved = settings || readSettings(null);
     this.settleFailed((choice) => this.isMissing(choice));
@@ -171,7 +171,7 @@ export class Store {
   /** Another device may have saved since the last reading: only what was touched here is changed. */
   async readBeforeSave(patch) {
     try {
-      const settings = parse(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS));
+      const settings = opened(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS));
       if (settings && this.pending === patch) this.saved = settings;
     } catch { /* what is known has to do */ }
   }

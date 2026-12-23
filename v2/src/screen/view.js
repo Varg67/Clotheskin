@@ -4,7 +4,10 @@ import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT, closeCutOff } from '../core/clock/records.js';
 import { nextSlot, slotOf } from '../core/clock/schedule.js';
 import { TEST_GAP_MS, TEST_MARGIN_MS } from '../core/connection/config.js';
+import { readAnswer } from '../core/communication/ask.js';
+import { YES_OR_NO } from '../core/field.js';
 import { START_DELAY_MS } from '../core/kindroid.js';
+import { placeQuestion } from '../core/place/question.js';
 import { CUT_OFF_MS, LATE_MS } from './config.js';
 
 /** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
@@ -35,6 +38,16 @@ export function hasNoSign({ readAt, now }, next) {
 export function sendsSince({ settings, state }) {
   const isCounted = ({ slot, result }) => result !== RESULT.MISSED && (settings.since === null || slot >= settings.since);
   return settings && state ? state.log.filter(isCounted) : [];
+}
+
+// All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
+const ASKED = { same_place: YES_OR_NO, ...placeQuestion(null).fields };
+
+/** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
+export function unreadReply({ state, kinId }) {
+  const reply = state && state.reply;
+  if (!reply || reply.kinId !== kinId) return null;
+  return Object.values(readAnswer(reply.text, ASKED)).every((said) => said === null) ? reply : null;
 }
 
 /** The one in the middle, by size. */

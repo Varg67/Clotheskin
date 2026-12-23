@@ -403,6 +403,169 @@ function checkedAgain({ since, checkedAt }, same, at) {
   return { since, checkedAt, status: same === NO ? ANSWER_STATUS.CHANGED : ANSWER_STATUS.UNCONFIRMED };
 }
 
+// --- core/communication/config.js
+// The settings of the communication: what the Kin may be told, and how much is read of what it answers.
+
+/** The only things the Kin is told: the owner's decision. Each key is a drawer at Kindroid that holds one note. */
+const KEYS = { SLEEP: 'clotheskin.sleep', DREAM: 'clotheskin.dream' };
+
+/** What can be done with a note: `step.do`, and in a saved note the call that failed. */
+const NOTE_STEP = { TELL: 'tell', TAKE_BACK: 'takeBack', FORGET: 'forget' };
+
+const REPLY_LENGTH = 4000; // characters of a reply that are read; Kindroid promises about 1,900
+const ANSWER_LENGTH = 300; // characters of a text the Kin fills in
+
+/** A refused note never waits longer. A saved time further ahead was written by a clock that was wrong. */
+const NOTE_WAIT_MAX_MS = HOUR_MS;
+
+// --- core/communication/ask.js
+// Closed questions: the Kin completes one line of JSON, and only what it clearly filled in counts.
+
+const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
+
+/** A line for the Kin, in a question or a note. Nothing in it can pass for JSON or a slot; Kindroid removes angle brackets. */
+const plainLine = (line) => line.replace(/"/g, "'").replace(/[<>[\]{}\s\p{Cc}]+/gu, ' ').trim();
+
+/**
+ * The text of a closed question.
+ * @param {{ title: string, lines: string[], fields: Record<string, string[]|'text'> }} question
+ *   `fields` maps a name to its options, or to TEXT. The option `unknown` is how the Kin says that it cannot tell
+ */
+function closedPrompt({ title, lines, fields }) {
+  const kinds = Object.values(fields);
+  const how = [kinds.some((kind) => kind !== TEXT) && 'one of its options', kinds.includes(TEXT) && 'a short text'].filter(Boolean).join(' or ');
+  const template = Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, slot(field)]));
+  const prompt = [
+    ...[title, ...lines].map(plainLine),
+    `Replace each [...] with ${how}. Answer only with the JSON on one line.`,
+    JSON.stringify(template),
+  ].join('\n');
+  if (prompt.length > ASK_LENGTH) throw new TypeError('the question is too long');
+  return prompt;
+}
+
+/** The text of the object that opens at `start`, or null when it never closes. */
+function objectAt(text, start) {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i += 1) {
+    const char = text[i];
+    if (inString && char === '\\') i += 1;
+    else if (char === '"') inString = !inString;
+    else if (!inString && char === '{') depth += 1;
+    else if (!inString && char === '}') depth -= 1;
+    if (depth === 0) return text.slice(start, i + 1);
+  }
+  return null;
+}
+
+/** The two slips that leave no doubt: a real line break or tab inside a text, and a comma after the last field. */
+const mended = (text) => text.replace(/"(?:\\.|[^"\\])*"|,(?=\s*\})/g, (part) => (
+  part === ',' ? '' : part.replace(/[\n\r\t]/g, (char) => JSON.stringify(char).slice(1, -1))));
+
+/** An object as JSON, also with the curly quotes that a phone or a model may put. */
+function parse(text) {
+  for (const candidate of [text, mended(text), mended(text.replace(/[“”]/g, '"'))]) {
+    try { return JSON.parse(candidate); } catch { /* the next one */ }
+  }
+  return null;
+}
+
+const LOOKS_LIKE_JSON = /^\{\s*(["“”']|\w+\s*:)/;
+const BEGINNING = 100; // characters that tell
+
+/** The objects of a reply. One that is broken or cut off is passed over whole: what is nested in it is not an answer. */
+function objectsIn(text) {
+  const found = [];
+  for (let start = text.indexOf('{'); start >= 0;) {
+    const source = objectAt(text, start);
+    const object = source && parse(source);
+    if (object) found.push(object);
+    const isJson = object || LOOKS_LIKE_JSON.test(text.slice(start, start + BEGINNING));
+    if (isJson && !source) break;
+    start = text.indexOf('{', isJson ? start + source.length : start + 1);
+  }
+  return found;
+}
+
+const compact = (text) => text.toLowerCase().replace(/\s/g, '');
+const isUnfilled = (value, field) => typeof value === 'string' &&
+  (field === TEXT ? /^([\s[\].…]*|\[a short text\])$/i.test(value.trim()) : compact(value) === compact(slot(field)));
+
+/** What one value says, or null when it says nothing that can be used. */
+function understood(value, field) {
+  if (field === TEXT) {
+    const text = typeof value === 'string' ? value.trim() : 'unknown';
+    return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
+  }
+  if (typeof value !== 'string' && typeof value !== 'boolean') return null;
+  const said = String(value).trim().toLowerCase();
+  const wanted = { true: 'yes', false: 'no' }[said] ?? said;
+  return wanted === 'unknown' ? null : field.find((option) => option.toLowerCase() === wanted) ?? null;
+}
+
+/**
+ * The fields of a reply, each `null` when it is unknown. A field that is said twice with different values, or once more
+ * in a part that is broken or cut off, is unknown too: choosing one would be a guess.
+ * @param {string} reply
+ * @param {Record<string, string[]|'text'>} fields the ones given to closedPrompt
+ */
+function readAnswer(reply, fields) {
+  const text = reply.slice(0, REPLY_LENGTH);
+  const objects = objectsIn(text);
+  return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
+    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
+    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
+    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
+    const values = new Set(said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field)));
+    return [name, isClear && values.size === 1 ? [...values][0] : null];
+  }));
+}
+
+// --- core/place/place.js
+// Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
+
+const NO_PLACE = { place: null, since: null, checkedAt: null, status: ANSWER_STATUS.UNCONFIRMED };
+
+const isPlace = hasShape({
+  place: orNull(isText), // null: only the action was ever known
+  since: orNull(isIso),
+  checkedAt: orNull(isIso),
+  status: isOneOf(Object.values(ANSWER_STATUS)),
+  action: orNull(isText), // null: the last answer did not say
+  actionAt: orNull(isIso),
+});
+
+/** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
+const readPlaces = (text) => readByKin(text, 'places', isPlace);
+
+/** What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays. */
+function placeAfter(last, { same_place: same, place, action }, at) {
+  if (last === null && place === null && action === null) return null;
+  const before = last ?? NO_PLACE;
+  const now = { action, actionAt: action === null ? null : at };
+  if (place !== null && (before.place === null || same === NO)) return { place, ...confirmedNow(at), ...now };
+  if (before.place === null) return { ...NO_PLACE, ...now };
+  return { place: before.place, ...checkedAgain(before, same, at), ...now };
+}
+
+// --- core/place/question.js
+// The question about place and action: the one the clock sends. Its words are the owner's: a change needs a new approval.
+
+/** The question, for the directive. `saved` is the saved place, or null. */
+const placeQuestion = (saved) => ({
+  topic: 'place',
+  saved,
+  lines: [
+    'Where are you now, and what are you doing?',
+    '- In a scene: where it is now.',
+    '- No scene: you decide, as your routine and the hour make likely.',
+    '- Cannot tell: unknown.',
+  ],
+  still: 'Still in the saved place: answer yes and copy it.',
+  fields: { place: TEXT, action: TEXT },
+});
+
 // --- core/outfit/config.js
 /** `lower` of an outfit whose `upper` is one piece for both, like a dress. */
 const ONE_PIECE = 'one piece';
@@ -593,6 +756,16 @@ function sendsSince({ settings, state }) {
   return settings && state ? state.log.filter(isCounted) : [];
 }
 
+// All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
+const ASKED = { same_place: YES_OR_NO, ...placeQuestion(null).fields };
+
+/** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
+function unreadReply({ state, kinId }) {
+  const reply = state && state.reply;
+  if (!reply || reply.kinId !== kinId) return null;
+  return Object.values(readAnswer(reply.text, ASKED)).every((said) => said === null) ? reply : null;
+}
+
 /** The one in the middle, by size. */
 const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
 
@@ -664,7 +837,7 @@ function closedUntil({ state, now, ahead }) {
 // What the panel knows, and the saving of settings.json. No page elements here.
 
 /** The contents of a file, or null when it is damaged. */
-function parse(readFile, text) {
+function opened(readFile, text) {
   try { return readFile(text); } catch (error) {
     if (error instanceof DamagedFile) return null;
     throw error;
@@ -732,7 +905,7 @@ class Store {
     this.bridge.askKins();
     try {
       const [settings, state] = await Promise.all([this.bridge.read(FILES.SETTINGS), this.bridge.read(FILES.STATE)]);
-      this.takeState(parse(readState, state));
+      this.takeState(opened(readState, state));
       // A reading that crossed a save may hold the older settings.
       if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
       this.readFailed = false;
@@ -766,7 +939,7 @@ class Store {
   }
 
   takeSettings(text) {
-    const settings = parse(readSettings, text);
+    const settings = opened(readSettings, text);
     this.settingsDamaged = settings === null;
     this.saved = settings || readSettings(null);
     this.settleFailed((choice) => this.isMissing(choice));
@@ -828,7 +1001,7 @@ class Store {
   /** Another device may have saved since the last reading: only what was touched here is changed. */
   async readBeforeSave(patch) {
     try {
-      const settings = parse(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS));
+      const settings = opened(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS));
       if (settings && this.pending === patch) this.saved = settings;
     } catch { /* what is known has to do */ }
   }
@@ -1237,7 +1410,7 @@ function drawKin({ settings, kins, kinId, kin }) {
 }
 
 function drawSends(view) {
-  const { state, kinId, now, times } = view;
+  const { state, now, times } = view;
   const next = nextSend(view);
   const left = Date.parse(next) - now;
   setText('next', next ? times.when(next, now) : '\u2014');
@@ -1249,7 +1422,7 @@ function drawSends(view) {
   setText('last', when);
   setText('last-result', what);
 
-  const reply = state && state.reply && state.reply.kinId === kinId ? state.reply : null;
+  const reply = unreadReply(view);
   $('reply').hidden = !reply;
   setText('reply-text', reply ? reply.text : '');
   setText('reply-note', reply ? replyNote(reply, view) : '');
@@ -1292,20 +1465,19 @@ function drawLight(view) {
   });
 }
 
-// --- screen/outfit.js
-// The outfit of the Kin: when outfit.json is read, and its card. What an answer does is in core/outfit/outfit.js.
+// --- screen/kin-file.js
+// A file that holds something of each Kin, and when the panel reads it.
 
 /**
- * What outfit.json holds. The run saves it some time after the start shows in state.json, but before the run ends. So it
- * is read with the readings of the store from the moment a start is seen until one that began after that run's end, and
- * then not again before the next start. A reading that fails says nothing about the connection.
+ * What place.json or outfit.json holds. The run saves it some time after the start shows in state.json, but before the run
+ * ends. So it is read with the readings of the store from the moment a start is seen until one that began after that run's
+ * end, and then not again before the next start. A reading that fails says nothing about the connection.
  */
-class Outfits {
-  constructor({ bridge, now, changed }) {
-    this.bridge = bridge;
-    this.now = now;
-    this.changed = changed;
-    this.byKin = null; // the outfits by the id of their Kin; null when never read or damaged
+class KinFile {
+  /** `path` and `key`: the file, and the name in it that holds what is saved by Kin. `read` checks its text. */
+  constructor({ path, key, read, bridge, now, changed }) {
+    Object.assign(this, { path, key, read, bridge, now, changed });
+    this.byKin = null; // what is saved, by the id of the Kin; null when never read or damaged
     this.isDamaged = false;
     this.hasFailed = false; // the last reading
     this.readAt = null; // when the last good reading began
@@ -1322,8 +1494,8 @@ class Outfits {
     if (!this.isDue || this.isReading) return;
     this.isReading = true;
     try {
-      const file = parse(readOutfits, await this.bridge.read(FILES.OUTFIT));
-      this.byKin = file && file.outfits;
+      const file = opened(this.read, await this.bridge.read(this.path));
+      this.byKin = file && file[this.key];
       this.isDamaged = file === null;
       this.hasFailed = false;
       this.readAt = began;
@@ -1336,52 +1508,88 @@ class Outfits {
   }
 }
 
-function unknownText({ isDamaged, hasFailed }) {
-  if (isDamaged) return ['The saved outfits are damaged', 'None can be shown. The app starts over, and asks again after the next reply.'];
-  return hasFailed ? ['Outfit not known', 'Kindroid did not give it to the panel, which tries again within a minute.'] : ['Outfit', 'Reading what was saved.'];
+// --- screen/cards.js
+// The cards of what the app saves of a Kin: place and action, and the outfit. What an answer does is in core/place/place.js
+// and core/outfit/outfit.js.
+
+const PLACE_CARD = {
+  id: 'place',
+  name: 'Place',
+  damaged: 'The saved places are damaged',
+  nothing: (kin) => `The next send asks ${kin} where they are and what they are doing.`,
+  unclear: 'The last reply was not clear about the place.',
+  again: 'at the next send',
+};
+const OUTFIT_CARD = {
+  id: 'outfit',
+  name: 'Outfit',
+  damaged: 'The saved outfits are damaged',
+  nothing: (kin) => `Right after a reply, the app asks ${kin} what they are wearing.`,
+  unclear: 'The last question had no clear answer.', // or it failed
+  again: 'after the next reply',
+};
+
+/** What is known of the one the card is about, as [title, sentence]. */
+function savedText({ name, unclear, again }, { since, checkedAt, status }, { now, times }) {
+  if (checkedAt === null) return [`${name} not known`, `${unclear} The app asks again ${again}.`];
+  const checked = times.when(checkedAt, now);
+  const next = `Last confirmed at ${checked}. The app asks again ${again}.`;
+  if (status === ANSWER_STATUS.CHANGED) return [`${name} changed`, `The new one is not known yet. This is the one from before. ${next}`];
+  if (status === ANSWER_STATUS.UNCONFIRMED) return [`${name} not confirmed`, `${unclear} ${next}`];
+  return [`${name} confirmed`, `Confirmed at ${checked}.${since === checkedAt ? '' : ` The same since ${times.when(since, now)}.`}`];
 }
 
-/** The card in words: { title, sentence, outfit, isOld }. `outfit` is null when there is none to show. */
-function outfitText({ kinId, kin, now, times }, outfits) {
-  const said = (title, sentence, outfit = null) => (
-    { title, sentence, outfit, isOld: outfit !== null && outfit.status === ANSWER_STATUS.CHANGED });
-  if (!outfits.byKin) return said(...unknownText(outfits));
-  const name = kin ? kin.name : 'the Kin';
-  const outfit = outfits.byKin[kinId];
-  if (!outfit) return said('No outfit yet', `Right after a reply, the app asks ${name} what they are wearing.`);
-
-  const checked = times.when(outfit.checkedAt, now);
-  const latest = outfits.hasFailed ? ` Kindroid did not give the panel the latest. This is what was known at ${times.when(outfits.readAt, now)}.` : '';
-  const again = `Last confirmed at ${checked}. The app asks again after the next reply.${latest}`;
-  if (outfit.status === ANSWER_STATUS.CHANGED) return said('Outfit changed', `The new one is not known yet. This is the one from before. ${again}`, outfit);
-  if (outfit.status === ANSWER_STATUS.UNCONFIRMED) return said('Outfit not confirmed', `The last question had no clear answer. ${again}`, outfit);
-  const same = outfit.since === outfit.checkedAt ? '' : ` The same since ${times.when(outfit.since, now)}.`;
-  return said('Outfit confirmed', `Confirmed at ${checked}.${same}${latest}`, outfit);
+/** The title and the sentence of a card. `saved` is what the file holds of the Kin, or null. */
+function cardText(card, file, saved, view) {
+  const { kin, now, times } = view;
+  if (file.isDamaged) return [card.damaged, `None can be shown. The app starts over, and asks again ${card.again}.`];
+  if (!file.byKin) {
+    return file.hasFailed ? [`${card.name} not known`, 'Kindroid did not give it to the panel, which tries again within a minute.']
+      : [card.name, 'Reading what was saved.'];
+  }
+  if (!saved) return [`No ${card.id} yet`, card.nothing(kin ? kin.name : 'the Kin')];
+  const [title, sentence] = savedText(card, saved, view);
+  const latest = file.hasFailed ? ` Kindroid did not give the panel the latest. This is what was known at ${times.when(file.readAt, now)}.` : '';
+  return [title, sentence + latest];
 }
 
-/** The lines of the card: [id, name, text or null], a text for what the Kin said. One piece stands in `upper` and has no `lower`. */
-function partsOf({ upper, lower, shoes, accessories }) {
-  const isOnePiece = lower === ONE_PIECE;
-  return [
-    ['upper', isOnePiece ? 'Clothes' : 'Upper', upper],
-    ...(isOnePiece ? [] : [['lower', 'Lower', lower]]),
-    ['shoes', 'Shoes', shoes],
-    ['accessories', 'Accessories', accessories],
-  ];
+/** Draws a card but for its parts, and returns what is saved of the Kin, or null. */
+function drawCard(card, file, view) {
+  const saved = (file.byKin && file.byKin[view.kinId]) || null;
+  const [title, sentence] = cardText(card, file, saved, view);
+  setText(`${card.id}-title`, title);
+  setText(`${card.id}-sentence`, sentence);
+  $(`${card.id}-parts`).hidden = !saved;
+  return saved;
 }
 
-function drawOutfit(view, outfits) {
-  const { title, sentence, outfit, isOld } = outfitText(view, outfits);
-  setText('outfit-title', title);
-  setText('outfit-sentence', sentence);
-  $('outfit').hidden = !outfit;
-  if (!outfit) return;
-  $('lower').parentElement.hidden = outfit.lower === ONE_PIECE;
-  partsOf(outfit).forEach(([id, name, text]) => {
-    setText(`${id}-name`, isOld ? `${name} before` : name);
-    setText(id, text ?? 'Not known');
-    $(id).classList.toggle('unknown', text === null);
-  });
+/** One line of a card. `text` is what the Kin said, null when it did not say. */
+function drawPart(id, name, text) {
+  setText(`${id}-name`, name);
+  setText(id, text ?? 'Not known');
+  $(id).classList.toggle('unknown', text === null);
+}
+
+/** After a change without the new one, what is shown is what was there before, and its name says so. */
+const nameOf = (name, { status }) => (status === ANSWER_STATUS.CHANGED ? `${name} before` : name);
+
+function drawPlace(view, file) {
+  const saved = drawCard(PLACE_CARD, file, view);
+  if (!saved) return;
+  drawPart('place', nameOf('Place', saved), saved.place);
+  drawPart('action', 'Action', saved.action); // always of the last reply
+  setText('action-note', saved.actionAt ? `at ${view.times.when(saved.actionAt, view.now)}` : '');
+}
+
+function drawOutfit(view, file) {
+  const saved = drawCard(OUTFIT_CARD, file, view);
+  if (!saved) return;
+  const isOnePiece = saved.lower === ONE_PIECE; // it stands in `upper`
+  $('lower').parentElement.hidden = isOnePiece;
+  drawPart('upper', nameOf(isOnePiece ? 'Clothes' : 'Upper', saved), saved.upper);
+  if (!isOnePiece) drawPart('lower', nameOf('Lower', saved), saved.lower);
+  drawPart('shoes', nameOf('Shoes', saved), saved.shoes);
+  drawPart('accessories', nameOf('Accessories', saved), saved.accessories);
 }
 
 // --- screen/tester.js
@@ -1624,16 +1832,18 @@ function start() {
     return;
   }
   let tester = null;
-  let outfits = null;
   const redraw = () => {
     const view = viewOf(store);
     draw(view, held);
     drawLight(view);
+    drawPlace(view, places);
     drawOutfit(view, outfits);
     drawTests(view, tester);
   };
-  outfits = new Outfits({ bridge, now: Date.now, changed: redraw });
-  store = new Store({ bridge, now: Date.now, changed: redraw, tried: () => outfits.follow(store.state && store.state.lastStartAt) });
+  const places = new KinFile({ path: FILES.PLACE, key: 'places', read: readPlaces, bridge, now: Date.now, changed: redraw });
+  const outfits = new KinFile({ path: FILES.OUTFIT, key: 'outfits', read: readOutfits, bridge, now: Date.now, changed: redraw });
+  const tried = () => [places, outfits].forEach((file) => file.follow(store.state && store.state.lastStartAt));
+  store = new Store({ bridge, now: Date.now, changed: redraw, tried });
   tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));

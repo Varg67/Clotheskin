@@ -69,12 +69,23 @@
       </dl>
     </section>
 
-    <section class="card outfit" aria-label="Outfit">
+    <section class="card saved" aria-label="Place and action">
+      <div>
+        <h2 id="place-title">Place</h2>
+        <p id="place-sentence"></p>
+      </div>
+      <dl id="place-parts" hidden>
+        <div><dt id="place-name">Place</dt><dd id="place" dir="auto"></dd></div>
+        <div><dt id="action-name">Action</dt><dd id="action" dir="auto"></dd><dd id="action-note" class="muted small"></dd></div>
+      </dl>
+    </section>
+
+    <section class="card saved" aria-label="Outfit">
       <div>
         <h2 id="outfit-title">Outfit</h2>
         <p id="outfit-sentence"></p>
       </div>
-      <dl id="outfit" hidden>
+      <dl id="outfit-parts" hidden>
         <div><dt id="upper-name">Upper</dt><dd id="upper" dir="auto"></dd></div>
         <div><dt id="lower-name">Lower</dt><dd id="lower" dir="auto"></dd></div>
         <div><dt id="shoes-name">Shoes</dt><dd id="shoes" dir="auto"></dd></div>
@@ -88,7 +99,7 @@
         <div><dt>Next send</dt><dd id="next"></dd><dd id="countdown" class="muted small"></dd></div>
       </dl>
       <div id="reply">
-        <h3>Last reply</h3>
+        <h3>Nothing in the last reply could be used</h3>
         <blockquote id="reply-text"></blockquote>
         <p id="reply-note" class="muted small"></p>
       </div>

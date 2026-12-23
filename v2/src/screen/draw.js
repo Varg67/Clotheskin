@@ -5,7 +5,7 @@ import { RESULT } from '../core/clock/records.js';
 import { LOG_LINES } from './config.js';
 import { costsText, describe, logLine, noticeText, replyNote } from './texts.js';
 import { countdownText, everyText, tickText } from './times.js';
-import { nextSend } from './view.js';
+import { nextSend, unreadReply } from './view.js';
 
 // The dial: how far a hand goes in one of its steps. The minute and the second hand both have 60.
 const DIAL_HOURS = 12;
@@ -98,7 +98,7 @@ function drawKin({ settings, kins, kinId, kin }) {
 }
 
 function drawSends(view) {
-  const { state, kinId, now, times } = view;
+  const { state, now, times } = view;
   const next = nextSend(view);
   const left = Date.parse(next) - now;
   setText('next', next ? times.when(next, now) : '\u2014');
@@ -110,7 +110,7 @@ function drawSends(view) {
   setText('last', when);
   setText('last-result', what);
 
-  const reply = state && state.reply && state.reply.kinId === kinId ? state.reply : null;
+  const reply = unreadReply(view);
   $('reply').hidden = !reply;
   setText('reply-text', reply ? reply.text : '');
   setText('reply-note', reply ? replyNote(reply, view) : '');

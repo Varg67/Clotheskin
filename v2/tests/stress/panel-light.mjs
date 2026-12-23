@@ -118,6 +118,9 @@ class Life {
     const shown = `${texts.light}, ${title}: ${sentence}`;
     const titles = reasons.flatMap((reason) => TITLES[reason] ?? title);
     if (texts.light !== light || !titles.includes(title)) return `${shown} Right is ${light}, ${reasons}`;
+    if (reasons.includes('locked') && facts.isStartMissing !== sentence.startsWith(`No sign of the ${clockOf(facts.next)} start.`)) {
+      return `a start of ${clockOf(facts.next)} is missing: ${facts.isStartMissing}, and it says ${shown}`;
+    }
     const isTrying = reasons.includes('locked') || reasons.includes(facts.lastSend?.problem);
     return isTrying && facts.next > this.day.t && !sentence.includes(clockOf(facts.next)) ? `it does not say ${clockOf(facts.next)}: ${shown}` : null;
   }

@@ -51,6 +51,9 @@ function drawStatus(view) {
   $('notice').hidden = !notice;
   setText('notice-text', notice ? notice.text : '');
   $('retry').hidden = !(notice && notice.retry);
+  const { failed, kin } = view;
+  $('keep-kin').hidden = !(failed && failed.patch.kinId && kin);
+  setText('keep-kin', kin ? `Keep ${kin.name}` : '');
 }
 
 function drawButtons({ settings, kin }) {

@@ -355,6 +355,51 @@ const tests = {
     assert.match(await p.text('notice-text'), /^Play was not saved/);
     await p.close();
   },
+  async 'a Stop that lands late and is then undone by a slider that lands later is still said not to be saved'() {
+    const p = await open({ host: { save: 11000 } });
+    await p.$('stop').click();
+    await p.steps(9);
+    assert.match(await p.text('notice-text'), /^Stop was not saved/);
+    await p.host(() => { window.host.save = 12000; });
+    await p.$('interval').focus();
+    await p.page.keyboard.press('ArrowRight');
+    await p.steps(10);
+    assert.match(await p.text('notice-text'), /^Stop and Every 45 minutes was not saved/, 'the file says stopped, but the slider is still out');
+    await p.steps(80);
+    assert.deepEqual([(await p.saved()).run, (await p.saved()).intervalMin], ['running', 45]);
+    assert.equal(await pressed(p), 'play');
+    assert.match(await p.text('notice-text'), /^Stop was not saved/);
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('retry').click();
+    assert.equal((await p.saved()).run, 'stopped');
+    assert.equal(await p.$('notice').isVisible(), false);
+    await p.close();
+  },
+  async 'a Kin that was not saved: the one before can be kept, and one that is detached is not chosen again'() {
+    const p = await open({ kins: [ISA, BEA], host: { save: 'refuse' } });
+    await p.$('stop').click();
+    await p.pass(3);
+    assert.equal(await p.$('keep-kin').isVisible(), false, 'the buttons themselves put Stop right');
+    await p.$('kin').selectOption('k2');
+    await p.pass(3);
+    assert.equal(await p.text('keep-kin'), 'Keep Isa');
+    await p.shot('kin-not-saved');
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('keep-kin').click();
+    const { kinId, since } = await p.saved();
+    assert.deepEqual([kinId, since], ['k1', SETTINGS.since], 'the count goes on');
+    assert.match(await p.text('notice-text'), /^Stop was not saved: [^:]*before\.$/);
+    await p.close();
+
+    const q = await open({ kins: [ISA, BEA], host: { save: 'refuse' } });
+    await q.$('kin').selectOption('k2');
+    await q.pass(3);
+    await q.host((kins) => { window.host.save = 'ok'; window.host.kins = { ok: true, kins }; }, [ISA]);
+    await q.pass(65);
+    assert.equal(await q.$('notice').isVisible(), false);
+    assert.notEqual(await q.text('light-title'), 'A choice was not saved');
+    await q.close();
+  },
   async 'while the notice stands, a tap on the button that looks pressed counts too'() {
     const p = await open({ host: { save: 12000 } });
     await p.$('stop').click();

@@ -49,10 +49,12 @@ function listenToButtons(store) {
   press('pause', RUN.PAUSED);
   press('stop', RUN.STOPPED);
   $('kin').addEventListener('change', () => { if ($('kin').value) store.change({ kinId: $('kin').value }); });
-  $('retry').addEventListener('click', () => {
+  const answerNotice = (id, answer) => $(id).addEventListener('click', () => {
     $('status').focus(); // the button goes away
-    store.retry(viewOf(store).kinId);
+    answer(viewOf(store).kinId);
   });
+  answerNotice('retry', (kinId) => store.retry(kinId));
+  answerNotice('keep-kin', (kinId) => store.change({ kinId })); // the list shows this Kin already, so it cannot be chosen there
 }
 
 /** The interval under a finger. The centre of the thumb runs from half its width to half its width before the end. */

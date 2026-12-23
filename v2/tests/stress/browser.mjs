@@ -51,10 +51,11 @@ const IN_MEMORY = `
     return trouble.fails ? { ok: false } : effects[data.kin](data, panel, trouble);
   };`;
 
-// Kindroid over HTTP. What its real page tells the panel when a call fails is not known: here it says that it was refused.
+// Kindroid over HTTP. What its real page does with a call that fails or never ends is not known: here it says that it was
+// refused, and gives up after 10 s. Without an end, a few of them would hold every connection of the browser.
 const OVER_HTTP = `
   const call = async (url, more) => {
-    const answer = await fetch(url, { ...more, headers: { authorization: host.authorization } });
+    const answer = await fetch(url, { ...more, headers: { authorization: host.authorization }, signal: AbortSignal.timeout(10000) });
     if (!answer.ok && answer.status !== 404) throw new Error(answer.status);
     return answer;
   };
@@ -188,7 +189,11 @@ export async function openNetPanel(app, platform, { onError, ...how }) {
   const { page, close } = await openPage({ ...how, onError });
   await page.goto(`${platform.address}/`);
   await page.frames().at(-1).waitForSelector('#play');
-  return { ...handlesOf(page), close };
+  return {
+    ...handlesOf(page), close,
+    /** What a phone does when its owner comes back to the panel. */
+    comeBack: () => showAll(page, false),
+  };
 }
 
 /** What the person chose, as a panel shows it. */

@@ -20,6 +20,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 23/12/2026 | As falhas seguidas pertencem à contagem em andamento: outro Kin, ou Stop e Play, começa do zero |
 | 23/12/2026 | O aviso de que algo não foi salvo fica na tela até ser salvo ou substituído |
 | 23/12/2026 | Aprovados os textos das duas perguntas de roupa, com "If you wear none, write none." na segunda |
+| 23/12/2026 | Primeiro o lugar, depois a ação. A pergunta em texto livre sai: tudo em JSON fechado |
+| 23/12/2026 | As perguntas começam com uma diretiva: o que é a mensagem, quem é o Kin, e que a cena não muda. Com "you" e o nome do Kin uma vez |
+| 23/12/2026 | Aprovada a mensagem de lugar. Em uma cena o Kin relata; sem cena, ele decide pela rotina e pela hora. Só em inglês |
 
 ## Limites conhecidos, deixados como estão
 
@@ -28,4 +31,5 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Nada no momento.
+- A ação: na mesma mensagem do lugar, ou numa pergunta separada.
+- Se as duas perguntas de roupa passam a usar a mesma diretiva.

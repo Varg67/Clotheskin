@@ -12,7 +12,8 @@ App do Kindroid que acompanha o seu Kin: onde está, o que faz, o que veste, qua
 | Comunicação | Pronta e aprovada em simulação. Nenhum módulo a usa ainda |
 | Conexão | Pronta e aprovada em simulação |
 | Roupa | Contrato pronto, em construção |
-| Lugar e ação | A fazer |
+| Lugar | Mensagem aprovada, a construir |
+| Ação | A definir |
 | Sono e sonho | A fazer |
 
 Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois de todos os módulos.

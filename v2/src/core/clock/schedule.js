@@ -4,7 +4,7 @@
 // Every time is an ISO string in UTC, exactly as Date.toISOString() writes it, so times compare as text. A quarter
 // hour is the same instant in every time zone of today, so daylight saving changes nothing here.
 import { MINUTE_MS } from '../time.js';
-import { AHEAD_MAX, RUN, SLOT_MIN, SLOT_MS, WAITS } from './config.js';
+import { AHEAD_MAX, LOCKED_WAIT, RUN, SLOT_MIN, SLOT_MS } from './config.js';
 
 export const plus = (iso, minutes) => new Date(new Date(iso).getTime() + minutes * MINUTE_MS).toISOString();
 
@@ -37,7 +37,7 @@ export function nextSlot(settings, state, now) {
   const since = believed(settings.since, now);
   const changedAt = believed(settings.changedAt, now);
   const lastSlot = believed(state.lastSlot, now);
-  const retrySlot = believed(state.retrySlot, now, AHEAD_MAX + Math.max(...WAITS)); // no wait is longer
+  const retrySlot = believed(state.retrySlot, now, AHEAD_MAX + LOCKED_WAIT); // no wait is longer
 
   let next;
   if (lastSlot !== null && !isNewCount(settings, state, now)) {
@@ -56,9 +56,8 @@ export function isDue(settings, state, now) {
   return next !== null && next <= slot && state.lastSlot !== slot;
 }
 
-/** How many sends were lost before this one, because the app was not started. The overdue one itself is not lost. */
+/** When a send is due: how many were lost before it, because the app was not started. The overdue one itself is not lost. */
 export function missedSends(settings, state, now) {
-  const next = nextSlot(settings, state, now);
-  const lateMs = next === null ? 0 : Date.parse(slotOf(now)) - Date.parse(next);
+  const lateMs = Date.parse(slotOf(now)) - Date.parse(nextSlot(settings, state, now));
   return Math.max(0, Math.floor(lateMs / (settings.intervalMin * MINUTE_MS)));
 }

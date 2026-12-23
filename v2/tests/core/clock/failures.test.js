@@ -9,6 +9,10 @@ test('waits 15, 30, then 60 minutes; an update starts at 30; no access waits 60'
   assert.deepEqual(waits(PROBLEM.DENIED), [60, 60, 60, 60]);
 });
 
+test('a Kin that is not attached waits an hour, like no access', () => {
+  assert.deepEqual([1, 2, 3].map((n) => retryAfter(PROBLEM.NO_KIN, n)), [60, 60, 60]);
+});
+
 test('every kind of failure has its problem', () => {
   const cases = [
     [{ offline: true }, PROBLEM.CONNECTION], [{ status: 502 }, PROBLEM.UPDATING], [{ status: 503 }, PROBLEM.UPDATING],

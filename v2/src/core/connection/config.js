@@ -9,6 +9,7 @@ export const REASON = {
   SLOW_READ: 'slow_read', // the panel's way is slow
   SLOW_REPLY: 'slow_reply', // the Kin's way is slow
   PANEL_LOST: 'panel_lost', // the panel cannot read
+  LOCKED: 'locked', // the safety lock of the clock holds
   NOT_ATTACHED: 'not_attached', // the selected Kin is not on the list, now
   NOT_READY: 'not_ready', // the Kin replied to the test, but not as it was asked
   NOT_SAVED: 'not_saved', // the panel can read, but its last choice was not saved
@@ -23,7 +24,6 @@ export const REASON = {
 export const SLOW_READ_MS = 2 * SECOND_MS;
 export const SLOW_REPLY_MS = 30 * SECOND_MS;
 
-export const RED_AFTER = 3; // failures in a row
 /** Problems of the clock that no new try can mend. A test compares them with core/clock/failures.js. */
 export const NEEDS_PERSON = ['denied', 'no_kin'];
 

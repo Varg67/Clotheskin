@@ -12,10 +12,13 @@ export const SLOT_MS = SLOT_MIN * MINUTE_MS;
 export const INTERVALS = [15, 30, 45, 60];
 export const FIRST_INTERVAL = 30; // before the person chose one
 
-/** The waits after the first, second and later failures in a row. */
-export const WAITS = [15, 30, 60];
+/** The waits after the first and the second failure in a row. Then the safety lock holds. */
+export const WAITS = [15, 30];
 export const WAITS_UPDATING = [30, 60]; // an update of Kindroid takes longer
-export const WAITS_DENIED = [60]; // only the person can mend it
+
+/** The safety lock: it holds from this many failures in a row, and tries again after LOCKED_WAIT. No wait is longer. */
+export const LOCKED_AFTER = 3;
+export const LOCKED_WAIT = 60;
 
 /** A saved time further ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ. */
 export const AHEAD_MAX = 15;

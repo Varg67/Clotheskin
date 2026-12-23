@@ -73,7 +73,6 @@ test('a state, a file name and a key are written only at home', () => {
 // Exported without a user in the app, each for a reason. One that gets a user leaves this list.
 const WITHOUT_USER = [
   'run/limits.js RUN_MAX_MS', // compared with kin.json
-  'src/core/communication/ask.js TEXT', // waits for the first module that asks for a text
   'src/screen/main.js start', // called by the script that build-screen.mjs makes
 ];
 

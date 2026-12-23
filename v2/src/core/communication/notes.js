@@ -1,12 +1,11 @@
 // Notes: the few facts the Kin is told (`kin tell`). Each has a key, a drawer at Kindroid that holds one fact until it
 // ends, is replaced or is taken back.
 import { TELL_HOURS, TELL_LENGTH } from '../kindroid.js';
-import { hasShape, isCount, isIso, isObject, isOneOf, isText, read } from '../saved.js';
+import { everyValue, hasShape, isCount, isIso, isOneOf, isText, read } from '../saved.js';
 import { HOUR_MS } from '../time.js';
 import { plainLine } from './ask.js';
 import { KEYS, NOTE_WAIT_MAX_MS, NOTE_STEP } from './config.js';
 
-const everyValue = (check) => (v) => isObject(v) && Object.values(v).every(check);
 const isFailed = hasShape({ do: isOneOf([NOTE_STEP.TELL, NOTE_STEP.TAKE_BACK]), times: isCount, at: isIso });
 const isNote = hasShape({ text: isText, until: isIso, sure: isOneOf([true, false]), failed: (v) => v === undefined || isFailed(v) });
 

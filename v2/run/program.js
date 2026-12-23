@@ -1,4 +1,5 @@
-// One start of the app, every 15 minutes: read the two files, send when it is time (send.js), then the notes (sync-notes.js).
+// One start of the app, every 15 minutes: read the two files, send when it is time (send.js), then the notes
+// (sync-notes.js) and, after a send with a reply, what follows it (check-outfit.js, given by main.js).
 // When to send is decided in src/core/clock/schedule.js.
 import { RUN } from '../src/core/clock/config.js';
 import { RESULT, closeCutOff, readSettings, readState, withEntry, withoutFailures } from '../src/core/clock/records.js';
@@ -40,14 +41,15 @@ async function tick({ settings, stateText, now, io }) {
   return send({ settings, state: count > 0 ? withEntry(counted, missed) : counted, save, slot: slotOf(now), at, io });
 }
 
-async function start(io, wantedNotes) {
+async function start(io, wantedNotes, afterSend) {
   const now = io.now();
   const [settingsText, stateText] = await Promise.all([read(io, FILES.SETTINGS), read(io, FILES.STATE)]);
   const settings = openFile(readSettings, settingsText);
   let attached = null;
-  const kin = { ...io.kin, kinIds: async () => { attached = await io.kin.kinIds(); return attached; } };
-  const result = await tick({ settings, stateText, now, io: { ...io, kin } });
+  const kin = { ...io.kin, kinIds: async () => { attached ??= await io.kin.kinIds(); return attached; } };
+  const { isKept, ...result } = await tick({ settings, stateText, now, io: { ...io, kin } });
   if (settings) await syncNotes({ settings, wantedNotes, attached }, io); // after the send, so it never costs one its time
+  if (isKept) await afterSend(settings.kinId, { ...io, kin });
   return result;
 }
 
@@ -56,10 +58,11 @@ async function start(io, wantedNotes) {
  * @param {{ kin: typeof import('./kin.js').kin, now: () => Date, elapsed: () => number, wait: (ms: number) => Promise<void>,
  *   tz: string|undefined, log: (line: string) => void }} io `elapsed` is the time since the process started, in ms
  * @param {() => Record<string, { text: string, hours: number }>} [wantedNotes] what the Kin should know now, by key
+ * @param {(kinId: string, io: object) => Promise<void>} [afterSend] what follows a send with a reply. It must not throw
  */
-export async function runProgram(io, wantedNotes = () => ({})) {
+export async function runProgram(io, wantedNotes = () => ({}), afterSend = async () => {}) {
   try {
-    return await start(io, wantedNotes);
+    return await start(io, wantedNotes, afterSend);
   } catch {
     io.log('the files could not be read or saved');
     return { ok: false, message: "The app's files could not be read or saved. It tries again at the next start." };

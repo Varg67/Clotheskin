@@ -1,6 +1,7 @@
 // The entry of a run (kin.json). Whatever happens, it ends with one `kin end`. It tests the way to the Kin when the
 // person asked for that; everything else that starts it, known or not, is a normal start of the clock.
 import { setTimeout as wait } from 'node:timers/promises';
+import { checkOutfit } from './run/check-outfit.js';
 import { isKinTest, readEvent } from './run/event.js';
 import { kin } from './run/kin.js';
 import { EVENT_MAX_MS, LAST_END_MS, LAST_END_TEST_MS, WATCHDOG_MS, WATCHDOG_TEST_MS } from './run/limits.js';
@@ -9,7 +10,7 @@ import { HANGING_TEST, testKin } from './run/test-kin.js';
 import { twice } from './run/twice.js';
 
 const CLOCK = {
-  run: (_event, io) => runProgram(io),
+  run: (_event, io) => runProgram(io, undefined, checkOutfit),
   hanging: { ok: false, message: 'The run took too long and was ended. It tries again at the next start.' },
   watchdogMs: WATCHDOG_MS,
   lastEndMs: LAST_END_MS,

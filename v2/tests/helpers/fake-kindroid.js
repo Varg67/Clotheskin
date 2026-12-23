@@ -15,9 +15,13 @@ function fakeKin(world) {
     if (problem) throw problem;
   };
   return {
-    async read(path) { world.reads.push(path); check('read', path); return world.files.get(path) ?? null; },
+    async read(path) {
+      world.reads.push(path);
+      check('read', path, path === 'place.json' ? 0 : world.callMs); // it is read beside the other calls, so no one waits for it
+      return world.files.get(path) ?? null;
+    },
     async write(path, text) { check('write', path); world.files.set(path, text); world.writes.push(path); },
-    async kinIds() { check('kinIds'); return world.kinIds; },
+    async kins() { check('kinIds'); return world.kinIds.map((id) => ({ id, name: world.names[id] })); },
     async ask(kinId, question, timeoutMs) {
       world.asks.push({ kinId, question, timeoutMs, at: new Date(world.now()).toISOString() });
       world.during(question);
@@ -46,6 +50,7 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
     tz,
     files: new Map(),
     kinIds: ['k1', 'k2'],
+    names: { k1: 'Isa', k2: 'Bo' },
     reply: () => 'At home.', // may throw a failure
     replyMs: 4000,
     callMs: 300, // every other call

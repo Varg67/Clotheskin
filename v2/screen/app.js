@@ -41,10 +41,12 @@ const FILES = {
   SETTINGS: 'settings.json', // what the person chose; the panel writes it
   STATE: 'state.json', // what the clock did; the run writes it
   SCENE: 'scene.json', // what the Kin was told; the run writes it
+  PLACE: 'place.json', // where each Kin is and what it is doing; the run writes it
   OUTFIT: 'outfit.json', // what each Kin wears; the run writes it
   // a copy of a file that could not be used, kept when it starts over
   STATE_DAMAGED: 'state.damaged.json',
   SCENE_DAMAGED: 'scene.damaged.json',
+  PLACE_DAMAGED: 'place.damaged.json',
   OUTFIT_DAMAGED: 'outfit.damaged.json',
 };
 
@@ -382,13 +384,16 @@ const NO = 'no';
 /** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
 const YES_OR_NO = [YES, NO, 'unknown'];
 
-// --- core/outfit/config.js
-/** What is known of a saved outfit: `status`. */
-const OUTFIT_STATUS = {
+/** How sure a saved answer is: its `status`. */
+const ANSWER_STATUS = {
   CONFIRMED: 'confirmed', // the Kin said so at `checkedAt`
   UNCONFIRMED: 'unconfirmed', // the last question had no clear answer
-  CHANGED: 'changed', // the Kin wears something else now, but did not say what
+  CHANGED: 'changed', // it is something else now, but the Kin did not say what
 };
+
+// --- core/outfit/config.js
+/** What is known of a saved outfit: `status`. */
+const OUTFIT_STATUS = ANSWER_STATUS;
 
 // --- core/outfit/outfit.js
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.

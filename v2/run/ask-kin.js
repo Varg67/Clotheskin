@@ -18,22 +18,24 @@ const askTwice = (attempt, io, limits) => twice(attempt, io, {
 /**
  * Asks the Kin. Returns { result, ms, text }; `ms` is the time of the last call made. With the `fields` of a closed
  * question it returns them too; a reply that is not the JSON is no failure, only all of them unknown.
- * @param {{ kinId: string|null, question: string, fields?: Record<string, string[]|'text'>, noChat?: boolean, once?: boolean,
- *   limits?: typeof ASK }} what
- *   `noChat`: the Kin answers without the recent chat. `once`: no second try
+ * @param {{ kinId: string|null, question: string|((kin: { id: string, name?: string }) => string),
+ *   fields?: Record<string, string[]|'text'>, noChat?: boolean, once?: boolean, limits?: typeof ASK }} what
+ *   `question`: the text, or what makes it once the Kin is known. `noChat`: the Kin answers without the recent chat. `once`: no second try
  */
 export async function ask({ kinId, question, fields, noChat = false, once = false, limits = ASK }, io) {
   const attempts = once ? (attempt) => attempt() : (attempt) => askTwice(attempt, io, limits);
   let startedAt = io.elapsed();
   const took = () => Math.round(io.elapsed() - startedAt);
   try {
-    const kinIds = await attempts(() => { startedAt = io.elapsed(); return io.kin.kinIds(); });
-    if (!kinIds.includes(kinId)) throw failureOf({ noKin: true });
+    const kins = await attempts(() => { startedAt = io.elapsed(); return io.kin.kins(); });
+    const kin = kins.find(({ id }) => id === kinId);
+    if (!kin) throw failureOf({ noKin: true });
+    const prompt = typeof question === 'function' ? question(kin) : question;
     const text = await attempts(() => {
       startedAt = io.elapsed();
       const timeoutMs = Math.min(limits.MAX_MS, limits.UNTIL_MS - startedAt);
       if (timeoutMs < limits.MIN_MS) throw failureOf({ timedOut: true });
-      return io.kin.ask(kinId, question, timeoutMs, { noChat });
+      return io.kin.ask(kinId, prompt, timeoutMs, { noChat });
     });
     if (!text) throw failureOf({ empty: true });
     return { result: RESULT.OK, ms: took(), text, ...(fields && { fields: readAnswer(text, fields) }) };

@@ -1,9 +1,9 @@
-// One send: ask the Kin, and note how it went. Nothing here reads what the Kin says.
+// One send: ask the Kin, and note how it went. What it says is read in place.js, after the send is saved.
 import { PROBLEM } from '../src/core/clock/failures.js';
-import { QUESTION } from '../src/core/clock/question.js';
 import { RESULT, withEntry, withFailure, withoutFailures } from '../src/core/clock/records.js';
 import { ask } from './ask-kin.js';
 import { hasChangedMind } from './changed-mind.js';
+import { openPlace } from './place.js';
 
 const ENDINGS = {
   [RESULT.OK]: 'The Kin replied.',
@@ -20,8 +20,9 @@ const ENDINGS = {
 
 /** Sends, and saves the state before and after. `save` takes the state. `isKept`: there is a reply, and it still counts. */
 export async function send({ settings, state, save, slot, at, io }) {
+  const place = openPlace({ kinId: settings.kinId, tz: state.tz }, io);
   await save({ ...state, lastSlot: slot, sending: { slot, at } });
-  const { ms, text, ...answer } = await ask({ kinId: settings.kinId, question: QUESTION }, io);
+  const { ms, text, ...answer } = await ask({ kinId: settings.kinId, question: place.question }, io);
   const replied = answer.result === RESULT.OK;
   const result = replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result;
   io.log(`${result} after ${ms} ms`);
@@ -30,5 +31,6 @@ export async function send({ settings, state, save, slot, at, io }) {
   const after = replied ? withoutFailures(sent) : withFailure(sent, slot, result);
   if (result === RESULT.OK) after.reply = { kinId: settings.kinId, at: io.now().toISOString(), ms, text };
   await save(after);
+  if (result === RESULT.OK) await place.keep(text);
   return { ok: replied, message: ENDINGS[result], isKept: result === RESULT.OK };
 }

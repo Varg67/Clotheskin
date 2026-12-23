@@ -3,14 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkOutfit } from '../../run/check-outfit.js';
 import { WATCHDOG_MS } from '../../run/limits.js';
-import { QUESTION } from '../../src/core/clock/question.js';
 import { readOutfits } from '../../src/core/outfit/outfit.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const at = (time) => `2026-12-22T${time}:00.000Z`;
 const JEANS = { clothes: 'PRIVATE shirt, jeans', shoes: 'sneakers', accessories: 'none' };
 const DRESS = { clothes: 'PRIVATE dress', shoes: 'PRIVATE boots', accessories: 'ring' };
-const kindOf = (question) => (question === QUESTION ? 'clock' : question.includes('"same_outfit"') ? 'same' : 'describe');
+const kindOf = (question) => (question.startsWith('DIRECTIVE') ? 'clock' : question.includes('"same_outfit"') ? 'same' : 'describe');
 /** Every combination of one value of each list. */
 const mix = (...lists) => lists.reduce((all, list) => all.flatMap((some) => list.map((value) => [...some, value])), [[]]);
 const throws = (problem) => () => { throw problem; };
@@ -283,8 +282,8 @@ test('days with failures, buttons and slow replies: the clock is the same with a
         },
         skip: () => next() < 0.05,
       });
-      questions += world.asks.filter(({ question }) => question !== QUESTION).length;
-      return { runs, state: world.files.get('state.json'), asks: world.asks.filter(({ question }) => question === QUESTION) };
+      questions += world.asks.filter(({ question }) => kindOf(question) !== 'clock').length;
+      return { runs, state: world.files.get('state.json'), asks: world.asks.filter(({ question }) => kindOf(question) === 'clock') };
     };
     assert.deepEqual(await live(true), await live(false), `day ${seed}`);
   }

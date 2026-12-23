@@ -46,9 +46,10 @@ async function start(io, wantedNotes, afterSend) {
   const [settingsText, stateText] = await Promise.all([read(io, FILES.SETTINGS), read(io, FILES.STATE)]);
   const settings = openFile(readSettings, settingsText);
   let attached = null;
-  const kin = { ...io.kin, kinIds: async () => { attached ??= await io.kin.kinIds(); return attached; } };
+  const kin = { ...io.kin, kins: async () => { attached ??= await io.kin.kins(); return attached; } };
   const { isKept, ...result } = await tick({ settings, stateText, now, io: { ...io, kin } });
-  if (settings) await syncNotes({ settings, wantedNotes, attached }, io); // after the send, so it never costs one its time
+  const kinIds = attached?.map(({ id }) => id) ?? null;
+  if (settings) await syncNotes({ settings, wantedNotes, attached: kinIds }, io); // after the send, so it never costs one its time
   if (isKept) await afterSend(settings.kinId, { ...io, kin });
   return result;
 }

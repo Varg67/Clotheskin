@@ -62,9 +62,9 @@ export const kin = {
   async write(path, text) {
     await call(['files', 'put', path], { input: text });
   },
-  /** The ids of the Kins attached to the app. */
-  async kinIds() {
-    return JSON.parse(await call(['kins', '--json'])).map(({ id }) => id);
+  /** The Kins attached to the app: their id and name. */
+  async kins() {
+    return JSON.parse(await call(['kins', '--json'])).map(({ id, name }) => ({ id, name }));
   },
   /** Asks the Kin and returns its reply, which can be empty. With `noChat` it answers without the recent chat. */
   async ask(kinId, question, timeoutMs, { noChat = false } = {}) {

@@ -207,7 +207,7 @@ test('a due send goes first and keeps all its time; notes wait when it is short'
     world.wantedNotes = () => goal;
     for (let n = 0; n < 3; n += 1) {
       let failures = 1;
-      world.broken = (call, path) => (n > 0 && call !== 'kinIds' && !['state.json', 'settings.json'].includes(path) && failures-- > 0 ? failure({ status: 429, retryAfterMs: 5000 }) : null);
+      world.broken = (call, path) => (n > 0 && call !== 'kinIds' && !['state.json', 'settings.json', 'place.json'].includes(path) && failures-- > 0 ? failure({ status: 429, retryAfterMs: 5000 }) : null);
       await world.start();
       await plain.start();
       world.jumpTo(new Date(Math.max(world.now(), plain.now()) + 15 * 60000).toISOString());

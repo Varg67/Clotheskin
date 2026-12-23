@@ -1,65 +1,80 @@
 # Outfit
 
-Same or changed: the app asks whether the Kin still wears the saved outfit, and asks for the outfit only when it changed. The idea, the two texts and the rules in "What an answer does" are the owner's (approved 23 December 2026).
+What the Kin wears, in one message: whether it is still the saved outfit, and what it is now. The message is the owner's (approved 23 December 2026), word for word. It replaces the two questions of the same day, which the code still asks until this contract is built.
 
-## The questions, `src/core/outfit/question.js`
+## The message, `src/core/outfit/question.js`
 
-The communication module puts the last two lines there. The saved outfit is an example.
-
-```
-Outfit check (private, not part of your conversation).
-Saved outfit: white shirt, jeans, All Star sneakers
-Are you still wearing exactly this? Any item added, removed or changed: no.
-Replace each [...] with one of its options. Answer only with the JSON on one line.
-{"same_outfit":"[yes|no|unknown]"}
-```
+The name, the time and the saved outfit are examples.
 
 ```
-Outfit check (private, not part of your conversation).
-What are you wearing right now?
-If you wear none, write none.
-Replace each [...] with a short text. Answer only with the JSON on one line.
-{"clothes":"[...]","shoes":"[...]","accessories":"[...]"}
+DIRECTIVE: private app check, not a chat message. It must not affect the scene: do not act, speak or narrate.
+You are Isa. Be factual, concise and consistent with the scene and your routine. English only.
+It is Tuesday, 14:30. Your saved outfit: white shirt, jeans, All Star sneakers.
+What are you wearing now?
+- In a scene: what you are wearing in it now.
+- No scene: you decide, as your routine and the hour make likely.
+- Cannot tell: unknown.
+- If you wear none, write none.
+- One piece covering both, like a dress: write it in upper, and write one piece in lower.
+Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no.
+Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.
+{"same_outfit":"[yes|no|unknown]","upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}
 ```
 
-`clothes` is one field, so a dress needs no rule about top and bottom. The saved outfit in question 1 is the three texts with commas between them, without the ones that say none; all three none is "none".
+- The directive and the time are those of [place](place.md), from the communication module.
+- The saved outfit is its parts with commas between them, without the ones that say none, one piece or are unknown; all none is "none".
+- With nothing saved, or after a change that was not described, its sentence, the line "Still exactly" and the field `same_outfit` are left out.
+
+## One piece
+
+`upper` and `lower` are apart, so that a Kin does not name a shirt and forget the trousers. A dress is one piece for both: it stands in `upper`, and `lower` is `one piece`.
+
+| The Kin writes | Read as |
+|---|---|
+| a piece in `upper`, `one piece` in `lower` (also `one-piece`, any capitals) | one piece |
+| the same piece in both | one piece |
+| `one piece` in `upper`, the piece in `lower` | one piece |
+| a dress in `upper`, tights in `lower` | two parts, as written |
+| `none` in both | none in both, not one piece |
+| `one piece`, and the other none or unknown | that part is unknown |
+
+Only the whole text `one piece` counts: a "one-piece swimsuit" is a garment. There is no list of garments, and no guess from one.
 
 ## What an answer does, `src/core/outfit/outfit.js` (pure)
 
-| Situation | Asked | What happens |
-|---|---|---|
-| Nothing saved for this Kin | question 2 | saved |
-| Saved, answer yes | question 1 | stays word for word, confirmed now. Only the panel shows it: nothing is told to the Kin |
-| Saved, answer no | question 1, then 2 | the answer to question 2 replaces the whole outfit, never a part |
-| Saved, unknown or no clear answer | question 1 | stays, marked as not confirmed; the next send asks again |
-| No, but question 2 has no usable answer or no time | question 1, then 2 | stays, marked as changed; the next send goes straight to question 2 |
+| Answer | What happens |
+|---|---|
+| nothing saved, an outfit | saved |
+| yes | the saved outfit stays word for word, confirmed now, whatever stands in the other fields. Only a part that was unknown is filled in |
+| no, with an outfit | the new one replaces the whole outfit, never a part |
+| no, without an outfit | the saved one stays, marked as changed; the next message goes without it |
+| unknown, or no clear answer | the saved one stays, marked as not confirmed |
 
-- Question 2 is usable when `clothes` is known. Shoes or accessories that are unknown are saved as unknown, never filled in from the old outfit.
-- Texts stay as the Kin wrote them, in its own language. No word lists and no guessing.
-- The outfit belongs to a Kin: another Kin has its own, and the first one's is still there when it is chosen again. Pause and Stop keep it.
+- An answer holds an outfit when `upper` or `lower` is known. The parts that are unknown are saved as unknown, never filled in from the old outfit.
+- Texts stay as the Kin wrote them.
+- The outfit belongs to a Kin: another Kin has its own, and the first one's is still there when it is chosen again. Pause and Stop keep it. Nothing is told to the Kin.
 
 ## Saved, `outfit.json`
 
-`{ v: 1, outfits: { kinId: { clothes, shoes, accessories, since, checkedAt, status } } }`, `status` one of confirmed, unconfirmed, changed. A file of its own, not part of `scene.json`: a damaged one touches neither the clock nor the notes, it is read only when a send is due, and it has one writer. A damaged one is copied to `outfit.damaged.json` and starts over.
+`{ v: 1, outfits: { kinId: { upper, lower, shoes, accessories, since, checkedAt, status } } }`, `status` one of confirmed, unconfirmed, changed. A part that is unknown is null. Version 2 was never installed, so nothing has to read the older form with `clothes`. A file of its own with one writer, read only when a send is due. A damaged one is copied to `outfit.damaged.json` and starts over.
 
 ## In the run
 
-1. The clock's send comes first and is saved, exactly as today. The outfit never changes its result, its failures or its rhythm.
+1. The clock's send comes first and is saved. The outfit never changes its result, its failures or its rhythm.
 2. Then the notes, then the outfit, when that send had a reply and there is time for a question. Otherwise the next send asks.
 3. The settings are read again before the outfit is saved: after Pause, Stop or another Kin the answer is thrown away, as the clock does.
 4. The outfit's own failures are not tried again in the same run, and never fail the run.
 5. Logs and `kin end` never carry an outfit.
 
-Known limits: after a clock reply that took about 70 seconds there is no time for the outfit; a run that is cut off during question 2 loses the "no", and the next send asks question 1 again.
-
-A send now costs two questions, or three after a change. The clock's own question stays until the place module brings its own.
+A send costs two questions, always: place and action, then the outfit. Known limit: after a first reply that took about 70 seconds there is no time for the outfit.
 
 ## In the panel
 
-A card under the traffic light's: clothes, shoes and accessories, whether it is confirmed and since when, in words. `outfit.json` is read when the panel opens, and with the readings of the other files from a start that was seen until two minutes after it, not every minute. The foot of the panel says how many questions a day the chosen interval makes.
+A card under the traffic light's: upper, lower, shoes and accessories, whether it is confirmed and since when, in words. One piece is one line, "Clothes", in place of upper and lower. `outfit.json` is read when the panel opens, and with the readings of the other files from a start that was seen until two minutes after it, not every minute. The foot of the panel says how many questions a day the chosen interval makes.
 
 ## To settle with real replies from the owner's Kin
 
-- Does it say yes too easily, because the question holds the outfit?
-- Does it answer no and describe the outfit at once?
+- Does it say yes too easily, because the message holds the outfit?
+- Does it follow the rule for one piece?
+- Does it use upper for a jacket over a dress, as meant?
 - Are there replies so slow that the outfit is never asked?

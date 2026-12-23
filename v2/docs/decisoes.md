@@ -24,6 +24,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 23/12/2026 | As perguntas começam com uma diretiva: o que é a mensagem, quem é o Kin, e que a cena não muda. Com "you" e o nome do Kin uma vez |
 | 23/12/2026 | Aprovada a mensagem de lugar. Em uma cena o Kin relata; sem cena, ele decide pela rotina e pela hora. Só em inglês |
 | 23/12/2026 | A ação vai na mesma mensagem do lugar, sem "sim ou não" |
+| 23/12/2026 | Roupa numa mensagem só, com a mesma diretiva, no lugar das duas perguntas. Parte de cima e parte de baixo separadas |
+| 23/12/2026 | Peça única, como vestido: vai em `upper`, e `lower` recebe `one piece` |
 
 ## Limites conhecidos, deixados como estão
 
@@ -33,4 +35,4 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Se as duas perguntas de roupa passam a usar a mesma diretiva.
+- Nada no momento.

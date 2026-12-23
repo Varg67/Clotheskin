@@ -75,8 +75,11 @@ function read(text, defaults, isValid) {
   return value;
 }
 
-/** A file that holds something of each Kin, by its id under `key`. */
-const readByKin = (text, key, isValid) => read(text, { v: 1, [key]: {} }, hasShape({ v: isOneOf([1]), [key]: everyValue(isValid) }));
+/** A file that holds something of each Kin, by its id. `checks`: by the key it stands under, the check of what one Kin has there. */
+function readByKin(text, checks) {
+  const byKey = (value) => Object.fromEntries(Object.entries(checks).map(([key, check]) => [key, value(check)]));
+  return read(text, { v: 1, ...byKey(() => ({})) }, hasShape({ v: isOneOf([1]), ...byKey(everyValue) }));
+}
 
 // --- core/clock/config.js
 // The settings of the clock: every value it decides with. Times are in minutes.
@@ -246,7 +249,7 @@ const isState = hasShape({
   version: orNull(isText),
   tz: orNull(isText),
   lastStartAt: orNull(isIso),
-  sending: orNull(hasShape({ slot: isSlot, at: isIso })),
+  sending: orNull(hasShape({ slot: isSlot, at: isIso, kinId: orNull(isText) })), // the Kin that was asked,
   lastSlot: orNull(isSlot),
   failures: isCount,
   retrySlot: orNull(isSlot),
@@ -526,6 +529,19 @@ function understood(value, field) {
   return wanted === 'unknown' ? null : field.find((option) => option.toLowerCase() === wanted) ?? null;
 }
 
+/** What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is broken. */
+function saidIn(reply, fields) {
+  const text = reply.slice(0, REPLY_LENGTH);
+  const objects = objectsIn(text);
+  return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
+    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
+    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
+    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
+    const filled = said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field));
+    return [name, isClear ? [...new Set(filled)] : []];
+  }));
+}
+
 /**
  * The fields of a reply, each `null` when it is unknown. A field that is said twice with different values, or once more
  * in a part that is broken or cut off, is unknown too: choosing one would be a guess.
@@ -533,16 +549,11 @@ function understood(value, field) {
  * @param {Record<string, string[]|'text'>} fields the ones given to closedPrompt
  */
 function readAnswer(reply, fields) {
-  const text = reply.slice(0, REPLY_LENGTH);
-  const objects = objectsIn(text);
-  return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
-    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
-    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
-    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
-    const values = new Set(said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field)));
-    return [name, isClear && values.size === 1 ? [...values][0] : null];
-  }));
+  return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
 }
+
+/** Whether a reply has the form of an answer: at least one field is clearly filled in, if only with unknown. */
+const isReadable = (reply, fields) => Object.values(saidIn(reply, fields)).some((values) => values.length === 1);
 
 // --- core/place/place.js
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
@@ -559,7 +570,7 @@ const isPlace = hasShape({
 });
 
 /** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
-const readPlaces = (text) => readByKin(text, 'places', isPlace);
+const readPlaces = (text) => readByKin(text, { places: isPlace });
 
 /**
  * What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays.
@@ -594,6 +605,13 @@ const placeQuestion = (saved) => ({
 /** `lower` of an outfit whose `upper` is one piece for both, like a dress. */
 const ONE_PIECE = 'one piece';
 
+/** How the last question about the outfit went: `lastQuestion` in outfit.json, by Kin. It says nothing about the outfit. */
+const LAST_QUESTION = {
+  READ: 'read', // it was answered in a form that can be read, whatever the answer says
+  UNREADABLE: 'unreadable', // it was answered, but not in that form
+  FAILED: 'failed', // it did not get through
+};
+
 // --- core/outfit/outfit.js
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
 
@@ -609,8 +627,14 @@ const isInShape = hasShape({
   status: isOneOf(Object.values(ANSWER_STATUS)),
 });
 
-/** outfit.json as text (null: no file yet), as { v, outfits }: an outfit by the id of its Kin. Throws DamagedFile. */
-const readOutfits = (text) => readByKin(text, 'outfits', (outfit) => isInShape(outfit) && hasClothes(outfit));
+/**
+ * outfit.json as text (null: no file yet), as { v, outfits, lastQuestion }: by the id of its Kin an outfit, and one of
+ * LAST_QUESTION, which is there without an outfit too. Throws DamagedFile.
+ */
+const readOutfits = (text) => readByKin(text, {
+  outfits: (outfit) => isInShape(outfit) && hasClothes(outfit),
+  lastQuestion: isOneOf(Object.values(LAST_QUESTION)),
+});
 
 /** Whether a part names something that is worn. */
 const isGarment = (part) => part !== null && !/^none\.?$/i.test(part.trim());

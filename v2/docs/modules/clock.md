@@ -26,7 +26,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 
 ```
 { v: 1, version, tz, lastStartAt,          // every start of the app that saves
-  sending: { slot, at } | null,            // saved before the question goes out, cleared after
+  sending: { slot, at, kinId } | null,     // saved before the question goes out, cleared after; the Kin that is asked
   lastSlot,                                // the quarter hour of the last attempt
   failures, retrySlot, problem,            // failures in a row; when to try again; one of PROBLEM or null
   reply: { kinId, at, ms, text } | null,   // the last good reply only

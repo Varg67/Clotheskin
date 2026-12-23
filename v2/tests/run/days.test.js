@@ -294,7 +294,7 @@ test('a run cut off at any point is noted once, and the next start goes on', asy
 
 test('a cut-off run is noted even after Stop, without asking', async () => {
   const world = playing(15);
-  world.files.set('state.json', JSON.stringify({ v: 1, sending: { slot: at('10:00'), at: at('10:00:30') } }));
+  world.files.set('state.json', JSON.stringify({ v: 1, sending: { slot: at('10:00'), at: at('10:00:30'), kinId: 'k1' } }));
   world.set({ run: 'stopped' });
   await world.runUntil(at('10:10'));
   assert.equal(world.asks.length, 0);

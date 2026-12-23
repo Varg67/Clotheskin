@@ -58,7 +58,13 @@ Only the whole text `one piece` counts: a "one-piece swimsuit" is a garment. The
 
 `{ v: 1, outfits: { kinId: { upper, lower, shoes, accessories, since, checkedAt, status } } }`, `status` one of confirmed, unconfirmed, changed. A part that is unknown is null. Version 2 was never installed, so nothing has to read the older form with `clothes`. A file of its own with one writer, read only when a send is due. A damaged one is copied to `outfit.damaged.json` and starts over.
 
-`outfit.json` also notes, for each Kin, how the last question about the outfit went: it got through and could be read, it got through but not in a form that can be read, or it did not get through. This is there without a saved outfit too.
+`outfit.json` also notes, for each Kin, how the last question about the outfit went. This is there without a saved outfit too, and it never changes what the Kin is asked: `lastQuestion: { kinId: <one of LAST_QUESTION> }`, from `src/core/outfit/config.js`.
+
+- `read`: it was answered in a form that can be read, with at least one field clearly filled in, if only with "unknown".
+- `unreadable`: it was answered, but not in that form. An empty reply is one too.
+- `failed`: it did not get through.
+
+An answer that is thrown away after Pause, Stop or another Kin notes nothing.
 
 ## In the run
 

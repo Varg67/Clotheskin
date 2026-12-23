@@ -22,7 +22,7 @@ function withImports(path, found = new Set()) {
 const FILES = ['kin.json', 'package.json', ...withImports('main.js'), 'screen/index.html', 'screen/app.js', 'screen/clock.css'];
 const address = (path) => `https://raw.githubusercontent.com/Varg67/Clotheskin/${commit}/v2/${path}`;
 const lastLine = source('screen/app.js').toString().trimEnd().split('\n').at(-1);
-const { version } = JSON.parse(source('package.json'));
+const { version } = JSON.parse(source('package.json').toString());
 const rows = FILES.map((path) => {
   const bytes = source(path);
   return `| ${path} | ${bytes.length} | ${createHash('sha256').update(bytes).digest('hex')} |`;

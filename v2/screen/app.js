@@ -57,7 +57,8 @@ class DamagedFile extends Error {}
 
 const isText = (v) => typeof v === 'string' && v !== '';
 const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
-const isIso = (v) => isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+/** A time as toISOString() writes it, in the years that compare as text: one above 9999 begins with a plus sign. */
+const isIso = (v) => isText(v) && /^\d{4}-/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 const isOneOf = (values) => (v) => values.includes(v);
 const orNull = (check) => (v) => v === null || check(v);
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -349,7 +350,11 @@ function lightOfTest({ result, ms, ready }) {
 /** Both ways work: the slow one tells. */
 const worse = (reading, sending) => (reading.light === YELLOW ? reading : sending);
 
-/** The app's way to the Kin, while it sends. */
+/**
+ * The app's way to the Kin, while it sends.
+ * @param {{ isDamaged?: boolean, isStartMissing?: boolean, lastSend: { ok: boolean, ms: number, problem: string|null }|null,
+ *   failures: number }} facts
+ */
 function lightOfApp({ isDamaged, isStartMissing, lastSend, failures }) {
   if (isDamaged) return show(YELLOW, REASON.DAMAGED);
   if (isStartMissing) return show(YELLOW, REASON.NO_START);
@@ -542,12 +547,15 @@ const isPlace = hasShape({
 /** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
 const readPlaces = (text) => readByKin(text, 'places', isPlace);
 
-/** What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays. */
+/**
+ * What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays.
+ * Without `same_place` in what was said, the question went without the saved place, so nothing says that it still holds.
+ */
 function placeAfter(last, { same_place: same, place, action }, at) {
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
   const hasPlace = isCurrent(last) && last.place !== null;
-  if (place !== null && (!hasPlace || same === NO)) return { place, ...confirmedNow(at), ...now };
+  if (place !== null && (!hasPlace || same === NO || same === undefined)) return { place, ...confirmedNow(at), ...now };
   return { ...(last ?? NO_PLACE), ...(hasPlace && checkedAgain(last, same, at)), ...now };
 }
 
@@ -613,8 +621,8 @@ function clothesKept({ upper, lower }, said) {
 }
 
 /** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
-function outfitAfter(last, { same_outfit: same, shoes, accessories, ...said }, at) {
-  const clothes = clothesOf(said);
+function outfitAfter(last, { same_outfit: same, upper, lower, shoes, accessories }, at) {
+  const clothes = clothesOf({ upper, lower });
   if (hasClothes(clothes) && (!isCurrent(last) || same === NO)) return { ...clothes, shoes, accessories, ...confirmedNow(at) };
   if (!isCurrent(last)) return last;
   const checked = { ...last, ...checkedAgain(last, same, at) };

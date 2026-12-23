@@ -16,11 +16,14 @@ const isPlace = hasShape({
 /** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
 export const readPlaces = (text) => readByKin(text, 'places', isPlace);
 
-/** What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays. */
+/**
+ * What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays.
+ * Without `same_place` in what was said, the question went without the saved place, so nothing says that it still holds.
+ */
 export function placeAfter(last, { same_place: same, place, action }, at) {
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
   const hasPlace = isCurrent(last) && last.place !== null;
-  if (place !== null && (!hasPlace || same === NO)) return { place, ...confirmedNow(at), ...now };
+  if (place !== null && (!hasPlace || same === NO || same === undefined)) return { place, ...confirmedNow(at), ...now };
   return { ...(last ?? NO_PLACE), ...(hasPlace && checkedAgain(last, same, at)), ...now };
 }

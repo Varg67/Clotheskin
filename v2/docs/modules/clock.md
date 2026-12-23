@@ -48,7 +48,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 - `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
 - `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; access denied is 60.
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
-- A stored time in the future (a clock that jumped) never blocks sending for more than an hour.
+- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it.
 
 ## Parts
 

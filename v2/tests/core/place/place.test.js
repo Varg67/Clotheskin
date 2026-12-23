@@ -55,3 +55,8 @@ test('place.json: missing is none, damaged is said to be damaged', () => {
     assert.throws(() => readPlaces(text), DamagedFile, text);
   }
 });
+
+test('the question went without the saved place: a place in the answer replaces it, without one it is not confirmed', () => {
+  assert.deepEqual(placeAfter(HOME, answer(undefined, 'garden'), NOW), { place: 'garden', since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
+  assert.deepEqual(placeAfter(HOME, answer(undefined, null), NOW), { ...HOME, status: UNCONFIRMED, ...READS });
+});

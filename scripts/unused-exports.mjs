@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { isMainModule } from './lib/generated.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SCANNED = ['main.js', 'server.mjs', 'run', 'src', 'dev', 'scripts', 'tests'];
+const SCANNED = ['main.js', 'server.mjs', 'run', 'src', 'dev', 'scripts', 'tests', 'v2/main.js', 'v2/run', 'v2/src', 'v2/scripts', 'v2/tests'];
 const SKIP = new Set(['node_modules', 'shots']);
-// Used by name outside any import: the screen's bundler calls boot() of its entry (scripts/build-screen.mjs).
-const USED_BY_TOOLING = new Set(['src/screen/main.js#boot']);
+// Used by name outside any import: each screen's bundler calls one function of its entry (build-screen.mjs).
+const USED_BY_TOOLING = new Set(['src/screen/main.js#boot', 'v2/src/screen/main.js#start']);
 const posix = (p) => p.split(sep).join('/');
 
 function files(path) {
@@ -48,7 +48,7 @@ function unusedExports() {
   const all = SCANNED.flatMap(files);
   const code = new Map(all.map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
   const used = new Set([...USED_BY_TOOLING, ...all.flatMap((f) => importsOf(f, code.get(f)))]);
-  return all.filter((f) => !f.startsWith('tests/')).flatMap((f) => exportsOf(code.get(f)).map((n) => `${f}#${n}`)).filter((k) => !used.has(k));
+  return all.filter((f) => !/^(v2\/)?tests\//.test(f)).flatMap((f) => exportsOf(code.get(f)).map((n) => `${f}#${n}`)).filter((k) => !used.has(k));
 }
 
 if (isMainModule(import.meta.url)) {

@@ -41,3 +41,27 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 - Logo depois de um envio começar, a frase do Pause pode mostrar a hora errada por até 1 minuto.
 - Stop logo depois de mexer na régua ou trocar o Kin: espere 2 segundos antes de fechar a tela.
 - O Stop para as perguntas, mas o Kindroid continua iniciando o app a cada 15 minutos, o que gasta um pouco de créditos.
+
+## Antes de instalar: a bateria de estresse
+
+Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio mudar. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva alguns minutos:
+
+```
+node v2/tests/stress/run.mjs --against <versão do git>
+```
+
+Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o comando que o repete, e a bateria termina com código 1. `--seed 2` sorteia outros dias. Sem `--against`, a comparação com a versão anterior fica de fora.
+
+| Parte | O que faz |
+|---|---|
+| `rules` | Dias inteiros com botões apertados e falhas, comparados com as regras de `clock.md`, escritas de novo em `model.mjs`. Com `--quiet`, meses sem falha |
+| `grid` | Todas as combinações de horários em volta de um quarto de hora |
+| `chaos` | Tudo falha ao mesmo tempo. Depois, os envios têm que voltar em até 75 minutos |
+| `fuzz` | Arquivos salvos com dados errados |
+| `kill` | O app de verdade, interrompido no meio e iniciado de novo |
+| `zones` | Todos os fusos horários, comparados com o comando `date` |
+| `panel-day`, `panel-storm` | A tela de verdade: a virada do ano, as mudanças de horário, e botões apertados enquanto salvar falha |
+| `regress` | Os mesmos dias na versão anterior. Só pode haver diferença se o relógio mudou de propósito |
+| `mutants` | Quebra uma regra de cada vez e confere se a bateria percebe |
+
+Se uma regra de `clock.md` mudar, mude também `model.mjs`, a partir do documento e não do código.

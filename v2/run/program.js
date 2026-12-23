@@ -45,7 +45,7 @@ async function start(io, wantedNotes, afterSend) {
   const now = io.now();
   const [settingsText, stateText] = await Promise.all([read(io, FILES.SETTINGS), read(io, FILES.STATE)]);
   const settings = openFile(readSettings, settingsText);
-  let attached = null;
+  let attached = /** @type {{ id: string, name?: string }[]|null} */ (null);
   const kin = { ...io.kin, kins: async () => { attached ??= await io.kin.kins(); return attached; } };
   const { answered, ...result } = await tick({ settings, stateText, now, io: { ...io, kin } });
   const kinIds = attached?.map(({ id }) => id) ?? null;

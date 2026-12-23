@@ -22,7 +22,11 @@ export function lightOfTest({ result, ms, ready }) {
 /** Both ways work: the slow one tells. */
 const worse = (reading, sending) => (reading.light === YELLOW ? reading : sending);
 
-/** The app's way to the Kin, while it sends. */
+/**
+ * The app's way to the Kin, while it sends.
+ * @param {{ isDamaged?: boolean, isStartMissing?: boolean, lastSend: { ok: boolean, ms: number, problem: string|null }|null,
+ *   failures: number }} facts
+ */
 function lightOfApp({ isDamaged, isStartMissing, lastSend, failures }) {
   if (isDamaged) return show(YELLOW, REASON.DAMAGED);
   if (isStartMissing) return show(YELLOW, REASON.NO_START);

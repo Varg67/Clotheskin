@@ -54,7 +54,7 @@ export const kin = {
   async read(path) {
     try {
       return await call(['files', 'get', path]);
-    } catch (failure) {
+    } catch (/** @type {any} */ failure) {
       if (failure.status === STATUS.NOT_FOUND) return null;
       throw failure;
     }

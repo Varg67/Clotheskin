@@ -16,7 +16,7 @@ export async function twice(attempt, { elapsed, wait }, { until, when = isBrief,
   const startedAt = elapsed();
   try {
     return await attempt();
-  } catch (failure) {
+  } catch (/** @type {any} */ failure) {
     const pauseMs = waitMs ?? failure.retryAfterMs ?? SAVE_EVERY_MS; // an error that did not come from kin has none
     if (!when(failure, elapsed() - startedAt) || elapsed() + pauseMs > until) throw failure;
     await wait(pauseMs);

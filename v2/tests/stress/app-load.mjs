@@ -1,7 +1,7 @@
 // The real `node main.js` and the official `kin` under load: many starts in a row, files at their largest, and a container
 // that takes ten seconds to start while the Kin never answers. Time and memory must not grow, no file may stay behind, and
 // every run must end in its time. The slow container is waited for in real time: it takes nearly two minutes.
-//   node v2/tests/stress/load.mjs [--starts 1000]
+//   node v2/tests/stress/app-load.mjs [--starts 1000]
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';

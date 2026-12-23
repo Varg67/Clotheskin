@@ -52,7 +52,7 @@ export function openPart(usual, { shown = SHOWN } = {}) {
   for (const [name, value] of Object.entries(all)) if (value === '') throw new Error(`--${name} is missing`);
 
   const script = basename(process.argv[1]);
-  const again = Object.entries(values).filter(([name]) => !['seed', 'worlds'].includes(name)).map(([name, value]) => (value === true ? ` --${name}` : ` --${name} ${value}`)).join('');
+  const again = Object.entries(values).filter(([name]) => !['seed', 'worlds'].includes(name)).map(([name, value]) => (value === true ? ` --${name}` : ` --${name} ${/\s/.test(value) ? `'${value}'` : value}`)).join('');
   let wrong = 0;
   return {
     ...all,

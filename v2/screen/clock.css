@@ -86,7 +86,7 @@ main > p { padding-inline: .3rem; }
 .connection { grid-template-columns: auto minmax(0, 1fr); gap: .8rem 1rem; }
 .connection h2 { font-size: var(--medium); }
 .connection dl { grid-column: 1 / -1; }
-/* Room for three lines, so the buttons below stay where they are. */
+/* Room for three lines, so what is below stays where it is. */
 #light-sentence { min-height: 4.35rem; }
 #light { display: grid; align-self: start; gap: 5px; padding: 6px; border-radius: 999px; background: var(--text); }
 #light i { width: 14px; height: 14px; border-radius: 50%; background: var(--light-off); }

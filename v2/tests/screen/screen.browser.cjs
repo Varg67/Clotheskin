@@ -947,6 +947,18 @@ const tests = {
     assert.deepEqual([await p.light(), await p.text('light-title')], ['none', 'Sending is off']);
     await p.close();
   },
+  async 'the light is below the buttons, and what is on the page stays in its place when the light changes'() {
+    const p = await open();
+    const order = await p.frame.locator('main > section').evaluateAll((all) => all.map((section) => section.getAttribute('aria-label')));
+    assert.deepEqual(order, ['Clock', 'Sending', 'Connection', 'Sends', 'Tests']);
+    const top = () => p.frame.locator('#test-panel').evaluate((button) => button.getBoundingClientRect().top);
+    const before = await top();
+    await p.state({ ...STATE, problem: 'connection', failures: 3, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'connection' }, ...LOG.slice(1)] });
+    await p.pass(61);
+    assert.equal(await p.text('light-title'), 'Sends are failing');
+    assert.equal(await top(), before);
+    await p.close();
+  },
   async 'opened outside Kindroid it says where to open it'() {
     const page = await browser.newPage();
     page.on('pageerror', (error) => errors.push(error.message));

@@ -23,6 +23,19 @@ export function isLockedIn({ failures, log }) {
   return failures >= LOCKED_AFTER || row.some(({ result }) => PERSON.includes(result));
 }
 
+/** A record as the next start finds it: a send that was cut off is one more failure. */
+export function withCutOff(state) {
+  if (!state.sending) return state;
+  return { ...state, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
+}
+
+/** Whether the lock holds for a start at `t`: a Play or another Kin after the last send has begun a new count. */
+export function isLockedAt(t, record, settings) {
+  if (!record.lastSlot || !isLockedIn(record)) return false;
+  const since = settings?.since ? Date.parse(settings.since) : null;
+  return since === null || since > t + QUARTER || Date.parse(record.lastSlot) > since;
+}
+
 export const quarterOf = (t) => t - (t % QUARTER);
 const quarterAfter = (t) => quarterOf(t) + QUARTER;
 const isoOrNull = (t) => (t === null ? null : new Date(t).toISOString());

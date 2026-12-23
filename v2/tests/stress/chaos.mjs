@@ -4,7 +4,7 @@
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
-import { BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, isLockedIn, quarterOf } from './model.mjs';
+import { BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, isLockedAt, isLockedIn, quarterOf, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
 
@@ -80,19 +80,9 @@ function opened(settings) {
   try { return app.readSettings(settings); } catch { return null; }
 }
 
-/** The record as a start finds it, with a send that was cut off as one more failure. One that is damaged tells nothing. */
+/** The record as a start finds it. One that is damaged tells nothing. */
 function recordOf(world) {
-  let state;
-  try { state = app.readState(world.files.get(FILES.STATE) ?? null); } catch { state = app.readState(null); }
-  if (!state.sending) return state;
-  return { ...state, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
-}
-
-/** Whether the lock holds for a start at `t`: a Play or another Kin after the last send has begun a new count. */
-function holds(record, chosen, t) {
-  if (!record.lastSlot || !isLockedIn(record)) return false;
-  const since = chosen?.since ? Date.parse(chosen.since) : null;
-  return since === null || since > t + QUARTER || Date.parse(record.lastSlot) > since;
+  try { return withCutOff(app.readState(world.files.get(FILES.STATE) ?? null)); } catch { return app.readState(null); }
 }
 const clockAsks = (asks) => asks.filter(({ question }) => !question.includes('What are you wearing'));
 
@@ -124,7 +114,7 @@ function checkRecord(world, wrong) {
 function checkStart(world, { settings, record, asks, end, t }, wrong) {
   const chosen = opened(settings);
   checkAsks(asks, chosen, wrong);
-  if (holds(record, chosen, t)) {
+  if (isLockedAt(t, record, chosen)) {
     checkLocked(world, { record, asks, t }, wrong);
     totals['starts while locked'] += 1;
     totals['tries of the lock'] += Math.min(1, world.tries);

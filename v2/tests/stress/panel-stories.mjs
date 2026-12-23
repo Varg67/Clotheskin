@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { openDay } from './day.mjs';
+import { LOCK, TITLES } from './light-model.mjs';
 import { MINUTE, Model } from './model.mjs';
 import { APP, openPart } from './part.mjs';
 import { KINS, failure, loadApp } from './world.mjs';
@@ -26,7 +27,6 @@ const LOST = { 'files.read': { silent: true }, 'files.write': { silent: true }, 
 const slowly = (ms) => ({ 'files.read': { ms } });
 
 // What the person reads. The texts of the lock are the ones that the owner approved.
-const LOCK = 'Safety pause';
 const SOONER = 'To try sooner, press Stop and then Play.';
 const NO_ACCESS = 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.';
 const NOT_ATTACHED = 'The Kin was detached from this app or deleted. Attach one in the app\'s settings.';
@@ -36,9 +36,9 @@ const locked = (next, failures, every = '30 minutes') => ({
 });
 const lockedFor = (next, cause) => ({ light: 'red', title: [LOCK], next, says: [cause, `The app tries once an hour, next at ${next}.`, SOONER] });
 const failing = (next) => ({ light: 'yellow', next, says: [next] });
-const green = (next) => ({ light: 'green', title: ['Connection good'], next });
+const green = (next) => ({ light: 'green', title: TITLES.good, next });
 const DARK = { light: 'none' };
-const PANEL_ONLY = { light: 'red', title: ['This panel is offline'], says: ['The app does not need this panel.'] };
+const PANEL_ONLY = { light: 'red', title: TITLES.panel_lost, says: ['The app does not need this panel.'] };
 
 let checks = 0;
 const failed = new Set();
@@ -122,8 +122,7 @@ const LOCKS = {
   async 4(s) {
     await s.day.attach([BO]);
     await s.until('10:18');
-    // The light tells the Kin that is not attached before the lock, so either title is right.
-    await s.sees({ ...lockedFor('11:15', NOT_ATTACHED), title: [LOCK, 'Kin not attached'] });
+    await s.sees({ ...lockedFor('11:15', NOT_ATTACHED), title: TITLES.not_attached });
     s.sent();
   },
   async 5(s) {
@@ -266,7 +265,7 @@ const PANEL = {
     await s.until('10:20');
     await s.panel.setTrouble(slowly(5 * SECOND));
     await s.until('10:23');
-    await s.sees({ light: 'yellow', title: ['This panel is slow'], next: '10:45' });
+    await s.sees({ light: 'yellow', title: TITLES.slow_read, next: '10:45' });
     await s.panel.setTrouble(slowly(9 * SECOND));
     await s.until('10:26');
     await s.sees(PANEL_ONLY);
@@ -278,7 +277,7 @@ const PANEL = {
   },
   async 17(s) {
     await s.until('10:20');
-    const notSaved = { light: 'yellow', title: ['A choice was not saved'], next: '10:45' };
+    const notSaved = { light: 'yellow', title: TITLES.not_saved, next: '10:45' };
     const refuse = async (trouble) => {
       await s.panel.setTrouble({ 'files.write': trouble });
       await s.panel.slide('ArrowRight');
@@ -299,7 +298,7 @@ const PANEL = {
     await s.panel.slide('ArrowLeft'); // another choice takes its place
     await s.day.wait(10 * SECOND);
     s.same('the saved interval', (await s.choices()).intervalMin, 15);
-    await s.sees({ light: 'green', title: ['Connection good'] });
+    await s.sees({ light: 'green', title: TITLES.good });
   },
   async 18(s) {
     await lockAtEleven(s);
@@ -375,7 +374,7 @@ const TESTS = {
     const damaged = '{"v":1,"failures":';
     await s.day.put(FILES.STATE, damaged);
     await s.until('11:22');
-    await s.sees({ light: 'yellow', title: ['The record is damaged'] });
+    await s.sees({ light: 'yellow', title: TITLES.damaged });
     await s.until('11:33');
     await s.sees(failing('11:45'));
     s.same('the copy', s.world.files.get(FILES.STATE_DAMAGED), damaged);

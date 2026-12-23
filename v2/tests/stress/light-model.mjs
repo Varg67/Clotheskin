@@ -6,6 +6,20 @@ export const SLOW_REPLY = 30000;
 const LOCKS_AFTER = 3; // failures in a row
 export const LOCKS_AT_ONCE = ['denied', 'no_kin'];
 
+export const LOCK = 'Safety pause';
+/** What the light is called for a reason, where it has a name of its own. A lock may name the Kin that is not attached. */
+export const TITLES = {
+  good: ['Connection good'],
+  panel_lost: ['This panel is offline'],
+  slow_read: ['This panel is slow'],
+  slow_reply: ['The Kin is slow'],
+  not_saved: ['A choice was not saved'],
+  damaged: ['The record is damaged'],
+  no_start: ['No sign of a start'],
+  not_attached: ['Kin not attached', LOCK],
+  locked: [LOCK],
+};
+
 /** Every yellow thing that is so. Which one is named when there are several is not said. */
 const yellowOf = ({ panel, saveFailed, isDamaged, isStartMissing, lastSend }) => [
   [saveFailed, 'not_saved'],

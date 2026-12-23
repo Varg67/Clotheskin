@@ -46,7 +46,8 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
   - `since`, `changedAt`, `lastSlot` or `retrySlot` too far in the future are ignored. A phone that is up to 15 minutes ahead is normal: its `since` and `changedAt` count as they are.
 - `closeCutOff(state)`: the state after a send that was cut off. The run saves it at its next start; the panel uses it to show the right next send before that.
 - `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
-- `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; access denied is 60.
+- `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; a problem that only the person can mend (`DENIED`, `NO_KIN`) is 60.
+- `isLocked(state)`: whether the safety lock holds. See below.
 - `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
 - A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it.
 
@@ -75,12 +76,25 @@ Its notice and "Try again" stay until it is saved, or replaced by a choice of it
 - Stop ends the count. Play after it sends at the next quarter hour, and a waiting retry is forgotten.
 - Pause and then Stop is a Stop. The panel says in one sentence what Play will do in each state, with the time that a Pause keeps.
 
+## The safety lock (the owner's decision)
+
+The app stops its usual sends when the way to the Kin is broken, and lets go by itself.
+
+- **Locked** when three or more sends in a row failed, or when any of the failures in a row was a problem that only the person can mend: no permission, or the Kin is not attached. So another kind of failure during a lock never ends it. A send that was cut off counts as a failure. Only what the run noted in `state.json` locks: nothing that the panel sees or misses.
+- It is read from what is saved already (`failures`, and the last entries of `log`). There is no field for it, so it cannot disagree with them.
+- **While locked** the app makes one try an hour, at `retrySlot`. A try asks once: no second try in the same start, whatever the failure. The outfit is asked only after a reply, so only when the try worked.
+- **It lets go** when a try gets any reply, also one that is thrown away because the person changed something meanwhile; the next send is one interval later. Or at once with a new count: Stop and then Play, or another Kin.
+- **It holds** through a Pause and Play and through a change of the slider, with the same time for the next try.
+- A damaged record loses the count. The app starts a new one, which locks again by the same rules.
+- A Kin that was attached again waits for the next try, an hour at most.
+- The panel calls it "Safety pause". It shows one from the record of the running count only.
+
 ## Run, `v2/run/program.js` and `v2/run/kin.js`
 
 1. Read both files at once. A failed read writes nothing and ends `--failed`. A damaged `state.json` is copied to `state.damaged.json` and starts over; damaged settings stop the sending and are not touched.
 2. Not running or not due: end, without asking. Write only if something changed.
 3. Save `sending`, then check that the Kin is attached, then ask. A `sending` left by an earlier run means that it was cut off: log it as `interrupted` and count a failure.
-4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run.
+4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run, and nothing is while the lock holds.
 5. After the reply, read the settings again. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`. If they cannot be read, even at a second try, the reply is kept: losing it is worse than showing one more.
 6. Success clears the failures and returns to the chosen rhythm. So does a new count: failures belong to the count that began at `since`, so another Kin, or Stop and Play, starts again at the first wait. A Pause and the slider keep them. Known limit: with a phone clock that is behind, `since` may fall before the last send, and the old failures stay.
 7. A 429 on a file write waits for its Retry-After (at most 5 s) and tries once more.

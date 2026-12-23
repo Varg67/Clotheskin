@@ -26,6 +26,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 23/12/2026 | A ação vai na mesma mensagem do lugar, sem "sim ou não" |
 | 23/12/2026 | Roupa numa mensagem só, com a mesma diretiva, no lugar das duas perguntas. Parte de cima e parte de baixo separadas |
 | 23/12/2026 | Peça única, como vestido: vai em `upper`, e `lower` recebe `one piece` |
+| 23/12/2026 | Trava de segurança que solta sozinha: 3 falhas seguidas, sem permissão ou Kin não ligado. Uma tentativa por hora, e volta ao ritmo quando funcionar. Stop e Play soltam na hora; Pause e a régua não |
+| 23/12/2026 | O semáforo só mostra a trava. Problema da tela, como celular sem internet, nunca trava |
 
 ## Limites conhecidos, deixados como estão
 
@@ -33,6 +35,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Se o Kin demorar muito a responder e `place.json` também falhar, não sobra tempo para ler o arquivo de novo: aquela resposta se perde, e o próximo envio corrige.
 - Um botão apertado numa tela desatualizada, em outro aparelho, traz de volta o Kin e o intervalo antigos.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
+- Depois de ligar o Kin de volta ao app, a próxima tentativa pode levar até 1 hora. Stop e Play adianta.
+- Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.
 
 ## Em aberto
 

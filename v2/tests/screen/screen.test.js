@@ -5,9 +5,10 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { INTERVALS } from '../../src/core/clock/config.js';
 import { PROBLEM, needsPerson } from '../../src/core/clock/failures.js';
-import { readSettings, readState } from '../../src/core/clock/records.js';
+import { readState } from '../../src/core/clock/records.js';
 import { slotOf } from '../../src/core/clock/schedule.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
+import { settings as settingsOf } from '../helpers/clock.js';
 import { describe, logLine, noticeText } from '../../src/screen/texts.js';
 import { countdownText, timesIn } from '../../src/screen/times.js';
 import { nextSend, stateNow } from '../../src/screen/view.js';
@@ -19,7 +20,7 @@ const ms = (time) => Date.parse(at(time));
 const KIN = { id: 'k1', name: 'Isa' };
 function view(time, { settings, state, ...rest } = {}) {
   const shown = {
-    settings: { ...readSettings(null), kinId: 'k1', run: 'running', since: at('09:50'), ...settings },
+    settings: settingsOf(settings),
     state: { ...readState(null), lastSlot: at('10:00'), ...state },
     kins: [KIN], kin: KIN, kinId: 'k1', readAt: ms(time), readFailed: false, now: ms(time), ahead: 0, times: timesIn('UTC'), ...rest,
   };

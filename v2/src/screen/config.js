@@ -5,7 +5,6 @@ import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../core/time.js';
 // Asking Kindroid
 export const ANSWER_MS = 8 * SECOND_MS; // the longest wait for an answer
 export const RESEND_MS = 1500; // a question goes again: the page may not listen yet when the panel starts
-export const READ_FIRST_MS = 3 * SECOND_MS; // how long a save waits to read what another device may have saved
 
 // When a send counts as lost
 export const LATE_MS = 5 * MINUTE_MS; // after this long without a sign, Kindroid did not start the app

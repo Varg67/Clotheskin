@@ -38,7 +38,9 @@ const STATUS = {
 // missing, old or damaged.
 
 const FILES = {
-  SETTINGS: 'settings.json', // what the person chose; the panel writes it
+  RUN: 'run.json', // Play, Pause or Stop; the panel writes it
+  INTERVAL: 'interval.json', // how often it sends; the panel writes it
+  CHOSEN_KIN: 'chosen-kin.json', // the Kin that is asked; the panel writes it
   STATE: 'state.json', // what the clock did; the run writes it
   SCENE: 'scene.json', // what the Kin was told; the run writes it
   PLACE: 'place.json', // where each Kin is and what it is doing; the run writes it
@@ -173,13 +175,18 @@ const later = (a, b) => (b !== null && b > a ? b : a);
 
 /** A saved time, or null when it is so far ahead that a clock that was wrong wrote it. */
 const believed = (iso, now, minutes = AHEAD_MAX) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
+/** The latest of the saved times that can be right, or null: one from a wrong clock never hides a good one. */
+const latest = (times, now) => times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null;
+
+/** When the count that runs now began: the last Play after Stop, or the choice of another Kin. Null when nobody knows. */
+const countedSince = (settings, now) => latest(settings.since, now);
 
 /**
- * Whether the count that runs now has no send yet: the last one was before `since`, so before another Kin or a Play after
- * Stop. Its failures and its waiting are over. A pause starts no new count.
+ * Whether the count that runs now has no send yet: the last one was before another Kin or a Play after Stop. Its failures
+ * and its waiting are over. A pause starts no new count.
  */
 function isNewCount(settings, state, now) {
-  const since = believed(settings.since, now);
+  const since = countedSince(settings, now);
   return since !== null && state.lastSlot !== null && state.lastSlot <= since;
 }
 
@@ -190,8 +197,8 @@ function isNewCount(settings, state, now) {
 function nextSlot(settings, state, now) {
   if (settings.run !== RUN.RUNNING) return null;
   const slot = slotOf(now);
-  const since = believed(settings.since, now);
-  const changedAt = believed(settings.changedAt, now);
+  const since = countedSince(settings, now);
+  const changedAt = latest(settings.changedAt, now);
   const lastSlot = believed(state.lastSlot, now);
   const retrySlot = believed(state.retrySlot, now, AHEAD_MAX + LOCKED_WAIT); // no wait is longer
 
@@ -219,8 +226,39 @@ function missedSends(settings, state, now) {
   return Math.max(0, Math.floor(lateMs / (settings.intervalMin * MINUTE_MS)));
 }
 
+// --- core/clock/settings.js
+// What the person chose: one file for each kind of choice, so none is ever saved over another, and the settings they make
+// together.
+
+const isRun = hasShape({ v: isOneOf([1]), run: isOneOf(Object.values(RUN)), since: orNull(isIso), changedAt: orNull(isIso) });
+const isInterval = hasShape({ v: isOneOf([1]), intervalMin: isOneOf(INTERVALS), changedAt: orNull(isIso) });
+const isChosenKin = hasShape({ v: isOneOf([1]), kinId: orNull(isText), since: orNull(isIso) });
+
+// Each takes the text of its file (null: no file yet), and throws DamagedFile.
+
+/** The buttons. `since`: the last Play after a Stop. `changedAt`: the last Play after a Pause. */
+const readRun = (text) => read(text, { v: 1, run: RUN.STOPPED, since: null, changedAt: null }, isRun);
+
+/** The slider. `changedAt`: when it was moved. */
+const readInterval = (text) => read(text, { v: 1, intervalMin: FIRST_INTERVAL, changedAt: null }, isInterval);
+
+/** The Kin. `since`: when it was chosen. */
+const readChosenKin = (text) => read(text, { v: 1, kinId: null, since: null }, isChosenKin);
+
+/**
+ * The settings that schedule.js decides with. `since` starts a new count, `changedAt` keeps it; two files know a time of each.
+ * Without a Kin nobody can be asked, so running is stopped until one is saved.
+ */
+const joined = ({ run, interval, chosenKin }) => ({
+  run: run.run === RUN.RUNNING && chosenKin.kinId === null ? RUN.STOPPED : run.run,
+  intervalMin: interval.intervalMin,
+  kinId: chosenKin.kinId,
+  since: [run.since, chosenKin.since],
+  changedAt: [run.changedAt, interval.changedAt],
+});
+
 // --- core/clock/records.js
-// What the clock saves: the person's settings (settings.json) and its own record (state.json).
+// What the clock saves: its own record (state.json).
 
 /** The results in the log, besides the problems. */
 const RESULT = {
@@ -234,22 +272,13 @@ const RESULT = {
 
 const isSlot = (v) => isIso(v) && slotOf(v) === v;
 
-const isSettings = hasShape({
-  v: isOneOf([1]),
-  kinId: orNull(isText),
-  run: isOneOf(Object.values(RUN)),
-  intervalMin: isOneOf(INTERVALS),
-  since: orNull(isIso),
-  changedAt: orNull(isIso),
-});
-
 const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText });
 const isState = hasShape({
   v: isOneOf([1]),
   version: orNull(isText),
   tz: orNull(isText),
   lastStartAt: orNull(isIso),
-  sending: orNull(hasShape({ slot: isSlot, at: isIso, kinId: orNull(isText) })), // the Kin that was asked,
+  sending: orNull(hasShape({ slot: isSlot, at: isIso, kinId: orNull(isText) })), // the Kin that was asked
   lastSlot: orNull(isSlot),
   failures: isCount,
   retrySlot: orNull(isSlot),
@@ -257,11 +286,6 @@ const isState = hasShape({
   reply: orNull(hasShape({ kinId: isText, at: isIso, ms: isCount, text: isText })),
   log: (v) => Array.isArray(v) && v.every(isLogEntry),
 });
-
-/** settings.json as text (null: no file yet). Throws DamagedFile. */
-function readSettings(text) {
-  return read(text, { v: 1, kinId: null, run: RUN.STOPPED, intervalMin: FIRST_INTERVAL, since: null, changedAt: null }, isSettings);
-}
 
 /** state.json as text (null: no file yet). Throws DamagedFile. */
 function readState(text) {
@@ -675,7 +699,6 @@ function outfitAfter(last, { same_outfit: same, upper, lower, shoes, accessories
 // Asking Kindroid
 const ANSWER_MS = 8 * SECOND_MS; // the longest wait for an answer
 const RESEND_MS = 1500; // a question goes again: the page may not listen yet when the panel starts
-const READ_FIRST_MS = 3 * SECOND_MS; // how long a save waits to read what another device may have saved
 
 // When a send counts as lost
 const LATE_MS = 5 * MINUTE_MS; // after this long without a sign, Kindroid did not start the app
@@ -737,7 +760,7 @@ function connect(win, onKins) {
     },
 
     /** The text of a file, null when it does not exist yet. Rejects when it could not be read. */
-    read: (path, limitMs = ANSWER_MS) => new Promise((resolve, reject) => {
+    read: (path) => new Promise((resolve, reject) => {
       const message = { kin: 'files.read', path, id: opened + (lastId += 1) };
       const again = setInterval(() => send(message), RESEND_MS);
       const finish = (data) => {
@@ -747,7 +770,7 @@ function connect(win, onKins) {
         if (data && data.ok !== false && (data.body === null || typeof data.body === 'string')) resolve(data.body);
         else reject(new Error(`${path} was not read`));
       };
-      const limit = setTimeout(finish, limitMs);
+      const limit = setTimeout(finish, ANSWER_MS);
       waiting.set(message.id, { kin: message.kin, path, answer: finish });
       send(message);
     }),
@@ -808,9 +831,11 @@ function hasNoSign(view, next) {
 }
 
 /** The sends of this count, newest first: the log since Play after Stop, or since this Kin was chosen. */
-function sendsSince({ settings, state }) {
-  const isCounted = ({ slot, result }) => result !== RESULT.MISSED && (settings.since === null || slot >= settings.since);
-  return settings && state ? state.log.filter(isCounted) : [];
+function sendsSince(view) {
+  const { settings, state, now } = view;
+  if (!settings || !state) return [];
+  const since = countedSince(settings, new Date(kindroidTime(now, view)));
+  return state.log.filter(({ slot, result }) => result !== RESULT.MISSED && (since === null || slot >= since));
 }
 
 // All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
@@ -879,7 +904,7 @@ function lastSendOf(view) {
 
 /** What the traffic light decides with. */
 function factsOf(view) {
-  const { settings, state, kins, kinId, kin, ping, readAt, saveFailed } = view;
+  const { settings, state, kins, kinId, kin, ping, readAt, failed } = view;
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
@@ -887,7 +912,7 @@ function factsOf(view) {
   const isAttached = kins && (kin || kinId || !kins.length) ? Boolean(kin) : null;
   return {
     panel: ping,
-    saveFailed,
+    saveFailed: Boolean(failed),
     isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
     isAttached,
     isLocked: isHeld(view),
@@ -921,8 +946,8 @@ function closedUntil({ state, now, ahead }) {
   return now < end ? end : null;
 }
 
-// --- screen/store.js
-// What the panel knows, and the saving of settings.json. No page elements here.
+// --- screen/choice.js
+// One kind of choice and its file: what is saved, what is on its way and what was not saved. No page elements here.
 
 /** The contents of a file, or null when it is damaged. */
 function opened(readFile, text) {
@@ -932,33 +957,137 @@ function opened(readFile, text) {
   }
 }
 
-/** `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider. */
-function stampsOf({ run, kinId, intervalMin }, old, at) {
-  const plays = run === RUN.RUNNING;
-  const starts = (plays && old.run === RUN.STOPPED) || (kinId && kinId !== old.kinId);
-  const goesOn = (plays && old.run !== RUN.STOPPED) || (intervalMin && intervalMin !== old.intervalMin);
-  return { ...(starts && { since: at }), ...(goesOn && { changedAt: at }) };
+class Choice {
+  /**
+   * `key` names the choice in the contents of the file at `path`, and `readFile` reads them. `isButton`: its first try does
+   * not wait for the pause between two saves. `changed()` is called after a save has ended, well or not, and `lost()`
+   * after one that did not work.
+   */
+  constructor({ key, path, readFile, isButton = false }, { bridge, now, changed, lost }) {
+    this.key = key;
+    this.path = path;
+    this.readFile = readFile;
+    this.isButton = isButton;
+    this.bridge = bridge;
+    this.now = now;
+    this.changed = changed;
+    this.lost = lost;
+    this.saved = null; // the contents as last read or confirmed; null until they were read
+    this.pending = null; // the contents that are being saved
+    this.failed = null; // the choice that was not saved: { value, isRefused }
+    this.isDamaged = false;
+    this.newest = null; // the contents of the newest save that was confirmed
+    this.savedAt = 0; // when the last save began
+    this.sent = 0; // saves are numbered, so a late answer is told from the newest one
+    this.confirmed = 0;
+    this.unanswered = new Map(); // the contents of the saves without an answer yet, by number: each may still land
+  }
+
+  /** The contents as the panel shows them. */
+  get content() { return this.pending || this.saved; }
+
+  /** Changes with every save and every yes: a reading that crossed one may hold the older contents. */
+  get mark() { return `${this.sent}/${this.confirmed}`; }
+
+  /** Takes what a reading brought that began at this `mark`. */
+  take(text, mark) {
+    if (this.pending || mark !== this.mark) return;
+    const content = opened(this.readFile, text);
+    this.isDamaged = content === null;
+    this.saved = content || this.readFile(null);
+  }
+
+  /**
+   * Saves these contents. They are sent at the tap itself, because the panel may be closed right after it. A newer save
+   * ends this one. `giveUp(isRefused)` is told when it did not work.
+   */
+  async save(content, giveUp = (isRefused) => this.fail(content[this.key], isRefused)) {
+    this.pending = content;
+    const began = this.now();
+    let result = 'refused';
+    for (let tries = 0; tries < 2 && result === 'refused'; tries += 1) {
+      const pause = this.isButton && tries === 0 ? null : this.pauseBefore();
+      if (pause) await pause;
+      if (this.pending !== content) return;
+      result = await this.write(content, ANSWER_MS - (this.now() - began));
+    }
+    if (this.pending !== content) return;
+    this.pending = null;
+    if (result !== 'saved') {
+      giveUp(result === 'refused');
+      this.lost();
+    }
+    this.changed();
+  }
+
+  /** After a save that only put back what an older one took away, a choice that had failed before is still the one that failed. */
+  fail(value, isRefused) {
+    const before = this.failed || { value, isRefused: true };
+    this.failed = { value: before.value, isRefused: before.isRefused && isRefused };
+  }
+
+  /** The time until Kindroid takes the next save of this file, or null when it is over. A clock that jumped never makes it longer. */
+  pauseBefore() {
+    const left = SAVE_EVERY_MS - Math.max(0, this.now() - this.savedAt);
+    return left > 0 ? new Promise((resolve) => { setTimeout(resolve, left); }) : null;
+  }
+
+  /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the choice. */
+  write(content, limitMs) {
+    this.savedAt = this.now();
+    this.sent += 1;
+    const order = this.sent;
+    this.unanswered.set(order, content);
+    const answer = this.bridge.write(this.path, JSON.stringify(content)).then((ok) => {
+      this.unanswered.delete(order);
+      if (!ok) return 'refused';
+      if (order > this.confirmed) this.takeConfirmed(content, order);
+      else this.save({ ...(this.pending || this.newest) }); // an older save landed after a newer one
+      return 'saved';
+    });
+    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, limitMs, 'silent'); })]);
+  }
+
+  takeConfirmed(content, order) {
+    Object.assign(this, { confirmed: order, saved: content, newest: content, isDamaged: false });
+    this.changed();
+  }
+
+  /** Whether the file holds the choice that had failed after all, and no newer save is out that may take it away again. */
+  get isMended() {
+    const newer = [...this.unanswered].filter(([order]) => order > this.confirmed).map(([, content]) => content);
+    return [this.saved, ...newer].every((content) => content[this.key] === this.failed.value);
+  }
 }
 
-/** What a person can choose, as it stands in the settings. */
-const CHOICES = ['run', 'intervalMin', 'kinId'];
+// --- screen/store.js
+// What the panel knows: the three choices of the person, the record of the run, and the connection. No page elements here.
 
-const isSame = (one, other) => Object.keys(one).every((key) => one[key] === other[key]);
+// The kinds of choice, by what they are called in a patch, and the contents of each file after a choice at a time.
+// `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
+const RUN_KIND = { key: 'run', path: FILES.RUN, readFile: readRun, isButton: true };
+const INTERVAL_KIND = { key: 'intervalMin', path: FILES.INTERVAL, readFile: readInterval };
+const KIN_KIND = { key: 'kinId', path: FILES.CHOSEN_KIN, readFile: readChosenKin };
+const AFTER = {
+  run: (old, run, at) => ({ ...old, run, ...(run === RUN.RUNNING && { [old.run === RUN.STOPPED ? 'since' : 'changedAt']: at }) }),
+  intervalMin: (old, intervalMin, at) => ({ ...old, intervalMin, ...(intervalMin !== old.intervalMin && { changedAt: at }) }),
+  kinId: (old, kinId, at) => ({ ...old, kinId, ...(kinId !== old.kinId && { since: at }) }),
+};
 
 class Store {
   /** `now()` in ms; `changed()` is called after every change of what the panel knows, `tried()` after every reading. */
   constructor({ bridge, now, changed, tried = () => {} }) {
     this.bridge = bridge;
     this.now = now;
-    this.changed = changed;
     this.tried = tried;
-    this.saved = null; // the settings as last confirmed; null until they were read
-    this.pending = null; // what is being saved: the choices, the times that belong to them, and what others chose meanwhile
-    this.choices = /** @type {any} */ ({}); // the choices made here in it, only those that were made: see CHOICES
-    this.base = null; // the settings that were known when `pending` began
-    this.failed = null; // the choices that were not saved: { patch, refused }
-    this.saveFailed = false; // no save worked since one failed
-    this.settingsDamaged = false;
+    this.changed = () => { this.settle(); changed(); };
+    // What the file really holds after a save that did not work is read again.
+    const lost = () => { Promise.resolve(this.reading).then(() => this.refresh()); };
+    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), lost });
+    this.run = choiceOf(RUN_KIND);
+    this.interval = choiceOf(INTERVAL_KIND);
+    this.chosenKin = choiceOf(KIN_KIND);
+    this.choices = [this.run, this.interval, this.chosenKin];
     this.state = null; // what the run wrote; null when never read or damaged
     this.readFailed = false;
     this.readAt = null; // when the last good reading began
@@ -968,20 +1097,33 @@ class Store {
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
     this.reading = null;
-    this.newest = null; // the settings of the newest save that was confirmed
-    this.savedAt = 0; // when the last save began
-    this.sent = 0; // saves are numbered, so a late answer is told from the newest one
-    this.confirmed = 0;
-    this.unanswered = new Map(); // the settings of the saves without an answer yet, by number: each may still land
   }
 
-  /** The settings with the changes on their way; null until they were read. */
-  settings() { return this.saved && { ...this.saved, ...this.pending }; }
+  /** The settings with the choices on their way; null until they were read. */
+  get settings() {
+    if (!this.choices.every(({ content }) => content)) return null;
+    const settings = joined({ run: this.run.content, interval: this.interval.content, chosenKin: this.chosenKin.content });
+    const isUnusable = this.choices.some(({ isDamaged, pending }) => isDamaged && !pending);
+    return isUnusable ? { ...settings, run: RUN.STOPPED } : settings; // the app sends nothing then
+  }
+
+  get settingsDamaged() { return this.choices.some(({ isDamaged }) => isDamaged); }
+
+  /** The choices that were not saved, or null: { patch, refused }. */
+  get failed() {
+    const failed = this.choices.filter((choice) => choice.failed);
+    if (!failed.length) return null;
+    return {
+      patch: Object.fromEntries(failed.map((choice) => [choice.key, choice.failed.value])),
+      refused: failed.every((choice) => choice.failed.isRefused),
+    };
+  }
 
   setKins(kins, current) {
     this.kins = kins;
     this.current = current;
-    this.settleFailed(([key, value]) => key !== 'kinId' || kins.some(({ id }) => id === value)); // one that is detached cannot be chosen
+const { failed } = this.chosenKin;
+    if (failed && !kins.some(({ id }) => id === failed.value)) this.chosenKin.failed = null; // one that is detached cannot be chosen
     this.changed();
   }
 
@@ -994,14 +1136,14 @@ class Store {
 
   async readFiles() {
     const began = this.now();
-    const before = `${this.sent}/${this.confirmed}`;
+    const marks = this.choices.map(({ mark }) => mark);
     this.triedAt = began;
     this.bridge.askKins();
     try {
-      const [settings, state] = await Promise.all([this.bridge.read(FILES.SETTINGS), this.bridge.read(FILES.STATE)]);
+      const paths = [FILES.STATE, ...this.choices.map(({ path }) => path)];
+      const [state, ...choices] = await Promise.all(paths.map((path) => this.bridge.read(path)));
       this.takeState(opened(readState, state));
-      // A reading that crossed a save may hold the older settings.
-      if (!this.pending && before === `${this.sent}/${this.confirmed}`) this.takeSettings(settings);
+      this.choices.forEach((choice, i) => choice.take(choices[i], marks[i]));
       this.readFailed = false;
       this.readAt = began;
       this.takePing({ ok: true, ms: Math.max(0, this.now() - began) });
@@ -1032,160 +1174,50 @@ class Store {
     if (result.ok && this.readFailed) this.refresh();
   }
 
-  takeSettings(text) {
-    const settings = opened(readSettings, text);
-    this.settingsDamaged = settings === null;
-    this.saved = settings || readSettings(null);
-    this.settleFailed((choice) => this.isMissing(choice));
-  }
-
   // Saving
 
-  kindroidNow() { return new Date(kindroidTime(this.now(), this)).toISOString(); }
-
-  hold(pending) {
-    if (!this.pending) this.base = this.saved;
-    this.pending = pending;
+  /**
+   * Saves the choices in `patch`, by their keys, each in its own file. `shownKinId`: the Kin on the screen. A Play takes it
+   * along when none was saved yet. All three are saved, as they are shown, when the app cannot go by the files as they are:
+   * one is damaged, or it runs without a Kin.
+   */
+  change(patch, shownKinId = null) {
+    const { settings } = this;
+    if (!settings) return;
+    const at = new Date(kindroidTime(this.now(), this)).toISOString();
+    const isPlay = patch.run === RUN.RUNNING;
+    const isAll = this.settingsDamaged || settings.run !== this.run.content.run;
+    const shown = (choice) => ({ ...choice.content, [choice.key]: settings[choice.key] });
+    // A Play goes last, and anything else after a Stop: nothing is sent by choices that are only half saved.
+    for (const choice of isPlay ? [...this.choices].reverse() : this.choices) {
+      const { key } = choice;
+      if (key in patch) {
+        choice.failed = null; // a new choice replaces only one of its own kind
+        choice.save(AFTER[key](shown(choice), patch[key], at));
+      } else if (choice === this.chosenKin && isPlay && !settings.kinId && shownKinId) {
+        choice.save(AFTER.kinId(shown(choice), shownKinId, at), (isRefused) => this.failPlay(isRefused));
+      } else if (isAll) choice.save(shown(choice));
+    }
+    this.changed();
   }
 
-  /** `shownKinId`: the Kin on the screen. A Play takes it along when none was saved yet. */
-  change(patch, shownKinId = null) {
-    const old = this.settings();
-    if (!old) return;
-    this.keepFailed(([key]) => !(key in patch)); // a new choice replaces only one of its own kind
-    this.choices = { ...this.choices, ...patch };
-    const wanted = patch.run === RUN.RUNNING && !old.kinId ? { kinId: shownKinId, ...patch } : patch;
-    this.hold({ ...this.pending, ...wanted, ...stampsOf(wanted, old, this.kindroidNow()) });
-    this.changed();
-    this.save(Boolean(patch.run));
+  /** The Kin that a Play took along was not saved: then it is the Play that failed, unless another button came after it. */
+  failPlay(isRefused) {
+    if (this.run.content.run === RUN.RUNNING) this.run.fail(RUN.RUNNING, isRefused);
+  }
+
+  /** Forgets the choices that failed and are saved after all. A Play is not, for as long as there is no Kin. */
+  settle() {
+    for (const choice of this.choices) {
+      const isWithoutKin = choice === this.run && choice.failed?.value === RUN.RUNNING && !this.chosenKin.saved.kinId;
+      if (choice.failed && choice.isMended && !isWithoutKin) choice.failed = null;
+    }
   }
 
   /** Try again: the choices that failed or, without one, the reading. */
   retry(shownKinId) {
     if (this.failed) this.change(this.failed.patch, shownKinId);
     else this.refresh();
-  }
-
-  /**
-   * Saves every change that is not confirmed yet. A newer change holds the older ones too, so an older save stops there.
-   * It is sent at the tap itself, because the panel may be closed right after it, and once more with what another device
-   * chose meanwhile. `isUrgent`: a button. It is sent even when Kindroid will most likely refuse it, so soon after another.
-   */
-  async save(isUrgent) {
-    const patch = this.pending;
-    const began = this.now();
-    const isOver = () => this.pending !== patch;
-    const write = () => this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
-    if (!isUrgent) await this.waitToSave();
-    if (isOver()) return;
-    const sent = { ...patch };
-    const looking = this.takeOthers(); // it asks before the save goes out: after it, the file holds only this choice
-    const first = write();
-    const order = this.sent;
-    await looking;
-    const isWhole = Object.entries(patch).every(([key, value]) => sent[key] === value);
-    let result = isWhole ? await first : 'refused';
-    for (let tries = isWhole ? 1 : 0; tries < 2 && result === 'refused' && !isOver(); tries += 1) {
-      await this.waitToSave();
-      if (!isOver()) result = await write();
-    }
-    if (isOver()) return;
-    // Once the first save held, only what another device chose can be lost.
-    const choices = this.confirmed < order ? this.choices : this.missingOf(patch);
-    this.pending = null;
-    this.choices = {};
-    if (result !== 'saved') this.noteFailed(choices, result === 'refused');
-    this.changed();
-  }
-
-  noteFailed(choices, isRefused) {
-    if (Object.keys(choices).length) {
-      const before = this.failed || { patch: {}, refused: true };
-      this.failed = { patch: { ...before.patch, ...choices }, refused: before.refused && isRefused };
-      this.saveFailed = true;
-    }
-    Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
-  }
-
-  /**
-   * Resolves when the next save may begin. A clock that jumped never makes it wait longer.
-   * @returns {Promise<void>}
-   */
-  waitToSave() {
-    const passed = Math.max(0, this.now() - this.savedAt);
-    return new Promise((resolve) => { if (passed < SAVE_EVERY_MS) setTimeout(resolve, SAVE_EVERY_MS - passed); else resolve(); });
-  }
-
-  /** What another device chose since the last reading goes along with what is being saved, but never over a choice made here. */
-  async takeOthers() {
-    const { base } = this;
-    let held = null;
-    try { held = opened(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS)); } catch { /* what is known has to do */ }
-    if (!held || !this.pending || this.base !== base) return;
-    if (isSame(held, base) || isSame(held, { ...base, ...this.pending })) return; // as it was, or this save landed already
-    const stamps = stampsOf(this.choices, held, this.kindroidNow());
-    const isMine = (key) => (CHOICES.includes(key) ? key in this.choices : key in this.pending || key in stamps);
-    const others = Object.entries(held).filter(([key, value]) => !isMine(key) && value !== base[key]);
-    Object.assign(this.pending, { ...stamps, ...this.pending, ...Object.fromEntries(others) });
-    this.changed();
-  }
-
-  /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
-  write(settings, limitMs) {
-    this.savedAt = this.now();
-    this.sent += 1;
-    const order = this.sent;
-    this.unanswered.set(order, settings);
-    const answer = this.bridge.write(FILES.SETTINGS, JSON.stringify(settings)).then((ok) => {
-      this.unanswered.delete(order);
-      if (!ok) return 'refused';
-      if (order > this.confirmed) this.takeConfirmed(settings, order);
-      else this.saveNewestAgain();
-      return 'saved';
-    });
-    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, limitMs, 'silent'); })]);
-  }
-
-  takeConfirmed(settings, order) {
-    this.confirmed = order;
-    this.saved = settings;
-    this.newest = settings;
-    this.settingsDamaged = false;
-    this.saveFailed = false;
-    this.keepFailed((choice) => this.isMissing(choice));
-    this.changed();
-  }
-
-  /** Whether the file does not hold this choice, or a newer save that is still out may take it away again. */
-  isMissing([key, value]) {
-    const newer = [...this.unanswered].filter(([order]) => order > this.confirmed).map(([, settings]) => settings);
-    return [this.saved, ...newer].some((settings) => settings[key] !== value);
-  }
-
-  /** The choices in `settings` that are missing. */
-  missingOf(settings) {
-    return Object.fromEntries(Object.entries(settings).filter(([key, value]) => CHOICES.includes(key) && this.isMissing([key, value])));
-  }
-
-  /** Forgets the failed choices that no save is needed for any more. Without one left, there is no trouble to show. */
-  settleFailed(isKept) {
-    if (!this.failed) return;
-    this.keepFailed(isKept);
-    if (!this.failed) this.saveFailed = false;
-  }
-
-  keepFailed(isKept) {
-    if (!this.failed) return;
-    const patch = Object.fromEntries(Object.entries(this.failed.patch).filter(isKept));
-    this.failed = Object.keys(patch).length ? { ...this.failed, patch } : null;
-  }
-
-  /** An older save landed after a newer one, so the file holds the older choice. */
-  saveNewestAgain() {
-    const { run, intervalMin, kinId } = this.newest;
-    this.choices = { run, intervalMin, ...(kinId && { kinId }), ...(this.failed && this.failed.patch), ...this.choices };
-    this.hold({ ...this.newest, ...this.pending });
-    this.save(true);
   }
 }
 
@@ -1283,7 +1315,7 @@ function playText(view) {
   const now = kindroidTime(view.now, view);
   if (settings.run === RUN.STOPPED) return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
   if (!state) return 'Press Play to go on.';
-  const next = nextSend({ ...view, settings: { ...settings, run: RUN.RUNNING, changedAt: new Date(now).toISOString() } });
+  const next = nextSend({ ...view, settings: { ...settings, run: RUN.RUNNING, changedAt: [new Date(now).toISOString()] } });
   const isKept = Date.parse(next) > Date.parse(slotOf(now)) + SLOT_MS;
   return isKept ? `The rhythm is kept: Play sends at ${times.when(next, now)}.` : 'Play sends at the next quarter hour.';
 }
@@ -1880,7 +1912,7 @@ class Tester {
     try {
       while (times.length < TEST_READS) {
         const began = this.now();
-        await this.bridge.read(FILES.SETTINGS);
+        await this.bridge.read(FILES.RUN);
         times.push(Math.max(0, this.now() - began));
       }
       result = { ok: true, ms: middle(times) };
@@ -1954,13 +1986,12 @@ function kinToAsk({ kins, current }, settings) {
 let times = timesIn(null);
 function viewOf(store) {
   const now = Date.now();
-  const { kins, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead } = store;
+  const { settings, kins, failed, settingsDamaged, readFailed, readAt, ping, ahead } = store;
   const state = stateNow(store.state, { readAt, now, ahead });
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
-  const settings = store.settings();
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead, now, times };
+  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -1975,7 +2006,7 @@ function readingDue({ triedAt }, view) {
 function listenToButtons(store) {
   const press = (id, run) => $(id).addEventListener('click', () => {
     // After a change that was not confirmed, the button that looks pressed may still be needed.
-    const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
+    const useful = $(id).getAttribute('aria-pressed') === 'false' || store.run.failed;
     if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change({ run }, viewOf(store).kinId);
   });
   press('play', RUN.RUNNING);
@@ -2045,11 +2076,11 @@ function listenToSlider(store, hold) {
   const choose = () => {
     hold(false);
     const intervalMin = Number(slider.value);
-    if (intervalMin !== store.settings().intervalMin || store.failed) store.change({ intervalMin });
+    if (intervalMin !== store.settings.intervalMin || store.interval.failed) store.change({ intervalMin });
   };
   const giveUp = () => {
     hold(false);
-    showInterval(store.settings().intervalMin);
+    showInterval(store.settings.intervalMin);
   };
   listenToFinger({ hold, choose, giveUp });
   // The keyboard and a screen reader use the slider itself.

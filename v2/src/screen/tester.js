@@ -56,7 +56,7 @@ export class Tester {
     try {
       while (times.length < TEST_READS) {
         const began = this.now();
-        await this.bridge.read(FILES.SETTINGS);
+        await this.bridge.read(FILES.RUN);
         times.push(Math.max(0, this.now() - began));
       }
       result = { ok: true, ms: middle(times) };

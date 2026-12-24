@@ -1,6 +1,6 @@
 // A file that holds something of each Kin, and when the panel reads it.
 import { RUN_ENDS_MS } from './config.js';
-import { opened } from './store.js';
+import { opened } from './choice.js';
 
 /**
  * What place.json or outfit.json holds. The run saves it some time after the start shows in state.json, but before the run

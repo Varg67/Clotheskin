@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOCKED_WAIT } from '../../src/core/clock/config.js';
 import { PROBLEM } from '../../src/core/clock/failures.js';
-import { readSettings, readState } from '../../src/core/clock/records.js';
+import { readState } from '../../src/core/clock/records.js';
 import { lightOf } from '../../src/core/connection/light.js';
+import { settings as settingsOf } from '../helpers/clock.js';
 import { kinTestText, lightText, panelTestText, replyLine } from '../../src/screen/connection-texts.js';
 import { Store } from '../../src/screen/store.js';
 import { describe } from '../../src/screen/texts.js';
@@ -17,7 +18,7 @@ const KIN = { id: 'k1', name: 'Isa' };
 const entry = (slot, result = 'ok', took = 9000) => ({ slot: at(slot), at: at(slot), ms: took, result });
 function light(time, { settings, state, ...rest } = {}) {
   const view = {
-    settings: settings === null ? null : { ...readSettings(null), kinId: 'k1', run: 'running', since: at('08:50'), ...settings },
+    settings: settings === null ? null : settingsOf({ since: at('08:50'), ...settings }),
     state: state === null ? null : { ...readState(null), lastSlot: at('10:00'), log: [entry('10:00')], ...state },
     kins: [KIN], kin: KIN, kinId: 'k1', readAt: ms(time), now: ms(time), ahead: 0, ping: { ok: true, ms: 100, goodAt: ms(time) }, times: timesIn('UTC'), ...rest,
   };
@@ -192,7 +193,7 @@ test('a panel that opens on a slow phone knows it from the last start', async ()
   const saves = [];
   const bridge = {
     askKins() {},
-    read: async (path) => (path === 'state.json' ? JSON.stringify({ ...readState(null), lastStartAt }) : JSON.stringify({ ...readSettings(null), kinId: 'k1', run: 'stopped' })),
+    read: async (path) => (path === 'state.json' ? JSON.stringify({ ...readState(null), lastStartAt }) : null),
     write: async (path, text) => { saves.push(JSON.parse(text)); return true; },
   };
   let now = ms('09:56');

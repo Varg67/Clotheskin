@@ -16,7 +16,14 @@ const NOW = '2026-12-22T10:05:00Z';
 const at = (time) => `2026-12-22T${time.length === 5 ? `${time}:00` : time}.000Z`;
 const ISA = { id: 'k1', name: 'Isa' };
 const BEA = { id: 'k2', name: 'Bea' };
-const SETTINGS = { v: 1, kinId: 'k1', run: 'running', intervalMin: 30, since: at('08:50'), changedAt: null };
+const SETTINGS = { run: 'running', intervalMin: 30, kinId: 'k1', since: at('08:50'), changedAt: null };
+/** The three files of what the person chose. Both times are those of the run. */
+const filesOf = ({ run, intervalMin, kinId, since, changedAt }) => ({
+  'run.json': { v: 1, run, since, changedAt },
+  'interval.json': { v: 1, intervalMin, changedAt: null },
+  'chosen-kin.json': { v: 1, kinId, since: null },
+});
+const latest = (...times) => times.filter(Boolean).sort().pop() ?? null;
 const LOG = [
   { slot: at('10:00'), at: at('10:01'), ms: 9200, result: 'ok' },
   { slot: at('09:30'), at: at('09:30:40'), ms: 75000, result: 'slow' },
@@ -36,10 +43,10 @@ const OUTFIT = {
 const outfitsOf = (outfits) => ({ v: 1, outfits });
 
 // The page around the frame. Like Kindroid it refuses to write a file twice within a second.
-// `host.save`, `host.read` and `host.act`: 'ok', 'refuse', 'never' or a delay in ms. `host.summary`: how the action ends.
-// A late reading holds what the file held when it was asked for or, with `host.readsLate`, when it is answered.
+// `host.save`, `host.read` and `host.act`: 'ok', 'refuse', 'never' or a delay in ms. `host.saveOf`: the same for one file, by
+// its path. `host.summary`: how the action ends.
 const HOST = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><script>
-  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', act: 'ok', summary: '', heard: [], wroteAt: 0, refusals: 0 };
+  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', act: 'ok', summary: '', heard: [], wroteAt: {}, saveOf: {}, refusals: 0 };
   addEventListener('message', ({ source, data }) => {
     host.heard.push(data);
     const answer = (extra) => source?.postMessage({ kin: data.kin, path: data.path, name: data.name, id: data.id, ...extra }, '*');
@@ -52,13 +59,13 @@ const HOST = `<!doctype html><meta name="viewport" content="width=device-width, 
     if (data.kin === 'kins') { if (host.kins) source?.postMessage({ kin: 'kins', ...host.kins }, '*'); }
     if (data.kin === 'files.read') { 
       const body = host.files[data.path] ?? null;
-      by(host.refused === data.path ? 'refuse' : host.read, () => {}, () => ({ body: host.readsLate ? host.files[data.path] ?? null : body }));
+      by(host.refused === data.path ? 'refuse' : host.read, () => {}, () => ({ body }));
     }
     if (data.kin === 'action') by(host.act, () => {}, () => ({ summary: host.summary }));
     if (data.kin === 'files.write') {
-      const tooSoon = Date.now() - host.wroteAt < 1000;
-      if (!tooSoon) host.wroteAt = Date.now();
-      by(tooSoon || host.refusals-- > 0 ? 'refuse' : host.save, () => { host.files[data.path] = data.body; }, () => ({}));
+      const tooSoon = Date.now() - (host.wroteAt[data.path] ?? 0) < 1000;
+      if (!tooSoon) host.wroteAt[data.path] = Date.now();
+      by(tooSoon || host.refusals-- > 0 ? 'refuse' : host.saveOf[data.path] ?? host.save, () => { host.files[data.path] = data.body; }, () => ({}));
     }
   });
 </script><iframe src="/index.html"></iframe>`;
@@ -75,7 +82,16 @@ let browser;
 let base;
 const errors = [];
 
-/** A panel in its own browser context. `files` may hold objects or raw text. */
+/** The contents of all files, for the page around the frame. `settings`: what the person chose, or one text for its three files. */
+function contentsOf({ settings, state, places, outfits }) {
+  const text = (value) => (value === null || typeof value === 'string' ? value : JSON.stringify(value));
+  const isWhole = settings === null || typeof settings === 'string';
+  const chosen = Object.entries(filesOf(settings ?? {})).map(([name, value]) => [name, isWhole ? settings : value]);
+  const rest = Object.entries({ 'state.json': state, 'place.json': places, 'outfit.json': outfits });
+  return Object.fromEntries([...chosen, ...rest].map(([name, value]) => [name, text(value)]));
+}
+
+/** A panel in its own browser context. The files may be objects or raw text. */
 async function open({
   settings = SETTINGS, state = STATE, places = null, outfits = null, kins = [ISA], host = {}, now = NOW, width = 390, touch = false,
 } = {}) {
@@ -85,9 +101,8 @@ async function open({
   page.on('pageerror', (error) => errors.push(error.message));
   await page.clock.install({ time: new Date(now) });
   await page.clock.pauseAt(new Date(Date.parse(now) + 1000));
-  const text = (value) => (value === null || typeof value === 'string' ? value : JSON.stringify(value));
   await page.route('**/', async (route) => {
-    const setup = { files: { 'settings.json': text(settings), 'state.json': text(state), 'place.json': text(places), 'outfit.json': text(outfits) }, kins: kins && { ok: true, kins }, ...host };
+    const setup = { files: contentsOf({ settings, state, places, outfits }), kins: kins && { ok: true, kins }, ...host };
     await route.fulfill({ contentType: 'text/html; charset=utf-8', body: HOST.replace('</script>', `Object.assign(host, ${JSON.stringify(setup).replace(/</g, '\\u003c')});</script>`) });
   });
   await page.goto(base);
@@ -97,8 +112,21 @@ async function open({
     $: (id) => frame.locator(`#${id}`),
     text: (id) => frame.locator(`#${id}`).innerText(),
     host: (fn, arg) => page.evaluate(fn, arg),
-    saved: async () => { await panel.pass(1.2); return JSON.parse(await page.evaluate(() => window.host.files['settings.json'])); },
-    writes: () => page.evaluate(() => window.host.heard.filter((m) => m.kin === 'files.write').map((m) => JSON.parse(m.body))),
+    held: (name) => page.evaluate((key) => JSON.parse(window.host.files[key] ?? 'null'), name),
+    /** What the three files hold together, with the later one of two times. */
+    saved: async () => {
+      await panel.pass(1.2);
+      const [run, interval, kin] = await Promise.all(Object.keys(filesOf({})).map(panel.held));
+      return {
+        run: run?.run, intervalMin: interval?.intervalMin, kinId: kin?.kinId,
+        since: latest(run?.since, kin?.since), changedAt: latest(run?.changedAt, interval?.changedAt),
+      };
+    },
+    choose: async (fields) => { for (const [name, value] of Object.entries(filesOf(fields))) await panel.file(name, value); },
+    /** Every save the panel sent, as [path, contents]. */
+    writes: () => page.evaluate(() => window.host.heard.filter((m) => m.kin === 'files.write').map((m) => [m.path, JSON.parse(m.body)])),
+    /** The buttons, intervals or Kins among them. */
+    sent: async (key) => (await panel.writes()).filter(([, contents]) => key in contents).map(([, contents]) => contents[key]),
     steps: async (seconds, each = 1) => { for (let i = 0; i < Math.round(seconds / each); i += 1) await panel.pass(each); },
     tests: () => page.evaluate(() => window.host.heard.filter((m) => m.kin === 'action')),
     light: () => frame.locator('#light').getAttribute('data-light'),
@@ -177,7 +205,9 @@ const tests = {
     await p.shot('stopped');
     await p.$('play').click();
     assert.match(await p.text('sentence'), /Asks Isa at 10:15, then every 30 minutes/);
-    assert.deepEqual(await p.saved(), { v: 1, kinId: 'k1', run: 'running', intervalMin: 30, since: at('10:05:01'), changedAt: null });
+    const now = at('10:05:01');
+    await p.pass(1.2);
+    assert.deepEqual(await p.writes(), [['chosen-kin.json', { v: 1, kinId: 'k1', since: now }], ['run.json', { v: 1, run: 'running', since: now, changedAt: null }]]);
     await p.$('pause').click();
     assert.equal(await p.text('title'), 'Paused');
     assert.equal((await p.saved()).run, 'paused');
@@ -186,7 +216,7 @@ const tests = {
     assert.equal(await p.$('pause').getAttribute('aria-disabled'), 'true');
     await p.$('pause').click({ force: true });
     assert.equal((await p.saved()).run, 'stopped', 'nothing to pause');
-    assert.equal((await p.writes()).length, 3);
+    assert.deepEqual(await p.sent('run'), ['running', 'paused', 'stopped']);
     await p.close();
   },
   async 'Pause keeps the count, Stop and another Kin start it again'() {
@@ -269,22 +299,21 @@ const tests = {
     await p.pass(2.1);
     assert.equal((await p.saved()).run, 'stopped');
     assert.equal(await pressed(p), 'stop');
-    assert.deepEqual((await p.writes()).map((w) => w.run), ['running', 'stopped', 'stopped'], 'at once, refused so soon, and again');
+    assert.deepEqual(await p.sent('run'), ['running', 'stopped', 'stopped'], 'at once, refused so soon, and again');
     await p.close();
   },
-  async 'saves of one file start at least 1.1 s apart, and only the newest choice is written'() {
+  async 'saves of one file start at least 1.1 s apart, only the newest choice is written, and no file waits for another'() {
     const p = await open({ settings: { ...SETTINGS, run: 'stopped' } });
     await p.$('play').click();
-    await p.pass(0.4);
     await p.$('interval').focus();
-    await p.page.keyboard.press('ArrowRight');
-    await p.page.keyboard.press('ArrowRight');
-    assert.equal(await p.text('interval-value'), '1 hour', 'at once');
-    await p.pass(0.6);
-    assert.equal((await p.writes()).length, 1);
+    for (const key of ['ArrowRight', 'End', 'Home']) await p.page.keyboard.press(key);
+    assert.equal(await p.text('interval-value'), '15 minutes', 'at once');
+    await p.pass(1);
+    assert.deepEqual([await p.sent('run'), await p.sent('intervalMin')], [['running'], [45]]);
     await p.pass(0.2);
-    assert.deepEqual((await p.writes()).map((w) => [w.run, w.intervalMin]), [['running', 30], ['running', 60]]);
-    assert.equal((await p.saved()).intervalMin, 60);
+    assert.deepEqual([await p.sent('run'), await p.sent('intervalMin')], [['running'], [45, 15]]);
+    const { run, intervalMin } = await p.saved();
+    assert.deepEqual([run, intervalMin], ['running', 15]);
     assert.equal(await p.$('notice').isVisible(), false);
     await p.close();
   },
@@ -311,7 +340,7 @@ const tests = {
     await p.host(() => { window.host.save = 'ok'; });
     await slide('ArrowRight');
     await p.pass(3);
-    assert.ok((await p.writes()).slice(2).every((w) => w.run === 'stopped'), 'the app does not send Play by itself');
+    assert.deepEqual(await p.sent('run'), ['running', 'running'], 'tried twice; the app does not send Play by itself');
     assert.equal(await p.text('interval-value'), '45 minutes');
     assert.equal(await pressed(p), 'stop');
     assert.match(await p.text('notice-text'), /^Play was not saved/);
@@ -364,7 +393,7 @@ const tests = {
     assert.equal(await q.$('notice').isVisible(), false);
     await q.close();
   },
-  async 'a Play that lands late and is overwritten by the slider is still said not to be saved'() {
+  async 'a Play that lands late holds, whatever was moved meanwhile'() {
     const p = await open({ settings: { ...SETTINGS, run: 'stopped' }, host: { save: 10000 } });
     await p.$('play').click();
     await p.steps(9);
@@ -373,25 +402,20 @@ const tests = {
     await p.host(() => { window.host.save = 3000; });
     await p.page.keyboard.press('ArrowRight');
     await p.steps(6);
-    assert.deepEqual([(await p.saved()).run, (await p.saved()).intervalMin], ['stopped', 45]);
-    assert.equal(await pressed(p), 'stop');
-    assert.match(await p.text('notice-text'), /^Play was not saved/);
+    const { run, intervalMin } = await p.saved();
+    assert.deepEqual([run, intervalMin, await pressed(p)], ['running', 45, 'play']);
+    assert.equal(await p.$('notice').isVisible(), false);
     await p.close();
   },
-  async 'a Stop that lands late and is then undone by a slider that lands later is still said not to be saved'() {
-    const p = await open({ host: { save: 11000 } });
+  async 'a Stop without an answer is said not to be saved for as long as an older Play may still land'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'paused' }, host: { save: 'never' } });
+    await p.$('play').click();
+    await p.pass(2);
     await p.$('stop').click();
-    await p.steps(9);
-    assert.match(await p.text('notice-text'), /^Stop was not saved/);
-    await p.host(() => { window.host.save = 12000; });
-    await p.$('interval').focus();
-    await p.page.keyboard.press('ArrowRight');
-    await p.steps(10);
-    assert.match(await p.text('notice-text'), /^Stop and Every 45 minutes was not saved/, 'the file says stopped, but the slider is still out');
+    await p.file('run.json', { v: 1, run: 'stopped', since: SETTINGS.since, changedAt: null }); // it did land
     await p.steps(80);
-    assert.deepEqual([(await p.saved()).run, (await p.saved()).intervalMin], ['running', 45]);
-    assert.equal(await pressed(p), 'play');
-    assert.match(await p.text('notice-text'), /^Stop was not saved/);
+    assert.equal(await pressed(p), 'stop');
+    assert.match(await p.text('notice-text'), /^Stop was not saved: Kindroid did not confirm it/);
     await p.host(() => { window.host.save = 'ok'; });
     await p.$('retry').click();
     assert.equal((await p.saved()).run, 'stopped');
@@ -446,20 +470,30 @@ const tests = {
     assert.equal((await p.saved()).run, 'stopped');
     await p.close();
   },
-  async 'a change made on another device is kept: only what was touched here is saved'() {
-    const p = await open();
-    const elsewhere = (fields) => p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify({ ...SETTINGS, ...fields }));
-    await elsewhere({ run: 'stopped' });
-    await p.$('interval').focus();
-    await p.page.keyboard.press('ArrowRight');
-    const slid = await p.saved();
-    assert.deepEqual([slid.run, slid.intervalMin], ['stopped', 45]);
-    assert.equal(await pressed(p), 'stop');
-    await p.close();
+  async 'two devices: each choice changes its own file only, whatever Kindroid does first'() {
+    const here = { run: (p) => p.$('stop').click(), intervalMin: async (p) => { await p.$('interval').focus(); await p.page.keyboard.press('ArrowRight'); }, kinId: (p) => p.$('kin').selectOption('k2') };
+    const there = { ...SETTINGS, run: 'paused', intervalMin: 60, kinId: 'k3', since: at('10:03') };
+    const chosen = { run: 'stopped', intervalMin: 45, kinId: 'k2' };
+    const kins = [ISA, BEA, { id: 'k3', name: 'Bo' }];
+    for (const [key, act] of Object.entries(here)) {
+      for (const host of [{}, { save: 700 }, { read: 700 }, { read: 'never', save: 300 }]) {
+        const p = await open({ kins });
+        await p.host((how) => Object.assign(window.host, how), host);
+        await p.choose(there); // the panel has not read it
+        await act(p);
+        const saved = await p.saved();
+        for (const other of Object.keys(chosen)) assert.equal(saved[other], other === key ? chosen[key] : there[other], `${key} here, ${other} there, ${JSON.stringify(host)}`);
+        assert.equal((await p.writes()).length, 1);
+        await p.host(() => { window.host.read = 'ok'; });
+        await p.pass(70);
+        assert.equal(await p.$('kin').inputValue(), key === 'kinId' ? 'k2' : 'k3', 'shown at the next reading');
+        await p.close();
+      }
+    }
   },
   async 'a button is sent at the tap itself: closing the panel at once does not undo it'() {
     const close = (p) => p.host(() => document.querySelector('iframe').remove());
-    const last = async (p) => (await p.writes()).map((w) => w.run).pop();
+    const last = async (p) => (await p.sent('run')).pop();
     const slow = await open({ settings: { ...SETTINGS, run: 'paused' } });
     await slow.host(() => { window.host.read = 2000; });
     await slow.$('stop').click();
@@ -473,9 +507,8 @@ const tests = {
     await slid.page.keyboard.press('ArrowRight');
     await slid.$('stop').click();
     await close(slid);
-    await slid.page.waitForTimeout(30);
-    const { run, intervalMin } = (await slid.writes()).pop();
-    assert.deepEqual([run, intervalMin], ['stopped', 45], 'right after the slider: Kindroid may refuse it within that second');
+    const { run, intervalMin } = await slid.saved();
+    assert.deepEqual([run, intervalMin], ['stopped', 45], 'right after the slider');
     await slid.close();
 
     const played = await open({ settings: { ...SETTINGS, run: 'stopped' } });
@@ -483,7 +516,7 @@ const tests = {
     await played.$('stop').click();
     await close(played);
     await played.page.waitForTimeout(30);
-    assert.equal(await last(played), 'stopped', 'right after a Play');
+    assert.equal(await last(played), 'stopped', 'right after a Play: Kindroid may refuse it within that second');
     await played.close();
 
     const unanswered = await open({ settings: { ...SETTINGS, run: 'paused' }, host: { save: 'never' } });
@@ -512,79 +545,73 @@ const tests = {
       await p.close();
     }
   },
-  async 'two devices: a choice here keeps the Kin and the interval that were chosen on the other one'() {
-    const other = { ...SETTINGS, kinId: 'k2', intervalMin: 60, since: at('10:04'), changedAt: at('10:03') };
-    const elsewhere = (p, settings) => p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify(settings));
-    const p = await open({ kins: [ISA, BEA], host: { read: 300, save: 300 } });
-    await p.pass(1);
-    await elsewhere(p, other);
-    await p.$('pause').click();
-    await p.pass(0.35);
-    assert.deepEqual([await pressed(p), await p.$('kin').inputValue(), await p.text('interval-value')], ['pause', 'k2', '1 hour'], 'as soon as it is read');
-    await p.pass(1.3);
-    assert.deepEqual(await p.saved(), { ...other, run: 'paused' });
-    assert.equal((await p.writes()).length, 2);
-    assert.equal(await p.$('notice').isVisible(), false);
-
-    await elsewhere(p, { ...other, run: 'stopped' });
-    await p.$('play').click(); // a Play after a Pause here, after a Stop there
-    await p.pass(2);
-    const { since, kinId } = await p.saved();
-    assert.deepEqual([since > at('10:05'), kinId], [true, 'k2'], 'it begins a new count');
-
-    await elsewhere(p, { ...other, kinId: 'k1' });
-    await p.$('stop').click();
-    await p.$('play').click();
-    await p.pass(4);
-    const last = await p.saved();
-    assert.deepEqual([last.run, last.kinId, last.since > since], ['running', 'k1', true], 'two quick taps');
-    await p.close();
-  },
-  async 'two devices: what a Kindroid that saves before it reads takes away is not shown as chosen'() {
-    const p = await open({ kins: [ISA, BEA], host: { read: 300, readsLate: true } });
-    await p.pass(1);
-    await p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify({ ...SETTINGS, kinId: 'k2', intervalMin: 60 }));
-    await p.$('stop').click();
-    await p.pass(3);
-    const saved = await p.saved();
-    assert.deepEqual([saved.run, saved.kinId, saved.intervalMin], ['stopped', 'k1', 30], 'a known limit');
-    assert.deepEqual([await pressed(p), await p.$('kin').inputValue(), await p.text('interval-value')], ['stop', 'k1', '30 minutes']);
-    assert.equal((await p.writes()).length, 1);
-    await p.close();
-  },
-  async 'two devices: when the choice of the other one cannot be saved again, the panel says which one'() {
-    const p = await open({ kins: [ISA, BEA], host: { read: 300 } });
-    await p.pass(1);
-    await p.host((text) => { window.host.files['settings.json'] = text; }, JSON.stringify({ ...SETTINGS, kinId: 'k2' }));
-    await p.$('stop').click();
-    await p.pass(0.1);
-    await p.host(() => { window.host.save = 'refuse'; });
-    await p.pass(4);
-    assert.deepEqual([await pressed(p), await p.$('kin').inputValue()], ['stop', 'k1']);
-    assert.match(await p.text('notice-text'), /^The chosen Kin was not saved: Kindroid refused it/);
-    await p.host(() => { window.host.save = 'ok'; });
-    await p.$('retry').click();
-    await p.pass(2);
-    const { run, kinId } = await p.saved();
-    assert.deepEqual([run, kinId, await p.$('notice').isVisible()], ['stopped', 'k2', false]);
-    await p.close();
-  },
-  async 'a slider that waits for its reading does not bring back what a Stop ended'() {
-    const p = await open();
-    await p.host(() => { window.host.read = 2000; });
+  async 'a choice waits for no other kind: a Kin, the slider and Stop within a moment are all saved at the tap'() {
+    const p = await open({ kins: [ISA, BEA], host: { save: 5000 } });
+    await p.$('kin').selectOption('k2');
     await p.$('interval').focus();
     await p.page.keyboard.press('ArrowRight');
-    await p.pass(0.5);
     await p.$('stop').click();
-    await p.pass(0.5);
-    assert.equal(await pressed(p), 'stop');
-    await p.pass(5);
-    assert.equal(await pressed(p), 'stop');
-    assert.equal(await p.text('interval-value'), '45 minutes');
-    assert.deepEqual((await p.writes()).map((w) => w.run), ['running', 'stopped', 'stopped'], 'at the tap, refused so soon, and again');
+    await p.page.waitForTimeout(30);
+    assert.deepEqual((await p.writes()).map(([name]) => name), ['chosen-kin.json', 'interval.json', 'run.json']);
+    await p.pass(5.5);
+    const { run, intervalMin, kinId } = await p.saved();
+    assert.deepEqual([run, intervalMin, kinId, await pressed(p)], ['stopped', 45, 'k2', 'stop']);
+    assert.equal((await p.writes()).length, 3);
+    assert.equal(await p.$('notice').isVisible(), false);
     await p.close();
   },
-  async 'without that reading the change is saved over what is known, and never after the panel gave up'() {
+  async 'a Play and the Kin that it takes along: when one of the two is not saved it is the Play that failed, and nothing is sent'() {
+    for (const half of ['run.json', 'chosen-kin.json']) {
+      const p = await open({ settings: null, state: null });
+      await p.host((name) => { window.host.saveOf[name] = 'refuse'; }, half);
+      await p.$('play').click();
+      assert.equal(await p.text('title'), 'Running', 'while both are on their way');
+      await p.pass(3);
+      assert.equal(await p.text('title'), 'Stopped');
+      assert.match(await p.text('notice-text'), /^Play was not saved: Kindroid refused it\. [^:]*before\.$/, half);
+      assert.equal(await p.$('keep-kin').isVisible(), false);
+      await p.pass(65);
+      assert.match(await p.text('notice-text'), /^Play was not saved/, 'also after a reading');
+      await p.host(() => { window.host.saveOf = {}; });
+      const tapped = await p.frame.locator('body').evaluate(() => new Date().toISOString());
+      await p.$('retry').click();
+      const { run, kinId, since } = await p.saved();
+      assert.deepEqual([run, kinId, since], ['running', 'k1', tapped], 'a Play again, with the Kin');
+      assert.deepEqual([await p.text('title'), await p.$('notice').isVisible()], ['Running', false]);
+      await p.close();
+    }
+    const late = await open({ settings: null, state: null });
+    await late.host(() => { window.host.saveOf['chosen-kin.json'] = 12000; });
+    await late.$('play').click();
+    await late.pass(9);
+    assert.match(await late.text('notice-text'), /^Play was not saved: Kindroid did not confirm it/);
+    await late.pass(4);
+    assert.deepEqual([await late.text('title'), await late.$('notice').isVisible()], ['Running', false], 'the Kin landed after all');
+    await late.close();
+
+    const ended = await open({ settings: null, state: null });
+    await ended.host(() => { window.host.saveOf['chosen-kin.json'] = 'refuse'; });
+    await ended.$('play').click();
+    await ended.pass(0.5);
+    await ended.$('stop').click();
+    await ended.pass(3);
+    assert.equal((await ended.saved()).run, 'stopped');
+    assert.equal(await ended.$('notice').isVisible(), false, 'a Stop came after that Play');
+    await ended.close();
+  },
+  async 'files that run without a Kin show Stopped, and choosing a Kin there does not start the sends'() {
+    const p = await open({ settings: { ...SETTINGS, kinId: null, intervalMin: 60 }, kins: [ISA, BEA] });
+    assert.deepEqual([await p.text('title'), await pressed(p), await p.$('notice').isVisible()], ['Stopped', 'stop', false]);
+    await p.$('kin').selectOption('k2');
+    const { run, intervalMin, kinId } = await p.saved();
+    assert.deepEqual([run, intervalMin, kinId], ['stopped', 60, 'k2']);
+    assert.deepEqual((await p.writes()).map(([name]) => name), ['run.json', 'interval.json', 'chosen-kin.json'], 'the Stop first');
+    assert.equal(await p.text('title'), 'Stopped');
+    await p.$('play').click();
+    assert.equal((await p.saved()).run, 'running');
+    await p.close();
+  },
+  async 'a choice is saved while nothing can be read, and never after the panel gave up'() {
     const p = await open({ host: { read: 'never' }, settings: null });
     await p.host(() => { window.host.read = 'ok'; });
     await p.pass(2);
@@ -656,7 +683,7 @@ const tests = {
     // held and let go in the same place: nothing is saved, and the slider listens to readings again
     await p.page.mouse.down();
     await p.page.mouse.up();
-    await p.host(() => { window.host.files['settings.json'] = window.host.files['settings.json'].replace('60', '15'); });
+    await p.file('interval.json', { v: 1, intervalMin: 15, changedAt: null });
     await p.pass(61);
     assert.equal(await p.text('interval-value'), '15 minutes');
     assert.equal((await p.writes()).length, 1);
@@ -693,7 +720,7 @@ const tests = {
     assert.equal(await p.text('interval-value'), '1 hour');
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await p.pass(0);
-    assert.deepEqual((await p.writes()).map((w) => w.intervalMin), [60]);
+    assert.deepEqual(await p.sent('intervalMin'), [60]);
     await p.close();
   },
   async 'a finger on the slider: up or down scrolls the page and changes nothing, a tap and a sideways drag choose'() {
@@ -726,7 +753,7 @@ const tests = {
     assert.equal(await p.text('interval-value'), '1 hour');
     await p.page.touchscreen.tap(x(0.02), (await p.$('interval').boundingBox()).y + box.height / 2);
     assert.equal((await p.saved()).intervalMin, 15);
-    assert.deepEqual((await p.writes()).map((w) => w.intervalMin), [60, 15]);
+    assert.deepEqual(await p.sent('intervalMin'), [60, 15]);
     await p.close();
   },
   async 'keyboard: every control is reached, named and works'() {
@@ -870,9 +897,47 @@ const tests = {
     assert.equal((await p.writes()).length, 0, 'not touched by itself');
     await p.$('play').click();
     await p.pass(0);
-    assert.equal((await p.saved()).run, 'running');
+    const { run, intervalMin, kinId } = await p.saved();
+    assert.deepEqual([run, intervalMin, kinId], ['running', 30, 'k1']);
     assert.equal(await p.$('notice').isVisible(), false);
     assert.equal(await p.text('title'), 'The record is damaged');
+    await p.close();
+  },
+  async 'one damaged file: Stopped with its default, and the next choice saves all three as they are shown'() {
+    const good = { ...SETTINGS, intervalMin: 60, kinId: 'k2' };
+    const defaults = { 'run.json': {}, 'interval.json': { intervalMin: 30 }, 'chosen-kin.json': { kinId: null } };
+    const choices = {
+      play: [(p) => p.$('play').click(), { run: 'running' }],
+      slide: [async (p) => { await p.$('interval').focus(); await p.page.keyboard.press('Home'); }, { intervalMin: 15 }],
+      kin: [(p) => p.$('kin').selectOption('k1'), { kinId: 'k1' }],
+    };
+    for (const [name, lost] of Object.entries(defaults)) {
+      for (const [how, [act, chosen]] of Object.entries(choices)) {
+        const p = await open({ settings: good, kins: [ISA, BEA], host: {} });
+        await p.host((key) => { window.host.files[key] = '{'; }, name);
+        await p.pass(61);
+        assert.deepEqual([await p.text('title'), await pressed(p)], ['Stopped', 'stop'], name);
+        assert.match(await p.text('notice-text'), /choices are damaged, so nothing is sent/);
+        assert.equal((await p.writes()).length, 0);
+        if (how === 'play' && name === 'chosen-kin.json') { // with several Kins one has to be chosen first
+          assert.equal(await p.$('play').getAttribute('aria-disabled'), 'true');
+        } else {
+          await act(p);
+          const saved = await p.saved();
+          const right = { ...good, run: 'stopped', ...lost, ...chosen };
+          assert.deepEqual([saved.run, saved.intervalMin, saved.kinId], [right.run, right.intervalMin, right.kinId], `${name}, ${how}`);
+          assert.deepEqual((await p.writes()).map(([key]) => key).sort(), Object.keys(defaults).sort());
+          assert.equal(await p.$('notice').isVisible(), false);
+        }
+        await p.close();
+      }
+    }
+    const p = await open({ settings: good, kins: [ISA, BEA], host: { save: 'refuse' } });
+    await p.host(() => { window.host.files['chosen-kin.json'] = '{'; });
+    await p.pass(61);
+    await choices.slide[0](p);
+    await p.pass(3);
+    assert.match(await p.text('notice-text'), /^Stop and Every 15 minutes was not saved/, 'no Kin was chosen, so none is named');
     await p.close();
   },
   async 'left open for hours: one reading a minute plus the extra ones, nothing written'() {
@@ -997,7 +1062,7 @@ const tests = {
     await p.shot('test-running');
     await p.$('stop').click();
     await p.page.waitForTimeout(50); // the clock of the page stands still
-    assert.deepEqual((await p.writes()).map(({ run }) => run), ['stopped'], 'Stop is saved in the tap itself');
+    assert.deepEqual(await p.sent('run'), ['stopped'], 'Stop is saved in the tap itself');
     await p.steps(9);
     assert.match(await p.text('test-kin-result'), /Good\. The Kin replied in 4 s\. With the start of the app it took 20 s/);
     assert.equal((await p.writes()).length, 1);
@@ -1389,7 +1454,7 @@ const tests = {
     world.afterSend = checkOutfit;
     world.play({ intervalMin: 15 });
     const files = (name) => JSON.parse(world.files.get(name) ?? 'null');
-    const p = await open({ settings: files('settings.json'), state: null, kins: [ISA, BEA] });
+    const p = await open({ settings: world.settings(), state: null, kins: [ISA, BEA] });
     assert.equal((await p.outfit())[0], 'No outfit yet');
     /** One start at `slot`: the panel sees state.json first, and outfit.json a minute later. */
     const send = async (slot, wearing) => {
@@ -1420,7 +1485,7 @@ const tests = {
     assert.deepEqual([title, parts['Lower before']], ['Outfit changed', 'red dress']);
 
     await p.$('kin').selectOption('k2');
-    world.files.set('settings.json', JSON.stringify(await p.saved()));
+    for (const name of Object.keys(filesOf({}))) world.files.set(name, JSON.stringify(await p.held(name)));
     assert.equal((await p.outfit())[0], 'No outfit yet');
     [title, , parts] = await send('11:45', robe);
     assert.deepEqual([title, parts.Upper], ['Outfit confirmed', 'roupão azul']);
@@ -1433,7 +1498,7 @@ const tests = {
     const world = createKindroid(NOW, { tz: 'UTC' });
     world.play({ intervalMin: 15 });
     const files = (name) => JSON.parse(world.files.get(name) ?? 'null');
-    const p = await open({ settings: files('settings.json'), state: null, kins: [ISA, BEA] });
+    const p = await open({ settings: world.settings(), state: null, kins: [ISA, BEA] });
     assert.equal((await p.place())[0], 'No place yet');
     const send = async (slot, reply) => {
       world.jumpTo(at(`${slot}:20`));
@@ -1457,7 +1522,7 @@ const tests = {
     assert.deepEqual([title, parts.Place], ['Place confirmed', 'park']);
 
     await p.$('kin').selectOption('k2');
-    world.files.set('settings.json', JSON.stringify(await p.saved()));
+    for (const name of Object.keys(filesOf({}))) world.files.set(name, JSON.stringify(await p.held(name)));
     assert.equal((await p.place())[0], 'No place yet');
     [title, , parts] = await send('11:30', { place: 'unknown', action: 'reading' });
     assert.deepEqual([title, parts], ['Place not known', { Place: 'Not known', Action: 'reading, at 11:30' }]);

@@ -27,13 +27,12 @@ function kinToAsk({ kins, current }, settings) {
 let times = timesIn(null);
 function viewOf(store) {
   const now = Date.now();
-  const { kins, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead } = store;
+  const { settings, kins, failed, settingsDamaged, readFailed, readAt, ping, ahead } = store;
   const state = stateNow(store.state, { readAt, now, ahead });
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
-  const settings = store.settings();
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead, now, times };
+  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -48,7 +47,7 @@ function readingDue({ triedAt }, view) {
 function listenToButtons(store) {
   const press = (id, run) => $(id).addEventListener('click', () => {
     // After a change that was not confirmed, the button that looks pressed may still be needed.
-    const useful = $(id).getAttribute('aria-pressed') === 'false' || store.failed;
+    const useful = $(id).getAttribute('aria-pressed') === 'false' || store.run.failed;
     if ($(id).getAttribute('aria-disabled') === 'false' && useful) store.change({ run }, viewOf(store).kinId);
   });
   press('play', RUN.RUNNING);
@@ -118,11 +117,11 @@ function listenToSlider(store, hold) {
   const choose = () => {
     hold(false);
     const intervalMin = Number(slider.value);
-    if (intervalMin !== store.settings().intervalMin || store.failed) store.change({ intervalMin });
+    if (intervalMin !== store.settings.intervalMin || store.interval.failed) store.change({ intervalMin });
   };
   const giveUp = () => {
     hold(false);
-    showInterval(store.settings().intervalMin);
+    showInterval(store.settings.intervalMin);
   };
   listenToFinger({ hold, choose, giveUp });
   // The keyboard and a screen reader use the slider itself.

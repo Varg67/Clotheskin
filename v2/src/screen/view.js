@@ -47,6 +47,9 @@ export function hasNoSign(view, next) {
   return kindroidTime(view.now, view) > limit && kindroidTime(view.readAt, view) >= limit;
 }
 
+/** Whether nobody can tell what became of the planned send: its time is long past, and the readings fail. */
+export const isUnknown = (view, next) => view.readFailed && next !== null && kindroidTime(view.now, view) > Date.parse(next) + LATE_MS;
+
 /** The sends of this count, newest first: the log since Play after Stop, or since this Kin was chosen. */
 export function sendsSince(view) {
   const { settings, state, now } = view;

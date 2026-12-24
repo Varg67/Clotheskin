@@ -60,7 +60,7 @@ const locked = (problem, ...before) => ({
 test('the safety lock says why it holds, when the app tries and how to try sooner', () => {
   assert.equal(LOCKED_WAIT, 60, 'the sentences say "once an hour"');
   assert.equal(lock('10:05', { state: locked(OTHERS.SLOW, OTHERS.SLOW, OTHERS.CONNECTION) }), `3 sends in a row failed. ${AN_HOUR} When a try works, it goes on every 30 minutes. ${SOONER}`);
-  assert.equal(lock('10:05', { state: locked(DENIED) }), `Kindroid did not let the app ask. Check what the app is allowed to do in its settings. ${AN_HOUR} ${SOONER}`);
+  assert.equal(lock('10:05', { state: locked(DENIED) }), `Kindroid did not let the app ask. Check what the app is allowed to do, in the app's settings in Kindroid. ${AN_HOUR} ${SOONER}`);
   const gone = `The Kin was detached from this app or deleted. Attach one in the app's settings. ${AN_HOUR}`; // without a Kin, Play cannot begin
   assert.equal(lock('10:05', { state: locked(NO_KIN), ...NO_KINS }), gone);
   assert.equal(lock('10:05', { state: locked(NO_KIN), kins: null, kin: null }), `${gone} ${SOONER}`, 'before the list of Kins came');
@@ -81,6 +81,11 @@ test('a try of the lock that is due, out or missing never keeps a time that is o
   const out = { ...state, lastSlot: at('11:00'), sending: { slot: at('11:00'), at: at('11:00'), kinId: 'k1' } };
   assert.equal(lock('11:01', { state: out }), '3 sends in a row failed. The app is asking again now.');
   assert.equal(lock('11:20', { state: out, readAt: ms('11:01') }), '3 sends in a row failed. Looking up how the 11:00 send ended.');
+  const blind = 'The panel could not read anything since 10:59. The app does not need this panel.';
+  const failing = { readAt: ms('10:59'), readFailed: true };
+  assert.equal(lock('11:20', { state, ...failing }), `3 sends in a row failed. ${blind}`);
+  assert.equal(lock('11:20', { state: out, ...failing }), `3 sends in a row failed. ${blind}`);
+  assert.equal(lock('11:04', { state, ...failing }), '3 sends in a row failed. The app is about to try again.', 'up to five minutes later');
 });
 
 test('the lock is over with a new count, and not shown while nothing is sent', () => {

@@ -1268,6 +1268,52 @@ const tests = {
     for (const name of ['Play', 'Pause', 'Stop']) assert.equal(await p.frame.getByRole('button', { name, exact: true }).count(), 1);
     await p.close();
   },
+  async 'a group without any Kin of the app, and none chosen: it does not say that none is attached'() {
+    const group = { group: { id: 'g1', name: 'Friends' } };
+    for (const [shot, width, size] of [['group-empty-390', 390], ['group-empty-320', 320], ['group-empty-text200', 390, '200%']]) {
+      const p = await open({ settings: null, state: null, width, host: { kins: { ok: true, kins: [], current: group } } });
+      if (size) await p.frame.locator('html').evaluate((html, value) => { html.style.fontSize = value; }, size);
+      assert.equal(await p.text('sentence'), 'Nothing is sent. No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.');
+      assert.equal(await p.text('kin-name'), 'None in this group');
+      assert.deepEqual([await p.$('play').getAttribute('aria-disabled'), await p.$('notice').isVisible(), await p.light()], ['true', false, 'none']);
+      assert.equal(await p.frame.locator('html').evaluate((html) => html.scrollWidth), width, 'nothing goes over the edge');
+      await p.shot(shot);
+      await p.close();
+    }
+  },
+  async 'while the readings fail, no send that is past is promised, and all is back with the first reading'() {
+    const words = 'The panel could not read anything since 10:33. The app does not need this panel.';
+    for (const [shot, width, size] of [['no-answer-390', 390], ['no-answer-320', 320], ['no-answer-text200', 390, '200%']]) {
+      const p = await open({ width, now: at('10:33') });
+      if (size) await p.frame.locator('html').evaluate((html, value) => { html.style.fontSize = value; }, size);
+      assert.deepEqual([await p.text('title'), await p.text('next')], ['Starting', '10:30']);
+      await p.host(() => { window.host.read = 'refuse'; });
+      await p.steps(118);
+      assert.equal(await p.text('title'), 'Starting', 'for five minutes the start may still come');
+      await p.steps(4);
+      assert.deepEqual([await p.text('title'), await p.text('sentence')], ['No answer', words]);
+      assert.deepEqual([await p.text('next'), await p.text('countdown')], ['not known', '']);
+      assert.equal(await p.frame.locator('html').evaluate((html) => html.scrollWidth), width, 'nothing goes over the edge');
+      await p.shot(shot);
+      await p.host(() => { window.host.read = 'ok'; });
+      await p.steps(61);
+      assert.deepEqual([await p.text('title'), await p.text('next')], ['No sign of a start', 'at the next start']);
+      await p.close();
+    }
+    const lock = await open({ now: at('11:03'), state: LOCKED });
+    await lock.host(() => { window.host.read = 'refuse'; });
+    await lock.steps(122);
+    assert.deepEqual([await lock.text('title'), await lock.text('sentence')], ['Safety pause', `3 sends in a row failed. ${words.replace('10:33', '11:03')}`]);
+    assert.equal(await lock.text('next'), 'not known');
+    await lock.close();
+
+    const slept = await open();
+    await slept.host(() => { window.host.read = 3000; });
+    await slept.page.clock.fastForward(2 * 3600 * 1000);
+    await slept.pass(1);
+    assert.deepEqual([await slept.text('title'), await slept.text('sentence')], ['Checking', 'Looking up whether the 10:30 send went out.'], 'after a sleep nothing failed yet');
+    await slept.close();
+  },
   async 'no Kin attached: Play waits, and a Kin attached later is used'() {
     const p = await open({ settings: null, state: null, kins: [] });
     assert.match(await p.text('kin-name'), /^None\. Attach one/);
@@ -1317,7 +1363,7 @@ const tests = {
   },
   async 'opened from a group chat without the chosen Kin: it is not said to be gone, and everything works for it'() {
     const group = { group: { id: 'g1', name: 'Friends' } };
-    const GROUP = 'This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them.';
+    const GROUP = 'This panel was opened from a group chat and only sees the Kins of that group that use this app. The chosen Kin is not one of them.';
     const from = (fields) => open({ kins: [BEA], now: at('10:19'), host: { kins: { ok: true, kins: [BEA], current: group }, ...fields?.host }, ...fields?.rest });
     const notice = (p) => p.text('notice');
     const p = await from({ host: { summary: JSON.stringify({ result: 'no_kin', ms: 300, ready: false }) } });

@@ -65,6 +65,18 @@ test('an old reading never proves that something failed', () => {
   assert.match(said('10:02', { state: { sending } }), /^Waiting for the reply: The question went out at 10:01/);
 });
 
+test('while the readings fail nothing is looked up: it says since when the panel could not read', () => {
+  const blind = (since) => `No answer: The panel could not read anything since ${since}. The app does not need this panel.`;
+  const failing = (time) => ({ readAt: ms(time), readFailed: true });
+  assert.match(said('10:29', failing('10:20')), /^Running: Asks Isa at 10:30/, 'the plan is still known');
+  assert.match(said('10:35', failing('10:20')), /^Starting/);
+  assert.equal(said('10:35:01', failing('10:20')), blind('10:20'));
+  assert.equal(said('13:00', failing('10:36')), blind('10:36'), 'also when no start was seen until then');
+  const sending = { slot: at('10:00'), at: at('10:01'), kinId: 'k1' };
+  assert.equal(said('10:20', { state: { sending }, ...failing('10:02') }), blind('10:02'), 'nor how a send ended');
+  assert.match(said('10:03', { state: { sending }, ...failing('10:02') }), /^Waiting for the reply/);
+});
+
 test('a send that never came to its end: what is known, and the time of the next try', () => {
   const state = { sending: { slot: at('10:00'), at: at('10:01'), kinId: 'k1' } };
   assert.equal(said('10:06', { settings: { intervalMin: 60 }, state }), 'Send not finished: The 10:01 send was not finished. Tries again at 10:15.');

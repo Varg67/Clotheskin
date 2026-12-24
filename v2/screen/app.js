@@ -869,6 +869,9 @@ function hasNoSign(view, next) {
   return kindroidTime(view.now, view) > limit && kindroidTime(view.readAt, view) >= limit;
 }
 
+/** Whether nobody can tell what became of the planned send: its time is long past, and the readings fail. */
+const isUnknown = (view, next) => view.readFailed && next !== null && kindroidTime(view.now, view) > Date.parse(next) + LATE_MS;
+
 /** The sends of this count, newest first: the log since Play after Stop, or since this Kin was chosen. */
 function sendsSince(view) {
   const { settings, state, now } = view;
@@ -1520,7 +1523,7 @@ const PROBLEM_TEXT = {
   [PROBLEM.UPDATING]: ['Maintenance or update', 'Kindroid is in maintenance or updating. It could not take the question.'],
   [PROBLEM.BUSY]: ['Kindroid is busy', 'It asked to wait.'],
   [PROBLEM.SLOW]: ['Slow reply', 'The reply did not come in time.'],
-  [PROBLEM.DENIED]: ['No access', 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.'],
+  [PROBLEM.DENIED]: ['No access', 'Kindroid did not let the app ask. Check what the app is allowed to do, in the app\'s settings in Kindroid.'],
   [PROBLEM.NO_KIN]: ['Kin not attached', 'The Kin was detached from this app or deleted. Attach one in the app\'s settings.'],
   [PROBLEM.EMPTY]: ['Empty reply', 'The Kin answered without any text.'],
   [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
@@ -1537,13 +1540,16 @@ function noKinText(view) {
 
 /** What the app does about a send that failed, when no time can be named. */
 const TRYING = { NOW: 'The app is asking again now.', SOON: 'The app is about to try again.' };
-const lookingFor = (what) => `Looking up ${what}.`;
+/** While the readings fail nothing can be looked up. */
+const lookingFor = (what, { readFailed, readAt, now, times }) => (
+  readFailed ? `The panel could not read anything since ${times.when(readAt, now)}. The app does not need this panel.` : `Looking up ${what}.`);
 const noStart = (slot) => `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`;
-const whetherItWent = (slot) => lookingFor(`whether the ${slot} send went out`);
+const whetherItWent = (slot, view) => lookingFor(`whether the ${slot} send went out`, view);
 const isOut = (view) => kindroidTime(view.now, view) < Date.parse(view.state.sending.at) + CUT_OFF_MS;
-const howItEnded = ({ sending }, times) => lookingFor(`how the ${times.time(sending.at)} send ended`);
+const howItEnded = (view) => lookingFor(`how the ${view.times.time(view.state.sending.at)} send ended`, view);
 
 const said = (tone, title, sentence) => ({ tone, title, sentence });
+const checking = ({ readFailed }, sentence) => (readFailed ? said('idle', 'No answer', sentence) : said('wait', 'Checking', sentence));
 
 /** Whether a question is out to another Kin than the chosen one. */
 const askedOther = (view) => {
@@ -1567,6 +1573,12 @@ function playText(view) {
   return isKept ? `The rhythm is kept: Play sends at ${times.when(next, now)}.` : 'Play sends at the next quarter hour.';
 }
 
+/** How to come to a Kin that can be asked. In a group nobody knows which others are attached. */
+function chooseText({ kins, isGroup }) {
+  if (kins.length) return 'Choose a Kin below, then press Play.';
+  return isGroup ? 'No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.' : 'Attach a Kin to this app first, then press Play.';
+}
+
 function idleText(view) {
   const { settings, state, kins, kinId, times } = view;
   let left = '';
@@ -1575,7 +1587,7 @@ function idleText(view) {
   const title = settings.run === RUN.PAUSED ? 'Paused' : 'Stopped';
   let start = playText(view);
   if (!kins && !kinId) start = 'Looking up which Kins are attached.';
-  else if (!kinId || isGone(view)) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
+  else if (!kinId || isGone(view)) start = chooseText(view);
   return said('idle', title, `Nothing is sent. ${start}${left}`);
 }
 
@@ -1583,7 +1595,7 @@ function sendingText(view) {
   const { state, times } = view;
   return isOut(view)
     ? said('wait', 'Waiting for the reply', `The question went out at ${times.time(state.sending.at)}. The app waits up to ${minutesText(RUN_ENDS_MS)}.`)
-    : said('wait', 'Checking', howItEnded(state, times));
+    : checking(view, howItEnded(view));
 }
 
 /** A problem in a title and a sentence, the same for the status and the light. */
@@ -1613,12 +1625,12 @@ function lockText(view) {
   const now = kindroidTime(view.now, view);
   const forPerson = personText(view);
   const cause = forPerson || `${state.failures} sends in a row failed.`;
-  if (state.sending) return `${cause} ${isOut(view) ? TRYING.NOW : howItEnded(state, times)}`;
+  if (state.sending) return `${cause} ${isOut(view) ? TRYING.NOW : howItEnded(view)}`;
   const next = nextSend(view);
   const slot = times.when(next, now);
   if (now >= Date.parse(next)) {
-    if (hasNoSign(view, next)) return noStart(slot);
-    return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot) : TRYING.SOON}`;
+    if (hasNoSign(view, next) && !isUnknown(view, next)) return noStart(slot);
+    return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot, view) : TRYING.SOON}`;
   }
   const after = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
   return `${cause} The app tries once an hour, next at ${slot}.${after}${isGone(view) ? '' : ' To try sooner, press Play.'}`;
@@ -1632,9 +1644,9 @@ function plannedText(view) {
   const slot = times.when(next, now);
   if (now > due + LATE_MS) {
     // Only a record read after that moment can tell that nothing started.
-    return hasNoSign(view, next)
+    return hasNoSign(view, next) && !isUnknown(view, next)
       ? said('problem', 'No sign of a start', noStart(slot))
-      : said('wait', 'Checking', whetherItWent(slot));
+      : checking(view, whetherItWent(slot, view));
   }
   const problem = problemNow(view);
   if (problem) {
@@ -1672,7 +1684,7 @@ function changeName(patch) {
 function kinsNotice(view) {
   if (view.areKinsMissing) return { text: 'Kindroid did not give the list of Kins. The panel asks again every minute.', retry: true };
   if (!isOutsideGroup(view)) return null;
-  const text = 'This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them.';
+  const text = 'This panel was opened from a group chat and only sees the Kins of that group that use this app. The chosen Kin is not one of them.';
   return { text, rest: goesOn(view) ? ' The sends go on as usual.' : '', retry: false, isInfo: true };
 }
 
@@ -1927,7 +1939,8 @@ function noneText(view) {
 /** The same without any Kin to choose. */
 function emptyText(view) {
   if (!view.kins) return '';
-  return isOutsideGroup(view) ? 'Not in this group' : 'None. Attach one in the app\'s settings in Kindroid.';
+  if (view.isGroup) return view.kinId ? 'Not in this group' : 'None in this group';
+  return 'None. Attach one in the app\'s settings in Kindroid.';
 }
 
 function drawKin(view) {
@@ -1945,13 +1958,20 @@ function drawKin(view) {
   $('kin').value = kin ? kinId : '';
 }
 
+/** The next send, and whether it has a time to count down to. */
+function nextText(view, next) {
+  if (!next) return ['\u2014', false];
+  if (isUnknown(view, next)) return ['not known', false];
+  return hasNoSign(view, next) ? ['at the next start', false] : [view.times.when(next, view.now), true];
+}
+
 function drawSends(view) {
-  const { state, now, times } = view;
+  const { state, now } = view;
   const next = nextSend(view);
   const left = Date.parse(next) - kindroidTime(now, view);
-  const isMissing = next !== null && hasNoSign(view, next);
-  setText('next', isMissing ? 'at the next start' : next ? times.when(next, now) : '\u2014');
-  setText('countdown', next && !isMissing ? countdownText(left) : '');
+  const [text, isTimed] = nextText(view, next);
+  setText('next', text);
+  setText('countdown', isTimed ? countdownText(left) : '');
 
   const log = state ? state.log : [];
   const last = log.find((entry) => entry.result !== RESULT.MISSED);

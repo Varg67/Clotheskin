@@ -5,7 +5,7 @@
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
-import { GOES_ON, GONE, GROUP, LOCK, NEXT_START, NO_LIST, SOONER, TITLES, countedSends, isKnownGone, isUsual, rightLight } from './light-model.mjs';
+import { GOES_ON, GONE, GROUP, LOCK, NEXT_START, NO_LIST, SOONER, TITLES, countedSends, isKnownGone, isRightBlind, isUsual, rightLight } from './light-model.mjs';
 import { EVERY, MINUTE, Model, QUARTER, countedAt, isLockedAt, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
@@ -33,7 +33,9 @@ const DAMAGED = ['', '{', '[]', '{"v":2}', '{"v":1,"failures":-1}', '{"v":1,"log
 const FROM_GROUP = { group: { id: 'g1', name: 'Friends' } };
 const GROUPS = [[KINS[1]], [KINS[1]], KINS, []]; // which of the Kins are in it
 
-const total = { readings: 0, 'outside the group': 0, 'gone in a group': 0, 'without a list': 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0, 'green again': 0 };
+const total = { readings: 0, 'outside the group': 0, 'gone in a group': 0, 'without a list': 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0,
+  'past sends nobody can tell of': 0, 'green again': 0,
+};
 const more = { 'wrong about a lock': 0, 'left open': 0, 'quarter hours until green': 0 };
 
 const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
@@ -206,9 +208,22 @@ class Life {
     if (notice) this.wrong(notice);
   }
 
+  /** While the readings fail, the status goes by the last good one: `known`, with what was so then. */
+  checkBlind(texts) {
+    const { t } = this.day;
+    const { next, isRunning, isDamaged, isLocked, at } = this.known;
+    if (!isRunning || isDamaged || next === null || t <= next + START_IS_LATE) return;
+    const readAt = [];
+    for (let time = at - READING; time <= at + MINUTE; time += MINUTE / 2) readAt.push(clockOf(time));
+    total['past sends nobody can tell of'] += 1;
+    if (!isRightBlind(texts, { isLocked, readAt })) this.wrong(`no reading since ${readAt.at(-1)}, and it says ${texts.title}: ${texts.sentence} Next send ${texts.next} ${texts.countdown}`);
+  }
+
   async check() {
     const facts = await this.facts();
     const texts = await this.day.texts();
+    if (facts.panel.ok) this.known = { ...facts, at: this.day.t };
+    else this.checkBlind(texts);
     const right = rightLight(facts);
     if (!right) { more['left open'] += 1; return null; }
     const [light, reasons] = right;

@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
-import { GOES_ON, GONE, GROUP, LOCK, NO_LIST, SOONER, TITLES } from './light-model.mjs';
+import { GOES_ON, GONE, GROUP, LOCK, NO_ACCESS, NO_LIST, SOONER, TITLES } from './light-model.mjs';
 import { MINUTE } from './model.mjs';
 import { AHEAD, DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './panel-story.mjs';
 import { iso } from './part.mjs';
@@ -19,7 +19,6 @@ const LOST = { 'files.read': { silent: true }, 'files.write': { silent: true }, 
 const slowly = (ms) => ({ 'files.read': { ms } });
 
 // What the person reads. The texts of the lock are the ones that the owner approved.
-const NO_ACCESS = 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.';
 const locked = (next, failures, every = '30 minutes') => ({
   light: 'red', title: [LOCK], next,
   says: [`${failures} sends in a row failed. The app tries once an hour, next at ${next}. When a try works, it goes on every ${every}.`, SOONER],

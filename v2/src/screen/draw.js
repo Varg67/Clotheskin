@@ -5,7 +5,7 @@ import { RESULT } from '../core/clock/records.js';
 import { LOG_LINES, QUIET_MS } from './config.js';
 import { costsText, describe, logLine, noticeText, replyNote } from './texts.js';
 import { countdownText, everyText, tickText } from './times.js';
-import { hasNoSign, isGone, isHeld, isOutsideGroup, kindroidTime, nextSend, unreadReply } from './view.js';
+import { hasNoSign, isGone, isHeld, isOutsideGroup, isUnknown, kindroidTime, nextSend, unreadReply } from './view.js';
 
 // The dial: how far a hand goes in one of its steps. The minute and the second hand both have 60.
 const DIAL_HOURS = 12;
@@ -117,7 +117,8 @@ function noneText(view) {
 /** The same without any Kin to choose. */
 function emptyText(view) {
   if (!view.kins) return '';
-  return isOutsideGroup(view) ? 'Not in this group' : 'None. Attach one in the app\'s settings in Kindroid.';
+  if (view.isGroup) return view.kinId ? 'Not in this group' : 'None in this group';
+  return 'None. Attach one in the app\'s settings in Kindroid.';
 }
 
 function drawKin(view) {
@@ -135,13 +136,20 @@ function drawKin(view) {
   $('kin').value = kin ? kinId : '';
 }
 
+/** The next send, and whether it has a time to count down to. */
+function nextText(view, next) {
+  if (!next) return ['\u2014', false];
+  if (isUnknown(view, next)) return ['not known', false];
+  return hasNoSign(view, next) ? ['at the next start', false] : [view.times.when(next, view.now), true];
+}
+
 function drawSends(view) {
-  const { state, now, times } = view;
+  const { state, now } = view;
   const next = nextSend(view);
   const left = Date.parse(next) - kindroidTime(now, view);
-  const isMissing = next !== null && hasNoSign(view, next);
-  setText('next', isMissing ? 'at the next start' : next ? times.when(next, now) : '\u2014');
-  setText('countdown', next && !isMissing ? countdownText(left) : '');
+  const [text, isTimed] = nextText(view, next);
+  setText('next', text);
+  setText('countdown', isTimed ? countdownText(left) : '');
 
   const log = state ? state.log : [];
   const last = log.find((entry) => entry.result !== RESULT.MISSED);

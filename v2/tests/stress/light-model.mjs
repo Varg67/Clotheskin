@@ -10,12 +10,26 @@ export const SOONER = 'To try sooner, press Play.';
 /** For a chosen Kin that is not on the whole list while others are, or not in the group while the record knows that it is gone. */
 export const GONE = 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
 /** When the panel was opened from a group chat without the chosen Kin, and what follows while all is well. */
-export const GROUP = 'This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them.';
+export const GROUP = 'This panel was opened from a group chat and only sees the Kins of that group that use this app. The chosen Kin is not one of them.';
 export const GOES_ON = ' The sends go on as usual.';
 /** When the list of Kins never came. */
 export const NO_LIST = 'Kindroid did not give the list of Kins. The panel asks again every minute.';
 /** The next send when its start did not come. */
 export const NEXT_START = 'at the next start';
+/** While the readings fail and the planned time is long past: the title, the next send, and the sentence with the last good reading. */
+export const NO_ANSWER = 'No answer';
+export const NOT_KNOWN = 'not known';
+export const [UNREAD, NOT_NEEDED] = ['The panel could not read anything since', 'The app does not need this panel.'];
+/** What the status, its sentence and the next send say while the readings fail and the planned time is more than 5 minutes past. */
+export function isRightBlind({ title, sentence, next, countdown }, { isLocked, readAt }) {
+  const since = sentence.match(new RegExp(`${UNREAD} (?:yesterday )?(\\d\\d:\\d\\d)\\. ${NOT_NEEDED}$`))?.[1];
+  const isAlone = sentence.startsWith(UNREAD);
+  return next === NOT_KNOWN && countdown === '' && readAt.includes(since) && (isLocked ? title === LOCK && !isAlone : title === NO_ANSWER && isAlone);
+}
+/** A group without any Kin of the app, while none was ever chosen. */
+export const [EMPTY_GROUP, EMPTY_LIST] = [
+  'Nothing is sent. No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.', 'None in this group'];
+export const NO_ACCESS = 'Kindroid did not let the app ask. Check what the app is allowed to do, in the app\'s settings in Kindroid.';
 /** What the light is called for a reason, where it has a name of its own. */
 export const TITLES = {
   good: ['Connection good'],

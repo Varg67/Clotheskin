@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readTexts } from './browser.mjs';
 import { appAt } from './day.mjs';
-import { GOES_ON, GONE, GROUP, LOCK, NEXT_START, NO_LIST, SOONER } from './light-model.mjs';
+import {
+  EMPTY_GROUP, EMPTY_LIST, GOES_ON, GONE, GROUP, LOCK, NEXT_START, NOT_KNOWN, NOT_NEEDED, NO_ACCESS, NO_ANSWER, NO_LIST, SOONER, UNREAD,
+} from './light-model.mjs';
 import { MINUTE, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
@@ -100,6 +102,12 @@ const lose = (ms) => async (panel) => {
   await panel.setTrouble({ 'files.read': LOST });
   await panel.pass(ms);
 };
+/** A sleep, and then readings that take their time: the panel cannot tell yet what happened meanwhile. */
+const sleep = (ms) => async (panel) => {
+  await panel.sleep();
+  await panel.setTrouble({ 'files.read': { ms: 5000 } });
+  await panel.wake(AT + 3000 + ms);
+};
 /** A choice that is not saved, and then Stop, which is not saved either. */
 const loseTwo = (trouble, choice) => async (panel) => {
   await panel.setTrouble({ 'files.write': trouble });
@@ -159,6 +167,7 @@ const MOMENTS = [
   { trouble: { 'files.read': LOST }, act: wait(MINUTE) },
   { trouble: { kins: LOST }, files: without(...CHOICES, FILES.STATE), act: wait(10000) },
   { kins: [], files: without(...CHOICES, FILES.STATE) }, { kins: [BO], current: GROUP_CHAT }, { kins: [], current: GROUP_CHAT },
+  { kins: [], current: GROUP_CHAT, files: without(...CHOICES, FILES.STATE) },
   { act: async (panel) => { await panel.setTrouble({ 'files.write': LOST }); await press(['stop', 1000])(panel); } },
   { act: openAlone },
   ...CHOICES.map((path) => ({ files: damage(path) })), { files: damage(FILES.STATE) }, { files: both(damage(FILES.STATE), isPaused) },
@@ -171,7 +180,7 @@ const MOMENTS = [
   { files: record({ log: [missed(1, 3), missed(2, 1)] }) },
   { files: record({ log: [{ slot: iso(slot), at: iso(AT), ms: 4000, result: 'discarded' }] }) },
   { act: press(['', 10 * MINUTE + 20000], ['', 4 * MINUTE], ['', 4 * MINUTE]) },
-  { act: lose(16 * MINUTE) },
+  { act: lose(16 * MINUTE) }, { act: sleep(16 * MINUTE) }, { files: isOut, act: sleep(4 * MINUTE) },
   { act: press(['pause', 2000], ['', 14 * MINUTE], ['stop', 2000]) },
   { saved: { every: 60 }, act: press(['pause', 2000]) },
   { act: loseTwo({ fails: true }, (panel) => panel.slide('End')) },
@@ -227,7 +236,10 @@ await inParallel(MOMENTS, visit, TOGETHER);
 const shown = [...words].join('\n');
 const folder = join(part.app, 'src/screen');
 const sentences = readdirSync(folder).flatMap((file) => sentencesOf(readFileSync(join(folder, file), 'utf8')).map((text) => [file, text]));
-for (const [file, text] of [...sentences, ...[GONE, GOES_ON, GROUP, LOCK, NEXT_START, NO_LIST, SOONER].map((one) => ['the approved texts', one])]) if (!shown.includes(text)) wrong(`never shown, of ${file}: ${text}`);
+const approved = [
+  EMPTY_GROUP, EMPTY_LIST, GOES_ON, GONE, GROUP, LOCK, NEXT_START, NOT_KNOWN, NOT_NEEDED, NO_ACCESS, NO_ANSWER, NO_LIST, SOONER, UNREAD,
+].map((one) => ['the approved texts', one]);
+for (const [file, text] of [...sentences, ...approved]) if (!shown.includes(text)) wrong(`never shown, of ${file}: ${text}`);
 for (const id of known.ids) if (!seen.ids.has(id) && !isNamed(id)) wrong(`nothing uses the id ${id}`);
 for (const selector of known.selectors) if (!seen.selectors.has(selector)) wrong(`nothing matches ${selector}`);
 for (const name of seen.classes) if (!css.includes(`.${name}`) && !js.includes(`'${name}'`)) wrong(`nothing uses the class ${name}`);

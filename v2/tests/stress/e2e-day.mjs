@@ -6,7 +6,7 @@
 import { FILES } from '../../src/core/saved.js';
 import { openNetPanel, readChoice, readTexts } from './browser.mjs';
 import { clockOf } from './day.mjs';
-import { TITLES, rightLight } from './light-model.mjs';
+import { TITLES, isKnownGone, rightLight } from './light-model.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
 import { chance, iso } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
@@ -37,7 +37,7 @@ const NAMES = Object.keys(TROUBLES);
 export const FROM = { CHAT: 'chat', GROUP: 'group', NO_LIST: 'no list' };
 const GROUP = { group: { id: 'g1', name: `${PRIVATE} friends` } };
 /** What the panel says of the Kins in its notice when it cannot know whether the chosen one is attached. */
-const UNKNOWN_KINS = { [FROM.GROUP]: 'only sees the Kins of that group', [FROM.NO_LIST]: 'did not give the list of Kins' };
+const UNKNOWN_KINS = { [FROM.GROUP]: 'only sees the Kins of that group that use this app', [FROM.NO_LIST]: 'did not give the list of Kins' };
 const GONE = 'The chosen Kin was detached';
 
 const ANSWERS = {
@@ -230,7 +230,7 @@ export class Day {
     const isNew = model.isNewCount();
     if (!trouble.isPanelLost) {
       this.same('next send on the panel', /\d\d:\d\d/.exec(texts.next)?.[0] ?? null, model.next() && clockOf(model.next()));
-      this.checkKins(texts);
+      this.checkKins(texts, state);
     }
     this.checkLight(texts, {
       panel: { ok: !trouble.isPanelLost, ms: 0 }, isRunning: model.run === 'running', isAttached: this.isAttachedOnPanel(), saveFailed: false,
@@ -238,10 +238,11 @@ export class Day {
     });
   }
 
-  /** What the panel says of the chosen Kin: that it is gone only when it knows it, and what it cannot know. */
-  checkKins(texts) {
+  /** What the panel says of the chosen Kin: that it is gone only when it or the record knows it, and what it cannot know. */
+  checkKins(texts, state) {
     const isAttached = this.isAttachedOnPanel();
-    if (isAttached !== false && Object.values(texts).some((text) => text.includes(GONE))) this.wrong('the Kin is said to be gone');
+    const isKnown = isAttached === false || (this.from === FROM.GROUP && isAttached === null && isKnownGone(state));
+    if (!isKnown && Object.values(texts).some((text) => text.includes(GONE))) this.wrong('the Kin is said to be gone');
     const right = isAttached === null ? UNKNOWN_KINS[this.from] : '';
     const notice = texts['notice-text'];
     if (right ? !notice.includes(right) : notice) this.wrong(`the notice is "${notice}", right is one with "${right}"`);

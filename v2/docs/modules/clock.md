@@ -93,7 +93,7 @@ Its notice and "Try again" stay until it is saved, or replaced by a choice of it
 - Play takes the Kin on the screen along when none was saved yet: both files are saved at the tap.
 - Running without a chosen Kin counts as Stopped, for the run and the panel: a start between those two saves, or a Kin that was never saved, asks nobody, notes nothing and locks nothing. The panel then shows Stopped, and the next choice saves all three files as it shows them. When one of the two saves fails, it is the Play that was not saved: "Try again" is a Play, with the Kin.
 - When one of the three files is damaged, nothing is sent and the panel shows Stopped, with the default of the damaged one. The next choice then saves all three files as the panel shows them, with that choice in it.
-- Known limits: a second choice of the same kind within the second that Kindroid asks between two saves of a file, with the panel closed before the second try; two devices that make the same kind of choice, where the later one holds, and a Play or Pause goes by what its own panel showed; and a Kin that is not saved yet when a Play is, where one send may still go to the Kin of before.
+- Known limits: the whole Kindroid page closed at the very moment of the tap, where the browser may cut the save off (never when only the panel closes); a second choice of the same kind within the second that Kindroid asks between two saves of a file, with the panel closed before the second try; two devices that make the same kind of choice, where the later one holds, and a Play or Pause goes by what its own panel showed; and a Kin that is not saved yet when a Play is, where one send may still go to the Kin of before.
 
 ## Pause and Stop (the owner's decision)
 

@@ -133,7 +133,7 @@ const PERSON = {
     s.sent('10:15');
   },
   async 16(s) {
-    await s.during('10:45', { run: 'stopped' }, (panel) => panel.tap('stop'));
+    await s.during('10:45', [FILES.RUN, { run: 'stopped' }], (panel) => panel.tap('stop'));
     await s.shows({ title: 'Stopped' });
     s.same('the saved choice', (await s.choices()).run, 'stopped');
     await s.until('11:20');
@@ -141,7 +141,7 @@ const PERSON = {
   },
   async 17(s) {
     const since = new Date(s.at('10:45:23')).toISOString();
-    await s.during('10:45', { kinId: BO.id, since }, (panel) => panel.frame.selectOption('#kin', BO.id));
+    await s.during('10:45', [FILES.CHOSEN_KIN, { kinId: BO.id, since }], (panel) => panel.frame.selectOption('#kin', BO.id));
     await s.shows({ next: '11:00' });
     await s.until('11:03');
     s.sent('10:15', '10:45', '11:00');
@@ -199,13 +199,13 @@ const night = (...right) => async (s) => {
   s.same('sends', starts.length, right.length);
 };
 
-/** Story 23, the choices: nothing is sent, nothing is touched, and the panel asks for them. Then all goes on. */
-async function choicesDamaged(s) {
+/** Story 23, one of the choices: nothing is sent, nothing is touched, and the panel asks for them. Then all goes on. */
+async function choicesDamaged(s, path) {
   const damaged = '{"v":1,"run":';
   await s.until('10:20');
-  await s.day.put(FILES.SETTINGS, damaged);
+  await s.day.put(path, damaged);
   await s.until('10:50');
-  s.same('the file', await s.panel.file(FILES.SETTINGS), damaged);
+  s.same('the file', await s.panel.file(path), damaged);
   s.same('it asks to choose again', /choose/i.test((await s.day.texts())['notice-text']), true);
   s.sent('10:15');
   await s.panel.frame.selectOption('#kin', BO.id);
@@ -237,7 +237,7 @@ const RUNS = [
   ...Object.entries({ ...RHYTHM, ...PERSON, ...TROUBLE }).map(([number, tell]) => [number, tell, HOWS[number]]),
   ['6', night('01:15', '01:45', '01:15', '01:45', '02:15'), { ...LONDON, date: '2026-10-25', play: '00:02' }],
   ['6', night('00:15', '00:45', '02:15', '02:45', '03:15'), { ...LONDON, date: '2027-03-28', play: '00:02' }],
-  ['23', choicesDamaged], ['23', recordDamaged],
+  ...[FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN].map((path) => ['23', (s) => choicesDamaged(s, path)]), ['23', recordDamaged],
 ];
 /** A wrong phone shows its own date, and a fast one is not corrected before the panel has seen a start: story 1 looks earlier. */
 const NOT_WITH = { right: [], slow: ['5'], fast: ['1', '5'] };

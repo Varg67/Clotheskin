@@ -75,7 +75,9 @@ const BO = KINS[1];
 
 /** Changes the choices or the record of the app before the panel opens. */
 const edit = (files, path, change) => { files[path] = JSON.stringify({ ...JSON.parse(files[path] ?? '{"v":1}'), ...change }); };
-const choose = (change) => (files) => edit(files, FILES.SETTINGS, change);
+const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
+const runIs = (run) => (files) => edit(files, FILES.RUN, { run });
+const [isStopped, isPaused] = ['stopped', 'paused'].map(runIs);
 const record = (change) => (files) => edit(files, FILES.STATE, change);
 const iso = (t) => new Date(t).toISOString();
 const slot = AT - (AT % QUARTER);
@@ -150,12 +152,13 @@ const MOMENTS = [
   { saved: { onAsk: () => ({ text: '' }) } },
   { saved: { onAsk: () => ({ ms: 10 * MINUTE }) } },
   { saved: { onAsk: () => ({ ms: 45000 }) } },
-  { kins: [BO] }, ...[[], [BO], KINS].map((kins) => ({ saved: { kins: [BO] }, kins })), { kins: [BO], files: choose({ run: 'stopped' }) }, { kins: [] }, { kins: [], files: choose({ run: 'stopped' }) },
-  { kins: [{ id: 'k1' }], files: without(FILES.SETTINGS, FILES.STATE) },
+  { kins: [BO] }, ...[[], [BO], KINS].map((kins) => ({ saved: { kins: [BO] }, kins })),
+  { kins: [BO], files: isStopped }, { kins: [] }, { kins: [], files: isStopped },
+  { kins: [{ id: 'k1' }], files: without(...CHOICES, FILES.STATE) },
   { trouble: { 'files.read': LOST }, act: wait(MINUTE) },
-  { trouble: { kins: LOST }, files: choose({ run: 'stopped' }) },
+  { trouble: { kins: LOST }, files: isStopped },
   { act: openAlone },
-  { files: damage(FILES.SETTINGS) }, { files: damage(FILES.STATE) }, { files: both(damage(FILES.STATE), choose({ run: 'paused' })) },
+  ...CHOICES.map((path) => ({ files: damage(path) })), { files: damage(FILES.STATE) }, { files: both(damage(FILES.STATE), isPaused) },
   { files: isOut, act: wait(5 * MINUTE) },
   { saved: { sends: 2, onAsk: fails({ offline: true }) }, files: isOut },
   { saved: { onAsk: fails({ offline: true }) }, act: wait(11 * MINUTE) },
@@ -170,7 +173,7 @@ const MOMENTS = [
   { saved: { every: 60 }, act: press(['pause', 2000]) },
   { act: loseTwo({ fails: true }, (panel) => panel.slide('End')) },
   { act: loseTwo({ fails: true }, (panel) => panel.frame.selectOption('#kin', BO.id)) },
-  { files: choose({ run: 'stopped' }), act: loseTwo(LOST, (panel) => panel.tap('play')) },
+  { files: isStopped, act: loseTwo(LOST, (panel) => panel.tap('play')) },
   { act: loseTwo(LOST, (panel) => panel.tap('pause')) },
   { act: async (panel) => { await panel.setTrouble({ 'files.read': { ms: 3000 } }); await panel.pass(70000); } },
   { act: testPanel({}) }, { act: testPanel({ 'files.read': { ms: 3000 } }) }, { act: testPanel({ 'files.read': LOST }) },

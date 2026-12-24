@@ -38,6 +38,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 - Duas escolhas do mesmo tipo em menos de 1 segundo, como Play e Stop, com a tela fechada logo depois: a segunda pode se perder.
 - Se o Kin demorar muito a responder e `place.json` também falhar, não sobra tempo para ler o arquivo de novo: aquela resposta se perde, e o próximo envio corrige.
+- Kindroid inteiro fechado no próprio instante do toque: o navegador pode cortar o salvamento, e a escolha se perde. Fechar só a tela do app não perde nada.
 - Dois aparelhos que fazem o mesmo tipo de escolha: vale a última. Um Play ou Pause segue o que aquela tela mostrava, que pode ter até 1 minuto.
 - Se a troca de Kin ainda não foi salva e o Play já foi, um envio ainda pode ir para o Kin de antes.
 - Com a hora do celular errada, a tela só se corrige depois de ver um início do app.

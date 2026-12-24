@@ -1,5 +1,5 @@
-// The stress battery of the clock and of its connection: some twenty minutes, and exit code 1 when any part finds something
-// wrong.
+// The stress battery of the clock and of its connection: some thirty-five minutes, and exit code 1 when any part finds
+// something wrong.
 //   node v2/tests/stress/run.mjs [--against <git revision> [--explain files|lock]] [--seed <number>]
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives
 // other days than the usual ones. The parts that need the official `kin` find it with KIN_CLI, and those in WebKit and
@@ -52,12 +52,13 @@ const WITH_KIN = [
 ];
 if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
 
-/** This one measures how quick the panel is, so nothing runs beside it. */
-const ALONE = [['load.mjs']];
+/** These measure how quick the panel and the browser are, so nothing runs beside them. */
+const ALONE = [['load.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-close.mjs', '--engine', engine])];
 
 // These take no seed.
 const WITHOUT_CHANCE = [
-  'mutants.mjs', 'grid.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'browsers.mjs', 'unused.mjs', 'load.mjs',
+  'mutants.mjs', 'grid.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
+  'unused.mjs', 'load.mjs',
 ];
 const nameOf = (words) => words.join(' ');
 

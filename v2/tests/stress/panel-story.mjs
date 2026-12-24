@@ -1,7 +1,7 @@
 // What the stories of the guides share: a day of the real panel beside the real app, from the moment that Play is pressed,
 // with what the person does and what must be so afterwards.
 import { FILES } from '../../src/core/saved.js';
-import { ENGINES } from './browser.mjs';
+import { ENGINES, savedIn } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
 import { LOCK, TITLES } from './light-model.mjs';
 import { MINUTE, Model, quarterOf } from './model.mjs';
@@ -43,7 +43,7 @@ class Story {
     if (isRunning || ahead) choices.play(t);
     const state = ahead ? JSON.stringify({ v: 1, lastStartAt: iso(quarterOf(t) + 20 * SECOND) }) : null;
     const onError = (message) => this.wrong(`an error in the page: ${message}`);
-    this.day = await openDay(app, part.app, { t, settings: choices.file(), engine: part.engine, ahead, state, onError, ...how });
+    this.day = await openDay(app, part.app, { t, choices: choices.files(), engine: part.engine, ahead, state, onError, ...how });
     Object.assign(this, { ahead, panel: this.day.panel, world: this.day.world });
     await this.day.wait(3 * SECOND); // the panel reads its files
     if (!isRunning && !ahead) await this.tap('play');
@@ -76,13 +76,13 @@ class Story {
 
   /**
    * A question that goes out at `clock` while the person changes something. The run goes ahead of the panel's clock, so it is
-   * given the `change` of the choices that `act` makes on the panel a moment later. The Kin replies, for nothing.
+   * given the `change` that `act` makes to one of the files a moment later, on the panel. The Kin replies, for nothing.
    */
-  async during(clock, change, act) {
+  async during(clock, [path, change], act) {
     await this.day.until(this.at(clock) - SECOND);
     this.kinIs(GOOD);
-    const changed = JSON.stringify({ ...await this.choices(), ...change });
-    this.world.during = () => { this.world.save(changed); this.world.during = () => {}; };
+    const changed = JSON.stringify({ ...JSON.parse(await this.panel.file(path)), ...change });
+    this.world.during = () => { this.world.save({ [path]: changed }); this.world.during = () => {}; };
     await this.day.wait(24 * SECOND); // the start comes after 20 s, the reply 4 s after the question
     this.same('a send is out', Boolean((await this.record()).sending), true);
     await act(this.panel);
@@ -96,7 +96,8 @@ class Story {
 
   async record() { return JSON.parse(await this.panel.file(FILES.STATE)); }
 
-  async choices() { return JSON.parse(await this.panel.file(FILES.SETTINGS)); }
+  /** What is saved of the choices: { run, intervalMin, kinId }. */
+  async choices() { return savedIn(await this.panel.choices()); }
 
   sent(...right) { this.same('sends', String(this.day.sends()), String(right)); }
 

@@ -5,7 +5,16 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { basename, extname, join } from 'node:path';
+import { FILES } from '../../src/core/saved.js';
 import { KINS } from './world.mjs';
+
+const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
+
+/** What the files of the choices hold: { run, intervalMin, kinId }. */
+export function savedIn(files) {
+  const [{ run }, { intervalMin }, { kinId }] = CHOICES.map((path) => JSON.parse(files[path] ?? '{}'));
+  return { run, intervalMin, kinId };
+}
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const LOADING_MS = 60000; // more than a busy computer needs between two orders to the browser
@@ -24,14 +33,14 @@ const HOST = `
 
 // Kindroid in the page. `trouble` holds, by the kind of a message, { ms, fails, silent }: late, refused, or never answered.
 // For the app's action also the `summary` that it ends with.
-// Like the real one it refuses to write twice within a second. While `fates` has numbers from 0 to 1, each save takes one
+// Like the real one it refuses to write a file twice within a second. While `fates` has numbers from 0 to 1, each save takes one
 // that decides how it goes: refused, not answered (with or without the file written), late, or well.
 const IN_MEMORY = `
-  Object.assign(host, { files: {}, kins: [], trouble: {}, fates: [], wroteAt: 0 });
+  Object.assign(host, { files: {}, kins: [], trouble: {}, fates: [], wroteAt: {} });
   const later = (panel, ms) => new Promise((resolve) => { panel.setTimeout(resolve, ms); }); // by the clock of the panel
   async function write({ path, body }, panel) {
-    if (Date.now() - host.wroteAt < 1000) return { ok: false };
-    host.wroteAt = Date.now();
+    if (Date.now() - (host.wroteAt[path] ?? 0) < 1000) return { ok: false };
+    host.wroteAt[path] = Date.now();
     const fate = host.fates.shift() ?? 1;
     if (fate < 0.15) return { ok: false };
     if (fate < 0.25) return null;
@@ -181,6 +190,11 @@ export async function openPanel(app, { t, files, kins = KINS, trouble = {}, onEr
     sleep: () => showAll(page, true),
     wake: async (at) => { await page.clock.setSystemTime(new Date(at)); await showAll(page, false); await settled(); },
     file: (name) => page.evaluate((path) => window.host.files[path], name),
+    /** The files of what the person chose, by name; one that was never saved is missing. */
+    choices: async () => {
+      const saved = await page.evaluate(() => window.host.files);
+      return Object.fromEntries(CHOICES.filter((path) => path in saved).map((path) => [path, saved[path]]));
+    },
     setFile: (name, text) => page.evaluate(([path, body]) => { window.host.files[path] = body; }, [name, text]),
     setKins: (attached) => page.evaluate((all) => { window.host.kins = all; }, attached),
     setFates: (fates) => page.evaluate((all) => { window.host.fates = all; }, fates),

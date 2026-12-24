@@ -37,6 +37,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 24/12/2026 | Enquanto uma escolha não está salva, a tela diz "Saving" e pede para manter o Kindroid aberto. Depois de 8 segundos ela não é mais enviada, e a tela avisa que não foi salva |
 | 24/12/2026 | Aberta de um chat em grupo, a tela não diz que o Kin sumiu: só vê os Kins daquele grupo |
 | 24/12/2026 | O resultado de um teste com o Kin não muda depois de pronto |
+| 24/12/2026 | Se o Kin escreve o lugar ou a roupa mas não responde se é o mesmo, vale o que ele escreveu |
+| 24/12/2026 | Sem conexão, a tela diz desde quando não consegue ler, e não mostra mais um próximo envio que já passou |
+| 24/12/2026 | Num grupo sem nenhum Kin do app, a tela pede para abrir pelo chat de um Kin. Antes dizia, sem saber, que nenhum estava ligado |
 
 ## Limites conhecidos, deixados como estão
 
@@ -47,6 +50,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Se a troca de Kin ainda não foi salva e o Play já foi, um envio ainda pode ir para o Kin de antes.
 - Se o Kindroid cumprir um salvamento antigo mais de 8 segundos depois de um novo, vale o antigo. A tela avisa que o novo não foi salvo, com "Try again". Com a tela já fechada, ninguém avisa.
 - Com a hora do celular errada, a tela só se corrige depois de ver um início do app.
+- Num celular 15 minutos ou mais adiantado, o "Test Kin" fica fechado o tempo todo.
+- Durante a trava, Pause e depois Play não adiantam a tentativa: só um segundo toque no Play adianta.
 - Kin escolhido num celular adiantado em mais de 15 minutos: quando aquela hora chega, a contagem recomeça uma vez, e um ou dois envios podem ser pulados.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
 - Depois de ligar o Kin de volta ao app, a próxima tentativa pode levar até 1 hora. O Play adianta.

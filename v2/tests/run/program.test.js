@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VERSION } from '../../src/core/version.js';
-import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
+import { CHOICE_FILES, OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const at = (time) => `2026-12-22T${time}:00.000Z`;
 const playing = () => {
@@ -65,7 +65,7 @@ test('a new time zone is saved; a run without one, or with a wrong one, keeps th
 });
 
 test('a failed read writes nothing, asks nothing and fails the run', async () => {
-  for (const path of ['settings.json', 'state.json']) {
+  for (const path of [...CHOICE_FILES, 'state.json']) {
     const world = playing();
     world.broken = (call, name) => (call === 'read' && name === path ? OFFLINE : null);
     assert.equal((await world.start()).ok, false);
@@ -97,13 +97,49 @@ test('a damaged state is copied first, then starts over and sends, inventing no 
 });
 
 test('damaged settings stop the sending and are not touched', async () => {
-  const world = playing();
-  world.files.set('settings.json', '{"v":1,"run":');
-  const result = await world.start();
-  assert.equal(result.ok, false);
-  assert.match(result.message, /settings file is damaged/);
-  assert.equal(world.files.get('settings.json'), '{"v":1,"run":');
-  assert.equal(world.asks.length, 0);
+  for (const file of CHOICE_FILES) {
+    const world = playing();
+    world.files.set(file, '{"v":1,"run":');
+    const before = new Map(world.files);
+    const result = await world.start();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /settings file is damaged/);
+    for (const path of CHOICE_FILES) assert.equal(world.files.get(path), before.get(path), `${path}, with ${file} damaged`);
+    assert.equal(world.asks.length, 0);
+  }
+});
+
+/** Play was tapped just before a quarter hour, and only its own file is saved. Returns what the Kin's file will hold. */
+const playedWithoutKin = () => {
+  const world = createKindroid('2026-12-22T10:14:59.000Z');
+  world.play({ intervalMin: 15 });
+  world.files.delete('chosen-kin.json');
+  return { world, chosenKin: JSON.stringify({ v: 1, kinId: 'k1', since: '2026-12-22T10:14:59.000Z' }) };
+};
+
+test('a start between the save of Play and that of the Kin asks nobody and locks nothing: the next one sends', async () => {
+  const { world, chosenKin } = playedWithoutKin();
+  world.jumpTo(at('10:15'));
+  assert.deepEqual(await world.start(), { ok: true, message: 'Sending is off.' });
+  const { log, failures, problem, lastSlot } = world.state();
+  assert.deepEqual([log, failures, problem, lastSlot, world.asks], [[], 0, null, null, []]);
+  world.files.set('chosen-kin.json', chosenKin);
+  world.jumpTo(at('10:30'));
+  assert.equal((await world.start()).message, 'The Kin replied.');
+  assert.deepEqual(world.state().log.map(({ slot, result }) => [slot, result]), [[at('10:30'), 'ok'], [at('10:15'), 'missed']], 'one send late');
+});
+
+test('a Kin whose save was lost: no question, no lock and nothing noted for hours, and it sends as soon as it is saved', async () => {
+  const { world, chosenKin } = playedWithoutKin();
+  await world.runUntil(at('15:10'));
+  assert.equal(world.ends.length, 20);
+  assert.ok(world.ends.every(({ ok, message }) => ok && message === 'Sending is off.'));
+  const { log, failures, retrySlot } = world.state();
+  assert.deepEqual([log, failures, retrySlot, world.asks], [[], 0, null, []]);
+  assert.deepEqual(world.writes, ['state.json'], 'the time zone, once');
+  world.files.set('chosen-kin.json', chosenKin.replace('2026-12-22T10:14:59', '2026-12-22T15:11:00')); // chosen again
+  await world.runUntil(at('15:50'));
+  assert.deepEqual(world.state().log.map(({ slot, result }) => [slot, result]), ['15:45', '15:30', '15:15'].map((time) => [at(time), 'ok']));
 });
 
 /** Fails the given call the first `times` times, but only once the Kin was asked. */
@@ -113,31 +149,44 @@ const failsAfterReply = (world, wanted, { times = Infinity, error = OFFLINE } = 
 };
 
 test('one failed second look at the settings does not cost the reply', async () => {
-  for (const error of [OFFLINE, failure({ status: 500 }), failure({ status: 429 }), failure({ timedOut: true })]) {
+  for (const file of ['run.json', 'chosen-kin.json']) for (const error of [OFFLINE, status(500), status(429), failure({ timedOut: true })]) {
     const world = playing();
-    failsAfterReply(world, 'read settings.json', { times: 1, error });
+    failsAfterReply(world, `read ${file}`, { times: 1, error });
     assert.equal((await world.start()).message, 'The Kin replied.');
     assert.equal(world.state().reply.text, 'At home.');
   }
 });
 
 test('settings that stay unreadable after a good reply: it is kept, and a real change still discards it', async () => {
-  const world = playing();
-  failsAfterReply(world, 'read settings.json');
-  assert.deepEqual(await world.start(), { ok: true, message: 'The Kin replied.' });
-  assert.equal(world.state().reply.text, 'At home.');
-  assert.equal(world.state().log[0].result, 'ok');
-  for (const change of [{ run: 'paused' }, { run: 'stopped' }, { kinId: 'k2' }]) {
-    const changed = playing();
-    changed.during = () => changed.set(change);
-    failsAfterReply(changed, 'read settings.json', { times: 1 });
-    assert.match((await changed.start()).message, /settings changed/);
-    assert.equal(changed.state().reply, null);
+  const kept = async (world) => {
+    assert.deepEqual(await world.start(), { ok: true, message: 'The Kin replied.' });
+    assert.equal(world.state().reply.text, 'At home.');
+    assert.equal(world.state().log[0].result, 'ok');
+  };
+  const neither = playing();
+  neither.broken = (call) => (call === 'read' && neither.asks.length > 0 ? OFFLINE : null);
+  await kept(neither);
+  for (const [change, file, other] of [[{ run: 'paused' }, 'run.json', 'chosen-kin.json'], [{ run: 'stopped' }, 'run.json', 'chosen-kin.json'],
+    [{ kinId: 'k2' }, 'chosen-kin.json', 'run.json']]) {
+    for (const [path, times] of [[file, 1], [other, 1], [other, Infinity]]) { // one that cannot be read does not hide what the other says
+      const changed = playing();
+      changed.during = () => changed.set(change);
+      failsAfterReply(changed, `read ${path}`, { times });
+      assert.match((await changed.start()).message, /settings changed/, `${JSON.stringify(change)}, ${path} fails`);
+      assert.equal(changed.state().reply, null);
+    }
+    const unseen = playing();
+    unseen.during = () => unseen.set(change);
+    failsAfterReply(unseen, `read ${file}`);
+    await kept(unseen);
+    const damaged = playing();
+    damaged.during = () => { damaged.set(change); damaged.files.set(other, '{'); };
+    assert.match((await damaged.start()).message, /settings changed/, 'nor does a damaged one');
   }
 });
 
 test('one failed first read does not cost the send', async () => {
-  for (const path of ['settings.json', 'state.json']) for (const error of [OFFLINE, failure({ status: 503 }), failure({ timedOut: true })]) {
+  for (const path of [...CHOICE_FILES, 'state.json']) for (const error of [OFFLINE, failure({ status: 503 }), failure({ timedOut: true })]) {
     const world = playing();
     let left = 1;
     world.broken = (call, name) => (call === 'read' && name === path && left-- > 0 ? error : null);
@@ -160,7 +209,7 @@ test('one failed save after the reply does not cost it', async () => {
 });
 
 test('second tries never push a run past the watchdog, and only a run with no time left gives up', async () => {
-  for (const callMs of [300, 3000, 7900]) for (const replyMs of [4000, 74000, 500000]) for (const what of ['read settings.json', 'write state.json']) {
+  for (const callMs of [300, 3000, 7900]) for (const replyMs of [4000, 74000, 500000]) for (const what of ['read run.json', 'read chosen-kin.json', 'write state.json']) {
     const world = playing();
     Object.assign(world, { callMs, replyMs });
     failsAfterReply(world, what, { times: 1, error: failure({ status: 429, retryAfterMs: 5000 }) });
@@ -174,7 +223,7 @@ test('second tries never push a run past the watchdog, and only a run with no ti
 test('a second look at the settings that would run into the watchdog is not started', async () => {
   const world = playing();
   Object.assign(world, { callMs: 7900, replyMs: 47000 }); // the reply comes at 79 s, the failed look ends at 87 s
-  failsAfterReply(world, 'read settings.json', { times: 1 });
+  failsAfterReply(world, 'read run.json', { times: 1 });
   assert.equal((await world.start()).message, 'The Kin replied.');
   assert.equal(world.state().sending, null, 'and the end was still saved');
   assert.ok(world.ends[0].ms < 99500, `${world.ends[0].ms} ms`);
@@ -293,7 +342,7 @@ test('a year above 9999 in a file is damage: it is said, or the record starts ov
   for (const field of ['since', 'changedAt']) {
     const world = playing();
     world.set({ [field]: FAR });
-    assert.deepEqual(await world.start(), { ok: false, message: 'The settings file is damaged. Nothing is sent until it is saved again.' });
+    assert.deepEqual(await world.start(), { ok: false, message: 'A settings file is damaged. Nothing is sent until it is saved again.' });
     world.set({ since: at('09:50'), changedAt: null });
     world.jumpTo(at('10:16'));
     assert.equal((await world.start()).message, 'The Kin replied.', field);

@@ -67,6 +67,9 @@ test('the safety lock says why it holds, when the app tries and how to try soone
   assert.match(lock('10:05', { state: locked(OTHERS.SLOW, NO_KIN), ...NO_KINS }), /^The Kin was detached/, 'another failure does not hide it');
   assert.match(lock('10:05', { state: locked(OTHERS.SLOW, NO_KIN) }), /^2 sends in a row failed\./, 'attached again, and it failed since');
   assert.match(lock('10:05', { state: locked(OTHERS.SLOW, DENIED) }), /^Kindroid did not let the app ask\./);
+  const missing = `The chosen Kin was detached or deleted. Choose another below, or attach it again in the app's settings. ${AN_HOUR}`;
+  const others = { kins: [{ id: 'k2', name: 'Bo' }], kin: null };
+  for (const state of [locked(NO_KIN), locked(DENIED), locked(OTHERS.SLOW, OTHERS.SLOW, OTHERS.SLOW)]) assert.equal(lock('10:05', { state, ...others }), missing);
 });
 
 test('a try of the lock that is due, out or missing never keeps a time that is over', () => {

@@ -239,14 +239,11 @@ const RUNS = [
   ['6', night('00:15', '00:45', '02:15', '02:45', '03:15'), { ...LONDON, date: '2027-03-28', play: '00:02' }],
   ['23', choicesDamaged], ['23', recordDamaged],
 ];
-/**
- * The stories whose times hold whatever the clock of the phone says. In the others the phone itself writes a time (Play,
- * the slider), shows its own date, or judges whether a start is late; so does story 1 on a phone that is fast.
- */
-const WITH_WRONG_PHONE = { slow: ['1', '6', '7', '11', '15', '16', '21'], fast: ['6', '7', '11', '15', '16', '21'] };
-const canTell = ([number, tell]) => {
+/** A wrong phone shows its own date, and a fast one is not corrected before the panel has seen a start: story 1 looks earlier. */
+const NOT_WITH = { right: [], slow: ['5'], fast: ['1', '5'] };
+const canTell = ([number]) => {
   if (number === '11' && part.engine !== 'chromium') return false; // only Chromium can be scrolled by a finger from here
-  return part.phone === 'right' || tell === recordDamaged || WITH_WRONG_PHONE[part.phone].includes(number);
+  return !NOT_WITH[part.phone].includes(number);
 };
 const left = [...new Set(RUNS.filter((run) => !canTell(run)).map(([number]) => number))];
 if (left.length) console.log(`  left out in ${part.engine}, with a phone that is ${part.phone}: ${left.join(' ')}`);

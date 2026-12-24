@@ -19,8 +19,11 @@ export const PROBLEM_TEXT = {
   [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
 };
 
-/** Why there is no Kin to ask, and what to do. With others on the list, one of those can be chosen. */
-export const noKinText = (view) => (isGone(view) && view.kinId && view.kins.length
+/** Whether the chosen Kin is missing while another one can be chosen. */
+const canChooseAnother = (view) => isGone(view) && Boolean(view.kinId) && view.kins.length > 0;
+
+/** Why there is no Kin to ask, and what to do. */
+export const noKinText = (view) => (canChooseAnother(view)
   ? 'The chosen Kin was detached or deleted. Choose another below, or attach it again in the app\'s settings.'
   : PROBLEM_TEXT[PROBLEM.NO_KIN][1]);
 
@@ -87,8 +90,9 @@ export function problemText(problem, view) {
 
 export const LOCK_TITLE = 'Safety pause';
 
-/** What only the person could mend, or that it is mended; null when the lock holds for the number of failures alone. */
+/** What only the person can mend, or that it is mended; null when the lock holds for the number of failures alone. */
 function personText(view) {
+  if (canChooseAnother(view)) return noKinText(view); // whatever began the lock
   const { state, kin } = view;
   const problem = personProblem(state);
   if (problem !== PROBLEM.NO_KIN || !kin) return problem && problemText(problem, view)[1];

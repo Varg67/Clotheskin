@@ -48,7 +48,7 @@ export class Choice {
 
   /** Takes what a reading brought that began at this `mark`. */
   take(text, mark) {
-    if (this.pending || mark !== this.mark) return;
+    if (mark !== this.mark) return;
     const content = opened(this.readFile, text);
     this.isDamaged = content === null;
     this.saved = content || this.readFile(null);
@@ -77,12 +77,8 @@ export class Choice {
     this.changed();
   }
 
-  /**
-   * After a save that only put back what an older one took away, a choice that had failed before is still the one that failed.
-   * Without a value it was a damaged file that no Kin was chosen in: nobody made that choice.
-   */
+  /** After a save that only put back what an older one took away, a choice that had failed before is still the one that failed. */
   fail(value, isRefused) {
-    if (value === null) return;
     const before = this.failed || { value, isRefused: true };
     this.failed = { value: before.value, isRefused: before.isRefused && isRefused };
   }

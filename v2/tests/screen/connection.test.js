@@ -203,3 +203,15 @@ test('a panel that opens on a slow phone knows it from the last start', async ()
   store.change({ run: 'running' });
   assert.equal(saves[0].since, at('10:20'), 'Play begins a new count, after the last send');
 });
+
+test('a damaged file of the Kin that cannot be saved is still damaged, and no choice of the person has failed', async () => {
+  const isKin = (path) => path === 'chosen-kin.json';
+  const bridge = { askKins() {}, read: async (path) => (isKin(path) ? '{' : null), write: async (path) => !isKin(path) };
+  let ended;
+  const end = new Promise((resolve) => { ended = resolve; });
+  const store = new Store({ bridge, now: Date.now, changed() { if (store.interval.newest && !store.chosenKin.pending) ended(); } });
+  await store.refresh();
+  store.change({ intervalMin: 45 });
+  await end;
+  assert.deepEqual([store.failed, store.settingsDamaged, store.settings.intervalMin], [null, true, 45]);
+});

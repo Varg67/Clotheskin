@@ -5,7 +5,7 @@
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
-import { GOES_ON, GONE, GROUP, LOCK, NEXT_START, NO_LIST, SOONER, TITLES, countedSends, isUsual, rightLight } from './light-model.mjs';
+import { GOES_ON, GONE, GROUP, LOCK, NEXT_START, NO_LIST, SOONER, TITLES, countedSends, isKnownGone, isUsual, rightLight } from './light-model.mjs';
 import { EVERY, MINUTE, Model, QUARTER, countedAt, isLockedAt, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
@@ -33,12 +33,17 @@ const DAMAGED = ['', '{', '[]', '{"v":2}', '{"v":1,"failures":-1}', '{"v":1,"log
 const FROM_GROUP = { group: { id: 'g1', name: 'Friends' } };
 const GROUPS = [[KINS[1]], [KINS[1]], KINS, []]; // which of the Kins are in it
 
-const total = { readings: 0, 'outside the group': 0, 'without a list': 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0, 'green again': 0 };
+const total = { readings: 0, 'outside the group': 0, 'gone in a group': 0, 'without a list': 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0, 'green again': 0 };
 const more = { 'wrong about a lock': 0, 'left open': 0, 'quarter hours until green': 0 };
 
 const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const timeOf = (text) => (text ? Date.parse(text) : null);
 const isoOf = (ms) => (ms === null ? null : iso(ms));
+
+function sendIn({ result, ms }) {
+  const isReply = ['ok', 'discarded'].includes(result);
+  return { ok: isReply, ms, problem: isReply ? null : result };
+}
 
 class Life {
   constructor(seed) {
@@ -110,8 +115,15 @@ class Life {
       this.isDamaged = true;
       await day.put(FILES.STATE, random.pick(DAMAGED));
     }
-    if (random.is(0.15) && !LOST.includes(this.reads)) await day.panel.tap(random.pick(['play', 'play', 'pause', 'stop']));
+    await this.press();
     if (random.is(0.1)) await this.sleep();
+  }
+
+  /** Now and then a button, and more often while the lock holds: a Play ends it. */
+  async press() {
+    const { random, day } = this;
+    if (LOST.includes(this.reads) || !random.is(this.isLocked ? 0.5 : 0.15)) return;
+    await day.panel.tap(random.pick(['play', 'play', 'pause', 'stop']));
   }
 
   async sleep() {
@@ -131,7 +143,6 @@ class Life {
       run, every, since: since.map(timeOf), changed: changedAt.map(timeOf), last: timeOf(state.lastSlot), retry: timeOf(state.retrySlot),
     }).next();
     const [last] = state ? countedSends({ since: isoOf(countedAt(t, since)) }, state) : [];
-    const isReply = ['ok', 'discarded'].includes(last?.result);
     return {
       next,
       panel: { ok: !LOST.includes(this.reads), ms: this.reads.ms ?? 0 },
@@ -139,9 +150,10 @@ class Life {
       isAttached: this.isAttached(settings.kinId),
       saveFailed: false,
       isDamaged: this.isDamaged,
+      log: state?.log ?? [],
       isStartMissing: next !== null && next + START_IS_LATE < t,
       isLocked: state !== null && isLockedAt(t, state, settings),
-      lastSend: last ? { ok: isReply, ms: last.ms, problem: isReply ? null : last.result } : null,
+      lastSend: last ? sendIn(last) : null,
     };
   }
 
@@ -158,10 +170,18 @@ class Life {
     return isTrying && facts.next > this.day.t && !sentence.includes(clockOf(facts.next)) ? `it does not say ${clockOf(facts.next)}: ${shown}` : null;
   }
 
+  /** Whether the chosen Kin is known to be missing while there are others: by the whole list or, in a group, by the log. */
+  isGone({ isAttached, panel, log }) {
+    if (!panel.ok || !this.hasList || this.list.shown.length === 0) return false;
+    return isAttached === false || (isAttached === null && isKnownGone({ log }));
+  }
+
   /** What is wrong with the words for a Kin that is missing, or null. */
-  kinWrong({ 'light-sentence': sentence }, { isAttached, isStartMissing, panel, next }, reasons) {
+  kinWrong({ 'light-sentence': sentence }, facts, reasons) {
+    const { isAttached, isStartMissing, next } = facts;
     const isLocked = reasons.includes('locked');
-    const isGone = panel.ok && isAttached === false && this.kins.length > 0;
+    const isGone = this.isGone(facts);
+    total['gone in a group'] += isGone && isLocked && isAttached === null;
     if (isLocked && isStartMissing) return null; // then it says that instead
     if ((isGone && (isLocked || reasons.includes('not_attached'))) !== sentence.includes(GONE)) return `a chosen Kin is missing: ${isGone}, and it says ${sentence}`;
     const isWaiting = isLocked && next > this.day.t;
@@ -192,6 +212,7 @@ class Life {
     const right = rightLight(facts);
     if (!right) { more['left open'] += 1; return null; }
     const [light, reasons] = right;
+    this.isLocked = facts.isLocked; // then a Play is worth most
     const wrong = this.lightWrong(texts, facts, right) ?? this.kinWrong(texts, facts, reasons);
     if (wrong) {
       more['wrong about a lock'] += facts.isLocked;

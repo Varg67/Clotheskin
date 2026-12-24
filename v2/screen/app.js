@@ -910,10 +910,17 @@ function problemNow(view) {
   return isSameCount(view) ? view.state.problem : null;
 }
 
-/** Whether the sends go on, as far as the panel knows: the app runs, nothing failed, and no lock holds. */
+const gotReply = ({ result }) => result === RESULT.OK || result === RESULT.DISCARDED;
+
+/**
+ * Whether the sends go on, as far as the panel knows: the app runs, nothing failed, no lock holds, and the newest send, of
+ * any count, got a reply.
+ */
 function goesOn(view) {
   const { settings, isRunSaved, state } = view;
   if (!settings || settings.run !== RUN.RUNNING || !isRunSaved || !state || isHeld(view) || problemNow(view)) return false;
+  const newest = state.log.find(({ result }) => result !== RESULT.MISSED);
+  if (!newest || !gotReply(newest)) return false;
   return kindroidTime(view.now, view) <= Date.parse(nextSend(view)) + LATE_MS;
 }
 
@@ -921,7 +928,7 @@ function goesOn(view) {
 function lastSendOf(view) {
   const [last] = sendsSince(view);
   if (!last) return null;
-  const ok = last.result === RESULT.OK || last.result === RESULT.DISCARDED;
+  const ok = gotReply(last);
   const problem = Object.values(PROBLEM).includes(last.result) ? last.result : PROBLEM.FAILED;
   return { ok, ms: last.ms, problem: ok ? null : problem };
 }
@@ -1496,9 +1503,9 @@ const PROBLEM_TEXT = {
 /** Whether the chosen Kin is missing while another one can be chosen. */
 const canChooseAnother = (view) => isGone(view) && Boolean(view.kinId) && view.kins.length > 0;
 
-/** Why there is no Kin to ask, and what to do. */
+/** Why there is no Kin to ask, and what to do. In a group the record can tell it, and the list has other Kins to choose. */
 function noKinText(view) {
-  if (canChooseAnother(view)) return 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
+  if (canChooseAnother(view) || (isOutsideGroup(view) && view.kins.length > 0)) return 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
   return view.kinId ? PROBLEM_TEXT[PROBLEM.NO_KIN][1] : 'No Kin is attached to this app yet. Attach one in the app\'s settings.';
 }
 

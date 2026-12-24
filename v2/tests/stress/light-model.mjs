@@ -7,7 +7,7 @@ export const SLOW_REPLY = 30000;
 export const LOCK = 'Safety pause';
 /** After each sentence of the lock, unless the chosen Kin is known to be gone: then Play cannot begin. */
 export const SOONER = 'To try sooner, press Play.';
-/** For a chosen Kin that is not on the whole list while others are. */
+/** For a chosen Kin that is not on the whole list while others are, or not in the group while the record knows that it is gone. */
 export const GONE = 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
 /** When the panel was opened from a group chat without the chosen Kin, and what follows while all is well. */
 export const GROUP = 'This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them.';
@@ -54,11 +54,22 @@ export function rightLight(facts) {
   return isEither ? null : ['yellow', yellow.slice(0, 1)];
 }
 
-/** Whether the sends go on as usual: the app runs, nothing failed, and no lock holds. */
-export const isUsual = ({ isRunning, isLocked, isDamaged, isStartMissing, lastSend }) => (
-  isRunning && !isLocked && !isDamaged && !isStartMissing && (!lastSend || lastSend.ok));
-
 const isMissed = ({ result }) => result === 'missed'; // never went out, so it neither failed nor worked
+const isReply = ({ result }) => ['ok', 'discarded'].includes(result);
+
+/** Whether the sends go on as usual: the app runs, nothing failed, no lock holds, and the newest send in the log got a reply. */
+export function isUsual({ isRunning, isLocked, isDamaged, isStartMissing, lastSend, log }) {
+  const newest = log.find((entry) => !isMissed(entry));
+  return isRunning && !isLocked && !isDamaged && !isStartMissing && (!lastSend || lastSend.ok) && newest !== undefined && isReply(newest);
+}
+
+/** Whether the log knows that the chosen Kin is not attached: the last of the failures in a row that only a person can mend. */
+export function isKnownGone({ log }) {
+  const sends = log.filter((entry) => !isMissed(entry));
+  const reply = sends.findIndex(isReply);
+  const failures = reply < 0 ? sends : sends.slice(0, reply);
+  return failures.find(({ result }) => ['denied', 'no_kin'].includes(result))?.result === 'no_kin';
+}
 
 /** The sends of the running count in the log, newest first. */
 export const countedSends = ({ since }, { log }) => log.filter((entry) => !isMissed(entry) && (since === null || entry.slot >= since));

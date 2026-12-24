@@ -22,9 +22,9 @@ export const PROBLEM_TEXT = {
 /** Whether the chosen Kin is missing while another one can be chosen. */
 const canChooseAnother = (view) => isGone(view) && Boolean(view.kinId) && view.kins.length > 0;
 
-/** Why there is no Kin to ask, and what to do. */
+/** Why there is no Kin to ask, and what to do. In a group the record can tell it, and the list has other Kins to choose. */
 function noKinText(view) {
-  if (canChooseAnother(view)) return 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
+  if (canChooseAnother(view) || (isOutsideGroup(view) && view.kins.length > 0)) return 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
   return view.kinId ? PROBLEM_TEXT[PROBLEM.NO_KIN][1] : 'No Kin is attached to this app yet. Attach one in the app\'s settings.';
 }
 

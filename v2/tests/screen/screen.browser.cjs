@@ -1375,6 +1375,28 @@ const tests = {
     assert.match(await unsaved.text('notice-text'), /^The chosen Kin was not saved/, 'a list of a group cannot tell that it is detached');
     await unsaved.close();
   },
+  async 'opened from a group, and the last send found the chosen Kin not attached: the words for a missing Kin, and no "as usual"'() {
+    const words = 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
+    const log = [{ slot: at('10:00'), at: at('10:00:20'), ms: 300, result: 'no_kin' }, ...LOG.slice(1)];
+    const state = { ...STATE, log, failures: 1, problem: 'no_kin', retrySlot: at('11:00') };
+    const from = (kins) => open({ state, now: at('10:19'), host: { kins: { ok: true, kins, current: { group: { id: 'g1', name: 'Friends' } } } } });
+    const p = await from([BEA]);
+    assert.equal(await p.text('sentence'), `${words} The app tries once an hour, next at 11:00. To try sooner, press Play.`);
+    assert.equal(await p.text('light-sentence'), await p.text('sentence'));
+    assert.doesNotMatch(await p.text('notice'), /as usual/);
+    await p.$('play').click();
+    await p.pass(3);
+    assert.deepEqual([await pressed(p), await p.text('title')], ['play', 'Running']);
+    assert.match(await p.text('notice'), /The chosen Kin is not one of them\.$/, 'the next send may fail in the same way');
+    await p.state({ ...STATE, lastStartAt: at('10:30:20'), lastSlot: at('10:30'), log: [{ slot: at('10:30'), at: at('10:30:20'), ms: 9000, result: 'discarded' }, ...log] });
+    await p.steps(62);
+    assert.match(await p.text('notice'), /The sends go on as usual\.$/, 'a reply came');
+    await p.close();
+
+    const alone = await from([]);
+    assert.match(await alone.text('sentence'), /^The Kin was detached from this app or deleted\. Attach one in the app's settings\./, 'no other one to choose here');
+    await alone.close();
+  },
   async 'a list of Kins that does not come: a notice after 8 s with Try again, Play works for the chosen Kin, gone with the list'() {
     const NO_LIST = 'Kindroid did not give the list of Kins. The panel asks again every minute.';
     for (const kins of [null, { ok: false }]) {

@@ -18,9 +18,12 @@ export const readInterval = (text) => read(text, { v: 1, intervalMin: FIRST_INTE
 /** The Kin. `since`: when it was chosen. */
 export const readChosenKin = (text) => read(text, { v: 1, kinId: null, since: null }, isChosenKin);
 
-/** The settings that schedule.js decides with. `since` starts a new count, `changedAt` keeps it; two files know a time of each. */
+/**
+ * The settings that schedule.js decides with. `since` starts a new count, `changedAt` keeps it; two files know a time of each.
+ * Without a Kin nobody can be asked, so running is stopped until one is saved.
+ */
 export const joined = ({ run, interval, chosenKin }) => ({
-  run: run.run,
+  run: run.run === RUN.RUNNING && chosenKin.kinId === null ? RUN.STOPPED : run.run,
   intervalMin: interval.intervalMin,
   kinId: chosenKin.kinId,
   since: [run.since, chosenKin.since],

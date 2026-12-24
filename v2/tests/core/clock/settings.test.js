@@ -46,3 +46,12 @@ test('an app that was never used sends nothing', () => {
   assert.deepEqual(settings, { run: 'stopped', intervalMin: 30, kinId: null, since: [null, null], changedAt: [null, null] });
   assert.equal(next(settings, state(), '10:05'), null);
 });
+
+test('running with no Kin chosen counts as stopped: Play was saved, and the Kin not yet', () => {
+  const run = { v: 1, run: 'running', since: at('10:14'), changedAt: null };
+  const settings = joined({ run, interval: readInterval(null), chosenKin: readChosenKin(null) });
+  assert.equal(settings.run, 'stopped');
+  assert.deepEqual(settings.since, [at('10:14'), null], 'the count is still the one of that Play');
+  assert.equal(next(settings, state(), '10:15'), null);
+  assert.equal(joined({ run: { ...run, run: 'paused' }, interval: readInterval(null), chosenKin: readChosenKin(null) }).run, 'paused');
+});

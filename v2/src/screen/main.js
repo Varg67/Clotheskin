@@ -32,8 +32,11 @@ function viewOf(store) {
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  const { savingSince } = store;
-  return { settings, savingSince, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times };
+  const { isGroup, areKinsMissing, savingSince } = store;
+  return {
+    settings, savingSince, isRunSaved: !store.run.pending, state, kins, isGroup, areKinsMissing, kinId, kin,
+    failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times,
+  };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -134,7 +137,7 @@ export function start() {
   let held = false;
   let store = null;
   drawFixed();
-  const bridge = connect(window, (kins, current) => store.setKins(kins, current));
+  const bridge = connect(window, (list) => store.setKins(list));
   if (!bridge) {
     drawClock({ now: Date.now(), times });
     setText('title', 'Open it in Kindroid');
@@ -154,7 +157,7 @@ export function start() {
   const outfits = new KinFile({ path: FILES.OUTFIT, key: 'outfits', read: readOutfits, bridge, now: Date.now, changed: redraw });
   const tried = () => [places, outfits].forEach((file) => file.follow(store.state && store.state.lastStartAt));
   store = new Store({ bridge, now: Date.now, changed: redraw, tried });
-  tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
+  tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result), look: () => viewOf(store) });
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));
   listenToSlider(store, (on) => { held = on; });

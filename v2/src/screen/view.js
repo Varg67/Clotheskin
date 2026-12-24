@@ -101,13 +101,23 @@ export function isHeld(view) {
   return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
 }
 
-/** Whether the chosen Kin is known not to be on the list. */
-export const isGone = ({ kins, kin }) => Boolean(kins) && !kin;
+/** Whether the chosen Kin is not on the list of a group: from there nobody knows whether it is attached. */
+export const isOutsideGroup = ({ kins, isGroup, kinId, kin }) => Boolean(kins && isGroup && kinId) && !kin;
+
+/** Whether there is known to be no Kin to ask: the chosen one is not on the whole list, or none was chosen. */
+export const isGone = (view) => Boolean(view.kins) && !view.kin && !isOutsideGroup(view);
 
 /** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
 export function problemNow(view) {
   if (isGone(view)) return PROBLEM.NO_KIN;
   return isSameCount(view) ? view.state.problem : null;
+}
+
+/** Whether the sends go on, as far as the panel knows: the app runs, nothing failed, and no lock holds. */
+export function goesOn(view) {
+  const { settings, isRunSaved, state } = view;
+  if (!settings || settings.run !== RUN.RUNNING || !isRunSaved || !state || isHeld(view) || problemNow(view)) return false;
+  return kindroidTime(view.now, view) <= Date.parse(nextSend(view)) + LATE_MS;
 }
 
 /** The last send since the count began. */
@@ -121,12 +131,12 @@ function lastSendOf(view) {
 
 /** What the traffic light decides with. */
 export function factsOf(view) {
-  const { settings, state, kins, kinId, kin, ping, readAt, failed } = view;
+  const { settings, state, kins, isGroup, kinId, kin, ping, readAt, failed } = view;
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
-  // With several Kins and none chosen yet, nothing is wrong.
-  const isAttached = kins && (kin || kinId || !kins.length) ? Boolean(kin) : null;
+  // With several Kins and none chosen yet, nothing is wrong. The list of a group cannot tell that one is missing.
+  const isAttached = kins && (kin || (!isGroup && (kinId || !kins.length))) ? Boolean(kin) : null;
   return {
     panel: ping,
     saveFailed: Boolean(failed),

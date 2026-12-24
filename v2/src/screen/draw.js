@@ -5,7 +5,7 @@ import { RESULT } from '../core/clock/records.js';
 import { LOG_LINES, QUIET_MS } from './config.js';
 import { costsText, describe, logLine, noticeText, replyNote } from './texts.js';
 import { countdownText, everyText, tickText } from './times.js';
-import { isHeld, kindroidTime, nextSend, unreadReply } from './view.js';
+import { hasNoSign, isGone, isHeld, isOutsideGroup, kindroidTime, nextSend, unreadReply } from './view.js';
 
 // The dial: how far a hand goes in one of its steps. The minute and the second hand both have 60.
 const DIAL_HOURS = 12;
@@ -63,7 +63,9 @@ function drawStatus(view) {
   tell();
   const notice = noticeText(view);
   $('notice').hidden = !notice;
+  $('notice').dataset.tone = notice && notice.isInfo ? 'info' : 'problem';
   setText('notice-text', notice ? notice.text : '');
+  setText('notice-rest', notice && notice.rest ? notice.rest : '');
   $('retry').hidden = !(notice && notice.retry);
   const { failed, kin } = view;
   $('keep-kin').hidden = !(failed && failed.patch.kinId && kin);
@@ -71,9 +73,9 @@ function drawStatus(view) {
 }
 
 function drawButtons(view) {
-  const { settings, kin } = view;
+  const { settings, kinId } = view;
   const run = settings && settings.run;
-  const usable = { play: Boolean(settings && kin), pause: run === RUN.RUNNING, stop: Boolean(settings) };
+  const usable = { play: Boolean(settings && kinId) && !isGone(view), pause: run === RUN.RUNNING, stop: Boolean(settings) };
   Object.entries({ play: RUN.RUNNING, pause: RUN.PAUSED, stop: RUN.STOPPED }).forEach(([id, value]) => {
     const isPressed = run === value && !(id === 'play' && isHeld(view)); // then a Play is still of use
     setAttribute(id, 'aria-pressed', String(isPressed));
@@ -100,15 +102,28 @@ export function drawInterval() {
   slider.style.setProperty('--fill', String((slider.value - SHORTEST) / (LONGEST - SHORTEST)));
 }
 
-function drawKin({ settings, kins, kinId, kin }) {
+/** What the list says when the chosen Kin is not on it. */
+function noneText(view) {
+  if (!view.kinId) return 'Choose a Kin';
+  return `${isOutsideGroup(view) ? 'Not in this group' : 'Not attached'}. Choose another`;
+}
+
+/** The same without any Kin to choose. */
+function emptyText(view) {
+  if (!view.kins) return '';
+  return isOutsideGroup(view) ? 'Not in this group' : 'None. Attach one in the app\'s settings in Kindroid.';
+}
+
+function drawKin(view) {
+  const { settings, kins, kinId, kin } = view;
   const choose = Boolean(kins && settings) && (kins.length > 1 || (kins.length === 1 && !kin));
   $('kin').hidden = !choose;
   $('kin-name').hidden = choose;
   if (!choose) {
-    setText('kin-name', kin ? kin.name : kins ? 'None. Attach one in the app\'s settings in Kindroid.' : '');
+    setText('kin-name', kin ? kin.name : emptyText(view));
     return;
   }
-  const none = { id: '', name: kinId ? 'Not attached. Choose another' : 'Choose a Kin' };
+  const none = { id: '', name: noneText(view) };
   setChildren('kin', kin ? kins : [none, ...kins], ({ id, name }) => new Option(name, id));
   $('kin').value = kin ? kinId : '';
 }
@@ -117,8 +132,9 @@ function drawSends(view) {
   const { state, now, times } = view;
   const next = nextSend(view);
   const left = Date.parse(next) - kindroidTime(now, view);
-  setText('next', next ? times.when(next, now) : '\u2014');
-  setText('countdown', next ? countdownText(left) : '');
+  const isMissing = next !== null && hasNoSign(view, next);
+  setText('next', isMissing ? 'at the next start' : next ? times.when(next, now) : '\u2014');
+  setText('countdown', next && !isMissing ? countdownText(left) : '');
 
   const log = state ? state.log : [];
   const last = log.find((entry) => entry.result !== RESULT.MISSED);

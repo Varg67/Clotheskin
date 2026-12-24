@@ -6,7 +6,7 @@ import { slotOf } from '../core/clock/schedule.js';
 import { START_DELAY_MS } from '../core/kindroid.js';
 import { CUT_OFF_MS, DAY_MIN, LATE_MS, RUN_ENDS_MS, SEND_QUESTIONS } from './config.js';
 import { everyText, minutesText, took } from './times.js';
-import { hasNoSign, isGone, isHeld, kindroidTime, nextSend, problemNow } from './view.js';
+import { goesOn, hasNoSign, isGone, isHeld, isOutsideGroup, kindroidTime, nextSend, problemNow } from './view.js';
 
 export const PROBLEM_TEXT = {
   [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
@@ -23,9 +23,10 @@ export const PROBLEM_TEXT = {
 const canChooseAnother = (view) => isGone(view) && Boolean(view.kinId) && view.kins.length > 0;
 
 /** Why there is no Kin to ask, and what to do. */
-export const noKinText = (view) => (canChooseAnother(view)
-  ? 'The chosen Kin was detached or deleted. Choose another below, or attach it again in the app\'s settings.'
-  : PROBLEM_TEXT[PROBLEM.NO_KIN][1]);
+function noKinText(view) {
+  if (canChooseAnother(view)) return 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
+  return view.kinId ? PROBLEM_TEXT[PROBLEM.NO_KIN][1] : 'No Kin is attached to this app yet. Attach one in the app\'s settings.';
+}
 
 /** What the app does about a send that failed, when no time can be named. */
 export const TRYING = { NOW: 'The app is asking again now.', SOON: 'The app is about to try again.' };
@@ -60,14 +61,14 @@ function playText(view) {
 }
 
 function idleText(view) {
-  const { settings, state, kins, kin, times } = view;
+  const { settings, state, kins, kinId, times } = view;
   let left = '';
   if (askedOther(view)) left = ` ${otherText(view)}`;
   else if (state && state.sending && isOut(view)) left = ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.`;
   const title = settings.run === RUN.PAUSED ? 'Paused' : 'Stopped';
   let start = playText(view);
-  if (!kins) start = 'Looking up which Kins are attached.';
-  else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
+  if (!kins && !kinId) start = 'Looking up which Kins are attached.';
+  else if (!kinId || isGone(view)) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
   return said('idle', title, `Nothing is sent. ${start}${left}`);
 }
 
@@ -112,8 +113,8 @@ export function lockText(view) {
     if (hasNoSign(view, next)) return noStart(slot);
     return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot) : TRYING.SOON}`;
   }
-  const goesOn = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
-  return `${cause} The app tries once an hour, next at ${slot}.${goesOn}${isGone(view) ? '' : ' To try sooner, press Play.'}`;
+  const after = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
+  return `${cause} The app tries once an hour, next at ${slot}.${after}${isGone(view) ? '' : ' To try sooner, press Play.'}`;
 }
 
 function plannedText(view) {
@@ -160,8 +161,20 @@ function changeName(patch) {
   return names.join(' and ');
 }
 
-/** What went wrong between the panel and Kindroid, or null: { text, retry }. */
-export function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times }) {
+/** What the panel does not know of the Kins, or null: as a notice. */
+function kinsNotice(view) {
+  if (view.areKinsMissing) return { text: 'Kindroid did not give the list of Kins. The panel asks again every minute.', retry: true };
+  if (!isOutsideGroup(view)) return null;
+  const text = 'This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them.';
+  return { text, rest: goesOn(view) ? ' The sends go on as usual.' : '', retry: false, isInfo: true };
+}
+
+/**
+ * What went wrong between the panel and Kindroid, or what the panel cannot see, or null: { text, retry }. `rest` comes and
+ * goes with the state, and `isInfo` tells that nothing is wrong.
+ */
+export function noticeText(view) {
+  const { failed, settingsDamaged, readFailed, readAt, now, times } = view;
   if (failed) {
     const what = changeName(failed.patch);
     const kin = what && failed.patch.kinId ? ' The chosen Kin was not saved either.' : '';
@@ -171,8 +184,8 @@ export function noticeText({ failed, settingsDamaged, readFailed, readAt, now, t
     const known = readAt === null ? 'The buttons work once it is read.' : `This is what was known at ${times.when(readAt, now)}.`;
     return { text: `Kindroid did not give the panel the latest. ${known}`, retry: true };
   }
-  if (settingsDamaged) return { text: 'The saved choices are damaged, so nothing is sent. Choose the interval and press Play to save them again.', retry: false };
-  return null;
+  if (settingsDamaged) return { text: 'The saved choices are damaged, so nothing is sent. Choose the Kin and the interval, then press Play to save them again.', retry: false };
+  return kinsNotice(view);
 }
 
 const RESULT_TEXT = {

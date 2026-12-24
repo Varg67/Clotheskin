@@ -108,6 +108,7 @@ main > p { padding-inline: .3rem; }
 .status[data-tone="wait"] h2 { color: var(--accent-deep); }
 .status[data-tone="problem"], .notice { background: var(--danger-tint); border-color: var(--danger-line); }
 .status[data-tone="problem"] h2, .notice { color: var(--danger); }
+.notice[data-tone="info"] { background: var(--accent-tint); border-color: var(--line); color: var(--accent-deep); }
 .notice { display: grid; gap: .6rem; padding: var(--box-padding); border: 1px solid var(--danger-line); border-radius: var(--box-radius); }
 
 button, select { min-height: 48px; border: 1px solid var(--line); background: var(--solid); color: var(--text); font: inherit; font-weight: var(--strong); }

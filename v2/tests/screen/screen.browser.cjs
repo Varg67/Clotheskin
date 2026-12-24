@@ -213,11 +213,13 @@ const tests = {
     assert.equal(await p.$('history').isVisible(), false);
     await p.shot('stopped');
     await p.$('play').click();
+    await p.pass(0); // saved
     assert.match(await p.text('sentence'), /Asks Isa at 10:15, then every 30 minutes/);
     const now = at('10:05:01');
     await p.pass(1.2);
     assert.deepEqual(await p.writes(), [['chosen-kin.json', { v: 1, kinId: 'k1', since: now }], ['run.json', { v: 1, run: 'running', since: now, changedAt: null }]]);
     await p.$('pause').click();
+    await p.pass(0); // saved
     assert.equal(await p.text('title'), 'Paused');
     assert.equal((await p.saved()).run, 'paused');
     await p.$('stop').click();
@@ -232,6 +234,7 @@ const tests = {
     const p = await open({ settings: { ...SETTINGS, intervalMin: 60 }, kins: [ISA, BEA] });
     const stamps = async () => { const { run, since, changedAt } = await p.saved(); return [run, since, changedAt].map((v) => v && v.replace(/^.*T|\.000Z/g, '')); };
     await p.$('pause').click();
+    await p.pass(0); // saved
     assert.match(await p.text('sentence'), /The rhythm is kept: Play sends at 11:00\./);
     await p.shot('paused');
     assert.deepEqual(await stamps(), ['paused', '08:50:00', null]);
@@ -250,6 +253,7 @@ const tests = {
     await p.close();
     const other = await open({ settings: { ...SETTINGS, intervalMin: 60, run: 'paused' }, kins: [ISA, BEA] });
     await other.$('kin').selectOption('k2');
+    await other.pass(0); // saved
     assert.match(await other.text('sentence'), /Play sends at the next quarter hour/);
     assert.equal((await other.saved()).since, at('10:05:01'));
     await other.close();
@@ -413,8 +417,8 @@ const tests = {
     await p.file('run.json', theirs);
     await p.page.clock.fastForward(2 * 3600 * 1000);
     await p.host(() => {
-      const { kin, path, id } = window.host.heard.find((m) => m.kin === 'files.write');
-      document.querySelector('iframe').contentWindow.postMessage({ kin, path, id, ok: true }, '*');
+      const first = window.host.heard.find((m) => m.kin === 'files.write');
+      document.querySelector('iframe').contentWindow.postMessage({ ...first, ok: true }, '*');
     });
     await p.pass(1.5);
     assert.deepEqual(await p.sent('run'), ['paused', 'stopped']);
@@ -429,8 +433,8 @@ const tests = {
     await p.file('run.json', { v: 1, run: 'paused', since: at('10:06'), changedAt: null });
     await p.page.clock.fastForward(2 * 3600 * 1000);
     await p.host(() => {
-      const { kin, path, id } = window.host.heard.find((m) => m.kin === 'files.write');
-      document.querySelector('iframe').contentWindow.postMessage({ kin, path, id, ok: true }, '*');
+      const first = window.host.heard.find((m) => m.kin === 'files.write');
+      document.querySelector('iframe').contentWindow.postMessage({ ...first, ok: true }, '*');
     });
     await p.pass(0.1);
     assert.equal(await pressed(p), 'pause');
@@ -946,6 +950,7 @@ const tests = {
     const p = await open({ settings: null, state: null, kins: [] });
     assert.match(await p.text('kin-name'), /^None\. Attach one/);
     assert.equal(await p.$('play').getAttribute('aria-disabled'), 'true');
+    assert.equal(await p.text('light-sentence'), 'No Kin is attached to this app yet. Attach one in the app\'s settings.');
     await p.shot('no-kin');
     await p.host((kins) => document.querySelector('iframe').contentWindow.postMessage({ kin: 'kins', ok: true, kins }, '*'), [ISA]);
     await p.pass(1);
@@ -962,6 +967,7 @@ const tests = {
     assert.equal((await p.saved()).kinId, 'k2');
     assert.equal(await p.$('reply').isVisible(), false, 'the reply came from Isa');
     await p.$('play').click();
+    await p.pass(0); // saved
     assert.match(await p.text('sentence'), /Asks Bea/);
     await p.close();
     const chat = await open({ settings: null, kins: [ISA, BEA], host: { kins: { ok: true, kins: [ISA, BEA], current: 'k2' } } });
@@ -970,14 +976,14 @@ const tests = {
     await chat.close();
   },
   async 'a chosen Kin that is gone reads the same in the status, the light and the test'() {
-    const words = 'The chosen Kin was detached or deleted. Choose another below, or attach it again in the app\'s settings.';
+    const words = 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
     const host = { summary: JSON.stringify({ result: 'no_kin', ms: 300, ready: false }) };
     const p = await open({ kins: [BEA], host });
     assert.equal(await p.text('light-sentence'), words);
     assert.ok((await p.text('sentence')).startsWith(words));
     await p.$('test-kin').click();
     await p.pass(1);
-    assert.ok((await p.text('test-kin-result')).endsWith(`Failed. ${words}`));
+    assert.equal(await p.text('test-kin-result'), '10:05: Failed. The Kin was not attached to the app.');
     await p.shot('kin-gone');
     await p.close();
     const log = [{ slot: at('10:00'), at: at('10:01'), ms: 300, result: 'no_kin' }, ...LOG.slice(1)];
@@ -987,11 +993,124 @@ const tests = {
     await locked.shot('kin-gone-lock');
     await locked.close();
   },
+  async 'opened from a group chat without the chosen Kin: it is not said to be gone, and everything works for it'() {
+    const group = { group: { id: 'g1', name: 'Friends' } };
+    const GROUP = 'This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them.';
+    const from = (fields) => open({ kins: [BEA], now: at('10:19'), host: { kins: { ok: true, kins: [BEA], current: group }, ...fields?.host }, ...fields?.rest });
+    const notice = (p) => p.text('notice');
+    const p = await from({ host: { summary: JSON.stringify({ result: 'no_kin', ms: 300, ready: false }) } });
+    assert.equal(await notice(p), `${GROUP} The sends go on as usual.`);
+    assert.deepEqual([await p.light(), await p.text('light-title'), await p.text('next')], ['green', 'Connection good', '10:30']);
+    assert.equal(await p.text('sentence'), 'Asks your Kin at 10:30, then every 30 minutes.');
+    assert.equal(await p.$('kin').evaluate((el) => el.selectedOptions[0].text), 'Not in this group. Choose another');
+    await p.shot('group');
+    await p.$('test-kin').click();
+    await p.pass(1);
+    assert.deepEqual((await p.tests()).map(({ input }) => input.kinId), ['k1']);
+    assert.equal(await p.text('test-kin-result'), '10:19: Failed. The Kin was not attached to the app.', 'it has no name here');
+    for (const [id, run] of [['pause', 'paused'], ['play', 'running'], ['stop', 'stopped'], ['play', 'running']]) {
+      await p.$(id).click();
+      const saved = await p.saved();
+      assert.deepEqual([saved.run, saved.kinId], [run, 'k1']);
+      assert.equal(await notice(p), run === 'running' ? `${GROUP} The sends go on as usual.` : GROUP);
+    }
+    await p.host((kins) => { Object.assign(window.host.kins, { kins }); }, [BEA, ISA]);
+    await p.pass(61);
+    assert.deepEqual([await p.$('notice').isVisible(), await p.$('kin').inputValue()], [false, 'k1'], 'it joined the group');
+    await p.host((kins) => { Object.assign(window.host.kins, { kins }); }, [BEA]);
+    await p.pass(61);
+    await p.$('kin').selectOption('k2');
+    assert.equal(await p.$('notice').isVisible(), false);
+    assert.equal((await p.saved()).kinId, 'k2');
+    await p.close();
+
+    const locked = await from({ rest: { state: LOCKED } });
+    assert.equal(await notice(locked), GROUP);
+    assert.match(await locked.text('sentence'), /^3 sends in a row failed\. .* To try sooner, press Play\.$/);
+    await locked.$('play').click();
+    assert.equal((await locked.saved()).since, at('10:19:01'));
+    await locked.close();
+    const failed = await from({ rest: { state: { ...LOCKED, failures: 1, log: LOCKED.log.slice(0, 1), retrySlot: at('10:30') } } });
+    assert.equal(await notice(failed), GROUP);
+    await failed.close();
+    const none = await from({ host: { kins: { ok: true, kins: [], current: group } } });
+    assert.equal(await none.text('kin-name'), 'Not in this group');
+    assert.equal(await none.light(), 'green');
+    await none.close();
+    const unsaved = await from({ host: { save: 'refuse', kins: { ok: true, kins: [BEA], current: group } } });
+    await unsaved.$('kin').selectOption('k2');
+    await unsaved.pass(3);
+    await unsaved.host((kins) => { Object.assign(window.host.kins, { kins }); }, [{ id: 'k3', name: 'Bo' }]);
+    await unsaved.pass(61);
+    assert.match(await unsaved.text('notice-text'), /^The chosen Kin was not saved/, 'a list of a group cannot tell that it is detached');
+    await unsaved.close();
+  },
+  async 'a list of Kins that does not come: a notice after 8 s with Try again, Play works for the chosen Kin, gone with the list'() {
+    const NO_LIST = 'Kindroid did not give the list of Kins. The panel asks again every minute.';
+    for (const kins of [null, { ok: false }]) {
+      const p = await open({ kins: null, settings: { ...SETTINGS, run: 'paused' }, host: { kins } });
+      assert.equal(await p.text('sentence'), 'Nothing is sent. The rhythm is kept: Play sends at 10:30.');
+      assert.equal(await p.$('play').getAttribute('aria-disabled'), 'false');
+      await p.steps(7);
+      assert.equal(await p.$('notice').isVisible(), false);
+      await p.steps(2);
+      assert.deepEqual([await p.text('notice-text'), await p.$('retry').isVisible()], [NO_LIST, true]);
+      await p.shot('no-list');
+      await p.$('play').click();
+      assert.equal((await p.saved()).run, 'running');
+      assert.equal(await p.light(), 'green');
+      const asked = () => p.host(() => window.host.heard.filter((m) => m.kin === 'kins').length);
+      const before = await asked();
+      await p.$('retry').click();
+      await p.steps(2);
+      assert.ok(await asked() > before);
+      assert.equal(await p.$('notice').isVisible(), false, 'it is being asked for');
+      await p.steps(8);
+      assert.equal(await p.text('notice-text'), NO_LIST);
+      await p.host((list) => { window.host.kins = { ok: true, kins: list }; }, [ISA]);
+      await p.steps(60);
+      assert.deepEqual([await p.$('notice').isVisible(), await p.text('kin-name')], [false, 'Isa']);
+      await p.close();
+    }
+    const first = await open({ kins: null, settings: null, state: null });
+    await first.steps(9);
+    assert.equal(await first.text('sentence'), 'Nothing is sent. Looking up which Kins are attached.');
+    assert.equal(await first.$('play').getAttribute('aria-disabled'), 'true');
+    await first.close();
+  },
+  async 'the result of a Kin test keeps its words whatever is chosen, attached or read later'() {
+    const p = await open({ kins: [BEA], now: at('10:18:10'), settings: { ...SETTINGS, run: 'stopped' }, host: { summary: JSON.stringify({ result: 'no_kin', ms: 300, ready: false }) } });
+    await p.host((kins) => { window.host.kins.kins = kins; }, [ISA, BEA]);
+    await p.pass(61);
+    await p.$('test-kin').click();
+    await p.pass(1);
+    const words = '10:19, Isa: Failed. The Kin was not attached to the app.';
+    assert.equal(await p.text('test-kin-result'), words);
+    await p.$('kin').selectOption('k2');
+    await p.pass(2);
+    assert.equal(await p.text('test-kin-result'), words);
+    await p.host((kins) => { window.host.kins.kins = kins; }, [BEA]);
+    await p.state({ ...STATE, tz: 'America/Sao_Paulo' });
+    await p.pass(61);
+    assert.equal(await p.text('time'), '07:20', 'the zone of the app changed');
+    assert.equal(await p.text('test-kin-result'), words);
+    await p.close();
+  },
+  async 'a send without a start: Next send names no time that is over'() {
+    const p = await open({ now: at('10:34') });
+    assert.deepEqual([await p.text('next'), await p.text('countdown')], ['10:30', 'due now']);
+    await p.steps(130);
+    assert.equal(await p.text('title'), 'No sign of a start');
+    assert.deepEqual([await p.text('next'), await p.text('countdown')], ['at the next start', '']);
+    await p.shot('next-start');
+    await p.close();
+  },
   async 'the chosen Kin is not attached any more'() {
     const p = await open({ kins: [BEA], state: { ...NOT_JSON, problem: 'slow', failures: 1, retrySlot: at('11:00') } });
     assert.equal(await p.text('title'), 'Kin not attached');
     assert.equal(await p.$('kin').evaluate((el) => el.selectedOptions[0].text), 'Not attached. Choose another');
     await p.$('kin').selectOption('k2');
+    await p.pass(0); // saved
     assert.match(await p.text('sentence'), /Asks Bea at 10:15/, 'the wait for the old Kin is over');
     assert.equal((await p.saved()).since, at('10:05:01'));
     assert.equal(await p.$('reply').isVisible(), false);
@@ -1056,7 +1175,7 @@ const tests = {
   },
   async 'damaged files: the panel says so, and Play saves the choices again'() {
     const p = await open({ settings: '{', state: '[]' });
-    assert.match(await p.text('notice-text'), /choices are damaged, so nothing is sent/);
+    assert.equal(await p.text('notice-text'), 'The saved choices are damaged, so nothing is sent. Choose the Kin and the interval, then press Play to save them again.');
     assert.equal((await p.writes()).length, 0, 'not touched by itself');
     await p.$('play').click();
     await p.pass(0);
@@ -1251,7 +1370,7 @@ const tests = {
     await p.host(() => { window.host.act = 'ok'; window.host.summary = 'Sending is off.'; });
     assert.equal(await result(), '10:18: Not done. The app did not start the test. Try again later.', 'never the text as it came');
     await p.host(() => { window.host.summary = JSON.stringify({ result: 'no_kin', ms: 300, ready: false }); });
-    assert.match(await result(), /Failed\. The Kin was detached from this app or deleted/);
+    assert.match(await result(), /Failed\. The Kin was not attached to the app\.$/);
     await p.host(() => { window.host.act = 215000; window.host.summary = JSON.stringify({ result: 'ok', ms: 5000, ready: true }); });
     assert.match(await result(211), /No answer in 3\.5 minutes/);
     assert.equal(await p.$('test-kin').getAttribute('aria-disabled'), 'false');
@@ -1338,6 +1457,7 @@ const tests = {
     await p.pass(3);
     assert.match(await p.text('notice-text'), /Pause was not saved/);
     assert.deepEqual([await p.light(), await p.text('light-title')], ['yellow', 'A choice was not saved']);
+    assert.equal(await p.text('light-sentence'), 'Kindroid answers this panel, but did not save a choice.');
     await p.pass(65);
     assert.equal(await p.light(), 'yellow', 'a reading does not mend it');
     await p.host(() => { window.host.save = 'ok'; });

@@ -14,7 +14,10 @@ const RUN_KIND = { key: 'run', path: FILES.RUN, readFile: readRun, isButton: tru
 const INTERVAL_KIND = { key: 'intervalMin', path: FILES.INTERVAL, readFile: readInterval };
 const KIN_KIND = { key: 'kinId', path: FILES.CHOSEN_KIN, readFile: readChosenKin };
 const AFTER = {
-  run: (old, run, at, isNew) => ({ ...old, run, ...(run === RUN.RUNNING && { [isNew || old.run === RUN.STOPPED ? 'since' : 'changedAt']: at }) }),
+  run: (old, run, at, isLocked) => {
+    if (run !== RUN.RUNNING) return { ...old, run };
+    return { ...old, run, [isLocked || old.run === RUN.STOPPED ? 'since' : 'changedAt']: at };
+  },
   intervalMin: (old, intervalMin, at) => ({ ...old, intervalMin, ...(intervalMin !== old.intervalMin && { changedAt: at }) }),
   kinId: (old, kinId, at) => ({ ...old, kinId, ...(kinId !== old.kinId && { since: at }) }),
 };
@@ -41,6 +44,8 @@ export class Store {
     this.ahead = 0; // how far the phone's clock is known to be ahead of Kindroid's, in ms
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
+    this.isGroup = false; // opened from a group chat: the list has only the Kins of that group
+    this.kinsAskedAt = null; // when the list was asked for that has not come
     this.reading = null;
   }
 
@@ -70,12 +75,18 @@ export class Store {
     return isHeld({ settings, state: stateNow(this.state, { readAt, now, ahead }), now, ahead });
   }
 
-  setKins(kins, current) {
-    this.kins = kins;
-    this.current = current;
+  setKins({ kins, current, isGroup }) {
+    Object.assign(this, { kins, current, isGroup });
     const { failed } = this.chosenKin;
-    if (failed && !kins.some(({ id }) => id === failed.content.kinId)) this.chosenKin.failed = null; // one that is detached cannot be chosen
+    const isDetached = failed && !isGroup && !kins.some(({ id }) => id === failed.content.kinId);
+    if (isDetached) this.chosenKin.failed = null; // it cannot be chosen
     this.changed();
+  }
+
+  /** Whether the list of Kins did not come within the longest wait, and none before it. */
+  get areKinsMissing() {
+    const passed = this.now() - this.kinsAskedAt;
+    return this.kins === null && this.kinsAskedAt !== null && (passed < 0 || passed >= ANSWER_MS);
   }
 
   /** Since when a choice is being saved, or null. */
@@ -95,6 +106,7 @@ export class Store {
     const began = this.now();
     const marks = this.choices.map(({ mark }) => mark);
     this.triedAt = began;
+    this.kinsAskedAt ??= began;
     this.bridge.askKins();
     try {
       const paths = [FILES.STATE, ...this.choices.map(({ path }) => path)];
@@ -135,8 +147,8 @@ export class Store {
 
   /**
    * Saves the choices in `patch`, by their keys, each in its own file. `shownKinId`: the Kin on the screen. A Play takes it
-   * along when none was saved yet, and begins a new count while the safety lock holds. All three are saved, as they are shown, when the app cannot go by the files as they are:
-   * one is damaged, or it runs without a Kin.
+   * along when none was saved yet, and begins a new count while the safety lock holds. All three are saved, as they are shown,
+   * when the app cannot go by the files as they are: one is damaged, or it runs without a Kin.
    */
   change(patch, shownKinId = null) {
     const { settings } = this;
@@ -170,7 +182,7 @@ export class Store {
     }
   }
 
-  /** Whether a Play that failed does nothing yet in a file that says running: without a Kin, or in the count that is locked. */
+  /** Whether a Play that failed did nothing yet in a file that says running: without a Kin, or in the count that is locked. */
   get isPlayMissing() {
     const { failed, saved } = this.run;
     if (failed.content.run !== RUN.RUNNING) return false;
@@ -179,7 +191,12 @@ export class Store {
 
   /** Try again: the choices that failed or, without one, the reading. */
   retry(shownKinId) {
-    if (this.failed) this.change(this.failed.patch, shownKinId);
-    else this.refresh();
+    if (this.failed) {
+      this.change(this.failed.patch, shownKinId);
+      return;
+    }
+    this.kinsAskedAt = null;
+    this.refresh();
+    this.changed();
   }
 }

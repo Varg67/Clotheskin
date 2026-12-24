@@ -724,7 +724,17 @@ const MOVED_PX = 8; // a finger that moved less than this is a tap
 // --- screen/bridge.js
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
 
-/** The connection, or null when the panel is not inside Kindroid. `onKins(kins, current)` hears every list of Kins. */
+/** The list of Kins as the page sent it: from a Kin's chat with that Kin as `current`, from a group chat with only its Kins. */
+function listOf({ kins, current }) {
+  return {
+    kins: kins.filter((kin) => kin && typeof kin.id === 'string')
+      .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' })),
+    current: typeof current === 'string' ? current : null,
+    isGroup: Boolean(current && current.group),
+  };
+}
+
+/** The connection, or null when the panel is not inside Kindroid. `onKins({ kins, current, isGroup })` hears every list of Kins. */
 function connect(win, onKins) {
   const page = win.parent;
   if (!page || page === win) return null;
@@ -738,9 +748,7 @@ function connect(win, onKins) {
     if (data.kin === 'kins') {
       if (data.ok === false || !Array.isArray(data.kins)) return;
       clearInterval(askingKins);
-      const kins = data.kins.filter((kin) => kin && typeof kin.id === 'string')
-        .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' }));
-      onKins(kins, typeof data.current === 'string' ? data.current : null);
+      onKins(listOf(data));
       return;
     }
     const request = waiting.get(data.id);
@@ -885,13 +893,23 @@ function isHeld(view) {
   return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
 }
 
-/** Whether the chosen Kin is known not to be on the list. */
-const isGone = ({ kins, kin }) => Boolean(kins) && !kin;
+/** Whether the chosen Kin is not on the list of a group: from there nobody knows whether it is attached. */
+const isOutsideGroup = ({ kins, isGroup, kinId, kin }) => Boolean(kins && isGroup && kinId) && !kin;
+
+/** Whether there is known to be no Kin to ask: the chosen one is not on the whole list, or none was chosen. */
+const isGone = (view) => Boolean(view.kins) && !view.kin && !isOutsideGroup(view);
 
 /** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
 function problemNow(view) {
   if (isGone(view)) return PROBLEM.NO_KIN;
   return isSameCount(view) ? view.state.problem : null;
+}
+
+/** Whether the sends go on, as far as the panel knows: the app runs, nothing failed, and no lock holds. */
+function goesOn(view) {
+  const { settings, isRunSaved, state } = view;
+  if (!settings || settings.run !== RUN.RUNNING || !isRunSaved || !state || isHeld(view) || problemNow(view)) return false;
+  return kindroidTime(view.now, view) <= Date.parse(nextSend(view)) + LATE_MS;
 }
 
 /** The last send since the count began. */
@@ -905,12 +923,12 @@ function lastSendOf(view) {
 
 /** What the traffic light decides with. */
 function factsOf(view) {
-  const { settings, state, kins, kinId, kin, ping, readAt, failed } = view;
+  const { settings, state, kins, isGroup, kinId, kin, ping, readAt, failed } = view;
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
-  // With several Kins and none chosen yet, nothing is wrong.
-  const isAttached = kins && (kin || kinId || !kins.length) ? Boolean(kin) : null;
+  // With several Kins and none chosen yet, nothing is wrong. The list of a group cannot tell that one is missing.
+  const isAttached = kins && (kin || (!isGroup && (kinId || !kins.length))) ? Boolean(kin) : null;
   return {
     panel: ping,
     saveFailed: Boolean(failed),
@@ -1095,7 +1113,10 @@ const RUN_KIND = { key: 'run', path: FILES.RUN, readFile: readRun, isButton: tru
 const INTERVAL_KIND = { key: 'intervalMin', path: FILES.INTERVAL, readFile: readInterval };
 const KIN_KIND = { key: 'kinId', path: FILES.CHOSEN_KIN, readFile: readChosenKin };
 const AFTER = {
-  run: (old, run, at, isNew) => ({ ...old, run, ...(run === RUN.RUNNING && { [isNew || old.run === RUN.STOPPED ? 'since' : 'changedAt']: at }) }),
+  run: (old, run, at, isLocked) => {
+    if (run !== RUN.RUNNING) return { ...old, run };
+    return { ...old, run, [isLocked || old.run === RUN.STOPPED ? 'since' : 'changedAt']: at };
+  },
   intervalMin: (old, intervalMin, at) => ({ ...old, intervalMin, ...(intervalMin !== old.intervalMin && { changedAt: at }) }),
   kinId: (old, kinId, at) => ({ ...old, kinId, ...(kinId !== old.kinId && { since: at }) }),
 };
@@ -1122,6 +1143,8 @@ class Store {
     this.ahead = 0; // how far the phone's clock is known to be ahead of Kindroid's, in ms
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
+    this.isGroup = false; // opened from a group chat: the list has only the Kins of that group
+    this.kinsAskedAt = null; // when the list was asked for that has not come
     this.reading = null;
   }
 
@@ -1151,12 +1174,18 @@ class Store {
     return isHeld({ settings, state: stateNow(this.state, { readAt, now, ahead }), now, ahead });
   }
 
-  setKins(kins, current) {
-    this.kins = kins;
-    this.current = current;
+  setKins({ kins, current, isGroup }) {
+    Object.assign(this, { kins, current, isGroup });
     const { failed } = this.chosenKin;
-    if (failed && !kins.some(({ id }) => id === failed.content.kinId)) this.chosenKin.failed = null; // one that is detached cannot be chosen
+    const isDetached = failed && !isGroup && !kins.some(({ id }) => id === failed.content.kinId);
+    if (isDetached) this.chosenKin.failed = null; // it cannot be chosen
     this.changed();
+  }
+
+  /** Whether the list of Kins did not come within the longest wait, and none before it. */
+  get areKinsMissing() {
+    const passed = this.now() - this.kinsAskedAt;
+    return this.kins === null && this.kinsAskedAt !== null && (passed < 0 || passed >= ANSWER_MS);
   }
 
   /** Since when a choice is being saved, or null. */
@@ -1176,6 +1205,7 @@ class Store {
     const began = this.now();
     const marks = this.choices.map(({ mark }) => mark);
     this.triedAt = began;
+    this.kinsAskedAt ??= began;
     this.bridge.askKins();
     try {
       const paths = [FILES.STATE, ...this.choices.map(({ path }) => path)];
@@ -1216,8 +1246,8 @@ class Store {
 
   /**
    * Saves the choices in `patch`, by their keys, each in its own file. `shownKinId`: the Kin on the screen. A Play takes it
-   * along when none was saved yet, and begins a new count while the safety lock holds. All three are saved, as they are shown, when the app cannot go by the files as they are:
-   * one is damaged, or it runs without a Kin.
+   * along when none was saved yet, and begins a new count while the safety lock holds. All three are saved, as they are shown,
+   * when the app cannot go by the files as they are: one is damaged, or it runs without a Kin.
    */
   change(patch, shownKinId = null) {
     const { settings } = this;
@@ -1251,7 +1281,7 @@ class Store {
     }
   }
 
-  /** Whether a Play that failed does nothing yet in a file that says running: without a Kin, or in the count that is locked. */
+  /** Whether a Play that failed did nothing yet in a file that says running: without a Kin, or in the count that is locked. */
   get isPlayMissing() {
     const { failed, saved } = this.run;
     if (failed.content.run !== RUN.RUNNING) return false;
@@ -1260,8 +1290,13 @@ class Store {
 
   /** Try again: the choices that failed or, without one, the reading. */
   retry(shownKinId) {
-    if (this.failed) this.change(this.failed.patch, shownKinId);
-    else this.refresh();
+    if (this.failed) {
+      this.change(this.failed.patch, shownKinId);
+      return;
+    }
+    this.kinsAskedAt = null;
+    this.refresh();
+    this.changed();
   }
 }
 
@@ -1328,9 +1363,10 @@ const PROBLEM_TEXT = {
 const canChooseAnother = (view) => isGone(view) && Boolean(view.kinId) && view.kins.length > 0;
 
 /** Why there is no Kin to ask, and what to do. */
-const noKinText = (view) => (canChooseAnother(view)
-  ? 'The chosen Kin was detached or deleted. Choose another below, or attach it again in the app\'s settings.'
-  : PROBLEM_TEXT[PROBLEM.NO_KIN][1]);
+function noKinText(view) {
+  if (canChooseAnother(view)) return 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
+  return view.kinId ? PROBLEM_TEXT[PROBLEM.NO_KIN][1] : 'No Kin is attached to this app yet. Attach one in the app\'s settings.';
+}
 
 /** What the app does about a send that failed, when no time can be named. */
 const TRYING = { NOW: 'The app is asking again now.', SOON: 'The app is about to try again.' };
@@ -1365,14 +1401,14 @@ function playText(view) {
 }
 
 function idleText(view) {
-  const { settings, state, kins, kin, times } = view;
+  const { settings, state, kins, kinId, times } = view;
   let left = '';
   if (askedOther(view)) left = ` ${otherText(view)}`;
   else if (state && state.sending && isOut(view)) left = ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.`;
   const title = settings.run === RUN.PAUSED ? 'Paused' : 'Stopped';
   let start = playText(view);
-  if (!kins) start = 'Looking up which Kins are attached.';
-  else if (!kin) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
+  if (!kins && !kinId) start = 'Looking up which Kins are attached.';
+  else if (!kinId || isGone(view)) start = kins.length ? 'Choose a Kin below, then press Play.' : 'Attach a Kin to this app first, then press Play.';
   return said('idle', title, `Nothing is sent. ${start}${left}`);
 }
 
@@ -1417,8 +1453,8 @@ function lockText(view) {
     if (hasNoSign(view, next)) return noStart(slot);
     return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot) : TRYING.SOON}`;
   }
-  const goesOn = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
-  return `${cause} The app tries once an hour, next at ${slot}.${goesOn}${isGone(view) ? '' : ' To try sooner, press Play.'}`;
+  const after = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
+  return `${cause} The app tries once an hour, next at ${slot}.${after}${isGone(view) ? '' : ' To try sooner, press Play.'}`;
 }
 
 function plannedText(view) {
@@ -1465,8 +1501,20 @@ function changeName(patch) {
   return names.join(' and ');
 }
 
-/** What went wrong between the panel and Kindroid, or null: { text, retry }. */
-function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times }) {
+/** What the panel does not know of the Kins, or null: as a notice. */
+function kinsNotice(view) {
+  if (view.areKinsMissing) return { text: 'Kindroid did not give the list of Kins. The panel asks again every minute.', retry: true };
+  if (!isOutsideGroup(view)) return null;
+  const text = 'This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them.';
+  return { text, rest: goesOn(view) ? ' The sends go on as usual.' : '', retry: false, isInfo: true };
+}
+
+/**
+ * What went wrong between the panel and Kindroid, or what the panel cannot see, or null: { text, retry }. `rest` comes and
+ * goes with the state, and `isInfo` tells that nothing is wrong.
+ */
+function noticeText(view) {
+  const { failed, settingsDamaged, readFailed, readAt, now, times } = view;
   if (failed) {
     const what = changeName(failed.patch);
     const kin = what && failed.patch.kinId ? ' The chosen Kin was not saved either.' : '';
@@ -1476,8 +1524,8 @@ function noticeText({ failed, settingsDamaged, readFailed, readAt, now, times })
     const known = readAt === null ? 'The buttons work once it is read.' : `This is what was known at ${times.when(readAt, now)}.`;
     return { text: `Kindroid did not give the panel the latest. ${known}`, retry: true };
   }
-  if (settingsDamaged) return { text: 'The saved choices are damaged, so nothing is sent. Choose the interval and press Play to save them again.', retry: false };
-  return null;
+  if (settingsDamaged) return { text: 'The saved choices are damaged, so nothing is sent. Choose the Kin and the interval, then press Play to save them again.', retry: false };
+  return kinsNotice(view);
 }
 
 const RESULT_TEXT = {
@@ -1534,7 +1582,7 @@ const REASON_TEXT = {
   [REASON.SLOW_READ]: ['This panel is slow', 'Kindroid takes long to answer this panel.'],
   [REASON.SLOW_REPLY]: ['The Kin is slow', 'The last reply took long.'],
   [REASON.PANEL_LOST]: ['This panel is offline', 'No internet here, or Kindroid is in maintenance or updating. The app does not need this panel.'],
-  [REASON.NOT_SAVED]: ['A choice was not saved', 'Kindroid answers this panel, but did not save the last choice.'],
+  [REASON.NOT_SAVED]: ['A choice was not saved', 'Kindroid answers this panel, but did not save a choice.'],
   [REASON.NO_START]: ['No sign of a start', 'Kindroid did not start the app, or the app could not read or save its files.'],
   [REASON.DAMAGED]: ['The record is damaged', 'It cannot tell how the last send went. The app starts a new one.'],
   [REASON.UNKNOWN]: ['Not known yet', 'The panel is reading the files.'],
@@ -1571,22 +1619,28 @@ function replyLine(view, { lastSend }) {
   return lastSend.ok ? [took(lastSend.ms), `${at}${usual}`] : ['Failed', at];
 }
 
-/** The result of the connection test: [light, sentence]. */
+/**
+ * The result of the connection test: [light, sentence].
+ * @type {(outcome: { ok: boolean, ms: number|null }) => [string, string]}
+ */
 function panelTestText({ ok, ms }) {
   const { light } = lightOfRead({ ok, ms });
   if (!ok) return [light, 'Failed. Kindroid did not answer this panel. Your internet may be down, or Kindroid may be in maintenance.'];
   return [light, `${light === LIGHT.GREEN ? 'Good' : 'Slow'}. Of three reads, the middle one took ${pingText(ms)}.`];
 }
 
-/** The result of the Kin test: [light, sentence]. `wayMs` is the time from the tap to the answer. */
-function kinTestText({ result, ms, ready, wayMs }, view) {
+/**
+ * The result of the Kin test: [light, sentence]. `wayMs` is the time from the tap to the answer.
+ * @type {(outcome: { result: string|null, ms?: number, ready?: boolean, wayMs?: number }) => [string, string]}
+ */
+function kinTestText({ result, ms, ready, wayMs }) {
   if (result === SILENT) {
     return [LIGHT.RED, `No answer in ${minutesText(KIN_TEST_MS)}. The test may still wait for a run of the app. If an answer comes, it shows here.`];
   }
   if (result === null) return [LIGHT.RED, 'Not done. The app did not start the test. Try again later.'];
   const { light, reason } = lightOfTest({ result, ms, ready });
   if (result === PROBLEM.SLOW) return [light, `Slow. No reply in ${took(ms)}. A send waits longer, so it may still get one.`];
-  if (result === PROBLEM.NO_KIN) return [light, `Failed. ${noKinText(view)}`];
+  if (result === PROBLEM.NO_KIN) return [light, 'Failed. The Kin was not attached to the app.'];
   if (result !== RESULT.OK) return [light, `Failed. ${causeText(result, PROBLEM_TEXT[result] || PROBLEM_TEXT[PROBLEM.FAILED])}`];
   const word = { [REASON.GOOD]: 'Good', [REASON.SLOW_REPLY]: 'Slow' }[reason] || 'Works';
   const form = reason === REASON.NOT_READY ? ' The reply was not in the form that was asked for.' : '';
@@ -1652,7 +1706,9 @@ function drawStatus(view) {
   tell();
   const notice = noticeText(view);
   $('notice').hidden = !notice;
+  $('notice').dataset.tone = notice && notice.isInfo ? 'info' : 'problem';
   setText('notice-text', notice ? notice.text : '');
+  setText('notice-rest', notice && notice.rest ? notice.rest : '');
   $('retry').hidden = !(notice && notice.retry);
   const { failed, kin } = view;
   $('keep-kin').hidden = !(failed && failed.patch.kinId && kin);
@@ -1660,9 +1716,9 @@ function drawStatus(view) {
 }
 
 function drawButtons(view) {
-  const { settings, kin } = view;
+  const { settings, kinId } = view;
   const run = settings && settings.run;
-  const usable = { play: Boolean(settings && kin), pause: run === RUN.RUNNING, stop: Boolean(settings) };
+  const usable = { play: Boolean(settings && kinId) && !isGone(view), pause: run === RUN.RUNNING, stop: Boolean(settings) };
   Object.entries({ play: RUN.RUNNING, pause: RUN.PAUSED, stop: RUN.STOPPED }).forEach(([id, value]) => {
     const isPressed = run === value && !(id === 'play' && isHeld(view)); // then a Play is still of use
     setAttribute(id, 'aria-pressed', String(isPressed));
@@ -1689,15 +1745,28 @@ function drawInterval() {
   slider.style.setProperty('--fill', String((slider.value - SHORTEST) / (LONGEST - SHORTEST)));
 }
 
-function drawKin({ settings, kins, kinId, kin }) {
+/** What the list says when the chosen Kin is not on it. */
+function noneText(view) {
+  if (!view.kinId) return 'Choose a Kin';
+  return `${isOutsideGroup(view) ? 'Not in this group' : 'Not attached'}. Choose another`;
+}
+
+/** The same without any Kin to choose. */
+function emptyText(view) {
+  if (!view.kins) return '';
+  return isOutsideGroup(view) ? 'Not in this group' : 'None. Attach one in the app\'s settings in Kindroid.';
+}
+
+function drawKin(view) {
+  const { settings, kins, kinId, kin } = view;
   const choose = Boolean(kins && settings) && (kins.length > 1 || (kins.length === 1 && !kin));
   $('kin').hidden = !choose;
   $('kin-name').hidden = choose;
   if (!choose) {
-    setText('kin-name', kin ? kin.name : kins ? 'None. Attach one in the app\'s settings in Kindroid.' : '');
+    setText('kin-name', kin ? kin.name : emptyText(view));
     return;
   }
-  const none = { id: '', name: kinId ? 'Not attached. Choose another' : 'Choose a Kin' };
+  const none = { id: '', name: noneText(view) };
   setChildren('kin', kin ? kins : [none, ...kins], ({ id, name }) => new Option(name, id));
   $('kin').value = kin ? kinId : '';
 }
@@ -1706,8 +1775,9 @@ function drawSends(view) {
   const { state, now, times } = view;
   const next = nextSend(view);
   const left = Date.parse(next) - kindroidTime(now, view);
-  setText('next', next ? times.when(next, now) : '\u2014');
-  setText('countdown', next ? countdownText(left) : '');
+  const isMissing = next !== null && hasNoSign(view, next);
+  setText('next', isMissing ? 'at the next start' : next ? times.when(next, now) : '\u2014');
+  setText('countdown', next && !isMissing ? countdownText(left) : '');
 
   const log = state ? state.log : [];
   const last = log.find((entry) => entry.result !== RESULT.MISSED);
@@ -1937,31 +2007,39 @@ function readAnswerOf(summary) {
 }
 
 class Tester {
-  /** `now()` in ms; `changed()` is called when a test starts or ends, `tested()` with the result of a connection test. */
-  constructor({ bridge, now, changed, tested }) {
+  /**
+   * `now()` in ms; `changed()` is called when a test starts or ends, `tested()` with the result of a connection test, and
+   * `look()` gives the view.
+   */
+  constructor({ bridge, now, changed, tested, look }) {
     this.bridge = bridge;
     this.now = now;
     this.changed = changed;
     this.tested = tested;
-    this.last = {}; // the newest run of each test: { test, kin, at, outcome, endedAt }
+    this.look = look;
+    this.last = {}; // the newest run of each test: { test, kin, at, light, said }, `said` null until it ends
   }
 
-  isRunning(test) { return Boolean(this.last[test]) && this.last[test].outcome === null; }
+  isRunning(test) { return Boolean(this.last[test]) && this.last[test].said === null; }
 
   /** The connection test needs no run of the app, so it may go beside a Kin test. The Kin test waits for its three reads. */
   isBusy(test) { return this.isRunning(test) || this.isRunning(PANEL); }
 
   begin(test, kin = null) {
-    const run = { test, kin, at: this.now(), outcome: null, endedAt: null };
+    const run = { test, kin, at: this.now(), light: '', said: null };
     this.last[test] = run;
     this.changed();
     return run;
   }
 
-  /** An answer that comes after the test was given up still counts, unless a newer one has begun. */
-  end(run, outcome) {
+  /**
+   * An answer that comes after the test was given up still counts, unless a newer one has begun. The words are made now and
+   * stay: they tell what was, for the Kin that was asked.
+   */
+  end(run, [light, sentence]) {
     if (this.last[run.test] !== run) return;
-    Object.assign(run, { outcome, endedAt: this.now() });
+    const { times, now } = this.look();
+    Object.assign(run, { light, said: `${times.time(now)}${run.kin ? `, ${run.kin.name}` : ''}: ${sentence}` });
     this.changed();
   }
 
@@ -1979,16 +2057,16 @@ class Tester {
       result = { ok: true, ms: middle(times) };
     } catch { /* it failed */ }
     this.tested(result);
-    this.end(run, result);
+    this.end(run, panelTestText(result));
   }
 
   testKin(kinId, kin) {
     if (this.isBusy(KIN)) return;
     const run = this.begin(KIN, kin);
-    const giveUp = setTimeout(() => this.end(run, { result: SILENT }), KIN_TEST_MS);
+    const giveUp = setTimeout(() => this.end(run, kinTestText({ result: SILENT })), KIN_TEST_MS);
     this.bridge.act(TEST_ACTION, { kinId }).then((summary) => {
       clearTimeout(giveUp);
-      this.end(run, { ...readAnswerOf(summary), wayMs: this.now() - run.at });
+      this.end(run, kinTestText({ ...readAnswerOf(summary), wayMs: this.now() - run.at }));
     });
   }
 }
@@ -2000,25 +2078,19 @@ function closedText(view) {
   return until === null ? null : `Closed until ${view.times.time(until)}: the app starts around now, and a test could make Kindroid skip that start.`;
 }
 
-function drawTest(id, { tester, view, isClosed, describeOutcome }) {
+function drawTest(id, { tester, view, isClosed }) {
   setAttribute(id, 'aria-disabled', String(tester.isBusy(id) || isClosed));
   const run = tester.last[id];
   const isRunning = tester.isRunning(id);
   setText(`${id}-seconds`, isRunning ? `${took(Math.max(0, view.now - run.at))} so far` : '');
-  const name = run && run.kin ? run.kin.name : '';
-  let [light, sentence] = ['', isRunning ? `Testing${name && ` ${name}`}.` : ''];
-  if (run && !isRunning) {
-    [light, sentence] = describeOutcome(run.outcome, view);
-    sentence = `${view.times.time(run.endedAt)}${name && `, ${name}`}: ${sentence}`; // another Kin may be chosen by now
-  }
-  $(`${id}-result`).dataset.light = light;
-  setText(`${id}-result`, sentence);
+  $(`${id}-result`).dataset.light = run ? run.light : '';
+  setText(`${id}-result`, isRunning ? `Testing${run.kin ? ` ${run.kin.name}` : ''}.` : run ? run.said : '');
 }
 
 function drawTests(view, tester) {
-  drawTest(PANEL, { tester, view, isClosed: false, describeOutcome: panelTestText });
+  drawTest(PANEL, { tester, view, isClosed: false });
   const closed = closedText(view);
-  drawTest(KIN, { tester, view, isClosed: closed !== null, describeOutcome: kinTestText });
+  drawTest(KIN, { tester, view, isClosed: closed !== null });
   const isShown = closed !== null && !tester.isRunning(KIN);
   $('test-kin-closed').hidden = !isShown;
   setText('test-kin-closed', isShown ? closed : '');
@@ -2052,8 +2124,11 @@ function viewOf(store) {
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  const { savingSince } = store;
-  return { settings, savingSince, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times };
+  const { isGroup, areKinsMissing, savingSince } = store;
+  return {
+    settings, savingSince, isRunSaved: !store.run.pending, state, kins, isGroup, areKinsMissing, kinId, kin,
+    failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times,
+  };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */
@@ -2154,7 +2229,7 @@ function start() {
   let held = false;
   let store = null;
   drawFixed();
-  const bridge = connect(window, (kins, current) => store.setKins(kins, current));
+  const bridge = connect(window, (list) => store.setKins(list));
   if (!bridge) {
     drawClock({ now: Date.now(), times });
     setText('title', 'Open it in Kindroid');
@@ -2174,7 +2249,7 @@ function start() {
   const outfits = new KinFile({ path: FILES.OUTFIT, key: 'outfits', read: readOutfits, bridge, now: Date.now, changed: redraw });
   const tried = () => [places, outfits].forEach((file) => file.follow(store.state && store.state.lastStartAt));
   store = new Store({ bridge, now: Date.now, changed: redraw, tried });
-  tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result) });
+  tester = new Tester({ bridge, now: Date.now, changed: redraw, tested: (result) => store.takeTest(result), look: () => viewOf(store) });
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));
   listenToSlider(store, (on) => { held = on; });

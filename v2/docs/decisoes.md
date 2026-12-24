@@ -45,7 +45,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Kindroid inteiro fechado no próprio instante do toque: o navegador pode cortar o salvamento, e a escolha se perde. Fechar só a tela do app não perde nada.
 - Dois aparelhos que fazem o mesmo tipo de escolha: vale a última. Um Play ou Pause segue o que aquela tela mostrava, que pode ter até 1 minuto.
 - Se a troca de Kin ainda não foi salva e o Play já foi, um envio ainda pode ir para o Kin de antes.
-- Se o Kindroid cumprir um salvamento antigo mais de 8 segundos depois de um novo, vale o antigo. A tela mostra o que ficou salvo, sem aviso.
+- Se o Kindroid cumprir um salvamento antigo mais de 8 segundos depois de um novo, vale o antigo. A tela avisa que o novo não foi salvo, com "Try again". Com a tela já fechada, ninguém avisa.
 - Com a hora do celular errada, a tela só se corrige depois de ver um início do app.
 - Kin escolhido num celular adiantado em mais de 15 minutos: quando aquela hora chega, a contagem recomeça uma vez, e um ou dois envios podem ser pulados.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.

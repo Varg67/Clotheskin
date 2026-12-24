@@ -18,8 +18,8 @@ export async function appAt(app, t, { onAsk = () => ({}), kins, sends = 1, every
   const choices = new Model({ every });
   choices.play(quarterOf(t) - (sends - 1) * every * MINUTE - MINUTE);
   Object.assign(world, { onAsk, ...(kins && { kins }) });
-  world.save(choices.file());
-  for (let at = quarterOf(choices.since) + QUARTER; at <= t; at += QUARTER) {
+  world.save(choices.files());
+  for (let at = quarterOf(choices.since[0]) + QUARTER; at <= t; at += QUARTER) {
     world.t = at + START_DELAY;
     await world.start();
   }
@@ -27,18 +27,18 @@ export async function appAt(app, t, { onAsk = () => ({}), kins, sends = 1, every
 }
 
 /**
- * Opens a day at the moment `t` with these settings (a text) and the `state` of an earlier run, if any. `ahead`: how far the
+ * Opens a day at the moment `t` with these files of the `choices` and the `state` of an earlier run, if any. `ahead`: how far the
  * clock of the phone is off, in ms. What a part changes to make trouble: `day.world` (world.mjs), `day.panel.setTrouble`,
  * `day.delay()`, how late the next start comes in ms, or null when Kindroid does not start the app.
  */
-export async function openDay(app, folder, { t, settings, state, ahead = 0, tz = 'UTC', withOutfit = true, ...how }) {
+export async function openDay(app, folder, { t, choices, state, ahead = 0, tz = 'UTC', withOutfit = true, ...how }) {
   const world = createWorld(app, { t, tz, withOutfit });
   const waiting = []; // what the app saved, until the panel's clock is there: { at, path, text }
   world.files.set = (path, text) => {
     if (world.isStarting) waiting.push({ at: world.t, path, text });
     return Map.prototype.set.call(world.files, path, text);
   };
-  const files = { [FILES.SETTINGS]: settings, ...(state && { [FILES.STATE]: state }) };
+  const files = { ...choices, ...(state && { [FILES.STATE]: state }) };
   for (const [path, text] of Object.entries(files)) world.files.set(path, text);
   const panel = await openPanel(folder, { t: t + ahead, files, ...how });
 
@@ -58,7 +58,7 @@ export async function openDay(app, folder, { t, settings, state, ahead = 0, tz =
 
   async function start() {
     world.t = day.t;
-    world.save(await panel.file(FILES.SETTINGS));
+    world.save(await panel.choices());
     world.isStarting = true;
     await world.start();
     world.isStarting = false;

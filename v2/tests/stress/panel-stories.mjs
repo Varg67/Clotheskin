@@ -163,7 +163,7 @@ const PERSON = {
   },
   async 14(s) {
     await lockAtEleven(s);
-    await s.during('12:00', { run: 'stopped' }, (panel) => panel.tap('stop'));
+    await s.during('12:00', [FILES.RUN, { run: 'stopped' }], (panel) => panel.tap('stop'));
     s.same('the saved choice', (await s.choices()).run, 'stopped');
     await s.sees(DARK);
     s.kinIs(OFFLINE);

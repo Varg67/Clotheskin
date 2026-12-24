@@ -26,7 +26,7 @@ let t = Date.parse(from);
 const world = createWorld(app, { t, tz });
 const model = new Model();
 model.play(t - MINUTE);
-const files = { [FILES.SETTINGS]: model.file(), [FILES.STATE]: JSON.stringify({ ...app.readState(null), tz }) };
+const files = { ...model.files(), [FILES.STATE]: JSON.stringify({ ...app.readState(null), tz }) };
 world.files.set(FILES.STATE, files[FILES.STATE]);
 const panel = await openPanel(part.app, { t, files, onError: (message) => wrong(t, `an error in the page: ${message}`) });
 const pass = async (ms) => { await panel.pass(ms); t += ms; };
@@ -47,7 +47,7 @@ const countElements = () => panel.frame.evaluate(() => document.querySelectorAll
 /** One start of the app, with the files of the panel. */
 async function start() {
   world.t = t;
-  world.save(await panel.file(FILES.SETTINGS));
+  world.save(await panel.choices());
   const isDue = model.isDue(t);
   if (isDue) { model.began(t); model.replied(); }
   const before = world.asks.length;

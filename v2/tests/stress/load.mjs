@@ -177,7 +177,7 @@ async function week() {
   const world = createWorld(app, { t: FROM, tz: 'UTC', withOutfit: true });
   const choices = new Model({ every: 15 });
   choices.play(FROM - MINUTE);
-  world.save(choices.file());
+  world.save(choices.files());
   const panel = await openPanel(part.app, { t: FROM, files: Object.fromEntries(world.files), onError });
   let warm = null;
   for (let t = FROM; t < FROM + DAYS * DAY; t += LOOK_EVERY) {

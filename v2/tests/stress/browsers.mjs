@@ -2,8 +2,7 @@
 // time zones: always the same light and the same words, and nothing cut off. Then its buttons and the slider by finger, by
 // mouse and by keyboard alone, what a screen reader gets, and the nights in which the clocks change.
 import { createHash } from 'node:crypto';
-import { FILES } from '../../src/core/saved.js';
-import { ENGINES, openPanel, readChoice, readTexts } from './browser.mjs';
+import { ENGINES, openPanel, readChoice, readTexts, savedIn } from './browser.mjs';
 import { appAt } from './day.mjs';
 import { TITLES } from './light-model.mjs';
 import { MINUTE } from './model.mjs';
@@ -137,7 +136,7 @@ async function checkLook(state, look) {
 
 async function savedChoice(panel) {
   await panel.pass(3000);
-  const { run, intervalMin } = JSON.parse(await panel.file(FILES.SETTINGS));
+  const { run, intervalMin } = savedIn(await panel.choices());
   return `${run} ${intervalMin}`;
 }
 

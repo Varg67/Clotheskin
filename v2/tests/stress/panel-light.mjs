@@ -5,10 +5,10 @@ import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
 import { GONE, LOCK, SOONER, TITLES, countedSends, rightLight } from './light-model.mjs';
-import { EVERY, MINUTE, Model, QUARTER, isLockedAt, quarterOf } from './model.mjs';
+import { EVERY, MINUTE, Model, QUARTER, countedAt, isLockedAt, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { KINS, failure, loadApp } from './world.mjs';
+import { KINS, failure, loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 16, quarters: 10, engine: ENGINES });
 const app = await loadApp(part.app);
@@ -34,6 +34,7 @@ const more = { 'wrong about a lock': 0, 'left open': 0, 'quarter hours until gre
 
 const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const timeOf = (text) => (text ? Date.parse(text) : null);
+const isoOf = (ms) => (ms === null ? null : iso(ms));
 
 class Life {
   constructor(seed) {
@@ -54,7 +55,7 @@ class Life {
     const choices = new Model({ every: this.random.pick(EVERY) });
     choices.play(FROM - MINUTE);
     this.day = await openDay(app, part.app, {
-      t: FROM, settings: choices.file(), engine: part.engine, onError: (message) => this.wrong(`an error in the page: ${message}`),
+      t: FROM, choices: choices.files(), engine: part.engine, onError: (message) => this.wrong(`an error in the page: ${message}`),
     });
     this.day.delay = () => {
       if (this.isAway) return null;
@@ -90,14 +91,14 @@ class Life {
   /** What is so now, from the files and the trouble: the facts of the light, and when the next send is. */
   async facts() {
     const { panel, t } = this.day;
-    const settings = parsed(await panel.file(FILES.SETTINGS));
+    const settings = settingsIn(app, new Map(Object.entries(await panel.choices())));
     const text = await panel.file(FILES.STATE);
     const state = this.isDamaged ? null : { failures: 0, lastSlot: null, retrySlot: null, log: [], ...parsed(text ?? '{}') };
     const { run, intervalMin: every, since, changedAt } = settings;
     const next = state && new Model({
-      run, every, since: timeOf(since), changed: timeOf(changedAt), last: timeOf(state.lastSlot), retry: timeOf(state.retrySlot),
+      run, every, since: since.map(timeOf), changed: changedAt.map(timeOf), last: timeOf(state.lastSlot), retry: timeOf(state.retrySlot),
     }).next();
-    const [last] = state ? countedSends(settings, state) : [];
+    const [last] = state ? countedSends({ since: isoOf(countedAt(t, since)) }, state) : [];
     const isReply = ['ok', 'discarded'].includes(last?.result);
     return {
       next,

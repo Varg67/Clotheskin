@@ -2,7 +2,7 @@
 // late or never come, the Kin is changed, and the clock of the phone is off. A test must never change a file, never be in the
 // way of a start of the app, and always name the Kin that it asked.
 import { FILES } from '../../src/core/saved.js';
-import { ENGINES } from './browser.mjs';
+import { ENGINES, savedIn } from './browser.mjs';
 import { openDay } from './day.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
@@ -61,7 +61,7 @@ class Round {
     choices.play(FROM - MINUTE);
     const t = FROM + this.random.below(2 * MINUTE);
     this.day = await openDay(app, part.app, {
-      t, settings: choices.file(), ahead: this.ahead, engine: part.engine, onError: (message) => this.wrong(`an error in the page: ${message}`),
+      t, choices: choices.files(), ahead: this.ahead, engine: part.engine, onError: (message) => this.wrong(`an error in the page: ${message}`),
     });
     this.day.delay = (quarter) => {
       const delay = this.random.below(2 * MINUTE);
@@ -69,7 +69,7 @@ class Round {
       return delay;
     };
     await this.day.wait(3 * SECOND);
-    this.settings = await this.day.panel.file(FILES.SETTINGS);
+    this.choices = await this.day.panel.choices();
     await this.day.panel.heard();
   }
 
@@ -150,14 +150,14 @@ class Round {
     await this.day.panel.frame.selectOption('#kin', this.kin.id);
     await this.day.wait(3 * SECOND); // it saves
     this.panelEnds = Math.min(this.panelEnds, this.day.t); // without the trouble, a connection test that was out is over too
-    this.settings = await this.day.panel.file(FILES.SETTINGS);
-    if (JSON.parse(this.settings).kinId !== this.kin.id) this.wrong('the other Kin was not saved');
+    this.choices = await this.day.panel.choices();
+    if (savedIn(this.choices).kinId !== this.kin.id) this.wrong('the other Kin was not saved');
     await this.day.panel.heard();
   }
 
   async checkFiles() {
     const { panel, world } = this.day;
-    if (await panel.file(FILES.SETTINGS) !== this.settings) this.wrong('settings.json changed');
+    if (JSON.stringify(await panel.choices()) !== JSON.stringify(this.choices)) this.wrong('the choices changed');
     const [shown, saved] = [await panel.file(FILES.STATE), world.files.get(FILES.STATE)];
     if (shown !== saved && !this.day.isWaiting()) this.wrong('state.json changed');
   }

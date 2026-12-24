@@ -2,8 +2,7 @@
 // as a lock, the light must come back, and no choice may be lost without a notice. In Chromium only: it slows the
 // network down itself.
 import { setTimeout as pause } from 'node:timers/promises';
-import { FILES } from '../../src/core/saved.js';
-import { openNetPanel, readChoice, readTexts } from './browser.mjs';
+import { openNetPanel, readChoice, readTexts, savedIn } from './browser.mjs';
 import { LOCK, TITLES } from './light-model.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, chance, openPart } from './part.mjs';
@@ -51,7 +50,7 @@ async function goodFiles() {
   const choices = new Model({ every: 45 });
   choices.play(slot - 1);
   const world = createWorld(app, { t: slot, withOutfit: true });
-  world.save(choices.file());
+  world.save(choices.files());
   await world.start();
   return Object.fromEntries(world.files);
 }
@@ -143,7 +142,7 @@ class Case {
   }
 
   saved() {
-    const { run, intervalMin: every, kinId: kin } = JSON.parse(this.platform.files.get(FILES.SETTINGS));
+    const { run, intervalMin: every, kinId: kin } = savedIn(Object.fromEntries(this.platform.files));
     return { run, every, kin };
   }
 

@@ -1,8 +1,9 @@
 // Buttons and the slider pressed as fast as can be while saving is refused, lost or late. When Kindroid saves again, the
-// file must hold what the panel shows. Then two devices that choose in turn, each before it has read what the other one
-// chose: the file must hold the choices of both.
+// files must hold what the panel shows. Then two devices, each before it has read what the other one chose: in turn, whatever
+// the choice, and at the same moment, each another kind of choice, in any order, however slow Kindroid saves and reads. The
+// files must hold the choices of both, and none is saved twice.
 import { FILES } from '../../src/core/saved.js';
-import { openPanel, readChoice } from './browser.mjs';
+import { openPanel, readChoice, savedIn } from './browser.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS } from './world.mjs';
@@ -17,7 +18,7 @@ const model = new Model();
 model.play(START - MINUTE);
 let round = 0;
 const wrong = (what) => part.note(part.seed, `round ${round}: ${what}`);
-const panel = await openPanel(part.app, { t: START, files: { [FILES.SETTINGS]: model.file() }, onError: (message) => wrong(`an error in the page: ${message}`) });
+const panel = await openPanel(part.app, { t: START, files: model.files(), onError: (message) => wrong(`an error in the page: ${message}`) });
 await panel.pass(3000);
 
 const hasNotice = () => panel.frame.isVisible('#notice');
@@ -39,39 +40,42 @@ for (round = 1; round <= part.rounds; round += 1) {
   }
   if (await hasNotice()) wrong('the warning stays although saving works');
   const shown = await readChoice(panel);
-  const { run, intervalMin } = JSON.parse(await panel.file(FILES.SETTINGS));
+  const { run, intervalMin } = savedIn(await panel.choices());
   if (run !== shown.run || intervalMin !== shown.every) wrong(`it shows ${shown.run} ${shown.every}, the file holds ${run} ${intervalMin}`);
 }
 await panel.close();
 
 const TURNS = 6;
-const STEPS = [200, 1000, 1800]; // after a choice: its reading, a second save and the answer to it
+const STEPS = [200, 1000, 1800]; // after a choice: its save, a second one and the answer to it
 const LATER = 8000; // a phone and a tablet are not in step
 const LAST = START - (START % QUARTER);
-const total = { turns: 0, 'saved twice': 0 };
+const TOGETHER = [0, 20, 300, 900]; // between the choices of the two
+const SLOW = [0, 300, 700]; // a save or a reading; what is read is what the file holds at its end, so a save may go first
+const KINDS = { run: ['play', 'pause', 'stop'], interval: ['slide'], kin: ['kin'] };
+const total = { turns: 0, 'choices together': 0, 'saved twice': 0 };
 
 /** One choice on one of the devices, and the same in the model. A button that looks pressed or closed there chooses nothing. */
-async function choose(devices, both, t) {
-  const frame = random.pick(devices.frames);
-  const what = random.pick(['play', 'pause', 'stop', 'slide', 'kin']);
+async function choose({ devices, both, now }, frame, what) {
   const read = (selector, name) => frame.getAttribute(selector, name);
   if (what === 'kin') {
     const { id } = random.pick(KINS);
-    if (await frame.inputValue('#kin') === id) return what;
+    if (await frame.inputValue('#kin') === id) return false;
     await frame.selectOption('#kin', id);
-    both.choose(id, t);
+    both.choose(id, now());
   } else if (what === 'slide') {
     const every = await frame.inputValue('#interval');
     await devices.slide(random.pick(['ArrowLeft', 'ArrowRight']), frame);
-    const now = await frame.inputValue('#interval');
-    if (now !== every) both.slide(Number(now), t);
-  } else if (await read(`#${what}`, 'aria-pressed') !== 'true' && await read(`#${what}`, 'aria-disabled') === 'false') {
+    const moved = await frame.inputValue('#interval');
+    if (moved === every) return false;
+    both.slide(Number(moved), now());
+  } else {
+    if (await read(`#${what}`, 'aria-pressed') === 'true' || await read(`#${what}`, 'aria-disabled') === 'true') return false;
     if (what === 'play' && await read('#stop', 'aria-pressed') === 'true') both.run = 'stopped'; // it says there that Play begins a new count
     await devices.tap(what, frame);
     if (what === 'pause') both.run = 'paused'; // also over a Stop that this device has not read yet
-    else both[what](t);
+    else both[what](now());
   }
-  return what;
+  return true;
 }
 
 /** What the choices come to: the choices, and the next send if it runs. After a Stop, Play begins a new count anyway. */
@@ -81,32 +85,63 @@ const meaning = (choices) => {
 };
 
 const timeOf = (text) => (text ? Date.parse(text) : null);
-const meaningOf = (text) => {
-  const { kinId: kin, run, intervalMin: every, since, changedAt } = JSON.parse(text);
-  return meaning({ kin, run, every, since: timeOf(since), changed: timeOf(changedAt), last: LAST });
+const meaningOf = (files) => {
+  const [run, interval, chosenKin] = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN].map((path) => JSON.parse(files[path]));
+  const { run: button, intervalMin: every, kinId: kin } = savedIn(files);
+  const since = [run, chosenKin].map((file) => timeOf(file.since));
+  const changed = [run, interval].map((file) => timeOf(file.changedAt));
+  return meaning({ kin, run: button, every, since, changed, last: LAST });
 };
 
-for (round = 1; round <= part.rounds; round += 1) {
+/** Two devices with the same files. `turn({ devices, both, now, pass })` is what is done on them, `both` the same in the model. */
+async function twoDevices(turn) {
   const both = new Model({ last: LAST });
   both.play(LAST - QUARTER);
-  const files = { [FILES.SETTINGS]: both.file() };
-  const devices = await openPanel(part.app, { t: START, files, panels: 2, onError: (message) => wrong(`two devices, an error in the page: ${message}`) });
+  const onError = (message) => wrong(`two devices, an error in the page: ${message}`);
+  const devices = await openPanel(part.app, { t: START, files: both.files(), panels: 2, onError });
   let t = START;
   const pass = async (ms) => { await devices.pass(ms); t += ms; };
   await pass(LATER);
-  await devices.setTrouble({ 'files.write': { ms: random.pick([0, 300]) } });
-  await devices.heard();
-  for (let turn = 1; turn <= TURNS; turn += 1) {
-    const what = await choose(devices, both, t);
+  for (let n = 1; n <= TURNS; n += 1) {
+    await devices.setTrouble({ 'files.write': { ms: random.pick(SLOW) }, 'files.read': { ms: random.pick(SLOW) } });
+    await devices.heard();
+    const [what, chosen] = await turn({ devices, both, now: () => t, pass });
     for (const ms of STEPS) await pass(ms);
-    if (random.is(0.3)) await pass(LATER);
-    total.turns += 1;
-    total['saved twice'] += (await devices.heard()).filter(({ kin }) => kin === 'files.write').length > 1;
-    const saved = meaningOf(await devices.file(FILES.SETTINGS));
+    const saves = (await devices.heard()).filter(({ kin }) => kin === 'files.write').length;
+    if (saves !== chosen) wrong(`two devices, turn ${n}, ${what}: ${chosen} choices, and ${saves} saves`);
+    total['saved twice'] += saves > chosen;
+    const saved = meaningOf(await devices.choices());
     if (saved === meaning(both)) continue;
-    wrong(`two devices, turn ${turn}, ${what}: the file holds ${saved}, right is ${meaning(both)}`);
+    wrong(`two devices, turn ${n}, ${what}: the files hold ${saved}, right is ${meaning(both)}`);
     break;
   }
   await devices.close();
 }
-part.finish({ rounds: part.rounds, presses: part.rounds * PRESSES, ...total });
+
+async function inTurn(day) {
+  const what = random.pick(['play', 'pause', 'stop', 'slide', 'kin']);
+  const isChosen = await choose(day, random.pick(day.devices.frames), what);
+  if (random.is(0.3)) await day.pass(LATER);
+  total.turns += 1;
+  return [what, Number(isChosen)];
+}
+
+async function together(day) {
+  const kinds = Object.values(KINDS);
+  const [first] = kinds.splice(random.below(kinds.length), 1);
+  const choices = [first, random.pick(kinds)].map(random.pick);
+  let chosen = 0;
+  for (const [i, what] of choices.entries()) {
+    chosen += await choose(day, day.devices.frames[i], what);
+    await day.pass(random.pick(TOGETHER));
+  }
+  if (chosen === 2) total['choices together'] += 2;
+  return [choices.join(' and '), chosen];
+}
+
+for (round = 1; round <= part.rounds; round += 1) {
+  await twoDevices(inTurn);
+  await twoDevices(together);
+}
+const { 'saved twice': twice, ...checked } = total;
+part.finish({ rounds: part.rounds, presses: part.rounds * PRESSES, ...checked }, { 'saved twice': twice });

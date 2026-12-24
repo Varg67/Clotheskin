@@ -986,6 +986,9 @@ class Choice {
   /** The contents as the panel shows them. */
   get content() { return this.pending || this.saved; }
 
+  /** Whether the file is damaged and nothing is being saved over it. */
+  get isUnusable() { return this.isDamaged && !this.pending; }
+
   /** Changes with every save and every yes: a reading that crossed one may hold the older contents. */
   get mark() { return `${this.sent}/${this.confirmed}`; }
 
@@ -1020,8 +1023,12 @@ class Choice {
     this.changed();
   }
 
-  /** After a save that only put back what an older one took away, a choice that had failed before is still the one that failed. */
+  /**
+   * After a save that only put back what an older one took away, a choice that had failed before is still the one that failed.
+   * Without a value it was a damaged file that no Kin was chosen in: nobody made that choice.
+   */
   fail(value, isRefused) {
+    if (value === null) return;
     const before = this.failed || { value, isRefused: true };
     this.failed = { value: before.value, isRefused: before.isRefused && isRefused };
   }
@@ -1103,11 +1110,10 @@ class Store {
   get settings() {
     if (!this.choices.every(({ content }) => content)) return null;
     const settings = joined({ run: this.run.content, interval: this.interval.content, chosenKin: this.chosenKin.content });
-    const isUnusable = this.choices.some(({ isDamaged, pending }) => isDamaged && !pending);
-    return isUnusable ? { ...settings, run: RUN.STOPPED } : settings; // the app sends nothing then
+    return this.settingsDamaged ? { ...settings, run: RUN.STOPPED } : settings; // the app sends nothing then
   }
 
-  get settingsDamaged() { return this.choices.some(({ isDamaged }) => isDamaged); }
+  get settingsDamaged() { return this.choices.some(({ isUnusable }) => isUnusable); }
 
   /** The choices that were not saved, or null: { patch, refused }. */
   get failed() {
@@ -1122,7 +1128,7 @@ class Store {
   setKins(kins, current) {
     this.kins = kins;
     this.current = current;
-const { failed } = this.chosenKin;
+    const { failed } = this.chosenKin;
     if (failed && !kins.some(({ id }) => id === failed.value)) this.chosenKin.failed = null; // one that is detached cannot be chosen
     this.changed();
   }

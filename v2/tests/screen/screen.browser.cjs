@@ -24,6 +24,11 @@ const filesOf = ({ run, intervalMin, kinId, since, changedAt }) => ({
   'chosen-kin.json': { v: 1, kinId, since: null },
 });
 const latest = (...times) => times.filter(Boolean).sort().pop() ?? null;
+/** What was chosen in the Kindroid of the run's tests, as `open` takes it. */
+const chosenIn = (world) => {
+  const { since, changedAt, ...rest } = world.settings();
+  return { ...rest, since: latest(...since), changedAt: latest(...changedAt) };
+};
 const LOG = [
   { slot: at('10:00'), at: at('10:01'), ms: 9200, result: 'ok' },
   { slot: at('09:30'), at: at('09:30:40'), ms: 75000, result: 'slow' },
@@ -939,6 +944,15 @@ const tests = {
     await p.pass(3);
     assert.match(await p.text('notice-text'), /^Stop and Every 15 minutes was not saved/, 'no Kin was chosen, so none is named');
     await p.close();
+
+    const kinOnly = await open({ settings: good, kins: [ISA, BEA], host: { saveOf: { 'chosen-kin.json': 'refuse' } } });
+    await kinOnly.host(() => { window.host.files['chosen-kin.json'] = '{'; });
+    await kinOnly.pass(61);
+    await choices.slide[0](kinOnly);
+    await kinOnly.pass(3);
+    assert.match(await kinOnly.text('notice-text'), /choices are damaged, so nothing is sent/, 'it still is');
+    assert.deepEqual([await kinOnly.sent('run'), await kinOnly.sent('intervalMin')], [['stopped'], [15]], 'each once');
+    await kinOnly.close();
   },
   async 'left open for hours: one reading a minute plus the extra ones, nothing written'() {
     const p = await open();
@@ -1454,7 +1468,7 @@ const tests = {
     world.afterSend = checkOutfit;
     world.play({ intervalMin: 15 });
     const files = (name) => JSON.parse(world.files.get(name) ?? 'null');
-    const p = await open({ settings: world.settings(), state: null, kins: [ISA, BEA] });
+    const p = await open({ settings: chosenIn(world), state: null, kins: [ISA, BEA] });
     assert.equal((await p.outfit())[0], 'No outfit yet');
     /** One start at `slot`: the panel sees state.json first, and outfit.json a minute later. */
     const send = async (slot, wearing) => {
@@ -1498,7 +1512,7 @@ const tests = {
     const world = createKindroid(NOW, { tz: 'UTC' });
     world.play({ intervalMin: 15 });
     const files = (name) => JSON.parse(world.files.get(name) ?? 'null');
-    const p = await open({ settings: world.settings(), state: null, kins: [ISA, BEA] });
+    const p = await open({ settings: chosenIn(world), state: null, kins: [ISA, BEA] });
     assert.equal((await p.place())[0], 'No place yet');
     const send = async (slot, reply) => {
       world.jumpTo(at(`${slot}:20`));

@@ -47,11 +47,10 @@ export class Store {
   get settings() {
     if (!this.choices.every(({ content }) => content)) return null;
     const settings = joined({ run: this.run.content, interval: this.interval.content, chosenKin: this.chosenKin.content });
-    const isUnusable = this.choices.some(({ isDamaged, pending }) => isDamaged && !pending);
-    return isUnusable ? { ...settings, run: RUN.STOPPED } : settings; // the app sends nothing then
+    return this.settingsDamaged ? { ...settings, run: RUN.STOPPED } : settings; // the app sends nothing then
   }
 
-  get settingsDamaged() { return this.choices.some(({ isDamaged }) => isDamaged); }
+  get settingsDamaged() { return this.choices.some(({ isUnusable }) => isUnusable); }
 
   /** The choices that were not saved, or null: { patch, refused }. */
   get failed() {
@@ -66,7 +65,7 @@ export class Store {
   setKins(kins, current) {
     this.kins = kins;
     this.current = current;
-const { failed } = this.chosenKin;
+    const { failed } = this.chosenKin;
     if (failed && !kins.some(({ id }) => id === failed.value)) this.chosenKin.failed = null; // one that is detached cannot be chosen
     this.changed();
   }

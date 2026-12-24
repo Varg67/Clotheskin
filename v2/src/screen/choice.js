@@ -40,6 +40,9 @@ export class Choice {
   /** The contents as the panel shows them. */
   get content() { return this.pending || this.saved; }
 
+  /** Whether the file is damaged and nothing is being saved over it. */
+  get isUnusable() { return this.isDamaged && !this.pending; }
+
   /** Changes with every save and every yes: a reading that crossed one may hold the older contents. */
   get mark() { return `${this.sent}/${this.confirmed}`; }
 
@@ -74,8 +77,12 @@ export class Choice {
     this.changed();
   }
 
-  /** After a save that only put back what an older one took away, a choice that had failed before is still the one that failed. */
+  /**
+   * After a save that only put back what an older one took away, a choice that had failed before is still the one that failed.
+   * Without a value it was a damaged file that no Kin was chosen in: nobody made that choice.
+   */
   fail(value, isRefused) {
+    if (value === null) return;
     const before = this.failed || { value, isRefused: true };
     this.failed = { value: before.value, isRefused: before.isRefused && isRefused };
   }

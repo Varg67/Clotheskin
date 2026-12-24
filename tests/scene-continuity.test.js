@@ -38,7 +38,8 @@ test('partial motion preserves compatible observations and their separate timest
   assert.equal(action.doing, 'Standing by the window, writing a letter.');
   assert.equal(action.motion.poseAt, pose.at);
   const moved = await read({ location: 'in the kitchen' });
-  assert.equal(moved.doing, action.doing);
+  assert.equal(moved.doing, 'No pose or action described in the recent chat.', 'the old place keeps its motion');
+  assert.equal(moved.seen.doing, undefined);
   assert.equal(moved.motion, undefined);
   assert.equal((await read({ action: 'making coffee' })).doing, 'Making coffee.');
 });
@@ -72,7 +73,7 @@ test('subject is checked inside quotations, emphasis, wrapped documents and list
   for (const action of ['Marina smiles','"Marina is sleeping"','*Marina is sleeping* "Morning!"','Marina is folding towels, and she is sleeping','My sister is sleeping']) {
     assert.equal(parse({action}).action,null,action);
   }
-  assert.equal(parse({Marina:{action:'making coffee'}}).action,null);
+  assert.equal(parse({Marina:{action:'making coffee'}}).ok,false);
   assert.equal(parse({Isa:{action:'making coffee'}}).action,'making coffee');
   assert.equal(parse({action:['Marina is sleeping','Isa is reading']}).action,'reading');
   assert.equal(parse({action:['reading',4]}).ok,false);

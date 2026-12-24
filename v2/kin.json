@@ -1,0 +1,47 @@
+{
+  "kin": 1,
+  "name": "Clotheskin 2",
+  "purpose": "Pergunta ao seu Kin onde ele está, o que está fazendo e o que está vestindo, a cada 15 minutos a 1 hora, como você escolher, e mostra as respostas.",
+  "triggers": [
+    {
+      "on": "schedule",
+      "cron": "*/15 * * * *",
+      "tz": "user"
+    }
+  ],
+  "run": {
+    "entry": "node main.js",
+    "timeout": "2m"
+  },
+  "screens": [
+    {
+      "slot": "panel",
+      "entry": "screen/index.html",
+      "title": "Clotheskin 2"
+    }
+  ],
+  "actions": [
+    {
+      "name": "test_kin",
+      "description": "Testa a conexão com o Kin: faz uma pergunta curta, fora do chat, e mede quanto tempo a resposta leva. Só o botão do painel usa.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kinId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kinId"
+        ]
+      },
+      "by": [
+        "user"
+      ]
+    }
+  ],
+  "grants": [
+    "kin:read",
+    "chat:read:2"
+  ]
+}

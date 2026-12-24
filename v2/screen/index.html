@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clotheskin 2</title>
+  <link rel="stylesheet" href="./clock.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Clotheskin 2</h1>
+
+    <section class="card clock" aria-label="Clock">
+      <div>
+        <p id="date" class="muted"></p>
+        <p class="digital"><time id="time"></time><span id="seconds" aria-hidden="true"></span></p>
+        <p id="zone" class="muted small"></p>
+      </div>
+      <div class="dial" aria-hidden="true">
+        <div class="dial-face"><span class="n12">12</span><span class="n3">3</span><span class="n6">6</span><span class="n9">9</span></div>
+        <div class="hand hour" id="hour-hand"></div>
+        <div class="hand minute" id="minute-hand"></div>
+        <div class="hand second" id="second-hand"></div>
+        <div class="pin"></div>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Sending">
+      <div id="status" class="status" role="status" tabindex="-1">
+        <h2 id="title">Loading</h2>
+        <p id="sentence"></p>
+      </div>
+
+      <div id="notice" class="notice" hidden>
+        <p id="notice-text" role="alert"></p>
+        <button type="button" id="retry">Try again</button>
+        <button type="button" id="keep-kin" hidden></button>
+      </div>
+
+      <div class="buttons" role="group" aria-label="Play, pause or stop">
+        <button type="button" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>Play</button>
+        <button type="button" id="pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h4.2v15H6zM13.8 4.5H18v15h-4.2z"/></svg>Pause</button>
+        <button type="button" id="stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5h13v13h-13z"/></svg>Stop</button>
+      </div>
+
+      <div>
+        <div class="row wrap"><label for="interval">Send every</label><output id="interval-value" for="interval"></output></div>
+        <div id="track"><input type="range" id="interval" disabled></div>
+        <div class="ticks" id="ticks" aria-hidden="true"></div>
+      </div>
+
+      <div class="row kin">
+        <label for="kin">Kin</label>
+        <span id="kin-name"></span>
+        <select id="kin" hidden></select>
+      </div>
+    </section>
+
+    <section class="card connection" aria-label="Connection">
+      <div id="light" data-light="none" aria-hidden="true"><i class="red"></i><i class="yellow"></i><i class="green"></i></div>
+      <div>
+        <div role="status"><h2 id="light-title">Not known yet</h2></div>
+        <p id="light-sentence"></p>
+      </div>
+      <dl>
+        <div><dt>Panel to Kindroid</dt><dd id="ping" class="value">—</dd><dd id="ping-note" class="muted small"></dd></div>
+        <div><dt>Kindroid to Kin</dt><dd id="reply-time" class="value">—</dd><dd id="reply-time-note" class="muted small"></dd></div>
+      </dl>
+    </section>
+
+    <section class="card saved" aria-label="Place and action">
+      <div>
+        <h2 id="place-title">Place</h2>
+        <p id="place-sentence"></p>
+      </div>
+      <dl id="place-parts" hidden>
+        <div><dt id="place-name">Place</dt><dd id="place" dir="auto"></dd></div>
+        <div><dt id="action-name">Action</dt><dd id="action" dir="auto"></dd><dd id="action-note" class="muted small"></dd></div>
+      </dl>
+    </section>
+
+    <section class="card saved" aria-label="Outfit">
+      <div>
+        <h2 id="outfit-title">Outfit</h2>
+        <p id="outfit-sentence"></p>
+      </div>
+      <dl id="outfit-parts" hidden>
+        <div><dt id="upper-name">Upper</dt><dd id="upper" dir="auto"></dd></div>
+        <div><dt id="lower-name">Lower</dt><dd id="lower" dir="auto"></dd></div>
+        <div><dt id="shoes-name">Shoes</dt><dd id="shoes" dir="auto"></dd></div>
+        <div><dt id="accessories-name">Accessories</dt><dd id="accessories" dir="auto"></dd></div>
+      </dl>
+    </section>
+
+    <section class="card" aria-label="Sends">
+      <dl>
+        <div><dt>Last send</dt><dd id="last"></dd><dd id="last-result" class="muted small"></dd></div>
+        <div><dt>Next send</dt><dd id="next"></dd><dd id="countdown" class="muted small"></dd></div>
+      </dl>
+      <div id="reply">
+        <h3>Nothing in the last reply could be used</h3>
+        <blockquote id="reply-text"></blockquote>
+        <p id="reply-note" class="muted small"></p>
+      </div>
+      <div id="history">
+        <h3>Last sends</h3>
+        <ul id="log"></ul>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Tests">
+      <div class="test">
+        <button type="button" id="test-panel" aria-disabled="true" aria-describedby="test-panel-about">Test connection</button>
+        <p id="test-panel-about" class="muted small">Three small reads between this panel and Kindroid. The Kin is not asked.</p>
+        <p id="test-panel-result" role="status"></p>
+        <p id="test-panel-seconds" class="muted small" aria-hidden="true"></p>
+      </div>
+      <div class="test">
+        <button type="button" id="test-kin" aria-disabled="true" aria-describedby="test-kin-about test-kin-closed">Test Kin</button>
+        <p id="test-kin-about" class="muted small">One short question outside the chat. It costs credits. A send asks two.</p>
+        <p id="test-kin-closed" class="small" hidden></p>
+        <p id="test-kin-result" role="status"></p>
+        <p id="test-kin-seconds" class="muted small" aria-hidden="true"></p>
+      </div>
+    </section>
+
+    <p id="costs" class="muted small"></p>
+  </main>
+</body>
+</html>

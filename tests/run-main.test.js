@@ -129,7 +129,8 @@ for (const origin of ['screen', 'Kin']) {
       for (const op of ['read', 'wake']) {
         const event = originEvent(origin, op);
         const initialStatus = { diagnosticsVersion: 1, kins: { k1: {
-          reading: oldCard, sleep: night, dream: { dream: 'Cached dream', remembered: 'all', at: new Date().toISOString() },
+          // A reading that finds the Kin awake would end the night and ask its own dream question.
+          reading: oldCard, sleep: op === 'wake' ? night : null, dream: { dream: 'Cached dream', remembered: 'all', at: new Date().toISOString() },
           note: 'private cached note', summary: { secret: 'private metadata' },
         } } };
         const answer = op === 'read' ? privateLook : { dream: 'A clockwork whale', remembered: 'most', summary: 'private summary', outfit: 'Cached outfit.' };

@@ -52,7 +52,7 @@ test('a start a few seconds early still does what is due (cron jitter)', async (
   assert.deepEqual(k.asks(), ['reading', 'reading']);
 });
 
-test('the night: asleep -> sleep question on the person\'s clock -> nothing asked overnight -> dream (told to the Kin) -> readings again', async () => {
+test('the night: asleep -> sleep question on the person\'s clock -> an hourly reading overnight -> dream (told to the Kin) -> readings again', async () => {
   const k = fakeKindroid({ settings: { autoState: 'running', kinId: 'k1', intervalS: 900, ...SAO_PAULO, tellDream: true } });
   k.at('2026-11-20T23:10:00-03:00');
   k.answers.reading.push(ASLEEP);
@@ -67,9 +67,10 @@ test('the night: asleep -> sleep question on the person\'s clock -> nothing aske
   assert.deepEqual(Object.keys(k.entry().sleep), ['wakeAt', 'until'], 'the night itself stores only times and a fingerprint');
 
   for (let i = 0; i < 32; i += 1) { k.advance(15); await tick(k); } // 23:10 -> 07:10
-  assert.deepEqual(k.asks(), ['reading', 'sleep'], 'nobody is asked anything overnight');
+  const night = ['reading', 'sleep', ...Array(8).fill('reading')];
+  assert.deepEqual(k.asks(), night, 'one reading an hour overnight, and no second sleep question');
   k.at('2026-11-21T07:15:00-03:00'); await tick(k); // the 07:15 start: within 5 minutes of 07:20
-  assert.deepEqual(k.asks(), ['reading', 'sleep', 'dream']);
+  assert.deepEqual(k.asks(), [...night, 'dream']);
   assert.match(k.calls.find((c) => c[0] === 'ask' && c[1] === 'dream')[3], /It is now 07:15 on Saturday/);
   assert.deepEqual(k.entry().dream, { dream: 'I was flying over the sea with my sister', remembered: 'most', at: k.clock().toISOString() });
   assert.equal(k.entry().sleep, null);
@@ -79,7 +80,7 @@ test('the night: asleep -> sleep question on the person\'s clock -> nothing aske
 
   k.answers.reading.length = 0; k.answers.reading.push(ASLEEP); // the chat has not moved overnight
   k.advance(15); await tick(k);
-  assert.deepEqual(k.asks(), ['reading', 'sleep', 'dream', 'reading'], 'the same "asleep" sentence does not start a new night');
+  assert.deepEqual(k.asks(), [...night, 'dream', 'reading'], 'the same "asleep" sentence does not start a new night');
   k.answers.reading.length = 0; k.answers.reading.push(READING('standing in the kitchen', 'making coffee'));
   k.advance(15); await tick(k);
   assert.equal(k.entry().sleptOn, null, 'the chat moved on');
@@ -174,9 +175,11 @@ test('Update status (the action): reads now, whatever the schedule; read during 
   assert.equal(r.message, 'Status updated.');
   assert.ok(k.entry().sleep, 'still asleep: the night goes on');
   k.answers.reading.length = 0; k.answers.reading.push(AWAKE);
+  k.answers.dream.push('{"dream":"I was flying","remembered":"some"}');
   r = await press(k);
   assert.equal(k.entry().sleep, null, 'awake in the chat: the person woke it up');
-  assert.deepEqual(k.asks(), ['reading', 'reading']);
+  assert.equal(k.entry().dream.dream, 'I was flying');
+  assert.deepEqual(k.asks(), ['reading', 'reading', 'dream']);
 });
 
 test('Wake now (the action with op "wake") asks the dream question at once', async () => {

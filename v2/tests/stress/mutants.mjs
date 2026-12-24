@@ -1,0 +1,170 @@
+// The battery itself: one rule of the clock is broken at a time, in a copy of the app, and a part must notice. The light
+// and the test with the Kin have rules too: those the app's own tests must notice.
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { inParallel, runNode, runPart } from './parallel.mjs';
+import { APP, openPart } from './part.mjs';
+
+const part = openPart({ app: APP });
+const SCHEDULE = 'src/core/clock/schedule.js';
+const CONFIG = 'src/core/clock/config.js';
+const RECORDS = 'src/core/clock/records.js';
+const FAILURES = 'src/core/clock/failures.js';
+const SEND = 'run/send.js';
+const ASK = 'run/ask-kin.js';
+const OUTFIT = 'run/check-outfit.js';
+const SAVED_ANSWER = 'run/saved-answer.js';
+const LIMITS = 'run/limits.js';
+const LIGHT = 'src/core/connection/light.js';
+const LIGHT_CONFIG = 'src/core/connection/config.js';
+const KIN_TEST = 'run/test-kin.js';
+
+/** A file, what stands there once, and what it becomes. This one breaks nothing, so nobody may object to it. */
+const NONE = [SCHEDULE, 'retrySlot ?? plus', 'retrySlot ?? plus'];
+const OF_THE_CLOCK = [
+  [SCHEDULE, 'state.lastSlot <= since', 'state.lastSlot < since'],
+  [SCHEDULE, 'if (settings.run !== RUN.RUNNING) return null;', 'if (settings.run === RUN.STOPPED) return null;'],
+  [SCHEDULE, 'retrySlot ?? plus', 'null ?? plus'],
+  [SCHEDULE, 'return later(next, changedAt && slotAfter(changedAt));', 'return next;'],
+  [SCHEDULE, 'next <= slot && state', 'next < slot && state'],
+  [SCHEDULE, '&& state.lastSlot !== slot', ''],
+  [SCHEDULE, 'slotAfter(since)', 'slotOf(since)'],
+  [SCHEDULE, 'Math.floor(new Date(date)', 'Math.round(new Date(date)'],
+  [SCHEDULE, 'b > a ? b : a', 'b > a ? a : b'],
+  [CONFIG, 'WAITS_UPDATING = [30, 60]', 'WAITS_UPDATING = [15, 60]'],
+  [CONFIG, 'WAITS = [15, 30]', 'WAITS = [30, 30]'],
+  [CONFIG, 'WAITS = [15, 30]', 'WAITS = [15, 60]'],
+  [CONFIG, 'WAITS_UPDATING = [30, 60]', 'WAITS_UPDATING = [30, 30]'],
+  [FAILURES, 'problem === PROBLEM.UPDATING ? WAITS_UPDATING : WAITS', 'WAITS'],
+  [FAILURES, '[STATUS.TOO_MANY]: PROBLEM.BUSY', '[STATUS.NOT_FOUND]: PROBLEM.NO_KIN, [STATUS.TOO_MANY]: PROBLEM.BUSY'],
+  [FAILURES, 'if (timedOut) return PROBLEM.SLOW;', 'if (timedOut) return PROBLEM.UPDATING;'],
+  [FAILURES, 'if (noKin) return PROBLEM.NO_KIN;', 'if (noKin) return PROBLEM.UPDATING;'],
+  [RECORDS, 'state.failures + 1', '1'],
+  [RECORDS, 'plus(entry.slot, retryAfter', 'plus(entry.at, retryAfter'],
+  [RECORDS, 'retrySlot: null, problem: null });', 'problem: null });'],
+  [ASK, 'when: (failure, tookMs) => isBrief(failure)', 'when: () => false && isBrief(failure)'],
+  [ASK, 'limits) => twice(attempt', 'limits) => twice(() => twice(attempt, io, { until: 1e9, waitMs: 1 })'],
+  [ASK, ' && tookMs < QUICK_FAILURE_MS', ''],
+  [ASK, ' && failure.status !== STATUS.TOO_MANY', ''],
+  [LIMITS, 'ASK_AGAIN_MS = 3000', 'ASK_AGAIN_MS = 70000'],
+  [CONFIG, 'LOG_LENGTH = 24', 'LOG_LENGTH = 25'],
+  [CONFIG, 'AHEAD_MAX = 15', 'AHEAD_MAX = 9000'],
+  [FAILURES, 'waits[failures - 1]', 'waits[0]'],
+  [FAILURES, '[STATUS.BAD_GATEWAY]: PROBLEM.UPDATING', '[STATUS.BAD_GATEWAY]: PROBLEM.BUSY'],
+  [RECORDS, 'failures: 0, retrySlot: null, problem: null });', 'retrySlot: null, problem: null });'],
+  [RECORDS, 'if (state.sending === null) return state;', 'return state;'],
+  ['src/core/saved.js', ' && /^\\d{4}-/.test(v)', ''],
+  ['run/program.js', 'isNewCount(settings, state, now) ? withoutFailures(state) : state', 'state'],
+  [SEND, 'replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result', 'answer.result'],
+  [SEND, 'lastSlot: slot, sending: {', 'sending: {'],
+  [SEND, '  await save({ ...state, lastSlot: slot, sending: { slot, at, kinId: settings.kinId } });\n', ''],
+  [SEND, 'at, kinId: settings.kinId } });', "at, kinId: 'k1' } });"],
+  [SEND, 'at, kinId: settings.kinId } });', 'at, kinId: null } });'],
+  ['run/changed-mind.js', '|| settings.kinId !== kinId', ''],
+  // the safety lock
+  [CONFIG, 'LOCKED_AFTER = 3', 'LOCKED_AFTER = 4'],
+  [CONFIG, 'LOCKED_WAIT = 60', 'LOCKED_WAIT = 30'],
+  [RECORDS, ' || personProblem(state) !== null', ''],
+  [RECORDS, 'personProblem(failed) ?? problem', 'problem'],
+  [RECORDS, 'sent.slice(0, failures)', 'sent.slice(0, 1)'],
+  [RECORDS, 'sent.slice(0, failures)', 'sent'],
+  [RECORDS, 'log.filter(({ result }) => result !== RESULT.MISSED)', 'log'],
+  [FAILURES, ' || problem === PROBLEM.NO_KIN;', ';'],
+  [SEND, 'once: isLocked(state)', 'once: false'],
+];
+/** What outfit.json notes of the last question. */
+const OF_THE_OUTFIT = [
+  [OUTFIT, 'if (reply === null) return LAST_QUESTION.FAILED;', ''],
+  [OUTFIT, 'LAST_QUESTION.READ : LAST_QUESTION.UNREADABLE', 'LAST_QUESTION.READ : LAST_QUESTION.READ'],
+  [OUTFIT, "result === PROBLEM.EMPTY ? '' : said", 'said'],
+  [OUTFIT, 'if (!await hasChangedMind(kinId, io)) ', ''],
+  [OUTFIT, '  howItWent,\n', ''],
+  [SAVED_ANSWER, '...before.lastQuestion, [kinId]', '[kinId]'],
+  [SAVED_ANSWER, '...(howItWent && {', '...(howItWent && now && {'],
+  ['src/core/communication/ask.js', '.some((values) => values.length === 1)', '.some((values) => values.length === 1 && values[0] !== null)'],
+  ['src/core/communication/ask.js', '.some((values) => values.length === 1)', '.every((values) => values.length === 1)'],
+];
+const OF_THE_CONNECTION = [
+  [LIGHT, 'if (!ok) return show(RED', 'if (!ok) return show(YELLOW'],
+  [LIGHT, 'ms > SLOW_READ_MS', 'ms > SLOW_REPLY_MS'],
+  [LIGHT, 'ms > SLOW_REPLY_MS', 'ms > SLOW_READ_MS'],
+  [LIGHT, 'NEEDS_PERSON.includes(result) ? RED : YELLOW', 'YELLOW'],
+  [LIGHT, 'if (isRunning && isLocked)', 'if (isLocked)'],
+  [LIGHT, 'if (isRunning && isLocked) return show(RED, REASON.LOCKED);', ''],
+  [LIGHT, 'return ready ? lightOfReply(ms) : show(YELLOW, REASON.NOT_READY);', 'return lightOfReply(ms);'],
+  [LIGHT, 'if (reading.light === RED) return reading;', ''],
+  [LIGHT, 'if (isAttached === false) return', 'if (!isAttached) return'],
+  [LIGHT, 'if (!panel) return show(NONE, REASON.UNKNOWN);', 'if (!panel) return show(GREEN, REASON.GOOD);'],
+  [LIGHT, '  if (!isRunning) return show(NONE, REASON.OFF);\n', ''],
+  [LIGHT, '  if (saveFailed) return show(YELLOW, REASON.NOT_SAVED);\n', ''],
+  [LIGHT, 'sending.light === GREEN ? worse(reading, sending) : sending', 'sending'],
+  [LIGHT, 'sending.light === GREEN ? worse(reading, sending) : sending', 'worse(reading, sending)'],
+  [LIGHT, 'if (!lastSend) return show(NONE, REASON.NO_SEND);', 'if (!lastSend) return show(GREEN, REASON.GOOD);'],
+  [LIGHT, "  if (isStartMissing) return show(YELLOW, REASON.NO_START);\n", ''],
+  [LIGHT, "  if (isDamaged) return show(YELLOW, REASON.DAMAGED);\n", ''],
+  [LIGHT_CONFIG, "NEEDS_PERSON = ['denied', 'no_kin']", "NEEDS_PERSON = ['denied']"],
+  [KIN_TEST, 'fields, noChat: true', 'fields, noChat: false'],
+  [KIN_TEST, ', limits: TEST }', ' }'],
+  [KIN_TEST, '{ result: PROBLEM.SLOW, ms', "{ result: 'ok', ms"],
+  [KIN_TEST, 'Boolean(answer.fields?.ready)', "answer.result === 'ok'"],
+  [KIN_TEST, '({ ok: true, message', "({ ok: result === 'ok', message"],
+  [KIN_TEST, 'message: JSON.stringify({ result, ms, ready }) });', 'message: JSON.stringify({ result, ms, ready, text: result }) });'],
+  [LIMITS, 'WATCHDOG_TEST_MS = LAST_END_TEST_MS - 2000', 'WATCHDOG_TEST_MS = LAST_END_TEST_MS + 2000'],
+  ['run/kin.js', ' || CUT_ANSWER.test(stderr)', ''],
+  ['run/kin.js', 'CUT_ANSWER.test(stderr)', 'exitCode === 1'],
+  ['src/core/connection/question.js', "ready: ['yes', 'no']", "ready: ['yes']"],
+];
+const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });
+const OWN_TESTS = ['core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin'].map((name) => `tests/${name}.test.js`);
+/** The first one that notices is enough. */
+const JUDGES = {
+  clock: [
+    judge('rules.mjs', '--worlds', 12, '--days', 4), judge('stories.mjs'), judge('fuzz.mjs', '--files', 40000),
+    judge('chaos.mjs', '--worlds', 20), judge('grid.mjs'),
+  ],
+  outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
+  connection: [{
+    name: "the app's own tests",
+    notices: async (folder) => !(await runNode(['--test', ...OWN_TESTS.map((path) => join(folder, path))])).ok,
+  }],
+};
+const MUTANTS = [
+  ...OF_THE_CLOCK.map((mutant) => [mutant, JUDGES.clock]), ...OF_THE_OUTFIT.map((mutant) => [mutant, JUDGES.outfit]),
+  ...OF_THE_CONNECTION.map((mutant) => [mutant, JUDGES.connection]),
+];
+
+/** The judge that notices, or null. */
+async function noticedBy([file, right, broken], judges) {
+  const folder = mkdtempSync(join(tmpdir(), 'clotheskin-mutant-'));
+  try {
+    cpSync(part.app, folder, { recursive: true });
+    const path = join(folder, file);
+    const source = readFileSync(path, 'utf8');
+    if (source.split(right).length !== 2) throw new Error(`${file} does not hold this once any more: ${right}`);
+    writeFileSync(path, source.replace(right, () => broken));
+    for (const { name, notices } of judges) if (await notices(folder)) return name;
+    return null;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+const counts = {};
+const objecting = [];
+for (const judges of Object.values(JUDGES)) {
+  const objection = await noticedBy(NONE, judges);
+  if (!objection) continue;
+  objecting.push(judges);
+  part.note(null, `${objection} objects to a copy in which nothing is broken`);
+}
+await inParallel(MUTANTS.filter(([, judges]) => !objecting.includes(judges)), async ([mutant, judges]) => {
+  try {
+    const name = await noticedBy(mutant, judges);
+    if (name) counts[`by ${name}`] = (counts[`by ${name}`] ?? 0) + 1;
+    else part.note(null, `nobody noticed: ${mutant.join(' -> ')}`);
+  } catch ({ message }) {
+    part.note(null, message);
+  }
+});
+part.finish({ 'broken rules': MUTANTS.length, ...counts });

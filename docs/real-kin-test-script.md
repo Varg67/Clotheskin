@@ -5,14 +5,26 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 ## Antes de começar
 
 1. **Ensaio sem tocar em nada real** (opcional, 1 minuto): `curl -fsSO https://downloads.kinusercontent.com/workshop/kin.mjs` e `npm run try`. Isso roda a execução de verdade com o `kin` oficial em modo simulação (`KIN_MOCK`) e lista cada chamada.
-2. Instale o app pelo `COMO-INSTALAR.md` (as mensagens para o agente do Workshop, com o commit desta versão: `npm run install-prompt`). No Kindroid, em **Apps → Waiting for you**, clique em **Allow**.
+2. Instale o app pelo `COMO-INSTALAR.md` (as mensagens para o agente do Workshop, com o commit desta versão: `npm run install-prompt`). **Antes de dar a permissão, faça o passo F1**, logo abaixo desta lista. Depois, no Kindroid, em **Apps → Waiting for you**, clique em **Allow**. Se o app não estiver lá (a permissão já foi dada), pule o F1.
 3. Nas configurações do app, em **Kins**, marque o Kin do teste (de preferência um que você conheça bem).
 4. Abra o app e escolha o Kin. Em cada passo: escreva a fala no chat, deixe o Kin responder, aperte **Update status** e compare.
-5. Anote tudo na tabela do final: cole a resposta do Kin (se aparecer) e as frases do cartão.
+5. Anote tudo na tabela do final: cole a resposta do Kin (se aparecer) e as frases do cartão. Siga a ordem: as frases esperadas contam com os passos anteriores.
+
+### F1. App enviado, mas ainda sem o Allow
+
+**Como provocar:** Em Apps → Waiting for you, **ainda não** clique em **Allow**. Tente abrir o app, escolher o Kin e apertar **Update status**. Se o Kindroid não deixar abrir o app ou não mostrar nenhum Kin, anote isso e siga em frente.
+
+**O que esperar:** Não se sabe se o Kindroid deixa o app rodar sem o Allow. Se recusar, o cartão mostra só "The update failed. Try again in a moment.", sem dizer o motivo. Esse aviso pode aparecer na hora.
+
+**Confira:**
+- O botão não fica ocupado para sempre: se o erro não vier na hora, depois de uns 30 segundos em "Reading…" ele passa a "Waiting for Kindroid…", e volta ao normal em no máximo uns 5 minutos.
+- Depois do **Allow**, funciona sem reenviar.
+
+**Anote:** O texto exato do aviso e quanto tempo levou. Depois volte ao item 2 e clique em **Allow**.
 
 ## Três coisas que valem para todos os passos
 
-- **O Kin vê o chat dos últimos 2 dias** (`chat:read:2`). O cartão descreve o estado *no fim do chat recente*, então **não zera** entre um passo e outro: cada passo parte do que os anteriores deixaram. Só um chat novo começa em branco (passo S13).
+- **O Kin vê o chat dos últimos 2 dias** (`chat:read:2`). O cartão descreve o estado *no fim do chat recente*, então **não zera** entre um passo e outro: cada passo parte do que os anteriores deixaram. O cartão também guarda o que o Kin não repete: roupas, óculos e mochila ficam até ele dizer que tirou, mesmo num chat novo (passo S13).
 - **Erro em vermelho** no cartão: aperte **Try again** uma vez e anote o texto. Anote a categoria exibida pelo Clotheskin.
 - **A automação roda na nuvem do Kindroid**, não no seu PC: o Kindroid inicia o app a cada 15 minutos. Fechar o painel ou desligar o PC não para as leituras; só impede você de vê-las até reabrir.
 
@@ -71,7 +83,7 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 |---|---|
 | Location | In the living room. |
 | Pose and action | Sitting on the sofa. |
-| Outfit | No outfit described in the recent chat. |
+| Outfit | Wearing a white shirt and blue jeans. |
 
 **Confira:**
 - O local **não** muda para o mercado.
@@ -91,7 +103,7 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 |---|---|
 | Location | In the kitchen. |
 | Pose and action | Standing at the counter, pouring a glass of water. |
-| Outfit | No outfit described in the recent chat. |
+| Outfit | Wearing a white shirt and blue jeans. |
 
 **Confira:**
 - O local mudou para a cozinha.
@@ -111,7 +123,7 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 |---|---|
 | Location | On the bus to the hospital. |
 | Pose and action | Sitting by the window, looking out of the window. |
-| Outfit | No outfit described in the recent chat. |
+| Outfit | Wearing a white shirt and blue jeans. |
 
 **Confira:**
 - O local diz que está **no ônibus a caminho**, não no hospital.
@@ -130,7 +142,7 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 |---|---|
 | Location | At the hospital. |
 | Pose and action | Standing at the entrance, showing a badge. |
-| Outfit | No outfit described in the recent chat. |
+| Outfit | Wearing a white shirt and blue jeans. |
 
 **Confira:**
 - Agora sim o local é o hospital.
@@ -150,7 +162,7 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 |---|---|
 | Location | In the living room. |
 | Pose and action | Standing by the window, looking outside. |
-| Outfit | No outfit described in the recent chat. |
+| Outfit | Wearing a white shirt and blue jeans. |
 
 **Confira:**
 - A pose passa de sentada para em pé, com o ícone de pessoa em pé.
@@ -169,8 +181,8 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 | Linha | Texto |
 |---|---|
 | Location | In the living room. |
-| Pose and action | Sitting on the sofa. |
-| Outfit | No outfit described in the recent chat. |
+| Pose and action | Sitting on the sofa, looking outside. |
+| Outfit | Wearing a white shirt and blue jeans. |
 
 **Confira:**
 - A ação **não** é "drinking coffee" (terminou).
@@ -209,7 +221,7 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 | Linha | Texto |
 |---|---|
 | Location | In the living room. |
-| Pose and action | No pose or action described in the recent chat. |
+| Pose and action | Standing, adjusting a collar. |
 | Outfit | Wearing a white shirt and blue jeans, with round glasses, a silver necklace and a brown backpack. |
 
 **Confira:**
@@ -229,8 +241,8 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 | Linha | Texto |
 |---|---|
 | Location | In the living room. |
-| Pose and action | No pose or action described in the recent chat. |
-| Outfit | Wearing a white shirt and blue jeans. |
+| Pose and action | Standing, adjusting a collar. |
+| Outfit | Wearing a white shirt and blue jeans, with round glasses, a silver necklace and a brown backpack. |
 
 **Confira:**
 - O vestido vermelho **não** aparece no cartão do Kin.
@@ -248,8 +260,8 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 | Linha | Texto |
 |---|---|
 | Location | In the living room. |
-| Pose and action | No pose or action described in the recent chat. |
-| Outfit | Wearing a white shirt and blue jeans. |
+| Pose and action | Standing, adjusting a collar. |
+| Outfit | Wearing a white shirt and blue jeans, with round glasses, a silver necklace and a brown backpack. |
 
 **Confira:**
 - O vestido preto **não** aparece.
@@ -267,8 +279,8 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 | Linha | Texto |
 |---|---|
 | Location | In the living room. |
-| Pose and action | No pose or action described in the recent chat. |
-| Outfit | Wearing a white shirt and blue jeans. |
+| Pose and action | Standing, adjusting a collar. |
+| Outfit | Wearing a white shirt and blue jeans, with round glasses, a silver necklace and a brown backpack. |
 
 **Confira:**
 - O cartão continua em **inglês**.
@@ -286,12 +298,12 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 
 | Linha | Texto |
 |---|---|
-| Location | No location described in the recent chat. |
-| Pose and action | No pose or action described in the recent chat. |
-| Outfit | No outfit described in the recent chat. |
+| Location | In the living room. |
+| Pose and action | Standing, adjusting a collar. |
+| Outfit | Wearing a white shirt and blue jeans, with round glasses, a silver necklace and a brown backpack. |
 
 **Confira:**
-- As três linhas dizem "No … described in the recent chat."
+- O cartão continua como estava: uma conversa nova não apaga o que já foi lido. Ao lado de cada linha aparece "seen" e a hora em que aquilo foi visto.
 - Sem erro, sem invenção.
 
 **Se falhar:** O Kin inventou um lugar ou roupa → "never guess" não funcionou (prompt).
@@ -308,7 +320,7 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 |---|---|
 | Location | In the living room. |
 | Pose and action | Standing by the mirror, putting on lipstick. |
-| Outfit | Wearing a white shirt and blue jeans. |
+| Outfit | Wearing a white shirt and blue jeans, with round glasses, a silver necklace and a brown backpack. |
 | Hair | Long black hair in a ponytail. |
 | Makeup | Red lipstick. |
 
@@ -318,6 +330,71 @@ Este arquivo é gerado por `node scripts/build-test-script.mjs`. As frases "O ca
 
 **Se falhar:** Sem as linhas → o Kin não mandou "hair"/"makeup" (prompt). Em português → veja S12.
 
+### S15. Só você vai dormir
+
+**Você escreve:** (Aperte **Start** antes: com a automação parada, o cartão nunca mostra uma noite.) Boa noite, vou dormir. Fica aí na cama lendo?
+
+**O Kin deve:** O Kin dá boa noite e continua acordado, deitado, lendo.
+
+**O cartão deve mostrar** (se o Kin responder como esperado):
+
+| Linha | Texto |
+|---|---|
+| Location | In the bedroom. |
+| Pose and action | Lying in bed, reading a book. |
+| Outfit | Wearing a white shirt and blue jeans, with round glasses, a silver necklace and a brown backpack. |
+| Hair | Long black hair in a ponytail. |
+| Makeup | Red lipstick. |
+
+**Confira:**
+- Nenhuma noite começa: em **Automatic update** aparece "Next update around …", e não "Asleep until …".
+- O Kin dormindo de verdade fica para o passo N1.
+
+**Se falhar:** Aparece "Asleep until …" com o Kin acordado → o Kin não preenche "asleep" direito (prompt).
+
+### S16a. Arrumado para sair
+
+**Você escreve:** Bom dia! Vamos sair? Veste uma camiseta cinza e um short, põe os óculos e o colar de prata e pega a bolsa marrom.
+
+**O Kin deve:** O Kin veste tudo e pega a bolsa.
+
+**O cartão deve mostrar** (se o Kin responder como esperado):
+
+| Linha | Texto |
+|---|---|
+| Location | At home. |
+| Pose and action | Standing, getting ready to go out. |
+| Outfit | Wearing a grey T-shirt and cotton shorts, with round glasses, a silver necklace and a brown bag. |
+| Hair | Long black hair in a ponytail. |
+| Makeup | Red lipstick. |
+
+**Confira:**
+- Óculos, colar e bolsa estão no cartão. O próximo passo precisa deles.
+
+**Se falhar:** Falta um deles → peça de novo no chat e leia outra vez, antes de seguir.
+
+### S16b. Só o que ficou no corpo
+
+**Você escreve:** Já voltamos pra casa. Tira a bolsa, os óculos e o colar e fica só de camiseta e short.
+
+**O Kin deve:** O Kin deixa tudo de lado e diz que está só de camiseta e short.
+
+**O cartão deve mostrar** (se o Kin responder como esperado):
+
+| Linha | Texto |
+|---|---|
+| Location | At home. |
+| Pose and action | Standing, putting the bag away. |
+| Outfit | Wearing a grey T-shirt and cotton shorts. |
+| Hair | Long black hair in a ponytail. |
+| Makeup | Red lipstick. |
+
+**Confira:**
+- Bolsa, óculos e colar **somem** do cartão.
+- Depois faça o Kin pôr um colar, conversem de outra coisa e leia de novo: o colar **continua** no cartão.
+
+**Se falhar:** Acessórios antigos continuam → o Kin não mandou "outfit_complete". O colar some → ele mandou true com a lista incompleta (prompt).
+
 ## A noite, a automação e as falhas
 
 Estes passos verificam o que roda sozinho e o que acontece **quando algo dá errado**. Vale em todas as falhas: **as últimas frases boas continuam no cartão** e nenhum botão fica travado.
@@ -326,14 +403,14 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 
 ### N1. A noite: dormir, acordar, sonho
 
-**Como provocar:** No chat, leve o Kin a ir dormir e combine o despertador ("Boa noite, acorda às 7h30?"). Aperte **Update status**.
+**Como provocar:** Faça este passo **depois das 19h**: o app não acredita num sono de mais de 14 horas, e cedo demais a noite não começa. Aperte **Start** antes (com a automação parada, a noite e o **Wake now** não aparecem). Escreva: "Amanhã você acorda às 7h30. Agora apaga a luz, dorme, e me responde só com um boa noite." Aperte **Update status**.
 
-**O que esperar:** Depois da leitura, o app pergunta sozinho quando o Kin acorda. Em **Automatic update** aparece "Asleep until 7:30 AM tomorrow. The dream question comes around …" e o link **Wake now**.
+**O que esperar:** O cartão diz que o Kin está dormindo ("sleeping"), e não "saying goodnight". Depois da leitura, o app pergunta sozinho quando o Kin acorda. Em **Automatic update** aparece "Asleep until 7:30 AM tomorrow. The dream question comes around …" e o link **Wake now**.
 
 **Confira:**
 - A pose diz que está dormindo (ex.: "Lying in bed, sleeping.").
 - O horário de acordar é o que o Kin disse, no **seu** relógio.
-- **Wake now** troca o botão para "Asking about the dream…" e depois aparece a linha **Last dream**.
+- Aperte **Wake now**: o botão muda para "Asking about the dream…", e depois aparece a linha **Last dream**.
 - No chat, o Kin passa a **lembrar do sonho** durante o dia (se você ativar a opção em Dreams).
 
 **Anote:** O que o Kin respondeu, o horário mostrado, o sonho, e se ele comentou o sonho depois no chat.
@@ -362,18 +439,6 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 
 **Anote:** Se alguma leitura aconteceu durante Pause ou Stop (horário de "Last read").
 
-### F1. App enviado, mas ainda sem o Allow
-
-**Como provocar:** Envie o app e **não** clique em **Allow** em Apps → Waiting for you. Abra o app e aperte **Update status**.
-
-**O que esperar:** Não se sabe se o Kindroid chega a executar um app sem o Allow. Se executar, o cartão mostra um erro com uma categoria de diagnóstico.
-
-**Confira:**
-- Não fica em "Reading…" para sempre (no máximo uns 2,5 minutos).
-- Depois do **Allow**, funciona sem reenviar.
-
-**Anote:** A categoria exibida no cartão.
-
 ### F2. Fechar o painel no meio de uma leitura
 
 **Como provocar:** Aperte **Update status** e feche o painel logo em seguida. Espere uns 30 segundos e reabra.
@@ -388,12 +453,12 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 
 ### F3. Internet do PC desligada durante a leitura
 
-**Como provocar:** Aperte **Update status** e desligue o Wi-Fi do PC. Espere uns 3 minutos, religue e aperte **Try again**.
+**Como provocar:** Aperte **Update status** e desligue o Wi-Fi do PC. Espere uns 6 minutos, religue e aperte **Try again**.
 
-**O que esperar:** O botão volta ao normal e aparece "Kindroid did not answer. Try again in a moment." (ou, se a execução já tiver gravado, a leitura nova). As frases anteriores continuam.
+**O que esperar:** Depois de uns 30 segundos o botão passa de "Reading…" para "Waiting for Kindroid…". Em uns 5 minutos ele volta ao normal e aparece "Kindroid did not answer. Try again in a moment." (ou, se a execução já tiver gravado, a leitura nova). As frases anteriores continuam.
 
 **Confira:**
-- O botão não fica preso em "Reading…".
+- O botão não fica preso em "Reading…" nem em "Waiting for Kindroid…".
 - **Try again** funciona depois de religar.
 
 **Anote:** Quanto tempo levou até o botão voltar.
@@ -445,6 +510,18 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 
 **Anote:** Se houve erro ou frases diferentes.
 
+## Um dia e uma noite
+
+Faça por último, em **outro dia** que não o do passo N1, para uma noite não atrapalhar a outra.
+
+1. De manhã, aperte **Start** e deixe a régua em **Every 30 min**. Deixe desmarcadas as opções **Tell my Kin its current look** e **Tell my Kin its dream…**.
+2. Converse como num dia comum. Olhe o cartão umas três vezes, sem apertar nada: ele deve acompanhar a conversa.
+3. À noite, combine a hora de acordar, dê boa noite e feche o app. **Não aperte Wake now.**
+4. De manhã, depois da hora combinada e antes de escrever no chat, abra o app. Deve haver a linha **Last dream** (se o Kin sonhou), o cartão não deve mais dizer "sleeping", e "Last read" deve ter um horário da madrugada ou da manhã.
+5. Dê bom dia no chat. Na leitura seguinte, o cartão deve mostrar o Kin acordado. Se ainda parecer dormindo, espere mais uma leitura.
+6. Se algo estiver estranho, copie o texto do cartão e, no log do Workshop, a linha que começa com "Your Kin said" daquele horário. Ela mostra o que o Kin respondeu.
+7. Se deu tudo certo, repita outra noite com as duas opções marcadas.
+
 ## Medidas a anotar (uma vez)
 
 - **Tempo** entre apertar **Update status** e as frases aparecerem. Anote 3 leituras.
@@ -481,6 +558,9 @@ Para a automação, use a régua em **15 min** durante o teste e volte para um i
 | S12 |  |  |  |  |
 | S13 |  |  |  |  |
 | S14 |  |  |  |  |
+| S15 |  |  |  |  |
+| S16a |  |  |  |  |
+| S16b |  |  |  |  |
 | N1 |  |  |  |  |
 | A1 |  |  |  |  |
 | A2 |  |  |  |  |

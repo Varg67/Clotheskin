@@ -2,7 +2,7 @@
 // trigger, cron "*/15 * * * *"); each start checks whether a reading is due. Everything is in seconds; only the labels
 // speak in minutes and hours. Shared by the run (which decides) and the screen (which shows the next time).
 
-const TICK_S = 900; // the schedule trigger fires every 15 minutes
+export const TICK_S = 900; // the schedule trigger fires every 15 minutes
 // Half a start: a reading due at 10:30:04 is done by the 10:30 start, and a start a few minutes late does not push the
 // next one back.
 const DUE_SLACK_S = 450;
@@ -13,6 +13,7 @@ export const MAX_RETRY_S = 3600; // after many errors in a row, readings slow do
 const ERRORS_BEFORE_SLOWING = 2; // the first error is retried at the normal interval
 export const ERRORS_BEFORE_WARNING = 3;
 export const MAINTENANCE_RETRY_S = 1800;
+export const NIGHT_INTERVAL_S = 3600; // during a night the Kin is read at most once an hour, in case the story jumps ahead
 
 /** 900 -> "15 min", 5400 -> "1 h 30 min". */
 export function formatInterval(seconds) {

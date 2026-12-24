@@ -18,10 +18,11 @@ import { oneLine } from '../src/core/text.js';
 const END_LIMIT = 500;
 
 class KinError extends Error {
-  constructor(message, missingFile, rateLimited) {
+  constructor(message, missingFile, rateLimited, unanswered) {
     super(message);
     this.missingFile = missingFile;
     this.rateLimited = rateLimited;
+    this.unanswered = unanswered; // a server failure or a lost connection: the call may have been carried out
   }
 }
 
@@ -49,8 +50,9 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
         if (!err) { resolve(stdout); return; }
         const missingFile = typeof err.code === 'number' && args[0] === 'files' && args[1] === 'get' && NOT_FOUND.test(stderr);
         const rateLimited = err.code === 75 && /^kin:\s*429\b/im.test(stderr);
+        const unanswered = err.code === 75 && !rateLimited; // kin.mjs: 75 is a 5xx, a 429 or no connection
         const reason = err.code === 'ENOENT' ? 'the kin command was not found' : serviceProblem(err.killed ? 'timeout' : stderr);
-        reject(new KinError(reason, missingFile, rateLimited));
+        reject(new KinError(reason, missingFile, rateLimited, unanswered));
       });
       child.stdin?.on('error', () => {}); // kin may exit before reading stdin
       child.stdin?.end(input == null ? undefined : input); // `kin files put <path>` reads the body here
@@ -74,6 +76,13 @@ export function createKin({ bin = process.env.KIN_BIN || 'kin', defaultTimeoutMs
     async tell(fact, { kin, key, ttl, reachOut = false, timeoutMs } = {}) {
       const args = ['tell', ...(kin ? ['--kin', kin] : []), ...(key ? ['--key', key] : []), ...(ttl ? ['--ttl', String(ttl)] : []), ...(reachOut ? ['--reach-out', 'soon'] : []), fact];
       await call(args, timeoutMs ? { timeoutMs } : {});
+    },
+    /**
+     * Takes back what was told under `key`. The CLI wants `--ttl 0` with its key, and no text.
+     * @param {{ kin: string, key: string, timeoutMs?: number }} options
+     */
+    async takeBack({ kin, key, timeoutMs }) {
+      await call(['tell', '--kin', kin, '--key', key, '--ttl', '0'], timeoutMs ? { timeoutMs } : {});
     },
     /** A file of the program's folder as text, or null when it does not exist yet. Any other failure throws. */
     async get(path) {

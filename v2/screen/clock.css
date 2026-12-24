@@ -1,0 +1,161 @@
+/* The look of the KiStates clock (Varg67/v1-beta): warm glass cards, one accent colour. */
+:root {
+  color-scheme: light;
+  --bg: #f5f0eb;
+  --glow: #f1c9b9;
+  --card: rgba(255, 255, 255, .62);
+  --solid: #f8f4f1;
+  --line: #d6d0c2;
+  --text: #2b2b2b;
+  --muted: #5b554b;
+  --accent: #ad402e;
+  --accent-deep: #9a3624;
+  --accent-tint: #f4e2d9;
+  --ok: #2b6e47;
+  --ok-tint: #e8f1e9;
+  --danger: #8e251e;
+  --danger-tint: #f9e8e4;
+  --danger-line: #d6a19a;
+  --card-line: rgba(255, 255, 255, .85);
+  --white: white;
+  --light-off: #59534e;
+  --light-red: #ff7263;
+  --light-yellow: #ffc93c;
+  --light-green: #52d38c;
+  --slow: #7d4a00;
+  --shadow: 0 1px 2px rgba(43, 43, 43, .05), 0 10px 28px rgba(155, 68, 49, .09);
+  --thumb-shadow: 0 2px 6px rgba(43, 43, 43, .25);
+  --small: .88rem;
+  /* With the letters of the phone at 200% the vw takes over, so that the longest word still fits its line. */
+  --medium: min(1.13rem, 8vw);
+  --large: min(1.35rem, 9vw);
+  --strong: 650;
+  --box-radius: 18px;
+  --side: min(1rem, 5vw);
+  --box-padding: .8rem var(--side);
+  --dial: min(25vw, 9rem);
+  --thumb: 36px; /* of the slider; src/screen/main.js reads it too, so in px */
+  --rail: 12px;
+  --tick: 44px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 15% 5%, var(--glow), transparent 54%), var(--bg);
+  color: var(--text);
+  font: 1rem/1.45 "Helvetica Neue", Inter, system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+h1, h2, h3, p, dl, dd, ul, blockquote { margin: 0; padding: 0; }
+h1 { font-size: 1.2rem; letter-spacing: -.03em; padding-inline: .3rem; }
+h2 { font-size: var(--large); letter-spacing: -.025em; }
+h3 { font-size: var(--small); font-weight: 400; color: var(--muted); }
+main { max-width: 44rem; margin-inline: auto; padding: min(clamp(.75rem, 4vw, 2rem), 5vw); display: grid; gap: .9rem; }
+main > * { min-width: 0; }
+main > p { padding-inline: .3rem; }
+.muted, dt { color: var(--muted); }
+.small, dt { font-size: var(--small); }
+.card {
+  display: grid; gap: 1.1rem; padding: min(clamp(1rem, 4.5vw, 1.65rem), 5vw);
+  border: 1px solid var(--card-line); border-radius: 28px; background: var(--card); box-shadow: var(--shadow);
+}
+.card > * { min-width: 0; }
+
+.clock { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; }
+.digital {
+  display: flex; align-items: baseline; gap: .1em; font-size: min(14vw, 5.8rem); font-weight: 600;
+  line-height: 1.14; letter-spacing: -.08em; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#seconds { color: var(--accent-deep); font-size: .34em; letter-spacing: -.035em; }
+.dial { position: relative; width: var(--dial); height: var(--dial); border-radius: 50%; background: var(--card); box-shadow: var(--shadow); }
+.dial-face { position: absolute; inset: 5%; border: 1px solid var(--line); border-radius: 50%; color: var(--muted); font-size: clamp(.6rem, 2vw, .75rem); }
+.dial-face span { position: absolute; line-height: 1; }
+.n12, .n6 { left: 50%; transform: translateX(-50%); }
+.n3, .n9 { top: 50%; transform: translateY(-50%); }
+.n12 { top: 5%; }
+.n6 { bottom: 5%; }
+.n3 { right: 6%; }
+.n9 { left: 6%; }
+.hand { position: absolute; bottom: 50%; left: 50%; width: 3px; transform: translateX(-50%) rotate(var(--angle, 0deg)); transform-origin: 50% 100%; border-radius: 3px; background: var(--text); }
+.hour { height: 23%; width: 4px; }
+.minute { height: 31%; }
+.second { height: 35%; width: 1px; background: var(--accent-deep); }
+.pin { position: absolute; top: 50%; left: 50%; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-deep); transform: translate(-50%, -50%); }
+
+/* The traffic light. The title beside it says the same in words. */
+.connection { grid-template-columns: auto minmax(0, 1fr); gap: .8rem var(--side); }
+.connection h2, .saved h2 { font-size: var(--medium); }
+.connection dl { grid-column: 1 / -1; }
+/* Room for three lines, so what is below stays where it is. */
+#light-sentence { min-height: 4.35rem; }
+#light { display: grid; align-self: start; gap: 5px; padding: 6px; border-radius: 999px; background: var(--text); }
+#light i { width: 14px; height: 14px; border-radius: 50%; background: var(--light-off); }
+#light[data-light="red"] .red { background: var(--light-red); }
+#light[data-light="yellow"] .yellow { background: var(--light-yellow); }
+#light[data-light="green"] .green { background: var(--light-green); }
+
+/* Written by the Kin, so of any length: one below the other. */
+.saved dl { grid-template-columns: minmax(0, 1fr); }
+.saved .unknown { color: var(--muted); font-style: italic; }
+
+/* Room for two lines, so the buttons stay where the thumb expects them. */
+.status { min-height: 6.6rem; padding: var(--box-padding); border: 1px solid var(--line); border-radius: var(--box-radius); background: var(--solid); }
+.status[data-tone="ok"] { background: var(--ok-tint); }
+.status[data-tone="ok"] h2 { color: var(--ok); }
+.status[data-tone="wait"] { background: var(--accent-tint); }
+.status[data-tone="wait"] h2 { color: var(--accent-deep); }
+.status[data-tone="problem"], .notice { background: var(--danger-tint); border-color: var(--danger-line); }
+.status[data-tone="problem"] h2, .notice { color: var(--danger); }
+.notice { display: grid; gap: .6rem; padding: var(--box-padding); border: 1px solid var(--danger-line); border-radius: var(--box-radius); }
+
+button, select { min-height: 48px; border: 1px solid var(--line); background: var(--solid); color: var(--text); font: inherit; font-weight: var(--strong); }
+button { border-radius: 999px; padding: .45rem 1.1rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+/* Without `contain` a long name in the list makes the page of an iPhone wider than its screen. */
+select { border-radius: 14px; padding: .45rem .7rem; max-width: 100%; text-overflow: ellipsis; contain: paint; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+/* One below the other when the words are too wide for that: here and in the lists of numbers. */
+.buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.6rem), 1fr)); gap: .6rem; }
+.buttons button { display: grid; justify-items: center; gap: .1rem; min-height: 80px; padding: .6rem .2rem; border-radius: 22px; }
+.buttons svg { width: 30px; height: 30px; fill: currentColor; }
+.buttons [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--white); }
+[aria-disabled="true"] { background: transparent; border-style: dashed; color: var(--muted); cursor: default; }
+
+.row { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.row > * { min-width: 0; }
+.wrap { flex-wrap: wrap; gap: 0 1rem; }
+.row label { color: var(--muted); flex: none; }
+output { font-size: var(--large); font-weight: var(--strong); letter-spacing: -.025em; }
+#kin-name { font-weight: var(--strong); text-align: right; }
+.kin { align-items: center; padding-top: .9rem; border-top: 1px solid var(--line); }
+
+/* The box hears the finger (src/screen/main.js): sideways it moves the thumb, up and down it scrolls the page. */
+#track { touch-action: pan-y; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+#track input { pointer-events: none; }
+/* The centre of the thumb runs from half its width to half its width before the end, and so do the ticks. */
+input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 56px; margin: 0; background: transparent; cursor: pointer; border-radius: 28px; }
+input[type="range"]::-webkit-slider-runnable-track { height: var(--rail); border-radius: calc(var(--rail) / 2); background: linear-gradient(var(--accent), var(--accent)) 0 / calc(var(--fill, 0) * 100%) 100% no-repeat, var(--line); }
+input[type="range"]::-moz-range-track { height: var(--rail); border-radius: calc(var(--rail) / 2); background: var(--line); }
+input[type="range"]::-moz-range-progress { height: var(--rail); border-radius: calc(var(--rail) / 2); background: var(--accent); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc((var(--rail) - var(--thumb)) / 2); border: 3px solid var(--accent); border-radius: 50%; background: var(--white); box-shadow: var(--thumb-shadow); }
+input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: var(--thumb); height: var(--thumb); border: 3px solid var(--accent); border-radius: 50%; background: var(--white); }
+input[type="range"]:disabled { opacity: .5; cursor: default; }
+/* Before the script gave the slider its scale, it would show a wrong place. */
+input[type="range"]:not([max]) { visibility: hidden; }
+.ticks { display: flex; justify-content: space-between; min-height: 1lh; margin-inline: calc((var(--thumb) - var(--tick)) / 2); color: var(--muted); font-size: var(--small); }
+.ticks span { width: var(--tick); text-align: center; }
+
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.2rem), 1fr)); gap: .9rem; }
+dd { font-variant-numeric: tabular-nums; }
+.value, #last, #next { font-size: var(--medium); font-weight: var(--strong); }
+.test { display: grid; gap: .3rem; }
+.test p:empty:not([role]) { display: none; }
+.test + .test { padding-top: 1.1rem; border-top: 1px solid var(--line); }
+.test [data-light="green"] { color: var(--ok); }
+.test [data-light="yellow"] { color: var(--slow); }
+.test [data-light="red"] { color: var(--danger); }
+blockquote { margin-block: .2rem; font-size: 1.05rem; white-space: pre-wrap; }
+#log { list-style: none; }
+#log li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding-block: .45rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+#log li:first-child { border-top: 0; }

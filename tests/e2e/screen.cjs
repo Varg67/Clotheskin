@@ -202,7 +202,7 @@ const step = async (name, fn) => {
     await t.ctx.close();
   });
 
-  await step('the night: asleep -> wake-up time -> nothing asked overnight -> the dream at 07:15 -> Last dream, told to the Kin', async () => {
+  await step('the night: asleep -> wake-up time -> only hourly readings overnight -> the dream at 07:15 -> Last dream, told to the Kin', async () => {
     const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }], scene: 'night', time: '2026-11-20T23:10:00-03:00' });
     assert.equal(await t.key('tell-dream').isChecked(), false, 'off until the person turns it on');
     assert.equal(await t.key('tell-dream').isVisible(), true, 'in plain sight, not inside Settings');
@@ -220,7 +220,7 @@ const step = async (name, fn) => {
       await t.page.clock.setSystemTime(new Date(at));
       await t.dev(() => window.dev.tick());
     }
-    assert.deepEqual(await t.dev(() => window.dev.asks()), ['reading', 'sleep'], 'nothing asked overnight');
+    assert.deepEqual(await t.dev(() => window.dev.asks()), ['reading', 'sleep', 'reading', 'reading'], 'only the night readings, with no second sleep question');
     await t.page.clock.setSystemTime(new Date('2026-11-21T07:15:00-03:00'));
     await t.dev(() => window.dev.tick());
     await t.until(async () => (await t.status()).kins['kin-isa']?.dream, 'dream saved');
@@ -353,6 +353,51 @@ const step = async (name, fn) => {
     await t.key('switch').click();
     await t.key('pick-kin-bea').click();
     assert.equal(await t.key('update').getAttribute('aria-busy'), 'false', 'Bea is not being read');
+    await t.ctx.close();
+  });
+
+  await step('a late answer about one Kin does not end the reading of another; a long wait is said, in both themes and at 320 px', async () => {
+    const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }, { id: 'kin-bea', name: 'Bea' }] });
+    await t.key('pick-kin-isa').click();
+    await t.dev(() => { window.dev.state.actionDelayMs = 320000; });
+    // the clock may jump only once the page has the action: its delay counts from then
+    const sent = (n) => t.until(() => t.dev((k) => window.dev.state.calls.filter((c) => c[0] === 'screen action').length === k, n), `action ${n} sent`);
+    await t.key('update').focus();
+    await t.page.keyboard.press('Enter');
+    await sent(1);
+    assert.match(await t.key('update').innerText(), /Reading…/);
+    assert.equal(await t.fr.locator('[data-testid="slow"]').count(), 0, 'not said at once');
+    await t.page.clock.fastForward('00:31');
+    await t.fr.locator('[data-testid="slow"]').waitFor();
+    assert.match(await t.key('update').innerText(), /Waiting for Kindroid…/);
+    assert.equal(await t.frameEval(() => document.activeElement.dataset.key), 'update', 'focus stays');
+    await t.until(async () => /one run at a time/.test(await t.frameEval(() => document.querySelector('[role=status][aria-live]').textContent)), 'told to a screen reader');
+    await t.page.screenshot({ path: path.join(SHOTS, '11-waiting.png') });
+    await t.page.evaluate(() => { document.getElementById('frame').style.width = '320px'; });
+    await t.frameEval(() => document.documentElement.setAttribute('data-theme', 'sage'));
+    assert.ok(await t.frameEval(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'no horizontal scroll');
+    await t.page.screenshot({ path: path.join(SHOTS, '12-waiting-320-sage.png') });
+    await t.page.clock.fastForward('04:31');
+    await t.until(async () => /Kindroid did not answer/.test(await t.text('banner')), 'gave up');
+    assert.equal(await t.fr.locator('[data-testid="slow"]').count(), 0, 'the words go with the wait');
+    await t.key('switch').click();
+    await t.key('pick-kin-bea').click();
+    await t.key('update').click();
+    await sent(2);
+    const ended = () => t.dev(() => window.dev.state.calls.filter((c) => c[0] === 'kin end').length);
+    assert.equal(await ended(), 0, 'Isa has not answered yet');
+    await t.page.clock.fastForward('00:25');
+    await t.until(async () => (await ended()) === 1, 'the late run about Isa ended');
+    await t.page.waitForTimeout(100);
+    assert.equal(await t.key('update').getAttribute('aria-busy'), 'true', 'Bea is still being read');
+    await t.ctx.close();
+  });
+
+  await step('a page that sends no id back: Update status still works', async () => {
+    const t = await open({ kins: [{ id: 'kin-isa', name: 'Isa' }] });
+    await t.dev(() => { window.dev.state.replyIds = false; });
+    await t.key('update').click(); await t.idle();
+    await t.until(async () => (await t.text('location')) === 'In the living room.', 'location');
     await t.ctx.close();
   });
 

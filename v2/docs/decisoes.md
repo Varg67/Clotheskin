@@ -1,0 +1,51 @@
+# Decisões do Clotheskin 2
+
+Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova que muda outra entra embaixo, sem apagar a antiga.
+
+| Data | Decisão |
+|---|---|
+| 22/12/2026 | Refazer o app desde a base, um módulo por vez, começando pelo relógio e pela régua |
+| 22/12/2026 | A régua vai de 15 minutos a 1 hora, com envio automático, Play, Pause e Stop |
+| 22/12/2026 | Perguntas de "é o mesmo ou mudou?": se é o mesmo, vale o que já estava salvo |
+| 22/12/2026 | As perguntas são JSON fechado, em inglês, para o Kin completar |
+| 22/12/2026 | Roupa confirmada só aparece na tela. Nada é enviado ao Kin |
+| 22/12/2026 | O Pause guarda o ritmo. O Stop zera |
+| 22/12/2026 | Criar todos os módulos antes de instalar |
+| 22/12/2026 | O KiStates é só referência. Nada dele é modificado, e os assuntos dele não entram aqui |
+| 22/12/2026 | Esta é a versão 2, com uma pasta por módulo, documentação e guias |
+| 22/12/2026 | Só sono e sonho são contados ao Kin, com key. Roupa e lugar são só perguntados |
+| 22/12/2026 | O relógio se divide em `config`, `schedule`, `failures` e `records`. Todo módulo segue as mesmas regras: um assunto por arquivo, números num lugar só, testes por arquivo e nenhum código sem uso |
+| 22/12/2026 | Módulo de conexão: semáforo, ping e tempo de resposta. Dois testes, um da conexão e um com o Kin, e a pessoa escolhe qual fazer |
+| 23/12/2026 | O semáforo fica abaixo dos botões |
+| 23/12/2026 | As falhas seguidas pertencem à contagem em andamento: outro Kin, ou Stop e Play, começa do zero |
+| 23/12/2026 | O aviso de que algo não foi salvo fica na tela até ser salvo ou substituído |
+| 23/12/2026 | Aprovados os textos das duas perguntas de roupa, com "If you wear none, write none." na segunda |
+| 23/12/2026 | Primeiro o lugar, depois a ação. A pergunta em texto livre sai: tudo em JSON fechado |
+| 23/12/2026 | As perguntas começam com uma diretiva: o que é a mensagem, quem é o Kin, e que a cena não muda. Com "you" e o nome do Kin uma vez |
+| 23/12/2026 | Aprovada a mensagem de lugar. Em uma cena o Kin relata; sem cena, ele decide pela rotina e pela hora. Só em inglês |
+| 23/12/2026 | A ação vai na mesma mensagem do lugar, sem "sim ou não" |
+| 23/12/2026 | Roupa numa mensagem só, com a mesma diretiva, no lugar das duas perguntas. Parte de cima e parte de baixo separadas |
+| 23/12/2026 | Peça única, como vestido: vai em `upper`, e `lower` recebe `one piece` |
+| 23/12/2026 | Trava de segurança que solta sozinha: 3 falhas seguidas, sem permissão ou Kin não ligado. Uma tentativa por hora, e volta ao ritmo quando funcionar. Stop e Play soltam na hora; Pause e a régua não |
+| 23/12/2026 | Kin ligado de volta durante a trava: a tela diz que ele voltou, a hora da próxima tentativa e que Stop e Play adiantam |
+| 23/12/2026 | Régua e troca de Kin são salvas no toque, como os botões, e cada escolha muda só o que foi tocado, também com dois aparelhos |
+| 23/12/2026 | A tela diz quando a pergunta da roupa não chegou, quando a resposta não pôde ser lida ou salva, e quando a pergunta em andamento era para outro Kin |
+| 23/12/2026 | Com a hora do celular errada, a tela usa a hora do Kindroid até onde a conhece |
+| 23/12/2026 | O semáforo só mostra a trava. Problema da tela, como celular sem internet, nunca trava |
+| 24/12/2026 | Cada escolha tem o seu arquivo: Play, Pause e Stop num, a régua em outro, o Kin em outro. Assim nenhuma apaga nem atrasa a outra |
+
+## Limites conhecidos, deixados como estão
+
+- Duas escolhas do mesmo tipo em menos de 1 segundo, como Play e Stop, com a tela fechada logo depois: a segunda pode se perder.
+- Se o Kin demorar muito a responder e `place.json` também falhar, não sobra tempo para ler o arquivo de novo: aquela resposta se perde, e o próximo envio corrige.
+- Dois aparelhos que fazem o mesmo tipo de escolha: vale a última. Um Play ou Pause segue o que aquela tela mostrava, que pode ter até 1 minuto.
+- Se a troca de Kin ainda não foi salva e o Play já foi, um envio ainda pode ir para o Kin de antes.
+- Com a hora do celular errada, a tela só se corrige depois de ver um início do app.
+- Kin escolhido num celular adiantado em mais de 15 minutos: quando aquela hora chega, a contagem recomeça uma vez, e um ou dois envios podem ser pulados.
+- Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
+- Depois de ligar o Kin de volta ao app, a próxima tentativa pode levar até 1 hora. Stop e Play adianta.
+- Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.
+
+## Em aberto
+
+- Nada no momento.

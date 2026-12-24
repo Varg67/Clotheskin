@@ -166,7 +166,7 @@ test('wearing nothing at all is said as such, never "no outfit described" (which
   assert.equal(say({ clothing: ['nothing at all'] }), 'Not wearing anything.');
   assert.equal(say({ topwear: ['naked'], 'ears-accessory': ['silver earrings'] }), 'Not wearing anything, with silver earrings.');
   assert.equal(say({ topwear: ['nothing'], bottomwear: ['jeans'] }), 'Wearing jeans.', 'a lone "nothing" next to clothes is "not mentioned"');
-  assert.equal(say({ topwear: ['none'] }), 'Not wearing anything.', 'the only clothing slot says none');
+  assert.equal(say({ topwear: ['none'] }), 'No outfit described in the recent chat.', 'a top taken off says nothing about the rest');
 });
 
 test('barefoot and shirtless are how the Kin is, not pieces', () => {

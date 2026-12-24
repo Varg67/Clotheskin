@@ -1,7 +1,7 @@
 // What the screen says, in plain words: pure functions of the saved data and the clock (no page), so they are tested
 // in Node. The views put these texts on the page; the store tells the changes to a screen reader.
 // `at` is { settings, now }: the person's settings and the moment of the render.
-import { plannedAt, warningOf, readingText, versionMismatch, LOOK_RETRY_HOURS, AUTO } from '../core/state.js';
+import { plannedAt, nightReadingAt, warningOf, readingText, versionMismatch, LOOK_RETRY_HOURS, AUTO } from '../core/state.js';
 import { startDueFor, ERROR } from '../core/schedule.js';
 import { describeDream, DREAM_TTL_HOURS } from '../core/dream.js';
 import { formatClock, formatRelative, formatWhen } from '../core/format.js';
@@ -13,9 +13,15 @@ const when = (iso, now) => formatWhen(iso, { now });
 /** Around when the next start of the program will do what is planned for this Kin. */
 const nextTry = (entry, at) => when(startDueFor(plannedAt(entry, at.settings), at.now).toISOString(), at.now);
 
+/** Around when a failed step is tried again: for a sleeping Kin, the next reading of the night if one is left. */
+const nextRetry = (entry, at) => {
+  const night = nightReadingAt(entry, at.settings);
+  return night ? when(startDueFor(night, at.now).toISOString(), at.now) : nextTry(entry, at);
+};
+
 /** The banner about Kindroid itself (maintenance, or several errors in a row). */
 export function warningText(warning, entry, at) {
-  const next = ` The next try is around ${nextTry(entry, at)}.`;
+  const next = ` The next try is around ${nextRetry(entry, at)}.`;
   if (warning.kind === ERROR.MAINTENANCE) return `Kindroid seems to be under maintenance.${next}`;
   return `Kindroid has not answered ${warning.failures} times in a row. It may be down.${next}`;
 }
@@ -24,7 +30,7 @@ export function warningText(warning, entry, at) {
 export function problemText(entry, name, at) {
   if (entry.note) return entry.note;
   if (entry.errorKind === ERROR.ANSWER) return `${name}'s answer could not be read: ${entry.error}`;
-  if (entry.errorKind === ERROR.SERVER) return `Kindroid did not answer this time (${entry.error}). It tries again around ${nextTry(entry, at)}.`;
+  if (entry.errorKind === ERROR.SERVER) return `Kindroid did not answer this time (${entry.error}). It tries again around ${nextRetry(entry, at)}.`;
   return entry.error;
 }
 
@@ -88,6 +94,9 @@ export function seenAt(reading, field, now) {
   const seen = reading && reading.seen && reading.seen[field];
   return seen && seen !== reading.at ? formatClock(seen, { now }) : null;
 }
+
+/** While an action takes long: it may be waiting for another run, so it does not say that the Kin is being read. */
+export const SLOW_TEXT = 'Clotheskin does one run at a time, so this can take a few minutes.';
 
 /** The last note of the look was refused or failed (while the option is on): what happened and when it is tried again. */
 export function lookProblemText(entry, at) {

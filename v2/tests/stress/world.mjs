@@ -1,0 +1,104 @@
+// A Kindroid in memory for the battery: files, two Kins, and a clock that jumps from start to start. It takes the app
+// from any folder, so that another version or a broken copy can be tried. A start can be ended at any call, as Kindroid
+// does when it stops a container.
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { SAVE_EVERY_MS } from '../../src/core/kindroid.js';
+import { FILES } from '../../src/core/saved.js';
+
+const REPLY_MS = 4000;
+const CALL_MS = 300;
+const PROCESS_MS = 500; // from the start of the process to the first line of the app
+/** In what the Kin is called and says, and in raw errors: it may never appear in a log line or in `kin end`. */
+export const PRIVATE = 'PRIVATE';
+export const KINS = [{ id: 'k1', name: `${PRIVATE} Isa` }, { id: 'k2', name: `${PRIVATE} Bo` }];
+
+/** The parts of the app in a folder. The outfit and the safety lock are not in every version. */
+export async function loadApp(folder) {
+  const load = (path) => import(pathToFileURL(join(folder, path)).href);
+  return {
+    ...await load('src/core/clock/failures.js'), ...await load('run/program.js'), ...await load('run/test-kin.js'), ...await load('src/core/clock/schedule.js'), ...await load('src/core/clock/records.js'),
+    ...await load('src/core/saved.js'), ...await load('src/core/outfit/outfit.js'), checkOutfit: await load('run/check-outfit.js').then((module) => module.checkOutfit, () => undefined),
+  };
+}
+
+/** A failed call of `kin`. */
+export const failure = (fields) => Object.assign(new Error(`${PRIVATE} raw error`), { timedOut: false, offline: false, status: null, retryAfterMs: SAVE_EVERY_MS, ...fields });
+
+/** The calls of one start. `life.end()` ends it where it is: no call answers any more. */
+function kinOf(world, life) {
+  const counts = new Map();
+  const never = () => new Promise(() => {});
+  const die = () => { life.end(); return never(); };
+
+  async function step(call, path, effect) {
+    if (life.isOver) return never();
+    const key = `${call} ${path}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const { kill, ms = world.callMs, fails, lands } = world.plan(call, path, counts.get(key)) ?? {};
+    if (kill === 'before') return die();
+    if (key !== `read ${FILES.PLACE}` || counts.get(key) > 1) world.t += ms; // the first read of that one is beside the other calls
+    if (fails && !lands) throw fails;
+    const result = effect();
+    if (kill === 'after') return die();
+    if (fails) throw fails; // it did land
+    return result;
+  }
+
+  async function ask(kinId, question, timeoutMs) {
+    if (life.isOver) return never();
+    world.asks.push({ kinId, question, timeoutMs, at: world.t, startedAt: life.startedAt });
+    world.asked += 1;
+    const { kill, ms = REPLY_MS, fails, text = `${PRIVATE} reply` } = world.onAsk(world.asked, question) ?? {};
+    if (kill === 'before') return die();
+    world.t += Math.min(ms, timeoutMs);
+    world.during(question);
+    if (ms > timeoutMs) throw failure({ timedOut: true });
+    if (kill === 'after') return die();
+    if (fails) throw fails;
+    return text;
+  }
+
+  const kins = () => { world.tries += 1; return step('kins', '', () => world.kins.map((kin) => ({ ...kin }))); };
+  return {
+    ask, kins,
+    kinIds: async () => (await kins()).map(({ id }) => id), // older versions
+    read: (path) => step('read', path, () => world.files.get(path) ?? null),
+    write: (path, text) => step('write', path, () => { world.files.set(path, text); world.writes.push({ path, text }); }),
+    tell: () => step('tell', '', () => {}),
+    takeBack: () => step('takeBack', '', () => {}),
+  };
+}
+
+/**
+ * A world at the moment `t`. What a part changes to make trouble:
+ * `plan(call, path, n)` for the nth such call of a start: { fails, lands (fails after it worked), kill: 'before'|'after', ms }
+ * `onAsk(n, question)` for the nth question of a start: { text, ms, fails, kill }
+ * `during(question)` is what the person does while the Kin replies.
+ */
+export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = false }) {
+  if (withOutfit && !app.checkOutfit) throw new Error('this app has no checkOutfit() in run/check-outfit.js');
+  const world = {
+    t, tz, kins: KINS, callMs: CALL_MS, files: new Map(),
+    plan: () => ({}), onAsk: () => ({}), during: () => {},
+    asks: [], writes: [], lines: [], asked: 0, tries: 0, // of this start: questions, and times that it asked for the list of Kins
+  };
+  const save = (text) => world.files.set(FILES.SETTINGS, text);
+  /** One run of the app, `what` of it: how it told `kin end`, or null when it was ended before that. */
+  async function run(what) {
+    const life = { startedAt: world.t, isOver: false };
+    const over = new Promise((resolve) => { life.end = () => { life.isOver = true; resolve(null); }; });
+    Object.assign(world, { asked: 0, tries: 0 });
+    const io = {
+      kin: kinOf(world, life), tz: world.tz, now: () => new Date(world.t), elapsed: () => world.t - life.startedAt + PROCESS_MS,
+      wait: async (ms) => { world.t += ms; }, log: (line) => world.lines.push(line),
+    };
+    return Promise.race([what(io), over]);
+  }
+  return Object.assign(world, {
+    save,
+    start: () => run((io) => app.runProgram(io, undefined, withOutfit ? app.checkOutfit : undefined)),
+    /** The test with the Kin, as the button of the panel starts it. */
+    testKin: (kinId) => run((io) => app.testKin(kinId, io)),
+  });
+}

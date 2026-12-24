@@ -5,9 +5,9 @@
 //                  the night (hibernation) and the last dream.
 // One writer per file, so the screen and a run never overwrite each other. Valid documents are normalised on read.
 // The screen can keep showing its last status if stored status is malformed, and the run cannot overwrite it.
-import { snapInterval, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } from './schedule.js';
+import { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, TICK_S, ERRORS_BEFORE_WARNING, ERROR } from './schedule.js';
 import { safeTimeZone } from './time.js';
-import { REMEMBERED } from './dream.js';
+import { REMEMBERED, DREAM_TTL_HOURS } from './dream.js';
 import { describeDoing, oneLine } from './text.js';
 import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './constants.js';
 
@@ -46,9 +46,16 @@ import { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } from './co
  * @property {string|null} note what the person is told instead of the error
  * @property {Night|null} sleep
  * @property {string|null} sleptOn the fingerprint of the "asleep" sentence of the last night
+ * @property {string|null} quietUntil until when the chat's sleep words announce nothing new; absent in older files
+ * @property {string} [doubtAt] when an unclear answer came in the night, or in the quiet time after it: a second one in a
+ *   row ends it. Absent when there is none, and older versions drop it
+ * @property {string} [awakeAt] when an answer last showed the Kin not asleep. Absent in older files
  * @property {StoredDream|null} dream
- * @property {Object<string, { mark: string, at: string }>} told what the Kin was told of its look, per field: a
+ * @property {string|null} dreamAskedAt when the last dream question was asked; absent in older files
+ * @property {Object<string, Note & { recent?: Note[] }>} told what the Kin was told of its look, per field: a
  *   fingerprint and when (never the sentence)
+ * @property {Object<string, string>} [notes] what the Kin was told and may still know: kin tell's key and when. Unlike
+ *   `told` it survives Stop, so the notes can be taken back. Absent in older files and when there are none
  * @property {string|null} lookFailedAt telling the look failed: not tried again for LOOK_RETRY_HOURS
  * @property {string|null} lookError why, shown on the Current look card
  *
@@ -191,6 +198,8 @@ function normalizeDream(given) {
  * @returns {Entry}
  */
 export function normalizeEntry(e = {}) {
+  const told = toldOf(e.told);
+  const notes = notesOf(e.notes, told);
   return {
     name: str(e.name, 120),
     reading: normalizeReading(e.reading),
@@ -203,8 +212,13 @@ export function normalizeEntry(e = {}) {
     note: str(e.note, 500),
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
+    quietUntil: iso(e.quietUntil),
+    ...(iso(e.doubtAt) ? { doubtAt: String(iso(e.doubtAt)) } : {}),
+    ...(iso(e.awakeAt) ? { awakeAt: String(iso(e.awakeAt)) } : {}),
     dream: normalizeDream(e.dream),
-    told: toldOf(e.told),
+    dreamAskedAt: iso(e.dreamAskedAt),
+    told,
+    ...(Object.keys(notes).length ? { notes } : {}),
     lookFailedAt: iso(e.lookFailedAt),
     lookError: str(e.lookError, 300),
   };
@@ -214,9 +228,39 @@ export function normalizeEntry(e = {}) {
 /** After a failed kin tell (Kindroid down, or the note refused), the look is not told again for this long. */
 export const LOOK_RETRY_HOURS = 1;
 export const LOOK_FIELDS = ['outfit', 'hair', 'makeup'];
-/** @returns {Object<string, { mark: string, at: string }>} */
-const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && o[k] && /^[0-9a-f]{8}$/.test(o[k].mark) && iso(o[k].at))
-  .map((k) => [k, { mark: String(o[k].mark), at: String(iso(o[k].at)) }]));
+/** @typedef {{ mark: string, at: string }} Note  the fingerprint and time of a note */
+/** @returns {Note|null} */
+const noteOf = (o) => (o && /^[0-9a-f]{8}$/.test(o.mark) && iso(o.at) ? { mark: String(o.mark), at: String(iso(o.at)) } : null);
+/** @returns {Note[]} */
+const recentOf = (o) => (Array.isArray(o.recent) ? o.recent.slice(0, 6).flatMap((note) => noteOf(note) ?? []) : []);
+/** @returns {Object<string, Note & { recent?: Note[] }>} */
+const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && noteOf(o[k])).map((k) => {
+  const recent = recentOf(o[k]);
+  const note = /** @type {Note} */ (noteOf(o[k]));
+  return [k, recent.length ? { ...note, recent } : note];
+}));
+
+/** How long a told look lasts in the Kin (kin tell --ttl): a look older than that is no longer true anyway. */
+export const LOOK_TTL_HOURS = 12;
+/** The key of a look field's note in the Kin. */
+export const lookKey = (field) => `look-${field}`;
+/** Every key the run tells the Kin under, and how many hours such a note lasts. */
+export const NOTE_HOURS = Object.freeze({
+  ...Object.fromEntries(LOOK_FIELDS.map((k) => [lookKey(k), LOOK_TTL_HOURS])), dream: DREAM_TTL_HOURS,
+});
+
+/** When each note was told. Older files have no list, but `told` still says when the look was. A dream left no trace there. */
+function notesOf(raw, told) {
+  const saved = record(raw) ? raw : {};
+  /** @type {Object<string, string>} */
+  const notes = {};
+  for (const key of Object.keys(NOTE_HOURS)) {
+    const at = iso(saved[key]);
+    if (at) notes[key] = at;
+  }
+  for (const [field, note] of Object.entries(told)) notes[lookKey(field)] ||= note.at;
+  return notes;
+}
 
 /**
  * status.json (text or object) -> { v, runVersion, kins: { id: entry } }.
@@ -257,11 +301,12 @@ export function readStatus(raw) {
 /**
  * Stop forgets the sleep cycle and any slowing down (the last reading stays). Stop only writes settings.stoppedAt, so
  * both the run and the screen apply it the same way, at once: what a Kin's entry holds from before that moment
- * (it last ran before Stop) is set aside.
+ * (it last ran before Stop) is set aside. `notes` stays: the Kin still knows those until a run takes them back.
  */
 export function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  return { ...succeeded(entry), sleep: null, sleptOn: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, doubtAt: undefined, dream: null, dreamAskedAt: null };
+  return { ...succeeded(entry), ...night, told: {}, lookFailedAt: null, lookError: null };
 }
 
 /**
@@ -274,6 +319,21 @@ export function plannedAt(entry, settings) {
   if (entry.retryAt) return entry.retryAt;
   if (!entry.lastRunAt) return null;
   return new Date(new Date(entry.lastRunAt).getTime() + settings.intervalS * 1000).toISOString();
+}
+
+/**
+ * When a sleeping Kin is read again before its night ends, or null when nothing is left to read until then. The story
+ * can jump to the morning long before the person's clock does. A longer interval chosen by the person is respected, but
+ * an unclear answer is read again at the next start.
+ * @param {Entry} entry
+ * @param {Settings} settings
+ * @returns {string|null}
+ */
+export function nightReadingAt(entry, settings) {
+  if (!entry.sleep || !entry.lastRunAt) return null;
+  const everyMs = (entry.doubtAt ? TICK_S : Math.max(NIGHT_INTERVAL_S, settings.intervalS)) * 1000;
+  const at = entry.retryAt || new Date(Date.parse(entry.lastRunAt) + everyMs).toISOString();
+  return at < entry.sleep.until ? at : null;
 }
 
 // ---------------------------------------------------------------- what a run does to an entry (pure: no I/O)

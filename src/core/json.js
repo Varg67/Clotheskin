@@ -10,12 +10,13 @@ export const MAX_ANSWER_CHARS = 20000;
  * Extracts a JSON object from what a Kin answered. A roleplay model often wraps it: narration before or after, a code
  * fence, a remark with braces after it ("Hope that helps {wink}"), the format example echoed before the real answer.
  * Strict JSON is tried first; only then are the usual slips repaired (trailing commas, curly quotes, comments,
- * 'single quotes', bare keys, Python's True/False/None, an object sent as a JSON string). A cut-off answer is an
+ * 'single quotes', bare keys, Python's True/False/None, an object sent as a JSON string, a missing comma, ";" between
+ * fields, a line break inside a string, escaped quotes, no outer braces). A cut-off answer is an
  * error, never completed by guessing.
  */
 /** @returns {Parsed | Failure} */
 export function parseJsonObject(text, { includeSource = false } = {}) {
-  const raw = String(text ?? '').trim();
+  const raw = withBraces(withoutEscapes(String(text ?? '').trim()));
   if (!raw) return { ok: false, error: 'The answer is empty.' };
   // The questions ask for one line of JSON (a few hundred characters). A longer answer is still read if it is strict
   // JSON (one linear parse), but it is not searched and repaired: every {...} in it would be one more parse. It is
@@ -28,6 +29,24 @@ export function parseJsonObject(text, { includeSource = false } = {}) {
   if (first !== -1 && !balancedObjects(raw.slice(first)).length) return { ok: false, error: 'The answer was cut off before the end, so it is not valid JSON.' };
   // Not the parser's message: it quotes the answer, and the answer is the scene (it would reach logs and status.json).
   return { ok: false, error: 'The answer is not valid JSON.' };
+}
+
+/** {\"location\":\"in the park\"}: a JSON string without its own quotes. */
+function withoutEscapes(raw) {
+  const escaped = raw.length <= MAX_ANSWER_CHARS && /\{\s*\\"/.test(raw) ? raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1) : '';
+  try { return escaped ? JSON.parse(`"${escaped.replace(/\s*\n\s*/g, ' ')}"`) : raw; } catch { return raw; }
+}
+
+/** "location":"in the park","pose":"standing": the object without its braces. */
+const withBraces = (raw) => (/^"[^"{}[\]]+"\s*:/.test(raw) && !/\}$/.test(raw) ? `{${raw}}` : raw);
+
+/** Several objects with nothing but spaces or commas between them, as the source of one list; or null. */
+export function objectParts(text) {
+  const raw = String(text ?? '').trim();
+  if (raw.length > MAX_ANSWER_CHARS || !raw.startsWith('{')) return null;
+  const parts = balancedObjects(raw);
+  const between = parts.reduce((rest, part) => rest.replace(part, () => ''), raw);
+  return parts.length > 1 && /^[\s,]*$/.test(between) ? `[${parts.join(',')}]` : null;
 }
 
 /** @returns {Parsed | Failure} */
@@ -110,12 +129,13 @@ const BARE_KEY = /([A-Za-z_\u00C0-\u024F][\wÀ-ɏ -]*?)\s*:/y; // letters up to 
 const BARE_WORD = /[A-Za-z]+/y;
 const PYTHON = { True: 'true', False: 'false', None: 'null' };
 
-/** "a string" (straight or curly quotes) is copied as it is, with straight quotes. */
-function doubleQuoted(text, i) {
+/** "a string" (straight or curly quotes) is copied with straight quotes and on one line, after a comma if it was left out. */
+function doubleQuoted(text, i, out) {
   if (!DOUBLE_QUOTES.has(text[i])) return null;
   let j = i + 1;
   while (j < text.length && !DOUBLE_QUOTES.has(text[j])) j += text[j] === '\\' ? 2 : 1;
-  return { out: `"${text.slice(i + 1, j)}"`, end: j };
+  const comma = /["\]}]\s+$/.test(out) ? ',' : '';
+  return { out: `${comma}"${text.slice(i + 1, j).replace(/\s*[\n\r\t]\s*/g, ' ')}"`, end: j };
 }
 
 /** 'a string' -> "a string" (an escaped \' becomes ', a " inside is escaped). */
@@ -161,7 +181,10 @@ function bareWord(text, i) {
   return { out: PYTHON[w] ?? w, end: i + w.length - 1 };
 }
 
-const READERS = [doubleQuoted, singleQuoted, lineComment, blockComment, bareKey, bareWord];
+/** A ";" between fields is a comma. */
+const semicolon = (text, i) => (text[i] === ';' ? { out: ',', end: i } : null);
+
+const READERS = [semicolon, doubleQuoted, singleQuoted, lineComment, blockComment, bareKey, bareWord];
 
 /**
  * Loose JSON to strict JSON, outside strings only: drops // and /* *\/ comments and trailing commas, turns

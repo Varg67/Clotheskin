@@ -1,0 +1,168 @@
+# The clock
+
+The owner's decision (22 Dec 2026): go back to the base and rebuild the app one layer at a time. First the clock and the slider. A layer starts only after the one before it worked in the owner's real Kindroid. (Changed by the owner the same day: all modules are built first, then installed and tried in the real Kindroid together.) 0.6.8 stays as it is.
+
+## What the owner asked for
+
+- A slider that sets how often the app sends: 15 minutes to 1 hour. Sending is automatic.
+- Play, Pause and Stop.
+- Protection against a bad connection, a Kindroid update, slow sending and slow replies.
+- Something like the clock of KiStates (`Varg67/v1-beta`), with a chosen interval instead of a fixed one.
+
+## Scope
+
+A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles the core it needs into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
+
+One send = one `kin ask` to the selected Kin: the message about [place and action](place.md), and after a reply the one about the [outfit](outfit.md). Any reply is a send that worked; what it says is not the clock's subject.
+
+Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; one action, `test_kin`, for the [test with the Kin](connection.md). The clock tells the Kin nothing; notes belong to the communication module. The guide says that the Kin may still see recent app activity, including its latest answer.
+
+## Files of the app (one writer each)
+
+What the person chooses is in three files, one for each kind of choice (the owner's decision, 24 Dec 2026), written by the panel only:
+
+| File | Contents | Defaults |
+|---|---|---|
+| `run.json` | `{ v: 1, run: "running"\|"paused"\|"stopped", since, changedAt }` | stopped, null, null |
+| `interval.json` | `{ v: 1, intervalMin: 15\|30\|45\|60, changedAt }` | 30, null |
+| `chosen-kin.json` | `{ v: 1, kinId, since }` | null, null |
+
+- `since` is an ISO time that starts a new count: the last Play after a Stop, or the choice of another Kin (so the wait after a failure of the old Kin does not hold back the new one).
+- `changedAt` is one that keeps the count: the last Play after a Pause, or the last change of the interval.
+- Each file holds the times of its own choice only. Together they are the settings: `{ run, intervalMin, kinId, since: [2 times], changedAt: [2 times] }`. Of two times the latest that can be believed counts, so one from a wrong clock never hides the good one.
+- One file for each, because Kindroid refuses two saves of one file within a second, and because a save replaces the whole file: a slider or a Kin can neither delay a Stop nor undo what another device chose.
+
+`state.json`, written by the run only:
+
+```
+{ v: 1, version, tz, lastStartAt,          // every start of the app that saves
+  sending: { slot, at, kinId } | null,     // saved before the question goes out, cleared after; the Kin that is asked
+  lastSlot,                                // the quarter hour of the last attempt
+  failures, retrySlot, problem,            // failures in a row; when to try again; one of PROBLEM or null
+  reply: { kinId, at, ms, text } | null,   // the last good reply only
+  log: [{ slot, at, ms, result }] }        // the last 24 attempts and missed spans, newest first, never any reply text
+```
+
+## Core, `v2/src/core/clock/` (pure, no Node, used by the run and the panel)
+
+- `INTERVALS = [15, 30, 45, 60]`, `SLOT_MS`, `slotOf(date)`: the quarter hour a start belongs to. Kindroid delays a start by 0 to 2 minutes, so 10:16 belongs to 10:15.
+- `readRun(text)`, `readInterval(text)`, `readChosenKin(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`. `joined({ run, interval, chosenKin })` makes the settings of three contents. In them, running without a Kin is stopped.
+- `nextSlot(settings, state, now)`: ISO time or null. The only place that decides when; the run and the panel both use it, so the panel promises what the run does.
+  - Not running: null.
+  - No attempt since `since`: the first quarter hour after `since`.
+  - `retrySlot` set: that one.
+  - Otherwise `lastSlot` + interval.
+  - In every case never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45).
+  - `since`, `changedAt`, `lastSlot` or `retrySlot` too far in the future are ignored. A phone that is up to 15 minutes ahead is normal: its `since` and `changedAt` count as they are.
+  - A phone's clock can be wrong. The panel works out Kindroid's time as far as it knows it: never before `lastStartAt`, and corrected by what a start that was seen shows. It uses that time for what is believed, for whether a start is missing, and for `since` and `changedAt`. So Stop and Play on a slow phone begins a new count, and a fast phone reports no missing start that came. Until the panel has seen a start it has only the phone's time.
+- `closeCutOff(state)`: the state after a send that was cut off. The run saves it at its next start; the panel uses it to show the right next send before that.
+- `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
+- `retryAfter(problem, failures)`: minutes. 15, 30, then 60; an update starts at 30; a problem that only the person can mend (`DENIED`, `NO_KIN`) is 60.
+- `isLocked(state)`: whether the safety lock holds. See below.
+- `personProblem(state)`: the latest `DENIED` or `NO_KIN` among the failures in a row, or null. It tells the panel why the lock holds.
+- `classify(failure)`: `PROBLEM.CONNECTION`, `UPDATING`, `BUSY`, `SLOW`, `DENIED`, `NO_KIN`, `EMPTY`, `FAILED`.
+  - Only the list of Kins says whether a Kin is attached: one that is missing from it is `NO_KIN`. A 404, whatever call it answers, is `FAILED`, so the first one does not lock. A Kin that was detached after the list came is missing from it at the next try, and that locks.
+  - A 408 is `FAILED`. The official guide does not name it.
+  - An answer that is cut in the middle is a lost connection, like one that never began: `CONNECTION`, with the second try. The `kin` command ends with 1 and no status then, so `run/kin.js` has to tell it apart.
+- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it.
+
+## Parts
+
+| File in `src/core/clock/` | Subject |
+|---|---|
+| `config.js` | The values it decides with: states, slot, intervals, waits, length of the log |
+| `schedule.js` | When: `slotOf`, `nextSlot`, `isDue`, `missedSends` |
+| `failures.js` | What went wrong and how long to wait |
+| `settings.js` | The shape of the three files of the person's choices, and the settings they make together |
+| `records.js` | The shape of `state.json`, and its changes |
+
+The rules for every module are in [the guide on organization](../guides/organizacao.md).
+
+## A choice that was not saved (the owner's decision)
+
+Its notice and "Try again" stay until it is saved, or replaced by a choice of its own kind: a button, an interval or a Kin. The app never sends it by itself.
+
+- When another Kin was not saved, the notice also offers "Keep <name>": the Kin of before is chosen again, which the list cannot do because it shows that Kin already.
+- A notice about a Kin that is no longer attached ends, since that Kin cannot be chosen.
+- Known limit: when Play and then Stop are both saved but neither gets an answer, the panel shows Stopped beside "not saved" until "Try again" is pressed. The Stop does hold.
+
+## Every choice at once, and no older one back (the owner's decision)
+
+- A button, the slider and the choice of a Kin are saved at the tap itself: the panel may be closed right after it.
+- Each writes its own file and no other, without reading first: the Stop is on its way before anything else. What another device chose of another kind stays.
+- Play takes the Kin on the screen along when none was saved yet: both files are saved at the tap.
+- Running without a chosen Kin counts as Stopped, for the run and the panel: a start between those two saves, or a Kin that was never saved, asks nobody, notes nothing and locks nothing. The panel then shows Stopped, and the next choice saves all three files as it shows them. When one of the two saves fails, it is the Play that was not saved: "Try again" is a Play, with the Kin.
+- When one of the three files is damaged, nothing is sent and the panel shows Stopped, with the default of the damaged one. The next choice then saves all three files as the panel shows them, with that choice in it.
+- Known limits: a second choice of the same kind within the second that Kindroid asks between two saves of a file, with the panel closed before the second try; two devices that make the same kind of choice, where the later one holds, and a Play or Pause goes by what its own panel showed; and a Kin that is not saved yet when a Play is, where one send may still go to the Kin of before.
+
+## Pause and Stop (the owner's decision)
+
+- Pause keeps the rhythm. Last send 10:00, every hour, paused at 10:20: Play at 10:40 sends at 11:00, Play at 12:40 sends at 12:45. A retry that was waiting keeps its time in the same way. Sends that fall in a pause are not missed sends.
+- Stop ends the count. Play after it sends at the next quarter hour, and a waiting retry is forgotten.
+- Pause and then Stop is a Stop. The panel says in one sentence what Play will do in each state, with the time that a Pause keeps.
+
+## Another Kin during a send (the owner's decision)
+
+`sending` holds the id of the Kin that was asked. While its question is out and another Kin is chosen, the status says: "The question sent at 11:15 went to Isa, and that reply will not be kept." A Kin that is not on the list any more has no name: "went to another Kin".
+
+## The safety lock (the owner's decision)
+
+The app stops its usual sends when the way to the Kin is broken, and lets go by itself.
+
+- **Locked** when three or more sends in a row failed, or when any of the failures in a row was a problem that only the person can mend: no permission, or the Kin is not attached. So another kind of failure during a lock never ends it. A send that was cut off counts as a failure. Only what the run noted in `state.json` locks: nothing that the panel sees or misses.
+- It is read from what is saved already (`failures`, and the last entries of `log`). There is no field for it, so it cannot disagree with them.
+- **While locked** the app makes one try an hour, at `retrySlot`. A try asks once: no second try in the same start, whatever the failure. The outfit is asked only after a reply, so only when the try worked.
+- **It lets go** when a try gets any reply, also one that is thrown away because the person changed something meanwhile; the next send is one interval later. Or at once with a new count: Stop and then Play, or another Kin.
+- **It holds** through a Pause and Play and through a change of the slider, with the same time for the next try.
+- A damaged record (an empty file is one too) loses the count. The app starts a new one, which locks again by the same rules.
+- A Kin that was attached again waits for the next try, an hour at most.
+- The panel calls it "Safety pause", in the status and in the light. It shows one from the record of the running count only.
+
+What the panel says, with the real time, interval and count (approved by the owner):
+
+| When | Sentence |
+|---|---|
+| `personProblem` is there | Its sentence, then "The app tries once an hour, next at 14:15." |
+| It is `NO_KIN`, that was the last failure, and the Kin is on the list again | "The Kin is attached again. The app tries once an hour, next at 14:15." |
+| Any other lock | "3 sends in a row failed. The app tries once an hour, next at 14:15. When a try works, it goes on every 30 minutes." |
+
+- "To try sooner, press Stop and then Play." follows each of them, except while the chosen Kin is not on the list: then Play cannot begin.
+- With other Kins on the list, a chosen one that is missing reads everywhere: "The chosen Kin was detached or deleted. Choose another below, or attach it again in the app's settings."
+- `NO_KIN` that was not the last failure, with the Kin on the list again, takes the last row.
+
+## Run, `v2/run/program.js` and `v2/run/kin.js`
+
+1. Read the three files of the choices and `state.json` at once. A failed read writes nothing and ends `--failed`. A damaged `state.json` is copied to `state.damaged.json` and starts over; a damaged file of a choice stops the sending and is not touched.
+2. Not running or not due: end, without asking. Write only if something changed.
+3. Save `sending`, then check that the Kin is attached, then ask. A `sending` left by an earlier run means that it was cut off: log it as `interrupted` and count a failure.
+4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run, and nothing is while the lock holds.
+5. After the reply, read `run.json` and `chosen-kin.json` again, at once. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`. A file that cannot be read, even at a second try, says nothing, but the other one still counts. With neither the reply is kept: losing it is worse than showing one more.
+6. Success clears the failures and returns to the chosen rhythm. So does a new count: failures belong to the count that began at `since`, so another Kin, or Stop and Play, starts again at the first wait. A Pause and the slider keep them. Known limit: with a phone clock that is behind, `since` may fall before the last send, and the old failures stay.
+7. A 429 on a file write waits for its Retry-After (at most 5 s) and tries once more.
+8. The time zone comes from `TZ`. The Workshop does not always set it (seen in KiStates): then the saved one stays.
+9. Logs and `kin end` never contain the reply, a Kin's name or raw errors.
+
+## Panel, `v2/screen/`
+
+In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`): date, digital time with seconds, dial, zone. Then the state, Play / Pause / Stop, the slider "Send every" (15, 30, 45 min, 1 h) with its value beside it, the Kin, "Last send", "Next send" with a countdown, and a short list of the last sends, each with the time its reply took. The last reply itself is shown only when nothing in it could be used.
+
+- English texts, phone first (390 points), keyboard and screen reader, warm and sage colours not needed yet.
+- A tap changes the panel at once and is saved with `files.write`. Not confirmed within 8 s: go back to the saved value and say so, with "Try again".
+- Plain sentences for each problem, each with when it tries again: lost connection, Kindroid updating, busy, slow reply, no access, Kin not attached.
+- "Waiting for the reply" while `sending` is set. More than 5 minutes after "Next send" without a sign of a start: "No sign of the 10:15 start."
+- Scrolling the page with a finger that starts on the slider does not change the interval.
+- The last tap always wins, also while an earlier save has no answer.
+- Every choice is sent at the tap itself: no reading first, no waiting for an answer to an earlier save. A button does not wait for the pause between two saves of its file either; a slider or a Kin does. Whoever taps Stop and closes the panel has stopped it. A refused one is tried again.
+- If an older save of a file lands late, over a newer choice, the newer one is saved again. If it lands without an answer, the panel shows what the file holds at its next reading.
+- Asks for the list of Kins again at every reading.
+- "No sign of the 10:15 start" when nothing was noted: the panel cannot know whether Kindroid did not start the app or the app could not save.
+- Reads `state.json` when opened, when it becomes visible, every minute, and 30 s, 2 min and 5 min after a planned send.
+- Text from files goes on the page as text only.
+- Says that the app starts every 15 minutes even when stopped and that each start uses a little of the credits.
+
+## Done when
+
+1. Tests with a simulated clock: every interval over 3 days with a start delay of 0 to 2 minutes, every slider change, Play, Pause and Stop at any moment, each problem, outages of 1 and 5 hours, a run cut off in the middle, a lost start, a daylight-saving night, a jumping clock.
+2. The official `kin.mjs` in mock mode runs it from the real `main.js`.
+3. workshop-specialist, regression-guard as a second reader, and blind-tester passed it.
+4. The owner saw a day of sends in the real Kindroid. Only then step 2.

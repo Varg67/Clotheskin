@@ -9,9 +9,17 @@ export const DEMO_SCENES = [
     id: 'night',
     title: 'Goes to sleep (asleep until 07:30, then a dream)',
     chat: 'Isa: *yawns, pulls the blanket up* Good night… I set the alarm for half past seven.',
-    response: r({ location: 'in the bedroom', pose: 'lying in bed', action: 'sleeping', topwear: ['an oversized T-shirt'], 'ears-accessory': ['small silver studs'] }),
+    response: r({ location: 'in the bedroom', pose: 'lying in bed', action: 'sleeping', asleep: true, topwear: ['an oversized T-shirt'], 'ears-accessory': ['small silver studs'] }),
     sleep: r({ sleeping: true, wake_at: '07:30' }),
     dream: r({ dream: 'I was flying over the sea at night with my sister, and the lighthouse kept calling my name', remembered: 'most' }),
+  },
+  {
+    id: 'goodnight',
+    title: 'Says goodnight ("asleep" in the answer, not in its words)',
+    chat: 'Isa: *turns off the lamp and closes her eyes* Goodnight, love…',
+    response: r({ location: 'in the bedroom', pose: 'lying in bed', action: 'saying goodnight', asleep: true, topwear: ['an oversized T-shirt'] }),
+    sleep: r({ sleeping: true, wake_at: '07:30' }),
+    dream: r({ dream: 'I was looking for a train in a garden', remembered: 'some' }),
   },
   {
     id: 'pt-jeans-jacket',
@@ -24,6 +32,12 @@ export const DEMO_SCENES = [
     title: 'Café in Alfenas: dress, glasses, necklace and a bag',
     chat: 'Isa: Sitting at my usual café in Alfenas, sipping a latte. Glasses on, silver necklace, and my brown backpack on the chair. Still in my black dress and ankle boots, hair up in a messy bun, a bit of red lipstick.',
     response: r({ location: 'at a café in Alfenas', pose: 'sitting at a table', action: 'sipping a latte', topwear: ['a black dress'], footwear: ['ankle boots'], 'eyes-accessory': ['round glasses'], 'neck-accessory': ['a silver necklace'], bags: ['a brown backpack'], hair: 'up in a messy bun', makeup: 'red lipstick' }),
+  },
+  {
+    id: 'whole-outfit',
+    title: 'Lists everything it has on ("outfit_complete": earlier accessories go)',
+    chat: 'Isa: *drops the bag and the jewellery by the door* Just my grey T-shirt and shorts now, nothing else.',
+    response: r({ location: 'at home', pose: 'standing', topwear: ['a grey T-shirt'], bottomwear: ['cotton shorts'], outfit_complete: true }),
   },
   {
     id: 'taken-off',

@@ -1,0 +1,198 @@
+// Everything goes wrong at once: calls fail or are cut off, files are damaged, clocks jump, buttons are pressed on phones
+// that are wrong. Only what must always hold is checked. Then all is well again: the sends must come back in time, and the
+// safety lock must let go.
+import { START_DELAY_MS } from '../../src/core/kindroid.js';
+import { FILES } from '../../src/core/saved.js';
+import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
+import { BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, isLockedAt, isLockedIn, quarterOf, withCutOff } from './model.mjs';
+import { APP, chance, iso, openPart } from './part.mjs';
+import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
+
+const part = openPart({ app: APP, seed: 1, worlds: 250 });
+const app = await loadApp(part.app);
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const FIRST = Date.parse('2026-05-01T00:00:00Z');
+const DAY_QUARTERS = DAY / QUARTER;
+const BAD_QUARTERS = 4 * DAY_QUARTERS;
+const GOOD_QUARTERS = 40;
+const OUTAGE_MAX = 24; // quarter hours
+const LATEST_START = 2; // minutes after its quarter hour
+/** Minutes from the end of all trouble to the next try, or more when the clock had been wrong. */
+const BACK_MAX = LOCKED_WAIT + LATEST_START;
+const BACK_AFTER_WRONG_CLOCK_MAX = BLOCKED_MAX + LATEST_START;
+
+const DAMAGED = ['', '{', 'null', '[]', '0', '"x"', '{}', '{"v":1}', '{"v":2}', '\u0000\u0001', '{"v":1,"run":"running"}', '{"v":1,"log":[{}]}',
+  '{"v":1,"failures":-1}', '{"v":1,"failures":1e999}', '{"v":1,"lastSlot":"x"}', '{"v":1,"lastSlot":"2026-13-45T99:00:00.000Z"}', '{"v":1,"sending":{"slot":1}}',
+  '{"v":1,"run":"running","kinId":"k1","since":"+275760-09-13T00:00:00.000Z"}', '{"v":1,"retrySlot":"+275760-09-13T00:00:00.000Z"}',
+  '{"__proto__":{"v":1}}', '['.repeat(5000)];
+const FAILURES = [{ offline: true }, { timedOut: true }, {}, ...[401, 403, 404, 500, 502, 503, 504].map((status) => ({ status })),
+  ...[0, 1100, 5000].map((retryAfterMs) => ({ status: 429, retryAfterMs }))].map(failure);
+const REPLIES = ['', `${PRIVATE} ok`, `{"same_place":"yes","place":"${PRIVATE}","action":"x"}`, 'x'.repeat(1900), '\u0000\ud800', '```json\n{}\n```'];
+const ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu', 'UTC'];
+const JUMPS = [0, 0, HOUR, -HOUR, 20 * MINUTE, 3 * DAY, -3 * DAY, 400 * DAY];
+const CUTS = ['before', 'after'];
+const OTHERS = [FILES.SCENE, FILES.PLACE, FILES.OUTFIT];
+
+const totals = { starts: 0, questions: 0, 'starts while locked': 0, 'tries of the lock': 0, 'cut off': 0 };
+let longestMs = 0;
+let slowestReturn = 0;
+let current = part.seed;
+process.on('unhandledRejection', (error) => part.note(current, `an unhandled rejection: ${error?.stack}`));
+
+const settingsAt = (random, t) => JSON.stringify({
+  v: 1, kinId: random.pick(KINS).id, run: random.pick(['running', 'running', 'running', 'paused', 'stopped']), intervalMin: random.pick(EVERY),
+  since: iso(t), changedAt: random.is(0.5) ? iso(t) : null,
+});
+
+/**
+ * Calls and questions that fail in a `share` of the cases, and now and then never come back. In an outage every question
+ * fails in the same way.
+ */
+function makeTrouble(world, random, share) {
+  world.plan = (call) => {
+    if (call === 'kins' && world.outage) return { fails: world.outage };
+    if (random.is(share)) return { fails: random.pick(FAILURES), lands: random.is(0.5), ms: random.below(CALL_MAX_MS) };
+    return random.is(0.02) ? { kill: random.pick(CUTS) } : { ms: random.below(900) };
+  };
+  world.onAsk = () => {
+    if (world.outage) return { fails: world.outage };
+    if (random.is(share)) return { fails: random.pick(FAILURES), ms: random.below(20000) };
+    if (random.is(0.03)) return { kill: random.pick(CUTS) };
+    return { text: random.pick(REPLIES), ms: random.is(0.05) ? DAY : random.below(70000) };
+  };
+}
+
+/** What changes before a start. Returns settings.json as it is now. */
+function disturb(world, random, now) {
+  if (random.is(0.3)) world.save(settingsAt(random, now + random.pick([0, 0, 0, -1, 1]) * MINUTE * random.below(30)));
+  if (random.is(0.03)) world.save(random.pick(DAMAGED));
+  if (random.is(0.03)) world.files.set(FILES.STATE, random.pick(DAMAGED));
+  if (random.is(0.01)) world.files.delete(FILES.STATE);
+  if (random.is(0.03)) world.files.set(random.pick(OTHERS), random.pick(DAMAGED));
+  if (random.is(0.01)) Object.assign(world, { outage: random.pick(FAILURES), outageLeft: 1 + random.below(OUTAGE_MAX) });
+  else if (world.outage) world.outageLeft -= 1;
+  if (world.outageLeft === 0) world.outage = null;
+  world.tz = random.pick(ZONES);
+  world.kins = random.is(0.05) ? [] : [KINS[0], { id: KINS[1].id }];
+  return world.files.get(FILES.SETTINGS);
+}
+
+function opened(settings) {
+  try { return app.readSettings(settings); } catch { return null; }
+}
+
+/** The record as a start finds it. One that is damaged tells nothing. */
+function recordOf(world) {
+  try { return withCutOff(app.readState(world.files.get(FILES.STATE) ?? null)); } catch { return app.readState(null); }
+}
+const clockAsks = (asks) => asks.filter(({ question }) => !question.includes('What are you wearing'));
+
+/** Whom it asked, and how often. */
+function checkAsks(asks, chosen, wrong) {
+  if (asks.length && chosen?.run !== 'running') wrong('asked although it was not running');
+  if (asks.some(({ kinId }) => kinId !== chosen?.kinId)) wrong('asked another Kin');
+  if (clockAsks(asks).length > 2) wrong(`${clockAsks(asks).length} questions in one start`);
+}
+
+/** A start while the lock holds: one try at the most, an hour after the last one. */
+function checkLocked(world, { record, asks, t }, wrong) {
+  if (world.tries > 1 || clockAsks(asks).length > 1) wrong(`${world.tries} tries and ${clockAsks(asks).length} questions in one start while locked`);
+  const minutes = (quarterOf(t) - Date.parse(record.lastSlot)) / MINUTE;
+  if (world.tries > 0 && minutes > 0 && minutes < LOCKED_WAIT) wrong(`tried ${minutes} minutes after the last time while locked`);
+}
+
+/** The record that a start leaves: locked for a reason only, and then for an hour. */
+function checkRecord(world, wrong) {
+  const state = recordOf(world);
+  const isLocked = isLockedIn(state);
+  if (app.isLocked && app.isLocked(state) !== isLocked) wrong(`locked is ${app.isLocked(state)}, with ${JSON.stringify(state)}`);
+  if (!isLocked || state.sending) return;
+  const minutes = (Date.parse(state.retrySlot) - Date.parse(state.lastSlot)) / MINUTE;
+  if (minutes !== LOCKED_WAIT) wrong(`locked, and the next try is after ${minutes} minutes`);
+}
+
+/** What holds after every start, whatever went wrong. */
+function checkStart(world, { settings, record, asks, end, t }, wrong) {
+  const chosen = opened(settings);
+  checkAsks(asks, chosen, wrong);
+  if (isLockedAt(t, record, chosen)) {
+    checkLocked(world, { record, asks, t }, wrong);
+    totals['starts while locked'] += 1;
+    totals['tries of the lock'] += Math.min(1, world.tries);
+  }
+  checkRecord(world, wrong);
+  if (world.files.get(FILES.SETTINGS) !== settings) wrong('the run changed settings.json');
+  if (world.t - t > WATCHDOG_MS) wrong(`a run of ${world.t - t} ms`);
+  if (end && (typeof end.ok !== 'boolean' || end.message.includes(PRIVATE))) wrong(`ended with ${JSON.stringify(end)}`);
+  for (const { path, text } of world.writes.splice(0)) {
+    if (path === FILES.STATE && JSON.stringify(app.readState(text).log).includes(PRIVATE)) wrong('the reply is in the log'); // throws when damaged
+  }
+}
+
+async function liveBadly(world, random, wrong) {
+  let now = world.t; // the right time; the clock that the app sees is `skew` off
+  let skew = 0;
+  for (let n = 0; n < BAD_QUARTERS; n += 1) {
+    now += QUARTER;
+    const settings = disturb(world, random, now);
+    if (random.is(0.02)) skew = random.pick(JUMPS);
+    if (random.is(0.05)) continue; // Kindroid does not start the app
+    const t = now + skew + random.below(START_DELAY_MS + 1);
+    world.t = t;
+    const before = world.asks.length;
+    const record = recordOf(world);
+    const end = await world.start();
+    const asks = world.asks.slice(before);
+    checkStart(world, { settings, record, asks, end, t }, (what) => wrong(`${iso(t)} ${what}`));
+    longestMs = Math.max(longestMs, world.t - t);
+    totals.starts += 1;
+    totals['cut off'] += end === null;
+    totals.questions += asks.length;
+  }
+  return now + QUARTER;
+}
+
+/** Nothing fails and the clock is right again. A wrong saved time may cost its wait, and then the rhythm holds. */
+async function liveWell(world, random, from, wrong) {
+  const every = random.pick(EVERY);
+  const last = opened(world.files.get(FILES.SETTINGS)) ?? JSON.parse(settingsAt(random, from));
+  const { lastSlot } = recordOf(world);
+  const isAhead = [last.since, last.changedAt, lastSlot].some((time) => time !== null && Date.parse(time) > from);
+  const longest = isAhead ? BACK_AFTER_WRONG_CLOCK_MAX : BACK_MAX;
+  world.save(JSON.stringify({ ...last, run: 'running', kinId: KINS[0].id, intervalMin: every }));
+  Object.assign(world, { kins: KINS, tz: 'UTC', plan: () => ({}), onAsk: () => ({}) });
+  const before = world.asks.length;
+  for (let n = 0; n < GOOD_QUARTERS; n += 1) {
+    world.t = from + n * QUARTER + random.below(START_DELAY_MS + 1);
+    await world.start();
+  }
+  const starts = clockAsks(world.asks.slice(before)).map(({ startedAt }) => startedAt);
+  const slots = starts.map(quarterOf);
+  const waited = starts.length ? Math.floor((starts[0] - from) / MINUTE) : Infinity;
+  slowestReturn = Math.max(slowestReturn, waited);
+  if (waited > longest) wrong(`the first send came after ${waited} minutes, with ${JSON.stringify(last)}`);
+  if (isLockedIn(recordOf(world))) wrong('it is still locked although all is well');
+  const gaps = slots.slice(1).map((slot, i) => (slot - slots[i]) / MINUTE);
+  if (gaps.some((gap) => gap !== every)) wrong(`every ${every} minutes, but the gaps are ${gaps}`);
+}
+
+async function live(seed) {
+  const random = chance(seed);
+  const wrong = (what) => part.note(seed, what);
+  const world = createWorld(app, { t: FIRST + random.below(200 * DAY_QUARTERS) * QUARTER, withOutfit: random.is(0.3) });
+  world.save(settingsAt(random, world.t));
+  makeTrouble(world, random, random.next() * 0.3);
+  await liveWell(world, random, await liveBadly(world, random, wrong), wrong);
+  if (world.lines.join().includes(PRIVATE)) wrong('private text in the log lines');
+}
+
+if (!app.isLocked) part.note(part.seed, 'the app has no isLocked() in src/core/clock/');
+for (current = part.seed; current < part.seed + part.worlds; current += 1) {
+  const seed = current;
+  await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
+}
+const { 'cut off': cutOff, ...checked } = totals;
+part.finish({ worlds: part.worlds, ...checked, days: Math.floor((part.worlds * (BAD_QUARTERS + GOOD_QUARTERS)) / DAY_QUARTERS) }, {
+  'cut off': cutOff, 'ms in the longest run': longestMs, 'minutes until the sends came back': slowestReturn,
+});

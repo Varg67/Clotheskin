@@ -5,7 +5,7 @@ import { icon, spinner, poseIcon, hairIcon } from '../icons.js';
 import { warningOf, shownMakeup, AUTO } from '../../core/state.js';
 import { describeDream } from '../../core/dream.js';
 import { formatClock, formatRelative } from '../../core/format.js';
-import { warningText, problemText, visibleDream, seenAt } from '../texts.js';
+import { SLOW_TEXT, warningText, problemText, visibleDream, seenAt } from '../texts.js';
 import { avatar, renderKinList } from './kinList.js';
 import { renderAutomation } from './automation.js';
 
@@ -21,7 +21,7 @@ export function renderCard(v) {
     h('div', { class: 'card-body' },
       h('h2', { class: 'section-title' }, 'Current status'),
       renderFacts(entry.reading, visibleDream(entry, v.now), v.now),
-      renderUpdate(v, entry.reading, busy),
+      renderUpdate(v, entry.reading, { busy, slow: v.S.slow[kin.id] }),
       renderBanner(v, { kin, entry, busy }),
       renderAutomation(v, entry, busy)));
 }
@@ -73,11 +73,13 @@ function renderFacts(r, dream, now) {
     dream ? fact({ iconName: 'moon', label: 'Last dream', testid: 'dream', value: describeDream(dream) }) : null);
 }
 
-/** Update status (busy while a run goes on) and when the last reading was. */
-function renderUpdate(v, r, busy) {
+/** Update status (busy until the run answers; `slow`: it may be waiting for another run) and when the last reading was. */
+function renderUpdate(v, r, { busy, slow }) {
+  const doing = busy === 'wake' ? 'Asking about the dream…' : 'Reading…';
   return [
     h('button', { type: 'button', class: 'btn primary block', 'data-key': 'update', 'aria-busy': String(Boolean(busy)), disabled: Boolean(v.S.settingsError), onClick: () => v.store.update('read') },
-      busy ? [spinner(), busy === 'wake' ? 'Asking about the dream…' : 'Reading…'] : [icon('refresh', { size: 18 }), 'Update status']),
+      busy ? [spinner(), slow ? 'Waiting for Kindroid…' : doing] : [icon('refresh', { size: 18 }), 'Update status']),
+    slow ? h('p', { class: 'meta', 'data-testid': 'slow' }, SLOW_TEXT) : null,
     h('p', { class: 'meta', 'data-testid': 'last-checked' }, 'Last read: ',
       r && r.at ? [h('time', { datetime: r.at }, formatClock(r.at, { now: v.now })), ' · ', h('span', { class: 'rel', 'data-iso': r.at }, formatRelative(r.at, v.now))] : 'never'),
   ];

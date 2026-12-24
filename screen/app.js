@@ -7,7 +7,7 @@ function __def(p, f) { __defs[p] = f; }
 function __req(p) { if (!(p in __mods)) { if (!__defs[p]) throw new Error('missing module ' + p); __mods[p] = null; __mods[p] = __defs[p](); } return __mods[p]; }
 
 __def("src/core/constants.js", function () {
-const APP_VERSION = '0.6.3';
+const APP_VERSION = '0.6.8';
 
 
 const CLOTHING_SLOTS = [
@@ -108,6 +108,7 @@ const MAX_RETRY_S = 3600; // after many errors in a row, readings slow down to a
 const ERRORS_BEFORE_SLOWING = 2; // the first error is retried at the normal interval
 const ERRORS_BEFORE_WARNING = 3;
 const MAINTENANCE_RETRY_S = 1800;
+const NIGHT_INTERVAL_S = 3600; // during a night the Kin is read at most once an hour, in case the story jumps ahead
 
 function formatInterval(seconds) {
   const s = snapInterval(seconds);
@@ -165,13 +166,13 @@ function startDueFor(at, now) {
   const q = TICK_S * 1000;
   return new Date(Math.ceil(from / q) * q);
 }
-return { INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
+return { TICK_S, INTERVAL_STEPS, DEFAULT_INTERVAL_S, MAX_RETRY_S, ERRORS_BEFORE_WARNING, MAINTENANCE_RETRY_S, NIGHT_INTERVAL_S, formatInterval, snapInterval, retryDelay, ERROR, errorKind, serviceProblem, isDue, startDueFor };
 });
 
 __def("src/core/state.js", function () {
-const { snapInterval, DEFAULT_INTERVAL_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
+const { snapInterval, DEFAULT_INTERVAL_S, NIGHT_INTERVAL_S, TICK_S, ERRORS_BEFORE_WARNING, ERROR } = __req("src/core/schedule.js");
 const { safeTimeZone } = __req("src/core/time.js");
-const { REMEMBERED } = __req("src/core/dream.js");
+const { REMEMBERED, DREAM_TTL_HOURS } = __req("src/core/dream.js");
 const { describeDoing, oneLine } = __req("src/core/text.js");
 const { NOT_DESCRIBED, APP_VERSION, BARE_FACE_SENTENCE, WEAR_SLOTS } = __req("src/core/constants.js");
 
@@ -286,6 +287,8 @@ function normalizeDream(given) {
 }
 
 function normalizeEntry(e = {}) {
+  const told = toldOf(e.told);
+  const notes = notesOf(e.notes, told);
   return {
     name: str(e.name, 120),
     reading: normalizeReading(e.reading),
@@ -298,8 +301,13 @@ function normalizeEntry(e = {}) {
     note: str(e.note, 500),
     sleep: normalizeSleep(e.sleep),
     sleptOn: typeof e.sleptOn === 'string' && /^[0-9a-f]{8}$/.test(e.sleptOn) ? e.sleptOn : null,
+    quietUntil: iso(e.quietUntil),
+    ...(iso(e.doubtAt) ? { doubtAt: String(iso(e.doubtAt)) } : {}),
+    ...(iso(e.awakeAt) ? { awakeAt: String(iso(e.awakeAt)) } : {}),
     dream: normalizeDream(e.dream),
-    told: toldOf(e.told),
+    dreamAskedAt: iso(e.dreamAskedAt),
+    told,
+    ...(Object.keys(notes).length ? { notes } : {}),
     lookFailedAt: iso(e.lookFailedAt),
     lookError: str(e.lookError, 300),
   };
@@ -307,8 +315,30 @@ function normalizeEntry(e = {}) {
 
 const LOOK_RETRY_HOURS = 1;
 const LOOK_FIELDS = ['outfit', 'hair', 'makeup'];
-const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && o[k] && /^[0-9a-f]{8}$/.test(o[k].mark) && iso(o[k].at))
-  .map((k) => [k, { mark: String(o[k].mark), at: String(iso(o[k].at)) }]));
+const noteOf = (o) => (o && /^[0-9a-f]{8}$/.test(o.mark) && iso(o.at) ? { mark: String(o.mark), at: String(iso(o.at)) } : null);
+const recentOf = (o) => (Array.isArray(o.recent) ? o.recent.slice(0, 6).flatMap((note) => noteOf(note) ?? []) : []);
+const toldOf = (o) => Object.fromEntries(LOOK_FIELDS.filter((k) => o && noteOf(o[k])).map((k) => {
+  const recent = recentOf(o[k]);
+  const note = /** @type {Note} */ (noteOf(o[k]));
+  return [k, recent.length ? { ...note, recent } : note];
+}));
+
+const LOOK_TTL_HOURS = 12;
+const lookKey = (field) => `look-${field}`;
+const NOTE_HOURS = Object.freeze({
+  ...Object.fromEntries(LOOK_FIELDS.map((k) => [lookKey(k), LOOK_TTL_HOURS])), dream: DREAM_TTL_HOURS,
+});
+
+function notesOf(raw, told) {
+  const saved = record(raw) ? raw : {};
+  const notes = {};
+  for (const key of Object.keys(NOTE_HOURS)) {
+    const at = iso(saved[key]);
+    if (at) notes[key] = at;
+  }
+  for (const [field, note] of Object.entries(told)) notes[lookKey(field)] ||= note.at;
+  return notes;
+}
 
 function normalizeStatus(raw) {
   const o = parse(raw);
@@ -339,7 +369,8 @@ function readStatus(raw) {
 
 function afterStop(entry, settings) {
   if (!entry || !settings.stoppedAt || (entry.lastRunAt && entry.lastRunAt > settings.stoppedAt)) return entry;
-  return { ...succeeded(entry), sleep: null, sleptOn: null, dream: null, told: {}, lookFailedAt: null, lookError: null };
+  const night = { sleep: null, sleptOn: null, quietUntil: null, doubtAt: undefined, dream: null, dreamAskedAt: null };
+  return { ...succeeded(entry), ...night, told: {}, lookFailedAt: null, lookError: null };
 }
 
 function plannedAt(entry, settings) {
@@ -348,6 +379,13 @@ function plannedAt(entry, settings) {
   if (entry.retryAt) return entry.retryAt;
   if (!entry.lastRunAt) return null;
   return new Date(new Date(entry.lastRunAt).getTime() + settings.intervalS * 1000).toISOString();
+}
+
+function nightReadingAt(entry, settings) {
+  if (!entry.sleep || !entry.lastRunAt) return null;
+  const everyMs = (entry.doubtAt ? TICK_S : Math.max(NIGHT_INTERVAL_S, settings.intervalS)) * 1000;
+  const at = entry.retryAt || new Date(Date.parse(entry.lastRunAt) + everyMs).toISOString();
+  return at < entry.sleep.until ? at : null;
 }
 
 
@@ -372,7 +410,7 @@ function warningOf(entry) {
   if (entry.errorKind !== ERROR.SERVER || entry.serverFailures < ERRORS_BEFORE_WARNING) return null;
   return { kind: ERROR.SERVER, failures: entry.serverFailures };
 }
-return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, readSettings, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, normalizeStatus, readStatus, afterStop, plannedAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
+return { SETTINGS_FILE, STATUS_FILE, AUTO, THEMES, ACTION, OPS, DEFAULT_SETTINGS, readSettings, normalizeSettings, READING_FIELDS, said, normalizeEntry, LOOK_RETRY_HOURS, LOOK_FIELDS, LOOK_TTL_HOURS, lookKey, NOTE_HOURS, normalizeStatus, readStatus, afterStop, plannedAt, nightReadingAt, succeeded, readingText, shownMakeup, versionMismatch, warningOf };
 });
 
 __def("src/core/text.js", function () {
@@ -420,7 +458,7 @@ function containsPhrase(text, phrase) {
 }
 
 function clipWords(s, max) {
-  return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, '')}…` : s;
+  return s.length > max ? `${dropHalfChar(s.slice(0, max).replace(/\s+\S*$/, '').slice(0, max - 1))}…` : s;
 }
 
 const trimEndPunctuation = (s) => s.replace(/[.;,!?\s]+$/, '');
@@ -440,6 +478,16 @@ function nothingSaid({ extra = [], notWords = NOT_STATED } = {}) {
   return new RegExp(`^(${[...NOTHING, ...extra, `not (${notWords.join('|')})`].join('|')})$`, 'i');
 }
 
+const BEFORE = '(?:before|earlier|always|usual|ever)';
+const UNCHANGED = new RegExp(`^(?:still\\s+)?(?:(?:the|her|his|my|their)\\s+)?(?:unchanged(?: .*)?|no (?:real |visible )?changes?(?: .*)?`
+  + `|nothing(?: has)? changed|(?:has |have )?not changed|same(?:\\s+(?!as\\b)[\\p{L}-]+){0,3}(?:\\s+as\\s+${BEFORE})?|as ${BEFORE})$`, 'iu');
+
+const letters = (s) => String(s ?? '').normalize('NFC').replace(/’/g, "'").replace(/[^\p{L}\p{M}\p{N}\s'.-]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+function isOwnName(text, name) {
+  const [own, given] = [letters(name), letters(text)];
+  return own !== '' && (given === own || given === own.split(' ')[0]);
+}
+
 const NOT_STATED_OR_UNSURE = [...NOT_STATED, 'sure', 'clear'];
 
 function sentenceMark(text) {
@@ -450,7 +498,7 @@ function sentenceMark(text) {
   }
   return hash.toString(16).padStart(8, '0');
 }
-return { capitalizeFirst, cleanString, oneLine, isPlainFact, toSentence, describeDoing, clipWords, trimEndPunctuation, stripWrapping, joinNatural, nothingSaid, NOT_STATED_OR_UNSURE, sentenceMark };
+return { capitalizeFirst, cleanString, oneLine, isPlainFact, toSentence, describeDoing, clipWords, trimEndPunctuation, stripWrapping, joinNatural, nothingSaid, UNCHANGED, isOwnName, NOT_STATED_OR_UNSURE, sentenceMark };
 });
 
 __def("src/core/time.js", function () {
@@ -607,12 +655,17 @@ return { startApp };
 __def("src/screen/channel.js", function () {
 const { SETTINGS_FILE } = __req("src/core/state.js");
 
+const ACTION_WAIT_MS = 2 * 150000;
+
+const answeredBy = (queue, id) => (id === undefined || id === null ? 0 : queue.findIndex((e) => String(e.id) === String(id)));
+
 class Channel {
   constructor({ post, subscribe, timeouts = {} }) {
     this.post = post;
-    this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: 150000 };
+    this.t = { connect: 4000, resend: 500, read: 12000, readResend: 1500, write: 10000, action: ACTION_WAIT_MS };
     Object.assign(this.t, timeouts);
-    this.waiting = {}; // "kind:key" -> [{ resolve, reject, timer }]
+    this.waiting = {}; // "kind:key" -> [{ id, resolve, reject, timer }]
+    this.lastId = Math.floor(Math.random() * 1e9) * 1e5;
     this.settingsReadExpired = false;
     this.reads = {}; // path -> the read in progress
     this.writes = {}; // path -> the last write (writes of one path go in order)
@@ -631,14 +684,19 @@ class Channel {
       return;
     }
     const key = `${data.kin}:${data.kin === 'action' ? data.name : data.path}`;
-    const queue = this.waiting[key];
-    const entry = queue && queue.shift();
-    if (entry) { clearTimeout(entry.timer); clearInterval(entry.resend); entry.resolve(data); }
+    const queue = this.waiting[key] || [];
+    const entry = queue[answeredBy(queue, data.id)];
+    if (entry) {
+      queue.splice(queue.indexOf(entry), 1);
+      clearTimeout(entry.timer); clearInterval(entry.resend); entry.resolve(data);
+    }
   }
 
   wait(key, { timeout, resend = 0, message }) {
     return new Promise((resolve, reject) => {
-      const entry = { resolve, reject };
+      this.lastId += 1;
+      const entry = { id: this.lastId, resolve, reject };
+      const request = { ...message, id: entry.id };
       const queue = this.waiting[key] || (this.waiting[key] = []);
       queue.push(entry);
       entry.timer = setTimeout(() => {
@@ -648,8 +706,8 @@ class Channel {
         if (key === `files.read:${SETTINGS_FILE}`) this.settingsReadExpired = true;
         reject(new Error('Kindroid did not answer.'));
       }, timeout);
-      this.post(message);
-      if (resend) entry.resend = setInterval(() => this.post(message), resend);
+      this.post(request);
+      if (resend) entry.resend = setInterval(() => this.post(request), resend);
     });
   }
 
@@ -879,7 +937,9 @@ return { boot };
 __def("src/screen/store.js", function () {
 const { normalizeSettings, readSettings, readStatus, normalizeEntry, afterStop, SETTINGS_FILE, STATUS_FILE, ACTION, AUTO } = __req("src/core/state.js");
 const { deviceTimeZone } = __req("src/core/time.js");
-const { changesToTell } = __req("src/screen/texts.js");
+const { changesToTell, SLOW_TEXT } = __req("src/screen/texts.js");
+
+const SLOW_MS = 30000; // an action without an answer this long may be waiting for another run
 
 const RUN_WORDS = { [AUTO.RUNNING]: 'started', [AUTO.PAUSED]: 'paused', [AUTO.STOPPED]: 'stopped' };
 
@@ -893,6 +953,7 @@ function initialState(kins) {
     statusText: null, // status.json as last read: an unchanged file is not rendered again
     loaded: false, // the first read of status.json is not announced (nothing changed: the screen just opened)
     busy: {}, // kin id -> 'read' | 'wake': the action running for that Kin
+    slow: {}, // kin id -> true: that action takes long, or waits for another Kin's
     error: null, // an action failed for this Kin
     settingsUnreadable: false,
     savingSettings: false,
@@ -1018,8 +1079,15 @@ function statusActions(S, { channel, clock, onChange, announcer }) {
   return { loadStatus };
 }
 
+function watchSlow(S, kinId, { ms, onChange, announcer }) {
+  const slow = () => { S.slow[kinId] = true; announcer.announce(SLOW_TEXT); onChange(); };
+  const timer = setTimeout(slow, ms);
+  if (Object.keys(S.busy).some((id) => id !== kinId)) { clearTimeout(timer); slow(); }
+  return () => { clearTimeout(timer); delete S.slow[kinId]; };
+}
+
 function createStore(deps) {
-  const { channel, clock, onChange, announcer } = deps;
+  const { channel, clock, onChange, announcer, slowMs = SLOW_MS } = deps;
   const S = initialState(deps.kins);
   const { saveSettings, retrySettings, loadSettings, syncSettings } = settingsActions(S, deps);
   const { loadStatus } = statusActions(S, deps);
@@ -1032,12 +1100,14 @@ function createStore(deps) {
     announcer.forget(); // the same error after a new try is told again
     const ranBefore = entryOf(S, kin.id).lastRunAt;
     onChange();
+    const answered = watchSlow(S, kin.id, { ms: slowMs, onChange, announcer });
     try {
       const reply = await channel.action(ACTION, { kin: kin.id, op });
       if (!reply.ok) S.error = { kinId: kin.id, text: 'The update failed. Try again in a moment.' };
     } catch {
       if (!S.settingsError) S.error = { kinId: kin.id, text: 'Kindroid did not answer. Try again in a moment.' };
     }
+    answered();
     delete S.busy[kin.id];
     await loadStatus({ asked: true });
     if (S.error && entryOf(S, kin.id).lastRunAt !== ranBefore) { S.error = null; onChange(); }
@@ -1073,7 +1143,7 @@ return { initialState, knownKins, selectedKin, entryOf, settingsFixes, errorAnsw
 });
 
 __def("src/screen/texts.js", function () {
-const { plannedAt, warningOf, readingText, versionMismatch, LOOK_RETRY_HOURS, AUTO } = __req("src/core/state.js");
+const { plannedAt, nightReadingAt, warningOf, readingText, versionMismatch, LOOK_RETRY_HOURS, AUTO } = __req("src/core/state.js");
 const { startDueFor, ERROR } = __req("src/core/schedule.js");
 const { describeDream, DREAM_TTL_HOURS } = __req("src/core/dream.js");
 const { formatClock, formatRelative, formatWhen } = __req("src/core/format.js");
@@ -1083,8 +1153,13 @@ const when = (iso, now) => formatWhen(iso, { now });
 
 const nextTry = (entry, at) => when(startDueFor(plannedAt(entry, at.settings), at.now).toISOString(), at.now);
 
+const nextRetry = (entry, at) => {
+  const night = nightReadingAt(entry, at.settings);
+  return night ? when(startDueFor(night, at.now).toISOString(), at.now) : nextTry(entry, at);
+};
+
 function warningText(warning, entry, at) {
-  const next = ` The next try is around ${nextTry(entry, at)}.`;
+  const next = ` The next try is around ${nextRetry(entry, at)}.`;
   if (warning.kind === ERROR.MAINTENANCE) return `Kindroid seems to be under maintenance.${next}`;
   return `Kindroid has not answered ${warning.failures} times in a row. It may be down.${next}`;
 }
@@ -1092,7 +1167,7 @@ function warningText(warning, entry, at) {
 function problemText(entry, name, at) {
   if (entry.note) return entry.note;
   if (entry.errorKind === ERROR.ANSWER) return `${name}'s answer could not be read: ${entry.error}`;
-  if (entry.errorKind === ERROR.SERVER) return `Kindroid did not answer this time (${entry.error}). It tries again around ${nextTry(entry, at)}.`;
+  if (entry.errorKind === ERROR.SERVER) return `Kindroid did not answer this time (${entry.error}). It tries again around ${nextRetry(entry, at)}.`;
   return entry.error;
 }
 
@@ -1147,6 +1222,8 @@ function seenAt(reading, field, now) {
   return seen && seen !== reading.at ? formatClock(seen, { now }) : null;
 }
 
+const SLOW_TEXT = 'Clotheskin does one run at a time, so this can take a few minutes.';
+
 function lookProblemText(entry, at) {
   if (!at.settings.tellLook || !entry || !entry.lookFailedAt || !entry.lookError) return null;
   const again = new Date(Date.parse(entry.lookFailedAt) + LOOK_RETRY_HOURS * 3600e3).toISOString();
@@ -1157,7 +1234,7 @@ function versionMismatchText(status) {
   const run = versionMismatch(status);
   return run ? `Some of Clotheskin’s files are from another update: the screen is ${APP_VERSION}, the automatic part is ${run}. Update all the files together.` : null;
 }
-return { warningText, problemText, kinStateLine, visibleDream, automationStatus, changesToTell, seenAt, lookProblemText, versionMismatchText };
+return { warningText, problemText, kinStateLine, visibleDream, automationStatus, changesToTell, seenAt, SLOW_TEXT, lookProblemText, versionMismatchText };
 });
 
 __def("src/screen/views/automation.js", function () {
@@ -1220,7 +1297,7 @@ const { icon, spinner, poseIcon, hairIcon } = __req("src/screen/icons.js");
 const { warningOf, shownMakeup, AUTO } = __req("src/core/state.js");
 const { describeDream } = __req("src/core/dream.js");
 const { formatClock, formatRelative } = __req("src/core/format.js");
-const { warningText, problemText, visibleDream, seenAt } = __req("src/screen/texts.js");
+const { SLOW_TEXT, warningText, problemText, visibleDream, seenAt } = __req("src/screen/texts.js");
 const { avatar, renderKinList } = __req("src/screen/views/kinList.js");
 const { renderAutomation } = __req("src/screen/views/automation.js");
 
@@ -1235,7 +1312,7 @@ function renderCard(v) {
     h('div', { class: 'card-body' },
       h('h2', { class: 'section-title' }, 'Current status'),
       renderFacts(entry.reading, visibleDream(entry, v.now), v.now),
-      renderUpdate(v, entry.reading, busy),
+      renderUpdate(v, entry.reading, { busy, slow: v.S.slow[kin.id] }),
       renderBanner(v, { kin, entry, busy }),
       renderAutomation(v, entry, busy)));
 }
@@ -1281,10 +1358,12 @@ function renderFacts(r, dream, now) {
     dream ? fact({ iconName: 'moon', label: 'Last dream', testid: 'dream', value: describeDream(dream) }) : null);
 }
 
-function renderUpdate(v, r, busy) {
+function renderUpdate(v, r, { busy, slow }) {
+  const doing = busy === 'wake' ? 'Asking about the dream…' : 'Reading…';
   return [
     h('button', { type: 'button', class: 'btn primary block', 'data-key': 'update', 'aria-busy': String(Boolean(busy)), disabled: Boolean(v.S.settingsError), onClick: () => v.store.update('read') },
-      busy ? [spinner(), busy === 'wake' ? 'Asking about the dream…' : 'Reading…'] : [icon('refresh', { size: 18 }), 'Update status']),
+      busy ? [spinner(), slow ? 'Waiting for Kindroid…' : doing] : [icon('refresh', { size: 18 }), 'Update status']),
+    slow ? h('p', { class: 'meta', 'data-testid': 'slow' }, SLOW_TEXT) : null,
     h('p', { class: 'meta', 'data-testid': 'last-checked' }, 'Last read: ',
       r && r.at ? [h('time', { datetime: r.at }, formatClock(r.at, { now: v.now })), ' · ', h('span', { class: 'rel', 'data-iso': r.at }, formatRelative(r.at, v.now))] : 'never'),
   ];
@@ -1317,7 +1396,7 @@ function renderLook(v) {
   return h('section', { class: 'card', 'aria-labelledby': 'look-title' },
     h('div', { class: 'card-body' },
       h('h2', { class: 'section-title', id: 'look-title' }, 'Current look'),
-      h('p', { class: 'help' }, 'Clotheskin can tell your Kin its outfit, hair and makeup when they change, so it stays consistent in your roleplay. Each note lasts 12 hours. Turning this on also includes the reported look in action results. Location, pose and activity stay on your card.'),
+      h('p', { class: 'help' }, 'Clotheskin can tell your Kin its outfit, hair and makeup when they change, so it stays consistent in your roleplay. Each note lasts 12 hours. Turning this off takes the notes back at the next start, within about 15 minutes. Turning this on also includes the reported look in action results. Location, pose and activity stay on your card.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-key': 'tell-look', checked: v.S.settings.tellLook || undefined, onChange: (ev) => v.store.saveSettings({ tellLook: ev.target.checked }) }),
         h('span', {}, 'Tell my Kin its current look')),
       problem ? h('p', { class: 'help', role: 'status', 'data-testid': 'look-problem' }, problem) : null));
@@ -1327,7 +1406,7 @@ function renderDreams(v) {
   return h('section', { class: 'card', 'aria-labelledby': 'dreams-title' },
     h('div', { class: 'card-body' },
       h('h2', { class: 'section-title', id: 'dreams-title' }, 'Dreams'),
-      h('p', { class: 'help' }, 'When your Kin wakes up, Clotheskin asks what it dreamt and shows it here for a day. Turn this on to share the dream in the wake-up result and send a memory note.'),
+      h('p', { class: 'help' }, 'When your Kin wakes up, Clotheskin asks what it dreamt and shows it here for a day. Turn this on to share the dream in the wake-up result and send a memory note, which lasts 24 hours. Turning it off takes the note back at the next start.'),
       dreamOptions(v)));
 }
 return { renderLook, renderDreams };
@@ -1364,7 +1443,7 @@ const { h } = __req("src/screen/dom.js");
 const { THEMES } = __req("src/core/state.js");
 const { APP_VERSION } = __req("src/core/constants.js");
 
-const HOW_IT_WORKS = 'Your Kin looks at its recent chat with you and says where it is, how it is positioned, what it is doing, what it is wearing, and its hair and makeup; Clotheskin shows that as short sentences. When it is asleep, Clotheskin asks when it will wake up, lets it sleep, and asks about its dream in the morning. Kept in the app’s files: your settings, the latest reading and outfit by item for each tracked Kin, observation and update times, retry and delivery status, the night’s times, the last dream, and when your Kin was last told its look (a fingerprint, not the words). The dream is erased after a day, and Stop erases the night, the dream and what was told within 15 minutes. The chat is never kept.';
+const HOW_IT_WORKS = 'Your Kin looks at its recent chat with you and says where it is, how it is positioned, what it is doing, what it is wearing, and its hair and makeup; Clotheskin shows that as short sentences. When it is asleep, Clotheskin asks when it will wake up, lets it sleep, and asks about its dream in the morning. Kept in the app’s files: your settings, the latest reading and outfit by item for each tracked Kin, observation and update times, retry and delivery status, the night’s times, the last dream, when your Kin was last told its look (a fingerprint, not the words), and when it was told a dream. The dream is erased after a day, and Stop erases the night and the dream within 15 minutes. Turning a choice off takes its notes back from your Kin at the next start, and so does Stop, unless you press Start first. If Kindroid refuses, Clotheskin tries again until the note ends by itself (12 hours for the look, 24 for a dream). What your Kin already said in the chat stays there. The chat is never kept.';
 
 function dreamOptions(v) {
   const settings = v.S.settings;
@@ -1402,4 +1481,4 @@ return { dreamOptions, renderSettings };
 
 __req("src/screen/main.js").boot();
 })();
-// end of Clotheskin screen 0.6.3
+// end of Clotheskin screen 0.6.8

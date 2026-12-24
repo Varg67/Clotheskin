@@ -2,6 +2,7 @@
 // keys, but a Kin chatting in Portuguese may translate them; both are read, and the Portuguese ones are reported
 // (see notEnglishKeys in outfit.js). Each word is written once here: the lookups and the Portuguese list derive from it.
 import { WEAR_SLOTS } from './constants.js';
+import { slotOfKey } from './garments.js';
 
 /** "Top Wear", "top_wear", "topwear" and "Localização" -> one key name: no case, spaces, underscores, hyphens or accents. */
 const keyName = (k) => String(k).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[\s_-]+/g, '');
@@ -12,6 +13,8 @@ const READING_WORDS = {
   pose: { en: ['pose', 'posture', 'position', 'stance', 'bodyposition'], pt: ['postura', 'posicao'] },
   action: { en: ['action', 'activity', 'doing', 'doingnow', 'currentaction', 'currentactivity', 'currentlydoing'], pt: ['acao', 'atividade', 'fazendo'] },
   hair: { en: ['hair', 'hairstyle', 'hairdo', 'haircut'], pt: ['cabelo', 'penteado'] },
+  asleep: { en: ['asleep', 'isasleep'], pt: ['dormindo'] },
+  complete: { en: ['outfitcomplete', 'completeoutfit'], pt: [] },
   makeup: { en: ['makeup', 'cosmetics', 'facemakeup'], pt: ['maquiagem', 'maquilhagem'] },
 };
 
@@ -52,11 +55,15 @@ const SLOT_BY_WORD = new Map([...WEAR_SLOTS.map((s) => pair(keyName(s), s)), ...
 const LOOSE_BY_WORD = new Map(entries(LOOSE_WORDS));
 const PORTUGUESE = new Set([READING_WORDS, SLOT_WORDS, LOOSE_WORDS].flatMap((table) => Object.values(table).flatMap(({ pt }) => pt)));
 
-/** The reading field a key means ('location', 'pose', 'action', 'hair', 'makeup'), or undefined. */
+/** The reading field a key means ('location', 'pose', 'action', 'asleep', 'complete', 'hair', 'makeup'), or undefined. */
 export const readingFieldOf = (k) => READING_BY_WORD.get(keyName(k));
 
 /** The slot a key means ("Shoes" -> 'footwear'), or undefined. */
-export const normalizeSlot = (v) => (typeof v === 'string' ? SLOT_BY_WORD.get(keyName(v)) : undefined);
+export const normalizeSlot = (v) => (typeof v === 'string' ? SLOT_BY_WORD.get(keyName(v)) || garmentKey(v) : undefined);
+
+/** "dress" or "jacket" as a key, unless the word already has a meaning. */
+export const garmentKey = (v) => (isKnownKey(v) ? undefined : slotOfKey(v));
+const isKnownKey = (v) => [SLOT_BY_WORD, READING_BY_WORD, LOOSE_BY_WORD].some((words) => words.has(keyName(v)));
 
 /** 'clothing' or 'accessories' for a key that groups pieces without naming a slot, or undefined. */
 export const looseGroupOf = (k) => LOOSE_BY_WORD.get(keyName(k));

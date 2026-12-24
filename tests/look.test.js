@@ -224,7 +224,10 @@ test('10. after 12 hours the told look has expired in the Kin: the same look is 
   assert.equal(looks(k).length, 3, '10 hours: still known');
   k.advance(60 + 1);
   await tick(k);
-  assert.equal(looks(k).length, 6, '11 hours: told again before it expires');
+  assert.equal(looks(k).length, 3, '11 hours: not renewed, so that the Kin answers once without the note');
+  k.advance(60);
+  await tick(k);
+  assert.equal(looks(k).length, 6, 'after 12 hours: told again');
 });
 
 test('11. Stop and Start: what was told is forgotten, and the look is told again', async () => {

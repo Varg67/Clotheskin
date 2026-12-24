@@ -37,7 +37,7 @@ Na 0.6.1, o motor reunia também as operações persistentes e os critérios de 
 | `status.json` | Pertence ao motor. Guarda por Kin a última leitura, marcas de observação, diagnóstico, estado da noite e último sonho. O esquema continua em `v: 1` e normaliza atributos opcionais de instalações antigas. Falha de I/O ou documento ilegível impede sua substituição por um status vazio. |
 | Observação | O que a resposta atual efetivamente afirmou. Omissão e remoção explícita têm efeitos diferentes. Dados do guarda-roupa carregados de rodadas anteriores podem compor o cartão. Mensagens ao Kin se apoiam no que a rodada atual confirmou. |
 | Automação | `Start` agenda conforme o intervalo, `Pause` conserva a noite e `Stop` registra uma marca que invalida noite, sonho e recuo anteriores a ela. Em qualquer modo, o cron pode limpar um sonho expirado. |
-| Sono e sonho | Um relato de sono pode abrir uma noite depois da confirmação. A pergunta de sonho ocorre perto da hora prevista de despertar ou com `Wake now`. O sonho expira após 24 horas. Compartilhar e estimular uma mensagem proativa exigem suas respectivas opções. |
+| Sono e sonho | Um relato de sono pode abrir uma noite depois da confirmação. Durante a noite há uma leitura por hora, ou no intervalo escolhido se for maior, e um Kin acordado encerra a noite e responde sobre o sonho, no máximo a cada 6 horas (`dreamAskedAt`). As palavras de sono voltam a valer em `quietUntil`: 12 horas depois de uma noite, 3 horas depois de uma soneca ou de um sono sem horário, e 1 hora depois de o Kin negar que dorme. A pergunta de sonho ocorre perto da hora prevista de despertar ou com `Wake now`. O sonho expira após 24 horas. Compartilhar e estimular uma mensagem proativa exigem suas respectivas opções. |
 | Ordenação | A mesclagem por Kin conserva leituras mais recentes. A escrita releitura–mesclagem–gravação depende dos contratos do Workshop. Ela não oferece, por si só, uma transação compare-and-swap. |
 
 ## Contratos do Workshop
@@ -48,8 +48,10 @@ A cópia compartilhada roda de uma pasta somente para leitura e persiste via `ki
 
 Consulte [decisões arquiteturais](ARCHITECTURAL_DECISIONS.md) e [instalação por commit](../../COMO-INSTALAR.md) para a justificativa e a distribuição. O guia técnico é acessível em **Apps → configurações → Your own coding tools**. O [anúncio oficial do Kindroid Apps](https://kindroid.ai/v2/docs/update-log/) descreve o fluxo de permissões, Activity e custos.
 
-## Runtime and panel contracts in 0.6.3
+## Runtime and panel contracts since 0.6.3
 
 The panel owns settings.json. A settings read timeout closes the read channel for that file for the lifetime of the frame. The panel asks the user to close and reopen it so a late reply cannot supply an obsolete consent value to a later request. A completed read with malformed content can be retried in the same frame after the host returns a valid file.
+
+Reads, writes and actions carry an id, and the panel drops a late reply whose id no longer waits. A reply without an id answers the oldest request for that path or action. An action waits up to 5 minutes for its reply, enough for a run already going on and its own. After 30 seconds, or at once behind another Kin's action, the button says "Waiting for Kindroid…".
 
 The run owns status.json. It reads v1 and legacy unversioned documents. An unknown explicit version stops processing before a model call or a write. An early manual wake keeps the current sleep reading until the dream step finishes. A deferral records the next cron boundary, and a service failure uses the retry schedule. The host serializes runs in the documented deployment model. Overlapping external writers can lose a status update or duplicate a note.

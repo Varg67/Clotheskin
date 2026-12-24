@@ -17,6 +17,7 @@ const state = {
   files: new Map(Object.entries(saved.files || {})),
   kins: saved.kins || [{ id: 'kin-isa', name: 'Isa', attached: true }, { id: 'kin-bea', name: 'Bea', attached: true }, { id: 'kin-alex', name: 'Alex', attached: false }],
   silent: false, // the page does not answer at all (to see the "Could not reach Kindroid" screen)
+  replyIds: true, // each answer carries the id of its request (false: a page that sends none back)
   noKins: false, // the page answers files but not the Kin list (as when the App Library takes the card's picture)
   actionDelayMs: 600,
   calls: [],
@@ -46,6 +47,7 @@ const kin = {
     return $(`a-${kind}`).value;
   },
   async tell(fact, opts) { log('kin tell', fact, opts); },
+  async takeBack(opts) { log('kin tell --ttl 0', opts); },
 };
 
 async function run(event) {
@@ -61,14 +63,15 @@ window.addEventListener('message', async (e) => {
   if (e.source !== frame.contentWindow || state.silent) return;
   const m = e.data;
   if (!m || typeof m.kin !== 'string') return;
-  if (m.kin === 'kins') { if (!state.noKins) reply({ kin: 'kins', ok: true, kins: attached() }); }
-  else if (m.kin === 'files.read') reply({ kin: 'files.read', path: m.path, body: state.files.has(m.path) ? state.files.get(m.path) : null });
-  else if (m.kin === 'files.write') { state.files.set(m.path, m.body); persist(); log('screen files.write', m.path); reply({ kin: 'files.write', path: m.path, ok: true }); }
+  const answer = (r) => reply(state.replyIds && m.id !== undefined ? { ...r, id: m.id } : r);
+  if (m.kin === 'kins') { if (!state.noKins) answer({ kin: 'kins', ok: true, kins: attached() }); }
+  else if (m.kin === 'files.read') answer({ kin: 'files.read', path: m.path, body: state.files.has(m.path) ? state.files.get(m.path) : null });
+  else if (m.kin === 'files.write') { state.files.set(m.path, m.body); persist(); log('screen files.write', m.path); answer({ kin: 'files.write', path: m.path, ok: true }); }
   else if (m.kin === 'action') {
     log('screen action', m.name, m.input);
     await new Promise((r) => setTimeout(r, state.actionDelayMs));
     const r = await run({ trigger: 'action', action: m.name, input: m.input });
-    reply({ kin: 'action', name: m.name, ok: r.ok, summary: r.message });
+    answer({ kin: 'action', name: m.name, ok: r.ok, summary: r.message });
   }
 });
 const pushKins = () => reply({ kin: 'kins', ok: true, kins: attached() });

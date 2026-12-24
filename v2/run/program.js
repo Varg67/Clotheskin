@@ -1,5 +1,5 @@
-// One start of the app, every 15 minutes: read the files of the choices and the record, send when it is time (send.js), then the notes
-// (sync-notes.js) and, after a send with a reply, what follows it (check-outfit.js, given by main.js).
+// One start of the app, every 15 minutes: read the files of the choices and the record, send when it is time (send.js),
+// then the notes (sync-notes.js) and, after a send with a reply, what follows it (check-outfit.js, given by main.js).
 // When to send is decided in src/core/clock/schedule.js.
 import { RUN } from '../src/core/clock/config.js';
 import { RESULT, closeCutOff, readState, withEntry, withoutFailures } from '../src/core/clock/records.js';

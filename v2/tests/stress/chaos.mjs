@@ -4,7 +4,7 @@
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
-import { BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, isLockedAt, isLockedIn, quarterOf, withCutOff } from './model.mjs';
+import { BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, createWorld, failure, loadApp, settingsIn } from './world.mjs';
 
@@ -18,7 +18,7 @@ const BAD_QUARTERS = 4 * DAY_QUARTERS;
 const GOOD_QUARTERS = 40;
 const OUTAGE_MAX = 24; // quarter hours
 const LATEST_START = 2; // minutes after its quarter hour
-/** Minutes from the end of all trouble to the next try, or more when the clock had been wrong. */
+/** Minutes from the end of all trouble, or the first quarter hour after a choice, to the next try. More when the clock was wrong. */
 const BACK_MAX = LOCKED_WAIT + LATEST_START;
 const BACK_AFTER_WRONG_CLOCK_MAX = BLOCKED_MAX + LATEST_START;
 
@@ -68,21 +68,23 @@ function makeTrouble(world, random, share) {
   };
 }
 
-/** Choices from phones of which some are up to half an hour wrong. */
-function choose(world, random, { paths, now }) {
-  for (const path of paths) {
-    const t = now + random.pick([0, 0, 0, -1, 1]) * MINUTE * random.below(30);
-    world.save({ [path]: JSON.stringify(CHOSEN[path](random, t)) });
-  }
-}
+const choose = (world, random, path, t) => world.save({ [path]: JSON.stringify(CHOSEN[path](random, t)) });
+/** The time on a phone that is right, or up to half an hour wrong. */
+const phoneAt = (random, now) => now + random.pick([0, 0, 0, -1, 1]) * MINUTE * random.below(30);
 
 const choicesOf = (world) => new Map(CHOICES.map((path) => [path, world.files.get(path) ?? null]));
 
-/** What changes before a start. Returns the choices as they are now. */
-function disturb(world, random, now) {
-  if (random.is(0.3)) choose(world, random, { paths: random.is(0.2) ? CHOICES : [random.pick(CHOICES)], now });
+/** What becomes of the choices before a start: one or all of them are made again, damaged or lost. */
+function disturbChoices(world, random, now) {
+  const chosen = random.is(0.2) ? CHOICES : [random.pick(CHOICES)];
+  if (random.is(0.3)) for (const path of chosen) choose(world, random, path, phoneAt(random, now));
   if (random.is(0.03)) world.save({ [random.pick(CHOICES)]: random.pick(DAMAGED) });
   if (random.is(0.01)) world.files.delete(random.pick(CHOICES));
+}
+
+/** What changes before a start. Returns the choices as they are now. */
+function disturb(world, random, now) {
+  disturbChoices(world, random, now);
   if (random.is(0.03)) world.files.set(FILES.STATE, random.pick(DAMAGED));
   if (random.is(0.01)) world.files.delete(FILES.STATE);
   if (random.is(0.03)) world.files.set(random.pick(OTHERS), random.pick(DAMAGED));
@@ -173,7 +175,7 @@ async function liveBadly(world, random, wrong) {
 /** Nothing fails and the clock is right again. A wrong saved time may cost its wait, and then the rhythm holds. */
 async function liveWell(world, random, from, wrong) {
   const every = random.pick(EVERY);
-  for (const path of CHOICES) if (DAMAGED.includes(world.files.get(path))) choose(world, random, { paths: [path], now: from });
+  for (const path of CHOICES) if (DAMAGED.includes(world.files.get(path))) choose(world, random, path, from);
   const last = opened(world.files);
   const { lastSlot } = recordOf(world);
   const isAhead = [...last.since, ...last.changedAt, lastSlot].some((time) => time !== null && Date.parse(time) > from);
@@ -188,7 +190,8 @@ async function liveWell(world, random, from, wrong) {
   }
   const starts = clockAsks(world.asks.slice(before)).map(({ startedAt }) => startedAt);
   const slots = starts.map(quarterOf);
-  const waited = starts.length ? Math.floor((starts[0] - from) / MINUTE) : Infinity;
+  const possible = Math.max(from, quarterOf(countedAt(from, [...last.since, ...last.changedAt]) ?? 0) + QUARTER);
+  const waited = starts.length ? Math.floor((starts[0] - possible) / MINUTE) : Infinity;
   slowestReturn = Math.max(slowestReturn, waited);
   if (waited > longest) wrong(`the first send came after ${waited} minutes, with ${JSON.stringify(last)}`);
   if (isLockedIn(recordOf(world))) wrong('it is still locked although all is well');
@@ -200,7 +203,7 @@ async function live(seed) {
   const random = chance(seed);
   const wrong = (what) => part.note(seed, what);
   const world = createWorld(app, { t: FIRST + random.below(200 * DAY_QUARTERS) * QUARTER, withOutfit: random.is(0.3) });
-  choose(world, random, { paths: CHOICES, now: world.t });
+  for (const path of CHOICES) choose(world, random, path, world.t);
   makeTrouble(world, random, random.next() * 0.3);
   await liveWell(world, random, await liveBadly(world, random, wrong), wrong);
   if (world.lines.join().includes(PRIVATE)) wrong('private text in the log lines');

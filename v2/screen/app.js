@@ -406,7 +406,7 @@ function lightOfApp({ isDamaged, isStartMissing, lastSend }) {
  * @param {{ panel: { ok: boolean, ms: number }|null, saveFailed?: boolean, isRunning: boolean, isAttached: boolean|null,
  *   isLocked?: boolean, isDamaged?: boolean, isStartMissing?: boolean,
  *   lastSend: { ok: boolean, ms: number, problem: string|null }|null }} facts
- *   `panel` is its last reading, `saveFailed` tells that no save worked since one failed, `isAttached` is null until the
+ *   `panel` is its last reading, `saveFailed` tells that a choice is not saved, `isAttached` is null until the
  *   list of Kins came, `isLocked` is what the clock says of its safety lock in the running count, `isDamaged` is about the
  *   record of the clock, and `lastSend` is null when nothing was sent since Play
  */

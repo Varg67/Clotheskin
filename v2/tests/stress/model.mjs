@@ -14,6 +14,9 @@ export const LOCKED_WAIT = 60;
 /** Minutes to wait after the first, the second and every later failure in a row. */
 const WAIT = { updating: [30, 60, 60], person: [LOCKED_WAIT, LOCKED_WAIT, LOCKED_WAIT], other: [15, 30, 60] };
 
+/** Minutes from a usual failure, the nth in a row, to the next try. */
+export const usualWait = (n) => WAIT.other[Math.min(n, WAIT.other.length) - 1];
+
 /** Results in the log of a problem that only the person can mend. */
 export const PERSON = ['denied', 'no_kin'];
 

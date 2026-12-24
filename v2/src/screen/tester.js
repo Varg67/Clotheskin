@@ -20,31 +20,39 @@ function readAnswerOf(summary) {
 }
 
 export class Tester {
-  /** `now()` in ms; `changed()` is called when a test starts or ends, `tested()` with the result of a connection test. */
-  constructor({ bridge, now, changed, tested }) {
+  /**
+   * `now()` in ms; `changed()` is called when a test starts or ends, `tested()` with the result of a connection test, and
+   * `look()` gives the view.
+   */
+  constructor({ bridge, now, changed, tested, look }) {
     this.bridge = bridge;
     this.now = now;
     this.changed = changed;
     this.tested = tested;
-    this.last = {}; // the newest run of each test: { test, kin, at, outcome, endedAt }
+    this.look = look;
+    this.last = {}; // the newest run of each test: { test, kin, at, light, said }, `said` null until it ends
   }
 
-  isRunning(test) { return Boolean(this.last[test]) && this.last[test].outcome === null; }
+  isRunning(test) { return Boolean(this.last[test]) && this.last[test].said === null; }
 
   /** The connection test needs no run of the app, so it may go beside a Kin test. The Kin test waits for its three reads. */
   isBusy(test) { return this.isRunning(test) || this.isRunning(PANEL); }
 
   begin(test, kin = null) {
-    const run = { test, kin, at: this.now(), outcome: null, endedAt: null };
+    const run = { test, kin, at: this.now(), light: '', said: null };
     this.last[test] = run;
     this.changed();
     return run;
   }
 
-  /** An answer that comes after the test was given up still counts, unless a newer one has begun. */
-  end(run, outcome) {
+  /**
+   * An answer that comes after the test was given up still counts, unless a newer one has begun. The words are made now and
+   * stay: they tell what was, for the Kin that was asked.
+   */
+  end(run, [light, sentence]) {
     if (this.last[run.test] !== run) return;
-    Object.assign(run, { outcome, endedAt: this.now() });
+    const { times, now } = this.look();
+    Object.assign(run, { light, said: `${times.time(now)}${run.kin ? `, ${run.kin.name}` : ''}: ${sentence}` });
     this.changed();
   }
 
@@ -62,16 +70,16 @@ export class Tester {
       result = { ok: true, ms: middle(times) };
     } catch { /* it failed */ }
     this.tested(result);
-    this.end(run, result);
+    this.end(run, panelTestText(result));
   }
 
   testKin(kinId, kin) {
     if (this.isBusy(KIN)) return;
     const run = this.begin(KIN, kin);
-    const giveUp = setTimeout(() => this.end(run, { result: SILENT }), KIN_TEST_MS);
+    const giveUp = setTimeout(() => this.end(run, kinTestText({ result: SILENT })), KIN_TEST_MS);
     this.bridge.act(TEST_ACTION, { kinId }).then((summary) => {
       clearTimeout(giveUp);
-      this.end(run, { ...readAnswerOf(summary), wayMs: this.now() - run.at });
+      this.end(run, kinTestText({ ...readAnswerOf(summary), wayMs: this.now() - run.at }));
     });
   }
 }
@@ -83,25 +91,19 @@ function closedText(view) {
   return until === null ? null : `Closed until ${view.times.time(until)}: the app starts around now, and a test could make Kindroid skip that start.`;
 }
 
-function drawTest(id, { tester, view, isClosed, describeOutcome }) {
+function drawTest(id, { tester, view, isClosed }) {
   setAttribute(id, 'aria-disabled', String(tester.isBusy(id) || isClosed));
   const run = tester.last[id];
   const isRunning = tester.isRunning(id);
   setText(`${id}-seconds`, isRunning ? `${took(Math.max(0, view.now - run.at))} so far` : '');
-  const name = run && run.kin ? run.kin.name : '';
-  let [light, sentence] = ['', isRunning ? `Testing${name && ` ${name}`}.` : ''];
-  if (run && !isRunning) {
-    [light, sentence] = describeOutcome(run.outcome, view);
-    sentence = `${view.times.time(run.endedAt)}${name && `, ${name}`}: ${sentence}`; // another Kin may be chosen by now
-  }
-  $(`${id}-result`).dataset.light = light;
-  setText(`${id}-result`, sentence);
+  $(`${id}-result`).dataset.light = run ? run.light : '';
+  setText(`${id}-result`, isRunning ? `Testing${run.kin ? ` ${run.kin.name}` : ''}.` : run ? run.said : '');
 }
 
 export function drawTests(view, tester) {
-  drawTest(PANEL, { tester, view, isClosed: false, describeOutcome: panelTestText });
+  drawTest(PANEL, { tester, view, isClosed: false });
   const closed = closedText(view);
-  drawTest(KIN, { tester, view, isClosed: closed !== null, describeOutcome: kinTestText });
+  drawTest(KIN, { tester, view, isClosed: closed !== null });
   const isShown = closed !== null && !tester.isRunning(KIN);
   $('test-kin-closed').hidden = !isShown;
   setText('test-kin-closed', isShown ? closed : '');

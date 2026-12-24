@@ -6,7 +6,7 @@ export const SLOW_REPLY = 30000;
 
 export const LOCK = 'Safety pause';
 /** After each sentence of the lock, unless the chosen Kin is not on the list: then Play cannot begin. */
-export const SOONER = 'To try sooner, press Stop and then Play.';
+export const SOONER = 'To try sooner, press Play.';
 /** For a chosen Kin that is not on the list while others are. */
 export const GONE = 'The chosen Kin was detached or deleted. Choose another below, or attach it again in the app\'s settings.';
 /** What the light is called for a reason, where it has a name of its own. */

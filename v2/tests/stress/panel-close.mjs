@@ -18,9 +18,10 @@ const SAVED_MS = 2000; // from the tap to the file, on a busy computer
 const ROOMS = 2; // panels at the same time: Firefox loses requests of its own on a busy computer
 /**
  * The share of the buttons that may get lost with a page that goes at the tap itself, when it was at rest before that.
- * The browser decides it: the panel before the three files lost as many. Measured: Chromium 2 of 90, WebKit 8, Firefox 58.
+ * The browser decides it: the panel before the three files lost as many or more. Measured of 90, twice: Chromium 2 and 0,
+ * WebKit 8 and 9, Firefox 58 and 66. A panel that waits 20 ms before it saves loses all of them.
  */
-const LOST_AT_ONCE = { chromium: 0.05, webkit: 0.3, firefox: 0.8 };
+const LOST_AT_ONCE = { chromium: 0.05, webkit: 0.3, firefox: 0.85 };
 /** The same for a page that goes later. Firefox loses some there too, 2 of 240 also when the page saves without a panel. */
 const LOST_LATER = { chromium: 0, webkit: 0, firefox: 0.05 };
 const REST_MS = 200; // while a page is still busy with the choice before, the share hangs on how fast this computer draws

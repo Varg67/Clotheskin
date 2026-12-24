@@ -52,12 +52,13 @@ const WITH_KIN = [
 ];
 if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
 
-/** This one measures how quick the panel is, so nothing runs beside it. */
-const ALONE = [['load.mjs']];
+/** These measure how quick the panel and the browser are, so nothing runs beside them. */
+const ALONE = [['load.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-close.mjs', '--engine', engine])];
 
 // These take no seed.
 const WITHOUT_CHANCE = [
-  'mutants.mjs', 'grid.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'browsers.mjs', 'unused.mjs', 'load.mjs',
+  'mutants.mjs', 'grid.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
+  'unused.mjs', 'load.mjs',
 ];
 const nameOf = (words) => words.join(' ');
 

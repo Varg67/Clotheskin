@@ -393,3 +393,34 @@ test('Stop and Play ends the lock at once: the first send of the new count has i
   assert.equal(world.state().failures, 1);
   assert.equal(world.state().retrySlot, at('10:30'));
 });
+
+test('Play alone while a try of the lock is out: the try fails, and the next quarter hour begins a new count', async () => {
+  const world = playing();
+  world.reply = () => { throw status(403); };
+  await world.runUntil(at('11:05'));
+  world.during = () => { world.during = () => {}; world.play(); };
+  await world.runUntil(at('11:25'));
+  assert.equal(world.state().lastSlot, at('11:15'));
+  assert.equal(world.state().failures, 2, 'the try belongs to the count before');
+  world.reply = () => { throw OFFLINE; };
+  await world.runUntil(at('11:40'));
+  assert.equal(world.state().lastSlot, at('11:30'));
+  assert.equal(world.state().failures, 1);
+  assert.equal(world.state().retrySlot, at('11:45'), 'the first wait again, not the hour of the lock');
+});
+
+test('an older run.json that comes back late counts as it stands: the lock holds again, and no send is lost', async () => {
+  const world = playing();
+  world.reply = () => { throw status(403); };
+  await world.start();
+  const [older, { log }] = [world.files.get('run.json'), world.state()];
+  world.jumpTo(at('10:05'));
+  world.play();
+  world.files.set('run.json', older);
+  await world.runUntil(at('10:55'));
+  assert.equal(world.asks.length, 1, 'an hour from the last try, as before that Play');
+  assert.deepEqual(world.state().log, log);
+  await world.runUntil(at('11:10'));
+  assert.deepEqual(world.state().log.slice(1), log);
+  assert.equal(world.state().failures, 2);
+});

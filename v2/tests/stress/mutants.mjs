@@ -53,6 +53,7 @@ const OF_THE_CLOCK = [
   [ASK, ' && failure.status !== STATUS.TOO_MANY', ''],
   [LIMITS, 'ASK_AGAIN_MS = 3000', 'ASK_AGAIN_MS = 70000'],
   [CONFIG, 'LOG_LENGTH = 24', 'LOG_LENGTH = 25'],
+  [RECORDS, '[entry, ...state.log]', '[entry, ...state.log.slice(1)]'],
   [CONFIG, 'AHEAD_MAX = 15', 'AHEAD_MAX = 9000'],
   [FAILURES, 'waits[failures - 1]', 'waits[0]'],
   [FAILURES, '[STATUS.BAD_GATEWAY]: PROBLEM.UPDATING', '[STATUS.BAD_GATEWAY]: PROBLEM.BUSY'],
@@ -90,6 +91,9 @@ const OF_THE_CLOCK = [
   [RECORDS, 'log.filter(({ result }) => result !== RESULT.MISSED)', 'log'],
   [FAILURES, ' || problem === PROBLEM.NO_KIN;', ';'],
   [SEND, 'once: isLocked(state)', 'once: false'],
+  // the Play that ends it
+  ['run/program.js', 'isNewCount(settings, state, now) ? withoutFailures(state)', 'isNewCount(settings, state, now) && state.failures < 3 ? withoutFailures(state)'],
+  [SCHEDULE, 'state.lastSlot <= since', 'slotAfter(state.lastSlot) <= since'],
 ];
 /** What outfit.json notes of the last question. */
 const OF_THE_OUTFIT = [

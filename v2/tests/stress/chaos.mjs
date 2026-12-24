@@ -33,9 +33,11 @@ const ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu'
 const JUMPS = [0, 0, HOUR, -HOUR, 20 * MINUTE, 3 * DAY, -3 * DAY, 400 * DAY];
 const CUTS = ['before', 'after'];
 const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
+const LOG_LENGTH = 24;
+const NEW_ENTRIES_MAX = 3; // of one start: a send that was cut off, the missed ones, and its own send
 const OTHERS = [FILES.SCENE, FILES.PLACE, FILES.OUTFIT];
 
-const totals = { starts: 0, questions: 0, 'starts while locked': 0, 'tries of the lock': 0, 'cut off': 0 };
+const totals = { starts: 0, questions: 0, 'starts while locked': 0, 'tries of the lock': 0, 'choices during a question': 0, 'older run.json saved late': 0, 'cut off': 0 };
 let longestMs = 0;
 let slowestReturn = 0;
 let current = part.seed;
@@ -68,11 +70,33 @@ function makeTrouble(world, random, share) {
   };
 }
 
-const choose = (world, random, path, t) => world.save({ [path]: JSON.stringify(CHOSEN[path](random, t)) });
+/** Saves a choice. `world.runs` holds every run.json that was saved so. */
+function choose(world, random, path, t) {
+  const text = JSON.stringify(CHOSEN[path](random, t));
+  if (path === FILES.RUN) world.runs.push(text);
+  world.save({ [path]: text });
+}
 /** The time on a phone that is right, or up to half an hour wrong. */
 const phoneAt = (random, now) => now + random.pick([0, 0, 0, -1, 1]) * MINUTE * random.below(30);
 
 const choicesOf = (world) => new Map(CHOICES.map((path) => [path, world.files.get(path) ?? null]));
+
+/** An older run.json takes the place of the last one: a phone that slept sent its save late. */
+function saveLate(world, random) {
+  world.save({ [FILES.RUN]: random.pick(world.runs) });
+  totals['older run.json saved late'] += 1;
+}
+
+/** What the person or a sleeping phone does while a question is out. `world.skew`: how wrong the clock of the app is. */
+function makeChoicesDuring(world, random) {
+  world.during = () => {
+    if (!random.is(0.06)) return;
+    if (random.is(0.3)) saveLate(world, random);
+    else choose(world, random, random.pick([FILES.RUN, ...CHOICES]), phoneAt(random, world.t - world.skew));
+    world.chosen = choicesOf(world);
+    totals['choices during a question'] += 1;
+  };
+}
 
 /** What becomes of the choices before a start: one or all of them are made again, damaged or lost. */
 function disturbChoices(world, random, now) {
@@ -80,6 +104,7 @@ function disturbChoices(world, random, now) {
   if (random.is(0.3)) for (const path of chosen) choose(world, random, path, phoneAt(random, now));
   if (random.is(0.03)) world.save({ [random.pick(CHOICES)]: random.pick(DAMAGED) });
   if (random.is(0.01)) world.files.delete(random.pick(CHOICES));
+  if (random.is(0.03)) saveLate(world, random);
 }
 
 /** What changes before a start. Returns the choices as they are now. */
@@ -93,7 +118,8 @@ function disturb(world, random, now) {
   if (world.outageLeft === 0) world.outage = null;
   world.tz = random.pick(ZONES);
   world.kins = random.is(0.05) ? [] : [KINS[0], { id: KINS[1].id }];
-  return choicesOf(world);
+  world.chosen = choicesOf(world);
+  return world.chosen;
 }
 
 /** The settings that three files make, or null when one of them is damaged. */
@@ -131,6 +157,14 @@ function checkRecord(world, wrong) {
   if (minutes !== LOCKED_WAIT) wrong(`locked, and the next try is after ${minutes} minutes`);
 }
 
+/** Every send of the record is still in it after the start, below the new ones, but for those that the log has no room for. */
+function checkNothingLost(world, { record }, wrong) {
+  const sentIn = ({ log }) => log.filter(({ slot }) => slot).map(({ slot, result }) => `${slot} ${result}`); // withCutOff() gives its entry no slot
+  const [before, after] = [record, recordOf(world)].map(sentIn);
+  const isKept = (added) => before.slice(0, LOG_LENGTH - added).join() === after.slice(added).join();
+  if (!Array.from({ length: NEW_ENTRIES_MAX + 1 }, (_, added) => added).some(isKept)) wrong(`sends are lost from the record: ${before.slice(0, 4)} became ${after.slice(0, 4)}`);
+}
+
 /** What holds after every start, whatever went wrong. */
 function checkStart(world, { choices, record, asks, end, t }, wrong) {
   const chosen = opened(choices);
@@ -141,7 +175,8 @@ function checkStart(world, { choices, record, asks, end, t }, wrong) {
     totals['tries of the lock'] += Math.min(1, world.tries);
   }
   checkRecord(world, wrong);
-  for (const [path, text] of choicesOf(world)) if (text !== choices.get(path)) wrong(`the run changed ${path}`);
+  checkNothingLost(world, { record }, wrong);
+  for (const [path, text] of choicesOf(world)) if (text !== world.chosen.get(path)) wrong(`the run changed ${path}`);
   if (world.t - t > WATCHDOG_MS) wrong(`a run of ${world.t - t} ms`);
   if (end && (typeof end.ok !== 'boolean' || end.message.includes(PRIVATE))) wrong(`ended with ${JSON.stringify(end)}`);
   for (const { path, text } of world.writes.splice(0)) {
@@ -150,14 +185,13 @@ function checkStart(world, { choices, record, asks, end, t }, wrong) {
 }
 
 async function liveBadly(world, random, wrong) {
-  let now = world.t; // the right time; the clock that the app sees is `skew` off
-  let skew = 0;
+  let now = world.t; // the right time; the clock that the app sees is `world.skew` off
   for (let n = 0; n < BAD_QUARTERS; n += 1) {
     now += QUARTER;
     const choices = disturb(world, random, now);
-    if (random.is(0.02)) skew = random.pick(JUMPS);
+    if (random.is(0.02)) world.skew = random.pick(JUMPS);
     if (random.is(0.05)) continue; // Kindroid does not start the app
-    const t = now + skew + random.below(START_DELAY_MS + 1);
+    const t = now + world.skew + random.below(START_DELAY_MS + 1);
     world.t = t;
     const before = world.asks.length;
     const record = recordOf(world);
@@ -182,7 +216,7 @@ async function liveWell(world, random, from, wrong) {
   const longest = isAhead ? BACK_AFTER_WRONG_CLOCK_MAX : BACK_MAX;
   const chosen = { [FILES.RUN]: { run: 'running' }, [FILES.INTERVAL]: { intervalMin: every }, [FILES.CHOSEN_KIN]: { kinId: KINS[0].id } };
   for (const [path, fields] of Object.entries(chosen)) world.save({ [path]: JSON.stringify({ v: 1, ...JSON.parse(world.files.get(path) ?? '{}'), ...fields }) });
-  Object.assign(world, { kins: KINS, tz: 'UTC', plan: () => ({}), onAsk: () => ({}) });
+  Object.assign(world, { kins: KINS, tz: 'UTC', plan: () => ({}), onAsk: () => ({}), during: () => {} });
   const before = world.asks.length;
   for (let n = 0; n < GOOD_QUARTERS; n += 1) {
     world.t = from + n * QUARTER + random.below(START_DELAY_MS + 1);
@@ -203,8 +237,10 @@ async function live(seed) {
   const random = chance(seed);
   const wrong = (what) => part.note(seed, what);
   const world = createWorld(app, { t: FIRST + random.below(200 * DAY_QUARTERS) * QUARTER, withOutfit: random.is(0.3) });
+  Object.assign(world, { skew: 0, runs: [] });
   for (const path of CHOICES) choose(world, random, path, world.t);
   makeTrouble(world, random, random.next() * 0.3);
+  makeChoicesDuring(world, random);
   await liveWell(world, random, await liveBadly(world, random, wrong), wrong);
   if (world.lines.join().includes(PRIVATE)) wrong('private text in the log lines');
 }

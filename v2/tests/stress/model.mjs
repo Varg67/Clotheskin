@@ -84,6 +84,11 @@ export class Model {
     this.kin = kin;
   }
 
+  /** What run.json holds, and the same put back later: a save that a sleeping phone sent late. */
+  buttons() { return { run: this.run, played: this.since[0], resumed: this.changed[0] }; }
+
+  putBack({ run, played, resumed }) { Object.assign(this, { run, since: [played, this.since[1]], changed: [resumed, this.changed[1]] }); }
+
   /** The files of the choices as the panel would save them, by name. That of the Kin is missing until one is chosen. */
   files() {
     const [[played, chosen], [resumed, moved]] = [this.since, this.changed].map((times) => times.map(isoOrNull));

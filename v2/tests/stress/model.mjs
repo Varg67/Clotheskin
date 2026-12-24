@@ -66,8 +66,9 @@ export class Model {
 
   // What the person does
 
-  play(t) {
-    if (this.run === 'stopped') this.since = [t, this.since[1]];
+  /** While the safety lock holds for the running app, Play alone begins a new count. Else it changes nothing there. */
+  play(t, isHeld = this.lockHolds()) {
+    if (this.run === 'stopped' || (this.run === 'running' && isHeld)) this.since = [t, this.since[1]];
     else if (this.run === 'paused') this.changed = [t, this.changed[1]];
     this.run = 'running';
   }
@@ -98,6 +99,13 @@ export class Model {
   isNewCount() {
     const since = latest(this.since);
     return this.last === null || (since !== null && this.last <= since);
+  }
+
+  /** Whether the lock holds back the count that runs now, with a send that was cut off as the failure that it is. */
+  lockHolds() {
+    const closed = new Model(this);
+    closed.closeCut();
+    return closed.isLocked && !closed.isNewCount();
   }
 
   /** Whether anybody can be asked: running, and a Kin is saved. */

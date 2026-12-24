@@ -2,7 +2,7 @@
 // order of results: they must agree on whether the safety lock holds.
 import { EVERY, MINUTE, Model, QUARTER } from './model.mjs';
 import { APP, iso, openPart } from './part.mjs';
-import { loadApp } from './world.mjs';
+import { loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP });
 const app = await loadApp(part.app);
@@ -19,17 +19,25 @@ const NOW = [quarter(0), quarter(0) + 1, quarter(0) + 2 * MINUTE, quarter(1) - 1
 /** Every combination of one value of each list. */
 const mix = (...lists) => lists.reduce((all, list) => all.flatMap((some) => list.map((value) => [...some, value])), [[]]);
 
+const tooFarAhead = (now) => now + QUARTER + 1;
+/** How the two files hold a time that counts: in one of them, or with an older one, or one from a wrong clock, in the other. */
+const HELD = [(time) => [time, null], (time) => [null, time], (time) => [time, time - 1], (time) => [time - QUARTER, time],
+  (time, now) => [time, tooFarAhead(now)], (time, now) => [now + 365 * 96 * QUARTER, time]];
+
 let compared = 0;
 for (const [every, last, wait, since, changed, now] of mix(EVERY, LAST, WAITS, SINCE, CHANGED, NOW)) {
   if (since > now || changed > now || (last === null && wait !== null)) continue;
   const retry = wait === null ? null : last + wait * MINUTE;
   const model = new Model({ run: 'running', every, since, changed, last, retry });
-  const settings = app.readSettings(model.file());
   const state = { ...app.readState(null), lastSlot: last && iso(last), retrySlot: retry && iso(retry), failures: wait ? 1 : 0 };
-  const said = [app.nextSlot(settings, state, new Date(now)), app.isDue(settings, state, new Date(now))].join();
   const right = [iso(model.next()), model.isDue(now)].join();
-  compared += 1;
-  if (said !== right) part.note(null, `at ${iso(now)} the app says ${said}, the rules ${right}: ${JSON.stringify([settings, state])}`);
+  for (const held of HELD) {
+    const files = new Model({ run: 'running', every, since: held(since, now), changed: changed === null ? [null, tooFarAhead(now)] : held(changed, now) }).files();
+    const settings = settingsIn(app, new Map(Object.entries(files)));
+    const said = [app.nextSlot(settings, state, new Date(now)), app.isDue(settings, state, new Date(now))].join();
+    compared += 1;
+    if (said !== right) part.note(null, `at ${iso(now)} the app says ${said}, the rules ${right}: ${JSON.stringify([settings, state])}`);
+  }
 }
 
 const NEW_COUNT = 'a new count'; // Stop and Play, or another Kin: nothing in the log tells of it

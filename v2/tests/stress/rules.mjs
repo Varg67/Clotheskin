@@ -4,7 +4,7 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { EVERY, LOG_LENGTH, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
+import { KINS, PRIVATE, createWorld, failure, loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 150, days: 5, outfit: false, quiet: false });
 const app = await loadApp(part.app);
@@ -24,6 +24,7 @@ const once = (answer) => (n) => (n === 1 ? answer : {});
  * open until the next start) or `nothing` (nothing could be saved). `asks`: the most questions it may ask. While the
  * safety lock holds there is no second try: then `alone` is what the first one
  * leaves, with `asksAlone` questions.
+ * `unread`: the file of the choices that cannot be read again after the question, so a change in it is not seen.
  * `plan` also gets whether a send is due and how many questions went out.
  */
 const OUTCOMES = {
@@ -46,6 +47,11 @@ const OUTCOMES = {
   noList: { plan: (call) => call === 'kins' && { fails: OFFLINE }, asks: 0, leaves: 'other' },
   noListOnce: { plan: (call, path, n) => call === 'kins' && n === 1 && { fails: OFFLINE }, alone: 'other', asksAlone: 0 },
   readFailsOnce: { plan: (call, path, n) => call === 'read' && path !== FILES.PLACE && n === 1 && { fails: status(503) } },
+  noRun: { plan: (call, path) => call === 'read' && path === FILES.RUN && { fails: OFFLINE }, asks: 0, leaves: 'nothing' },
+  noInterval: { plan: (call, path) => call === 'read' && path === FILES.INTERVAL && { fails: status(500) }, asks: 0, leaves: 'nothing' },
+  noKin: { plan: (call, path) => call === 'read' && path === FILES.CHOSEN_KIN && { fails: status(503) }, asks: 0, leaves: 'nothing' },
+  runNotReadAgain: { plan: (call, path, n, { asked }) => call === 'read' && path === FILES.RUN && asked > 0 && { fails: OFFLINE }, unread: 'run' },
+  kinNotReadAgain: { plan: (call, path, n, { asked }) => call === 'read' && path === FILES.CHOSEN_KIN && asked > 0 && { fails: status(500) }, unread: 'kin' },
   noRead: { plan: (call, path) => call === 'read' && path === FILES.STATE && { fails: OFFLINE }, asks: 0, leaves: 'nothing' },
   noSaveBefore: { plan: (call, path) => isState(call, path) && { fails: status(500) }, asks: 0, leaves: 'nothing' },
   cutBefore: { plan: (call, path, n, { isDue }) => isState(call, path) && isDue && { kill: 'after' }, asks: 0, leaves: 'cut' },
@@ -91,7 +97,7 @@ function follow(model, { leaves, alone }, t) {
     else if (result) model.failed(quarterOf(t), result);
     else model.replied();
   };
-  return { isDue: true, isLocked, settle };
+  return { isDue: true, isLocked, settle, isReply: !result };
 }
 
 /** What the record holds and what the panel promises, against the model. */
@@ -105,7 +111,7 @@ function compareRecord(world, model, state, wrong) {
     if (said.join() !== right.join()) wrong(`the open send, its Kin and the last send are ${said}, the rules say ${right}`);
     return;
   }
-  const promised = app.nextSlot(app.readSettings(world.files.get(FILES.SETTINGS)), state, new Date(world.t));
+  const promised = app.nextSlot(settingsIn(app, world.files), state, new Date(world.t));
   const said = [time(state.lastSlot), state.failures, time(promised)];
   const right = [model.last, model.failures, model.next()];
   if (said.join() !== right.join()) wrong(`last send, failures and next send are ${said}, the rules say ${right}`);
@@ -131,6 +137,12 @@ function compareAsks(asks, end, { most, kin }, wrong) {
   if (end && (typeof end.ok !== 'boolean' || !end.message || end.message.includes(PRIVATE))) wrong(`ended with ${JSON.stringify(end)}`);
 }
 
+/** Whether the reply of this start is kept: not after another choice, as far as that could be read. */
+function compareReply(isKept, { isReply, hasChanged }, wrong) {
+  if (hasChanged && isKept) wrong('a reply was kept after another choice');
+  if (isReply && !hasChanged && !isKept) wrong('a reply was lost');
+}
+
 const isOutfit = (question) => question.includes('What are you wearing');
 const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0 }) };
 
@@ -154,7 +166,7 @@ async function startOnce(world, model, name, { random, seed }) {
   const t = world.t;
   const { kin, run } = model;
   const wrong = (what) => part.note(seed, `${iso(t)} ${name}: ${what}`);
-  const { isDue, isLocked, settle } = follow(model, outcome, t);
+  const { isDue, isLocked, settle, isReply } = follow(model, outcome, t);
   let hasChanged = false; // to another choice, while the clock's own question was out
   world.kins = outcome.kins;
   const ofTheOutfit = answerOutfit(world, outcome, random);
@@ -162,13 +174,13 @@ async function startOnce(world, model, name, { random, seed }) {
   world.during = (question) => {
     if (part.quiet || !random.is(0.08)) return;
     press(model, random, world.t);
-    if (!isOutfit(question)) hasChanged = model.run !== run || model.kin !== kin;
-    world.save(model.file());
+    if (!isOutfit(question)) hasChanged = model.differs({ run, kin }, outcome.unread);
+    world.save(model.files());
   };
   const before = world.asks.length;
   const end = await world.start();
   settle();
-  model.noted(kin, ofTheOutfit.how);
+  model.noted(kin, ofTheOutfit.how, outcome.unread);
 
   totals.starts += 1;
   totals.sends += isDue;
@@ -180,7 +192,7 @@ async function startOnce(world, model, name, { random, seed }) {
   const mostNow = isLocked ? outcome.asksAlone ?? Math.min(1, outcome.asks) : outcome.asks;
   compareAsks(asks, end, { most: isDue ? mostNow : 0, kin }, wrong);
   const state = app.readState(world.files.get(FILES.STATE) ?? null); // throws when the app wrote a damaged one
-  if (hasChanged && state.reply?.at >= iso(t)) wrong('a reply was kept after another choice');
+  compareReply(state.reply?.at >= iso(t), { isReply, hasChanged }, wrong);
   compareFiles(world, model, state, wrong);
 }
 
@@ -190,7 +202,7 @@ function pressSome(world, model, { random, n, until }) {
     world.t += random.below(Math.max(1, until - world.t));
     press(model, random, world.t);
   }
-  world.save(model.file());
+  world.save(model.files());
 }
 
 /** The quarter hours of a life in which Kindroid starts the app, and how often: some are lost, some come twice. */
@@ -203,17 +215,33 @@ function* startsOf(random, { from, isCalm }) {
   }
 }
 
+/** The first Play of a world. The Kin that goes with it may be saved some starts later: `beforeStart` saves it then. */
+function firstPlay(world, model, random) {
+  const { kin } = model;
+  const { t } = world;
+  let left = part.quiet ? 0 : random.pick([0, 0, 1, 1, 30]);
+  model.play(t);
+  if (left) model.kin = null;
+  world.save(model.files());
+  return function beforeStart() {
+    left -= 1;
+    if (left >= 0 || model.kin !== null) return;
+    Object.assign(model, { kin, since: [model.since[0], t] });
+    world.save(model.files());
+  };
+}
+
 async function live(seed) {
   const random = chance(seed);
   const from = YEAR + random.below(365 * DAY) * QUARTER + random.below(QUARTER);
   const world = createWorld(app, { t: from, withOutfit: part.outfit });
   const model = new Model({ every: EVERY[seed % EVERY.length] });
-  model.play(from);
-  world.save(model.file());
+  const beforeStart = firstPlay(world, model, random);
   const isCalm = part.quiet || random.is(0.3);
   const pressing = part.quiet ? 0 : random.pick([0.06, 0.06, 0.5]);
   for (const { slot, times } of startsOf(random, { from, isCalm })) {
     if (random.is(pressing)) pressSome(world, model, { random, n: 1 + random.below(4), until: slot });
+    beforeStart();
     for (let n = 0; n < times; n += 1) {
       world.t = Math.max(world.t, slot + random.below(START_DELAY_MS + 1));
       if (world.t > slot + 14 * MINUTE) break;

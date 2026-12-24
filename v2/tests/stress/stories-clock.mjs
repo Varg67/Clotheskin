@@ -158,19 +158,22 @@ export const CLOCK_STORIES = {
     story.same('questions', story.asks().length, 3);
   },
   23: async (story) => {
-    const { files } = story.world;
-    await story.until('10:15');
-    const chosen = files.get(FILES.SETTINGS);
-    files.set(FILES.SETTINGS, 'broken');
-    await story.until('10:45');
-    story.same('questions', story.asks().length, 1);
-    story.same('settings.json', files.get(FILES.SETTINGS), 'broken');
-    files.set(FILES.SETTINGS, chosen);
-    files.set(FILES.STATE, 'broken');
-    await story.until('11:00');
-    story.same('the copy', files.get(FILES.STATE_DAMAGED), 'broken');
-    story.sends('11:00');
-    story.next('11:30');
+    for (const path of [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN]) {
+      story.begin();
+      const { files } = story.world;
+      await story.until('10:15');
+      const chosen = files.get(path);
+      files.set(path, 'broken');
+      await story.until('10:45');
+      story.same(`questions with ${path} broken`, story.asks().length, 1);
+      story.same(path, files.get(path), 'broken');
+      files.set(path, chosen);
+      files.set(FILES.STATE, 'broken');
+      await story.until('11:00');
+      story.same('the copy', files.get(FILES.STATE_DAMAGED), 'broken');
+      story.sends('11:00');
+      story.next('11:30');
+    }
   },
   24: async (story) => {
     for (const [day, waitMs] of [['2026-12-20', 1100], ['2026-12-21', 5000]]) {

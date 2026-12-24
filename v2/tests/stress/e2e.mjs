@@ -13,7 +13,7 @@ import { EVERY, MINUTE, Model, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
-import { KINS, PRIVATE, loadApp } from './world.mjs';
+import { KINS, PRIVATE, loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 4, hours: 12 }, { shown: 12 });
 const app = await loadApp(part.app);
@@ -73,7 +73,7 @@ class Day {
   same(name, said, right) { if (String(said) !== String(right)) this.wrong(`${name}: ${said}, the rules say ${right}`); }
 
   async open() {
-    this.platform = await openPlatform({ kins: KINS, files: { [FILES.SETTINGS]: this.model.file() } }); // the Kin is chosen already
+    this.platform = await openPlatform({ kins: KINS, files: this.model.files() }); // the Kin is chosen already
     Object.assign(this.platform, {
       reply: (body) => ANSWERS[topicOf({ body })] ?? PLACE,
       fault: (call) => this.trouble.fault?.(call),
@@ -200,10 +200,10 @@ class Day {
   async check() {
     const { model, platform, panel, trouble } = this;
     const [choice, texts] = [await readChoice(panel), await readTexts(panel)];
-    const settings = app.readSettings(platform.files.get(FILES.SETTINGS) ?? null);
+    const settings = settingsIn(app, platform.files);
     const state = app.readState(platform.files.get(FILES.STATE) ?? null);
     this.same('the buttons and the slider', [choice.run, choice.every], [model.run, model.every]);
-    this.same('settings.json', [settings.run, settings.intervalMin, settings.kinId], [model.run, model.every, model.kin]);
+    this.same('the choices', [settings.run, settings.intervalMin, settings.kinId], [model.run, model.every, model.kin]);
     this.same('last send in state.json', state.lastSlot, model.last && iso(model.last));
     this.same('failures in state.json', state.failures, model.failures);
     if (this.last) this.same('result in state.json', state.log[0].result, this.last.problem ?? 'ok');

@@ -1,4 +1,4 @@
-// settings.json and state.json with random changes: each is valid or said to be damaged, and a valid one, however odd,
+// The three files of the choices and state.json with random changes: each is valid or said to be damaged, and a valid one, however odd,
 // gives a next send that is a quarter hour and not far away.
 import { BLOCKED_MAX, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
@@ -16,7 +16,7 @@ const odd = () => [null, undefined, NaN, 0, -1, 1, 1.5, 1e21, '', 'x', 'running'
   '2026-08-01', '2026-08-01T10:00:00+03:00', iso(NOW + 1)];
 const BROKEN = ['', '"', '}', '\\', '\u0000'];
 
-const SETTINGS = JSON.parse(new Model({ run: 'running', since: NOW - 60 * MINUTE }).file());
+const CHOICES = Object.values(new Model({ run: 'running', since: NOW - 60 * MINUTE }).files()).map((text) => JSON.parse(text));
 const STATE = {
   v: 1, version: '2', tz: 'UTC', lastStartAt: iso(NOW), sending: null, lastSlot: iso(NOW - 30 * MINUTE), failures: 1, retrySlot: iso(NOW + QUARTER), problem: 'connection',
   reply: { kinId: 'k1', at: iso(NOW), ms: 5, text: 'a' }, log: [{ slot: iso(NOW), at: iso(NOW), ms: 3, result: 'ok' }],
@@ -52,7 +52,7 @@ function opened(read, text) {
   }
 }
 
-/** What the clock makes of two files that are not damaged. */
+/** What the clock makes of files that are not damaged. */
 function check(settings, state) {
   const closed = app.closeCutOff(state);
   const now = new Date(NOW + random.below(150 * MINUTE));
@@ -69,12 +69,15 @@ function check(settings, state) {
 }
 
 let valid = 0;
-for (let n = 0; n < part.files; n += 2) {
-  const texts = [changed(SETTINGS), changed(STATE)];
+const READERS = [app.readRun, app.readInterval, app.readChosenKin, app.readState];
+const SAVED = [...CHOICES, STATE];
+for (let n = 0; n < part.files; n += SAVED.length) {
+  const texts = SAVED.map(changed);
   try {
-    const [settings, state] = [opened(app.readSettings, texts[0]), opened(app.readState, texts[1])];
-    valid += (settings !== null) + (state !== null);
-    const wrong = check(settings ?? app.readSettings(JSON.stringify(SETTINGS)), state ?? app.readState(null));
+    const contents = READERS.map((read, i) => opened(read, texts[i]));
+    valid += contents.filter((one) => one !== null).length;
+    const [run, interval, chosenKin, state] = contents.map((one, i) => one ?? READERS[i](JSON.stringify(SAVED[i])));
+    const wrong = check(app.joined({ run, interval, chosenKin }), state);
     if (wrong) part.note(part.seed, `${wrong}: ${texts.join(' and ')}`);
   } catch (error) {
     part.note(part.seed, `${error}: ${texts.join(' and ')}`);

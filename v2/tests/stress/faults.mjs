@@ -17,6 +17,7 @@ const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'outfit
 const app = await loadApp(part.app);
 const home = openHome(officialKin());
 const AT_ONCE = 8; // most of a run is waiting
+const CALLS_AT_ONCE = 4; // of one run: it reads its files together, and each call has a folder of its own
 const SHORT_WATCHDOG_MS = 12000;
 const SLOW_MS = 3000;
 const REPLY_TIME = { ms: 1100 }; // a file takes one save a second, and the record is saved before and after the question
@@ -257,7 +258,7 @@ function checkAlways(platform, { said, ms }, before, wrong) {
   if (platform.strays.length) wrong(`calls that Kindroid does not know: ${platform.strays}`);
   if (ms > (isTest ? LONGEST_TEST_MS : LONGEST_RUN_MS)) wrong(`it took ${ms} ms`);
   if (told.length > 2) wrong(`${told.length} calls of kin end`);
-  if (home.leftovers().length > AT_ONCE * 2) wrong(`temporary files stay behind: ${home.leftovers().length}`);
+  if (home.leftovers().length > AT_ONCE * CALLS_AT_ONCE) wrong(`temporary files stay behind: ${home.leftovers().length}`);
 }
 
 /** The start after a send that was cut off, with everything well again. */

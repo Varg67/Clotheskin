@@ -51,7 +51,7 @@ function lock(time, fields) {
   return sentence;
 }
 const AN_HOUR = 'The app tries once an hour, next at 11:00.';
-const SOONER = 'To try sooner, press Stop and then Play.';
+const SOONER = 'To try sooner, press Play.';
 const locked = (problem, ...before) => ({
   problem, failures: 1 + before.length, retrySlot: at('11:00'),
   log: [entry('10:00', problem, 3000), ...before.map((result, i) => entry(`09:${45 - 15 * i}`, result, 3000))],

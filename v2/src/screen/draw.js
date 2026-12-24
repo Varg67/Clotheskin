@@ -2,10 +2,10 @@
 /* global document, Option */
 import { FIRST_INTERVAL, INTERVALS, RUN } from '../core/clock/config.js';
 import { RESULT } from '../core/clock/records.js';
-import { LOG_LINES } from './config.js';
+import { LOG_LINES, QUIET_MS } from './config.js';
 import { costsText, describe, logLine, noticeText, replyNote } from './texts.js';
 import { countdownText, everyText, tickText } from './times.js';
-import { kindroidTime, nextSend, unreadReply } from './view.js';
+import { isHeld, kindroidTime, nextSend, unreadReply } from './view.js';
 
 // The dial: how far a hand goes in one of its steps. The minute and the second hand both have 60.
 const DIAL_HOURS = 12;
@@ -42,11 +42,25 @@ export function drawClock({ now, times }) {
   $('second-hand').style.setProperty('--angle', `${seconds * MINUTE_DEG}deg`);
 }
 
+/**
+ * Every tap changes the status twice: to Saving, and to what it is then. So the box keeps its height until the save has ended,
+ * for the buttons to stay under the finger, and a screen reader is told of Saving only when it takes long.
+ */
+function holdStatus({ savingSince, now }) {
+  const isSaving = Boolean(savingSince);
+  if (!isSaving) $('status').style.minHeight = '';
+  else if (!$('status').style.minHeight) $('status').style.minHeight = `${$('status').getBoundingClientRect().height}px`;
+  if (isSaving && now - savingSince < QUIET_MS) setAttribute('status', 'aria-busy', 'true');
+  return () => { if (!isSaving || now - savingSince >= QUIET_MS) setAttribute('status', 'aria-busy', 'false'); };
+}
+
 function drawStatus(view) {
   const { tone, title, sentence } = describe(view);
+  const tell = holdStatus(view);
   $('status').dataset.tone = tone;
   setText('title', title);
   setText('sentence', sentence);
+  tell();
   const notice = noticeText(view);
   $('notice').hidden = !notice;
   setText('notice-text', notice ? notice.text : '');
@@ -56,12 +70,14 @@ function drawStatus(view) {
   setText('keep-kin', kin ? `Keep ${kin.name}` : '');
 }
 
-function drawButtons({ settings, kin }) {
+function drawButtons(view) {
+  const { settings, kin } = view;
   const run = settings && settings.run;
   const usable = { play: Boolean(settings && kin), pause: run === RUN.RUNNING, stop: Boolean(settings) };
   Object.entries({ play: RUN.RUNNING, pause: RUN.PAUSED, stop: RUN.STOPPED }).forEach(([id, value]) => {
-    setAttribute(id, 'aria-pressed', String(run === value));
-    setAttribute(id, 'aria-disabled', String(!usable[id] && run !== value));
+    const isPressed = run === value && !(id === 'play' && isHeld(view)); // then a Play is still of use
+    setAttribute(id, 'aria-pressed', String(isPressed));
+    setAttribute(id, 'aria-disabled', String(!usable[id] && !isPressed));
   });
 }
 

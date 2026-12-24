@@ -39,6 +39,10 @@ const STATE = {
   reply: { kinId: 'k1', at: at('10:01'), ms: 9200, text: '{"same_place":"yes","place":"kitchen","action":"making coffee"}' }, log: LOG,
 };
 const replied = (text) => ({ ...STATE, reply: { ...STATE.reply, text } });
+/** Three failures in a row: the safety lock holds, with its next try at 11:00. */
+const FAILED_LOG = ['10:00', '09:30', '09:00'].map((time) => ({ slot: at(time), at: at(`${time}:20`), ms: 900, result: 'updating' }));
+const LOCKED = { ...STATE, failures: 3, problem: 'updating', retrySlot: at('11:00'), log: FAILED_LOG };
+const SAVING = ['Saving', 'Keep Kindroid open until this is done.'];
 const NOT_JSON = replied('I am in the kitchen, making coffee and humming to myself.');
 const PLACE = { place: 'kitchen', since: at('08:31'), checkedAt: at('10:01'), status: 'confirmed', action: 'making coffee', actionAt: at('10:01') };
 const placesOf = (places) => ({ v: 1, places });
@@ -238,6 +242,7 @@ const tests = {
     assert.match(await p.text('sentence'), /Asks Isa at 11:00/);
     await p.$('pause').click();
     await p.$('stop').click();
+    await p.pass(1.2);
     assert.match(await p.text('sentence'), /Play starts a new count/);
     await p.$('play').click();
     assert.match((await stamps())[1], /^10:05/, 'Pause, Stop, Play');
@@ -276,6 +281,159 @@ const tests = {
     await p.pass(0.2);
     assert.equal(await pressed(p), 'play');
     assert.match(await p.text('notice-text'), /did not confirm it/);
+    await p.close();
+  },
+  async 'Play alone ends the safety lock: one tap, one save, and a second tap does no harm'() {
+    const p = await open({ state: LOCKED });
+    assert.equal(await p.text('title'), 'Safety pause');
+    assert.match(await p.text('sentence'), / To try sooner, press Play\.$/);
+    assert.deepEqual([await pressed(p), await p.$('play').getAttribute('aria-disabled')], ['', 'false']);
+    await p.shot('lock-play');
+    await p.$('play').dblclick();
+    assert.equal(await pressed(p), 'play');
+    await p.pass(3);
+    assert.deepEqual(await p.writes(), [['run.json', { v: 1, run: 'running', since: at('10:05:01'), changedAt: null }]]);
+    assert.equal(await p.text('sentence'), 'Asks Isa at 10:15, then every 30 minutes.');
+    await p.close();
+
+    const refused = await open({ state: LOCKED, host: { save: 'refuse' } });
+    await refused.$('play').click();
+    await refused.pass(3);
+    assert.deepEqual([await refused.text('title'), await pressed(refused)], ['Safety pause', '']);
+    await refused.host(() => { window.host.save = 'ok'; });
+    await refused.$('retry').click();
+    const saved = await refused.saved();
+    assert.ok(saved.since > SETTINGS.since, 'Try again begins a new count too');
+    assert.equal(await refused.text('title'), 'Running');
+    await refused.close();
+
+    const paused = await open({ state: LOCKED, settings: { ...SETTINGS, run: 'paused' } });
+    await paused.$('play').click();
+    assert.equal((await paused.saved()).since, SETTINGS.since);
+    assert.deepEqual([await paused.text('title'), await pressed(paused)], ['Safety pause', ''], 'a Pause and Play keep the lock');
+    await paused.close();
+  },
+  async 'until a choice of any kind is saved, the title says Saving, with the choice already on the screen'() {
+    const slide = async (p) => { await p.$('interval').focus(); await p.page.keyboard.press('ArrowRight'); };
+    const choices = {
+      play: ['paused', (p) => p.$('play').click(), async (p) => assert.equal(await pressed(p), 'play')],
+      pause: ['running', (p) => p.$('pause').click(), async (p) => assert.equal(await pressed(p), 'pause')],
+      stop: ['running', (p) => p.$('stop').click(), async (p) => assert.equal(await pressed(p), 'stop')],
+      slider: ['running', slide, async (p) => assert.equal(await p.text('interval-value'), '45 minutes')],
+      kin: ['running', (p) => p.$('kin').selectOption('k2'), async (p) => assert.equal(await p.$('kin').inputValue(), 'k2')],
+    };
+    for (const [name, [run, act, isShown]] of Object.entries(choices)) {
+      const p = await open({ settings: { ...SETTINGS, run }, kins: [ISA, BEA], host: { save: 3000 } });
+      const top = () => p.$('play').evaluate((button) => button.getBoundingClientRect().top);
+      const before = await top();
+      await act(p);
+      const status = async () => [await p.text('title'), await p.text('sentence')];
+      assert.deepEqual(await status(), SAVING, name);
+      assert.equal(await top(), before, 'the buttons stay under the finger');
+      await isShown(p);
+      if (name === 'pause') await p.shot('saving');
+      await p.steps(2.9, 0.1);
+      assert.deepEqual(await status(), SAVING, name);
+      await p.pass(0.2);
+      assert.notEqual(await p.text('title'), 'Saving', name);
+      await isShown(p);
+      await p.close();
+    }
+    const quick = await open();
+    await quick.$('pause').click();
+    await quick.pass(0.3);
+    assert.equal(await quick.text('title'), 'Paused');
+    await quick.$('stop').click();
+    await quick.pass(0.7);
+    assert.deepEqual([await quick.text('title'), (await quick.held('run.json')).run], ['Saving', 'paused'], 'Kindroid refused the second one, so it is not saved yet');
+    await quick.pass(0.5);
+    assert.deepEqual([await quick.text('title'), (await quick.held('run.json')).run], ['Stopped', 'stopped']);
+    await quick.close();
+    const lost = await open({ host: { save: 'never' } });
+    await lost.$('stop').click();
+    await lost.pass(7.9);
+    assert.equal(await lost.text('title'), 'Saving');
+    await lost.pass(0.2);
+    assert.equal(await lost.text('title'), 'Running');
+    assert.match(await lost.text('notice-text'), /^Stop was not saved/);
+    await lost.close();
+  },
+  async 'a screen reader hears one sentence for a quick choice, and Saving only when it takes long'() {
+    const p = await open({ host: { save: 200 } });
+    // What a screen reader is told: the status whenever it has changed and is not busy.
+    await p.$('status').evaluate((status) => {
+      window.told = [];
+      let last = status.innerText;
+      new window.MutationObserver(() => {
+        if (status.getAttribute('aria-busy') === 'true' || status.innerText === last) return;
+        last = status.innerText;
+        window.told.push(document.getElementById('title').textContent);
+      }).observe(status, { childList: true, characterData: true, subtree: true, attributes: true });
+    });
+    const told = () => p.frame.locator('body').evaluate(() => window.told.splice(0));
+    await p.$('pause').click();
+    await p.pass(0.3);
+    assert.deepEqual(await told(), ['Paused']);
+    await p.$('interval').focus();
+    for (let i = 0; i < 2; i += 1) { await p.page.keyboard.press('ArrowRight'); await p.pass(0.2); }
+    await p.steps(2, 0.1);
+    assert.equal((await told()).includes('Saving'), false, 'the slider twice');
+    await p.host(() => { window.host.save = 5000; });
+    await p.$('stop').click();
+    await p.steps(6);
+    assert.deepEqual(await told(), ['Saving', 'Stopped']);
+    await p.close();
+  },
+  async 'no try goes out more than 8 s after the tap: a phone that slept does not undo what another device chose'() {
+    for (const hours of [0.005, 2]) {
+      const p = await open();
+      await p.$('pause').click();
+      await p.pass(0.4);
+      await p.$('stop').click();
+      await p.page.waitForTimeout(30);
+      const theirs = { v: 1, run: 'running', since: at('10:05:30'), changedAt: null };
+      await p.file('run.json', theirs); // the tablet, while the phone sleeps
+      await p.page.clock.fastForward(hours * 3600 * 1000);
+      await p.steps(20);
+      assert.deepEqual(await p.sent('run'), ['paused', 'stopped'], `${hours} h: nothing after waking`);
+      assert.deepEqual(await p.held('run.json'), theirs);
+      assert.equal(await pressed(p), 'play');
+      assert.match(await p.text('notice-text'), /^Stop was not saved: /);
+      await p.close();
+    }
+  },
+  async 'an older save that is answered after a sleep: the file is read, and the newer choice is not saved again'() {
+    const p = await open({ host: { save: 'never' } });
+    await p.$('pause').click();
+    await p.pass(2);
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('stop').click();
+    await p.pass(1);
+    const theirs = { v: 1, run: 'running', since: at('10:06'), changedAt: null };
+    await p.file('run.json', theirs);
+    await p.page.clock.fastForward(2 * 3600 * 1000);
+    await p.host(() => {
+      const { kin, path, id } = window.host.heard.find((m) => m.kin === 'files.write');
+      document.querySelector('iframe').contentWindow.postMessage({ kin, path, id, ok: true }, '*');
+    });
+    await p.pass(1.5);
+    assert.deepEqual(await p.sent('run'), ['paused', 'stopped']);
+    assert.deepEqual(await p.held('run.json'), theirs);
+    assert.equal(await pressed(p), 'play', 'as the file says');
+    await p.close();
+  },
+  async 'a yes that comes hours late is not taken for what the file holds now'() {
+    const p = await open({ host: { save: 'never' } });
+    await p.$('stop').click();
+    await p.pass(1);
+    await p.file('run.json', { v: 1, run: 'paused', since: at('10:06'), changedAt: null });
+    await p.page.clock.fastForward(2 * 3600 * 1000);
+    await p.host(() => {
+      const { kin, path, id } = window.host.heard.find((m) => m.kin === 'files.write');
+      document.querySelector('iframe').contentWindow.postMessage({ kin, path, id, ok: true }, '*');
+    });
+    await p.pass(0.1);
+    assert.equal(await pressed(p), 'pause');
     await p.close();
   },
   async 'a slow save is kept, and one confirmed after 8 s is shown again'() {
@@ -570,7 +728,7 @@ const tests = {
       const p = await open({ settings: null, state: null });
       await p.host((name) => { window.host.saveOf[name] = 'refuse'; }, half);
       await p.$('play').click();
-      assert.equal(await p.text('title'), 'Running', 'while both are on their way');
+      assert.equal(await p.text('title'), 'Saving', 'while both are on their way');
       await p.pass(3);
       assert.equal(await p.text('title'), 'Stopped');
       assert.match(await p.text('notice-text'), /^Play was not saved: Kindroid refused it\. [^:]*before\.$/, half);

@@ -32,7 +32,8 @@ function viewOf(store) {
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times };
+  const { savingSince } = store;
+  return { settings, savingSince, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */

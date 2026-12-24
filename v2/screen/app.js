@@ -698,6 +698,7 @@ function outfitAfter(last, { same_outfit: same, upper, lower, shoes, accessories
 
 // Asking Kindroid
 const ANSWER_MS = 8 * SECOND_MS; // the longest wait for an answer
+const QUIET_MS = 1.5 * SECOND_MS; // a save that ends within this is not read aloud
 const RESEND_MS = 1500; // a question goes again: the page may not listen yet when the panel starts
 
 // When a send counts as lost
@@ -960,10 +961,10 @@ function opened(readFile, text) {
 class Choice {
   /**
    * `key` names the choice in the contents of the file at `path`, and `readFile` reads them. `isButton`: its first try does
-   * not wait for the pause between two saves. `changed()` is called after a save has ended, well or not, and `lost()`
-   * after one that did not work.
+   * not wait for the pause between two saves. `changed()` is called after a save has ended, well or not, and `reread()`
+   * when only the file can tell what it holds.
    */
-  constructor({ key, path, readFile, isButton = false }, { bridge, now, changed, lost }) {
+  constructor({ key, path, readFile, isButton = false }, { bridge, now, changed, reread }) {
     this.key = key;
     this.path = path;
     this.readFile = readFile;
@@ -971,12 +972,13 @@ class Choice {
     this.bridge = bridge;
     this.now = now;
     this.changed = changed;
-    this.lost = lost;
+    this.reread = reread;
     this.saved = null; // the contents as last read or confirmed; null until they were read
     this.pending = null; // the contents that are being saved
-    this.failed = null; // the choice that was not saved: { value, isRefused }
+    this.tappedAt = 0; // when the person made that choice
+    this.failed = null; // the choice that was not saved: { content, isRefused }
     this.isDamaged = false;
-    this.newest = null; // the contents of the newest save that was confirmed
+    this.newest = null; // the newest save that was confirmed: { content, tappedAt }
     this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
     this.confirmed = 0;
@@ -985,6 +987,12 @@ class Choice {
 
   /** The contents as the panel shows them. */
   get content() { return this.pending || this.saved; }
+
+  /** Whether a choice of that time may not be sent any more. A clock that went back says nothing, so then it may not. */
+  isOver(tappedAt) {
+    const passed = this.now() - tappedAt;
+    return passed < 0 || passed >= ANSWER_MS;
+  }
 
   /** Whether the file is damaged and nothing is being saved over it. */
   get isUnusable() { return this.isDamaged && !this.pending; }
@@ -1000,33 +1008,36 @@ class Choice {
     this.saved = content || this.readFile(null);
   }
 
+  /** Saves what the person chose now. A newer save ends this one. `giveUp(isRefused)` is told when it did not work. */
+  save(content, giveUp) { return this.send({ content, tappedAt: this.now() }, giveUp); }
+
   /**
-   * Saves these contents. They are sent at the tap itself, because the panel may be closed right after it. A newer save
-   * ends this one. `giveUp(isRefused)` is told when it did not work.
+   * Sends these contents at the tap itself, because the panel may be closed right after it. No try goes out when the choice
+   * is over: after a sleep of the phone, another device may have chosen since.
    */
-  async save(content, giveUp = (isRefused) => this.fail(content[this.key], isRefused)) {
-    this.pending = content;
-    const began = this.now();
-    let result = 'refused';
-    for (let tries = 0; tries < 2 && result === 'refused'; tries += 1) {
+  async send({ content, tappedAt }, giveUp = (isRefused) => this.fail(content, isRefused)) {
+    Object.assign(this, { pending: content, tappedAt });
+    let result = 'silent';
+    for (let tries = 0; tries < 2 && (tries === 0 || result === 'refused'); tries += 1) {
       const pause = this.isButton && tries === 0 ? null : this.pauseBefore();
       if (pause) await pause;
       if (this.pending !== content) return;
-      result = await this.write(content, ANSWER_MS - (this.now() - began));
+      if (this.isOver(tappedAt)) break;
+      result = await this.write({ content, tappedAt });
     }
     if (this.pending !== content) return;
     this.pending = null;
     if (result !== 'saved') {
       giveUp(result === 'refused');
-      this.lost();
+      this.reread();
     }
     this.changed();
   }
 
   /** After a save that only put back what an older one took away, a choice that had failed before is still the one that failed. */
-  fail(value, isRefused) {
-    const before = this.failed || { value, isRefused: true };
-    this.failed = { value: before.value, isRefused: before.isRefused && isRefused };
+  fail(content, isRefused) {
+    const before = this.failed || { content, isRefused: true };
+    this.failed = { content: before.content, isRefused: before.isRefused && isRefused };
   }
 
   /** The time until Kindroid takes the next save of this file, or null when it is over. A clock that jumped never makes it longer. */
@@ -1035,8 +1046,12 @@ class Choice {
     return left > 0 ? new Promise((resolve) => { setTimeout(resolve, left); }) : null;
   }
 
-  /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the choice. */
-  write(content, limitMs) {
+  /**
+   * 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file did hold the choice, and it is
+   * read again, because that may be long ago.
+   */
+  write(choice) {
+    const { content, tappedAt } = choice;
     this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
@@ -1044,22 +1059,29 @@ class Choice {
     const answer = this.bridge.write(this.path, JSON.stringify(content)).then((ok) => {
       this.unanswered.delete(order);
       if (!ok) return 'refused';
-      if (order > this.confirmed) this.takeConfirmed(content, order);
-      else this.save({ ...(this.pending || this.newest) }); // an older save landed after a newer one
+      if (order > this.confirmed) this.takeConfirmed(choice, order);
+      else this.putBack();
+      if (this.isOver(tappedAt)) this.reread();
       return 'saved';
     });
-    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, limitMs, 'silent'); })]);
+    return Promise.race([answer, new Promise((resolve) => { setTimeout(resolve, ANSWER_MS - (this.now() - tappedAt), 'silent'); })]);
   }
 
-  takeConfirmed(content, order) {
-    Object.assign(this, { confirmed: order, saved: content, newest: content, isDamaged: false });
+  takeConfirmed(choice, order) {
+    Object.assign(this, { confirmed: order, saved: choice.content, newest: choice, isDamaged: false });
     this.changed();
+  }
+
+  /** An older save landed after a newer one: the newer one goes again, for as long as it may be sent. */
+  putBack() {
+    const { content, tappedAt } = this.pending ? { content: this.pending, tappedAt: this.tappedAt } : this.newest;
+    if (!this.isOver(tappedAt)) this.send({ content: { ...content }, tappedAt });
   }
 
   /** Whether the file holds the choice that had failed after all, and no newer save is out that may take it away again. */
   get isMended() {
     const newer = [...this.unanswered].filter(([order]) => order > this.confirmed).map(([, content]) => content);
-    return [this.saved, ...newer].every((content) => content[this.key] === this.failed.value);
+    return [this.saved, ...newer].every((content) => content[this.key] === this.failed.content[this.key]);
   }
 }
 
@@ -1067,12 +1089,13 @@ class Choice {
 // What the panel knows: the three choices of the person, the record of the run, and the connection. No page elements here.
 
 // The kinds of choice, by what they are called in a patch, and the contents of each file after a choice at a time.
-// `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
+// `since` starts a new count: Play after Stop or during the safety lock, or another Kin. `changedAt` keeps it: Play after
+// Pause, or the slider.
 const RUN_KIND = { key: 'run', path: FILES.RUN, readFile: readRun, isButton: true };
 const INTERVAL_KIND = { key: 'intervalMin', path: FILES.INTERVAL, readFile: readInterval };
 const KIN_KIND = { key: 'kinId', path: FILES.CHOSEN_KIN, readFile: readChosenKin };
 const AFTER = {
-  run: (old, run, at) => ({ ...old, run, ...(run === RUN.RUNNING && { [old.run === RUN.STOPPED ? 'since' : 'changedAt']: at }) }),
+  run: (old, run, at, isNew) => ({ ...old, run, ...(run === RUN.RUNNING && { [isNew || old.run === RUN.STOPPED ? 'since' : 'changedAt']: at }) }),
   intervalMin: (old, intervalMin, at) => ({ ...old, intervalMin, ...(intervalMin !== old.intervalMin && { changedAt: at }) }),
   kinId: (old, kinId, at) => ({ ...old, kinId, ...(kinId !== old.kinId && { since: at }) }),
 };
@@ -1084,9 +1107,9 @@ class Store {
     this.now = now;
     this.tried = tried;
     this.changed = () => { this.settle(); changed(); };
-    // What the file really holds after a save that did not work is read again.
-    const lost = () => { Promise.resolve(this.reading).then(() => this.refresh()); };
-    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), lost });
+    // A reading that is on its way may have begun too early.
+    const reread = () => { Promise.resolve(this.reading).then(() => this.refresh()); };
+    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), reread });
     this.run = choiceOf(RUN_KIND);
     this.interval = choiceOf(INTERVAL_KIND);
     this.chosenKin = choiceOf(KIN_KIND);
@@ -1116,17 +1139,30 @@ class Store {
     const failed = this.choices.filter((choice) => choice.failed);
     if (!failed.length) return null;
     return {
-      patch: Object.fromEntries(failed.map((choice) => [choice.key, choice.failed.value])),
+      patch: Object.fromEntries(failed.map((choice) => [choice.key, choice.failed.content[choice.key]])),
       refused: failed.every((choice) => choice.failed.isRefused),
     };
+  }
+
+  /** Whether the safety lock holds the sends now. */
+  get isLocked() {
+    const { settings, readAt, ahead } = this;
+    const now = this.now();
+    return isHeld({ settings, state: stateNow(this.state, { readAt, now, ahead }), now, ahead });
   }
 
   setKins(kins, current) {
     this.kins = kins;
     this.current = current;
     const { failed } = this.chosenKin;
-    if (failed && !kins.some(({ id }) => id === failed.value)) this.chosenKin.failed = null; // one that is detached cannot be chosen
+    if (failed && !kins.some(({ id }) => id === failed.content.kinId)) this.chosenKin.failed = null; // one that is detached cannot be chosen
     this.changed();
+  }
+
+  /** Since when a choice is being saved, or null. */
+  get savingSince() {
+    const saving = this.choices.filter(({ pending }) => pending);
+    return saving.length ? Math.min(...saving.map(({ tappedAt }) => tappedAt)) : null;
   }
 
   // Reading
@@ -1180,7 +1216,7 @@ class Store {
 
   /**
    * Saves the choices in `patch`, by their keys, each in its own file. `shownKinId`: the Kin on the screen. A Play takes it
-   * along when none was saved yet. All three are saved, as they are shown, when the app cannot go by the files as they are:
+   * along when none was saved yet, and begins a new count while the safety lock holds. All three are saved, as they are shown, when the app cannot go by the files as they are:
    * one is damaged, or it runs without a Kin.
    */
   change(patch, shownKinId = null) {
@@ -1195,7 +1231,7 @@ class Store {
       const { key } = choice;
       if (key in patch) {
         choice.failed = null; // a new choice replaces only one of its own kind
-        choice.save(AFTER[key](shown(choice), patch[key], at));
+        choice.save(AFTER[key](shown(choice), patch[key], at, this.isLocked));
       } else if (choice === this.chosenKin && isPlay && !settings.kinId && shownKinId) {
         choice.save(AFTER.kinId(shown(choice), shownKinId, at), (isRefused) => this.failPlay(isRefused));
       } else if (isAll) choice.save(shown(choice));
@@ -1205,15 +1241,21 @@ class Store {
 
   /** The Kin that a Play took along was not saved: then it is the Play that failed, unless another button came after it. */
   failPlay(isRefused) {
-    if (this.run.content.run === RUN.RUNNING) this.run.fail(RUN.RUNNING, isRefused);
+    if (this.run.content.run === RUN.RUNNING) this.run.fail(this.run.content, isRefused);
   }
 
-  /** Forgets the choices that failed and are saved after all. A Play is not, for as long as there is no Kin. */
+  /** Forgets the choices that failed and are saved after all. */
   settle() {
     for (const choice of this.choices) {
-      const isWithoutKin = choice === this.run && choice.failed?.value === RUN.RUNNING && !this.chosenKin.saved.kinId;
-      if (choice.failed && choice.isMended && !isWithoutKin) choice.failed = null;
+      if (choice.failed && choice.isMended && !(choice === this.run && this.isPlayMissing)) choice.failed = null;
     }
+  }
+
+  /** Whether a Play that failed does nothing yet in a file that says running: without a Kin, or in the count that is locked. */
+  get isPlayMissing() {
+    const { failed, saved } = this.run;
+    if (failed.content.run !== RUN.RUNNING) return false;
+    return !this.chosenKin.saved.kinId || (this.isLocked && failed.content.since !== saved.since);
   }
 
   /** Try again: the choices that failed or, without one, the reading. */
@@ -1376,7 +1418,7 @@ function lockText(view) {
     return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot) : TRYING.SOON}`;
   }
   const goesOn = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
-  return `${cause} The app tries once an hour, next at ${slot}.${goesOn}${isGone(view) ? '' : ' To try sooner, press Stop and then Play.'}`;
+  return `${cause} The app tries once an hour, next at ${slot}.${goesOn}${isGone(view) ? '' : ' To try sooner, press Play.'}`;
 }
 
 function plannedText(view) {
@@ -1402,8 +1444,9 @@ function plannedText(view) {
 
 /** The state in a title and a sentence: { tone, title, sentence }. */
 function describe(view) {
-  const { settings, state, readFailed } = view;
+  const { settings, savingSince, state, readFailed } = view;
   if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
+  if (savingSince) return said('wait', 'Saving', 'Keep Kindroid open until this is done.');
   if (settings.run !== RUN.RUNNING) return idleText(view);
   if (!state) return said('problem', 'The record is damaged', `The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every ${everyText(SLOT_MIN)}.`);
   if (isHeld(view)) return said('problem', LOCK_TITLE, lockText(view));
@@ -1588,11 +1631,25 @@ function drawClock({ now, times }) {
   $('second-hand').style.setProperty('--angle', `${seconds * MINUTE_DEG}deg`);
 }
 
+/**
+ * Every tap changes the status twice: to Saving, and to what it is then. So the box keeps its height until the save has ended,
+ * for the buttons to stay under the finger, and a screen reader is told of Saving only when it takes long.
+ */
+function holdStatus({ savingSince, now }) {
+  const isSaving = Boolean(savingSince);
+  if (!isSaving) $('status').style.minHeight = '';
+  else if (!$('status').style.minHeight) $('status').style.minHeight = `${$('status').getBoundingClientRect().height}px`;
+  if (isSaving && now - savingSince < QUIET_MS) setAttribute('status', 'aria-busy', 'true');
+  return () => { if (!isSaving || now - savingSince >= QUIET_MS) setAttribute('status', 'aria-busy', 'false'); };
+}
+
 function drawStatus(view) {
   const { tone, title, sentence } = describe(view);
+  const tell = holdStatus(view);
   $('status').dataset.tone = tone;
   setText('title', title);
   setText('sentence', sentence);
+  tell();
   const notice = noticeText(view);
   $('notice').hidden = !notice;
   setText('notice-text', notice ? notice.text : '');
@@ -1602,12 +1659,14 @@ function drawStatus(view) {
   setText('keep-kin', kin ? `Keep ${kin.name}` : '');
 }
 
-function drawButtons({ settings, kin }) {
+function drawButtons(view) {
+  const { settings, kin } = view;
   const run = settings && settings.run;
   const usable = { play: Boolean(settings && kin), pause: run === RUN.RUNNING, stop: Boolean(settings) };
   Object.entries({ play: RUN.RUNNING, pause: RUN.PAUSED, stop: RUN.STOPPED }).forEach(([id, value]) => {
-    setAttribute(id, 'aria-pressed', String(run === value));
-    setAttribute(id, 'aria-disabled', String(!usable[id] && run !== value));
+    const isPressed = run === value && !(id === 'play' && isHeld(view)); // then a Play is still of use
+    setAttribute(id, 'aria-pressed', String(isPressed));
+    setAttribute(id, 'aria-disabled', String(!usable[id] && !isPressed));
   });
 }
 
@@ -1993,7 +2052,8 @@ function viewOf(store) {
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const kinId = kinToAsk(store, settings);
   const kin = (kins || []).find(({ id }) => id === kinId) || null;
-  return { settings, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times };
+  const { savingSince } = store;
+  return { settings, savingSince, state, kins, kinId, kin, failed, settingsDamaged, readFailed, readAt, ping, ahead, now, times };
 }
 
 /** Every minute and at set times after a planned send. A clock that went back counts as due. */

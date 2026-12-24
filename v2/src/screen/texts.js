@@ -113,7 +113,7 @@ export function lockText(view) {
     return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot) : TRYING.SOON}`;
   }
   const goesOn = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
-  return `${cause} The app tries once an hour, next at ${slot}.${goesOn}${isGone(view) ? '' : ' To try sooner, press Stop and then Play.'}`;
+  return `${cause} The app tries once an hour, next at ${slot}.${goesOn}${isGone(view) ? '' : ' To try sooner, press Play.'}`;
 }
 
 function plannedText(view) {
@@ -139,8 +139,9 @@ function plannedText(view) {
 
 /** The state in a title and a sentence: { tone, title, sentence }. */
 export function describe(view) {
-  const { settings, state, readFailed } = view;
+  const { settings, savingSince, state, readFailed } = view;
   if (!settings) return readFailed ? said('idle', 'No answer', 'The panel does not know yet what was saved.') : said('idle', 'Loading', 'Reading what was saved in Kindroid.');
+  if (savingSince) return said('wait', 'Saving', 'Keep Kindroid open until this is done.');
   if (settings.run !== RUN.RUNNING) return idleText(view);
   if (!state) return said('problem', 'The record is damaged', `The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every ${everyText(SLOT_MIN)}.`);
   if (isHeld(view)) return said('problem', LOCK_TITLE, lockText(view));

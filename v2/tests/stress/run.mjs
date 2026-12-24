@@ -1,5 +1,5 @@
-// The stress battery of the clock and of its connection: some twenty minutes, and exit code 1 when any part finds something
-// wrong.
+// The stress battery of the clock and of its connection: some thirty-five minutes, and exit code 1 when any part finds
+// something wrong.
 //   node v2/tests/stress/run.mjs [--against <git revision> [--explain files|lock]] [--seed <number>]
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives
 // other days than the usual ones. The parts that need the official `kin` find it with KIN_CLI, and those in WebKit and

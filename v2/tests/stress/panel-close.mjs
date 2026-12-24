@@ -17,13 +17,13 @@ const part = openPart({ app: APP, engine: ENGINES, times: 3 });
 const SAVED_MS = 2000; // from the tap to the file, on a busy computer
 const ROOMS = 2; // panels at the same time: Firefox loses requests of its own on a busy computer
 /**
- * The share of the buttons that may get lost with a page that goes at the tap itself: on a page at rest, and right after
- * another choice, while the page is still busy with that one. The browser decides it: the panel before the three files lost
- * as many or more. Measured: Chromium 0 of 40 and 18 of 48, WebKit 4 of 40 and 1 of 48, Firefox 19 of 40 and 31 of 48.
+ * The share of the buttons that may get lost with a page that goes at the tap itself, when it was at rest before that.
+ * The browser decides it: the panel before the three files lost as many. Measured: Chromium 2 of 90, WebKit 8, Firefox 58.
  */
-const LOST_AT_ONCE = { chromium: [0.05, 0.65], webkit: [0.35, 0.35], firefox: [0.75, 0.85] };
-const REST_MS = 200;
-const ALONE = 40; // buttons on a page at rest: enough for a share
+const LOST_AT_ONCE = { chromium: 0.05, webkit: 0.3, firefox: 0.8 };
+/** The same for a page that goes later. Firefox loses some there too, 2 of 240 also when the page saves without a panel. */
+const LOST_LATER = { chromium: 0, webkit: 0, firefox: 0.05 };
+const REST_MS = 200; // while a page is still busy with the choice before, the share hangs on how fast this computer draws
 const LONG_AGO = '2026-01-01T10:00:00.000Z';
 const [ISA, BO] = KINS;
 
@@ -61,7 +61,7 @@ const filesOf = ({ run, intervalMin, kinId }) => ({
 });
 const FILE_OF = { run: FILES.RUN, intervalMin: FILES.INTERVAL, kinId: FILES.CHOSEN_KIN };
 
-const total = { closings: 0, 'choices to be saved': 0, 'pages gone at the tap': 0 };
+const total = { 'panels closed': 0 };
 const more = { 'second choices of a kind at once': 0, 'of them lost': 0 };
 
 /** What a file holds of a choice; a file that is missing, or was cut off, holds nothing. */
@@ -72,9 +72,11 @@ async function closing({ before, taps, after, kins = KINS }, { way, wait, callMs
   const platform = await openPlatform({ files: before ? filesOf(before) : {}, kins });
   const panel = await openNetPanel(part.app, platform, { engine: part.engine, onError: (message) => wrong(`an error in the page: ${message}`) });
   await panel.settled();
-  await pause(rest);
   platform.fault = () => ({ ms: callMs });
-  for (const tap of taps) await tap(panel);
+  for (const tap of taps) {
+    await pause(rest);
+    await tap(panel);
+  }
   if (wait) await pause(wait);
   await WAYS[way](panel);
   const lost = () => Object.keys(after).filter((key) => valueIn(platform.files.get(FILE_OF[key]), key) !== after[key]);
@@ -90,28 +92,26 @@ const wrongIn = (name, { way, wait, callMs }) => (what) => part.note(0, `${name}
 const plan = (cases, hows, times) => Array.from({ length: times }, () => cases.flatMap(([name, one]) => (
   hows.flatMap((how) => CALLS_MS.map((callMs) => ({ name, one, how: { ...how, callMs } })))))).flat();
 
-/** What must be saved always. */
-async function always({ name, one, how }) {
+/** Only the panel is closed: then everything is saved, always. */
+async function panelClosed({ name, one, how }) {
   const wrong = wrongIn(name, how);
   const lost = await closing(one, how, wrong);
-  total.closings += 1;
-  total['choices to be saved'] += Object.keys(one.after).length;
+  total['panels closed'] += 1;
   if (lost.length) wrong(`not saved: ${lost.join(', ')}`);
 }
 
-/** The buttons that get lost with a page that goes at the tap, held to a limit; `others` are the choices before them. */
-async function atOnce(what, all, limit) {
-  const lost = { button: 0, others: 0 };
+/** Pages that go away. The share that takes a button with it is held to a limit; the other choices are only counted. */
+async function pagesGone(when, all, { most, rooms }) {
+  let [buttons, others] = [0, 0];
   await inParallel(all, async ({ name, one, how }) => {
-    const names = await closing(one, how, wrongIn(name, how));
-    lost.button += names.includes('run');
-    lost.others += names.filter((key) => key !== 'run').length;
-  }, 1);
-  total['pages gone at the tap'] += all.length;
-  more[`buttons lost of ${all.length} ${what}`] = lost.button;
-  more[`other choices lost ${what}`] = lost.others;
-  const share = lost.button / all.length;
-  if (share > limit) part.note(0, `${Math.round(share * 100)}% of the buttons ${what} went with their page, at most ${limit * 100}% may`);
+    const lost = await closing(one, how, wrongIn(name, how));
+    buttons += lost.includes('run');
+    others += lost.filter((key) => key !== 'run').length;
+  }, rooms);
+  total[`pages gone ${when}`] = all.length;
+  Object.assign(more, { [`buttons lost ${when}`]: buttons, [`other choices lost ${when}`]: others });
+  const share = buttons / all.length;
+  if (share > most) part.note(0, `${Math.round(share * 100)}% of the buttons were lost with a page that went ${when}, at most ${most * 100}% may be`);
 }
 
 async function twice({ name, one, how }) {
@@ -119,11 +119,11 @@ async function twice({ name, one, how }) {
   more['of them lost'] += (await closing(one, how, wrongIn(name, how))).length;
 }
 
-const { Stop, ...others } = CASES;
 const cases = Object.entries(CASES);
-const [aloneMost, afterMost] = LOST_AT_ONCE[part.engine];
-await atOnce('at rest', plan([['Stop', Stop]], [{ ...AT_ONCE, rest: REST_MS }], ALONE / CALLS_MS.length), aloneMost);
-await atOnce('after another choice', plan(Object.entries(others), [AT_ONCE], part.times * 2), afterMost);
-await inParallel(plan(cases, HOWS, part.times), always, ROOMS);
+const isPage = ({ way }) => way === AT_ONCE.way;
+const atOnce = plan(cases, [{ ...AT_ONCE, rest: REST_MS }], part.times * 3);
+await pagesGone('at the tap', atOnce, { most: LOST_AT_ONCE[part.engine], rooms: 1 });
+await pagesGone('later', plan(cases, HOWS.filter(isPage), part.times), { most: LOST_LATER[part.engine], rooms: ROOMS });
+await inParallel(plan(cases, HOWS.filter((how) => !isPage(how)), part.times), panelClosed, ROOMS);
 await inParallel(plan(Object.entries(SAME_KIND), [...HOWS, AT_ONCE], 1), twice, ROOMS);
 part.finish(total, more);

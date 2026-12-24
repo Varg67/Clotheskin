@@ -54,7 +54,7 @@ function playText(view) {
   const now = kindroidTime(view.now, view);
   if (settings.run === RUN.STOPPED) return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
   if (!state) return 'Press Play to go on.';
-  const next = nextSend({ ...view, settings: { ...settings, run: RUN.RUNNING, changedAt: new Date(now).toISOString() } });
+  const next = nextSend({ ...view, settings: { ...settings, run: RUN.RUNNING, changedAt: [new Date(now).toISOString()] } });
   const isKept = Date.parse(next) > Date.parse(slotOf(now)) + SLOT_MS;
   return isKept ? `The rhythm is kept: Play sends at ${times.when(next, now)}.` : 'Play sends at the next quarter hour.';
 }

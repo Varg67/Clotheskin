@@ -2,7 +2,7 @@
 import { RUN, SLOT_MS } from '../core/clock/config.js';
 import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT, closeCutOff, isLocked } from '../core/clock/records.js';
-import { isNewCount, nextSlot, slotOf } from '../core/clock/schedule.js';
+import { countedSince, isNewCount, nextSlot, slotOf } from '../core/clock/schedule.js';
 import { TEST_GAP_MS, TEST_MARGIN_MS } from '../core/connection/config.js';
 import { readAnswer } from '../core/communication/ask.js';
 import { YES_OR_NO } from '../core/field.js';
@@ -48,9 +48,11 @@ export function hasNoSign(view, next) {
 }
 
 /** The sends of this count, newest first: the log since Play after Stop, or since this Kin was chosen. */
-export function sendsSince({ settings, state }) {
-  const isCounted = ({ slot, result }) => result !== RESULT.MISSED && (settings.since === null || slot >= settings.since);
-  return settings && state ? state.log.filter(isCounted) : [];
+export function sendsSince(view) {
+  const { settings, state, now } = view;
+  if (!settings || !state) return [];
+  const since = countedSince(settings, new Date(kindroidTime(now, view)));
+  return state.log.filter(({ slot, result }) => result !== RESULT.MISSED && (since === null || slot >= since));
 }
 
 // All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
@@ -119,7 +121,7 @@ function lastSendOf(view) {
 
 /** What the traffic light decides with. */
 export function factsOf(view) {
-  const { settings, state, kins, kinId, kin, ping, readAt, saveFailed } = view;
+  const { settings, state, kins, kinId, kin, ping, readAt, failed } = view;
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
@@ -127,7 +129,7 @@ export function factsOf(view) {
   const isAttached = kins && (kin || kinId || !kins.length) ? Boolean(kin) : null;
   return {
     panel: ping,
-    saveFailed,
+    saveFailed: Boolean(failed),
     isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
     isAttached,
     isLocked: isHeld(view),

@@ -38,7 +38,7 @@ export function connect(win, onKins) {
     },
 
     /** The text of a file, null when it does not exist yet. Rejects when it could not be read. */
-    read: (path, limitMs = ANSWER_MS) => new Promise((resolve, reject) => {
+    read: (path) => new Promise((resolve, reject) => {
       const message = { kin: 'files.read', path, id: opened + (lastId += 1) };
       const again = setInterval(() => send(message), RESEND_MS);
       const finish = (data) => {
@@ -48,7 +48,7 @@ export function connect(win, onKins) {
         if (data && data.ok !== false && (data.body === null || typeof data.body === 'string')) resolve(data.body);
         else reject(new Error(`${path} was not read`));
       };
-      const limit = setTimeout(finish, limitMs);
+      const limit = setTimeout(finish, ANSWER_MS);
       waiting.set(message.id, { kin: message.kin, path, answer: finish });
       send(message);
     }),

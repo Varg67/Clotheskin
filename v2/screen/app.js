@@ -1250,7 +1250,7 @@ class Store {
    * when the app cannot go by the files as they are: one is damaged, or it runs without a Kin.
    */
   change(patch, shownKinId = null) {
-    const { settings } = this;
+    const { settings, isLocked } = this;
     if (!settings) return;
     const at = new Date(kindroidTime(this.now(), this)).toISOString();
     const isPlay = patch.run === RUN.RUNNING;
@@ -1261,7 +1261,7 @@ class Store {
       const { key } = choice;
       if (key in patch) {
         choice.failed = null; // a new choice replaces only one of its own kind
-        choice.save(AFTER[key](shown(choice), patch[key], at, this.isLocked));
+        choice.save(AFTER[key](shown(choice), patch[key], at, isLocked));
       } else if (choice === this.chosenKin && isPlay && !settings.kinId && shownKinId) {
         choice.save(AFTER.kinId(shown(choice), shownKinId, at), (isRefused) => this.failPlay(isRefused));
       } else if (isAll) choice.save(shown(choice));
@@ -1685,14 +1685,20 @@ function drawClock({ now, times }) {
   $('second-hand').style.setProperty('--angle', `${seconds * MINUTE_DEG}deg`);
 }
 
+/** What stands above the buttons keeps its height while a choice is being saved, so they stay under the finger. */
+function holdHeight(id, isSaving) {
+  const { style } = $(id);
+  if (!isSaving) style.minHeight = '';
+  else if (!style.minHeight) style.minHeight = `${$(id).getBoundingClientRect().height}px`;
+}
+
 /**
- * Every tap changes the status twice: to Saving, and to what it is then. So the box keeps its height until the save has ended,
- * for the buttons to stay under the finger, and a screen reader is told of Saving only when it takes long.
+ * Every tap changes the status twice: to Saving, and to what it is then. A screen reader is told of Saving only when it takes
+ * long. Returns what to do when the texts are in.
  */
 function holdStatus({ savingSince, now }) {
   const isSaving = Boolean(savingSince);
-  if (!isSaving) $('status').style.minHeight = '';
-  else if (!$('status').style.minHeight) $('status').style.minHeight = `${$('status').getBoundingClientRect().height}px`;
+  for (const id of ['status', 'notice']) holdHeight(id, isSaving);
   if (isSaving && now - savingSince < QUIET_MS) setAttribute('status', 'aria-busy', 'true');
   return () => { if (!isSaving || now - savingSince >= QUIET_MS) setAttribute('status', 'aria-busy', 'false'); };
 }

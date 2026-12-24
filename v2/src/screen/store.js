@@ -151,7 +151,7 @@ export class Store {
    * when the app cannot go by the files as they are: one is damaged, or it runs without a Kin.
    */
   change(patch, shownKinId = null) {
-    const { settings } = this;
+    const { settings, isLocked } = this;
     if (!settings) return;
     const at = new Date(kindroidTime(this.now(), this)).toISOString();
     const isPlay = patch.run === RUN.RUNNING;
@@ -162,7 +162,7 @@ export class Store {
       const { key } = choice;
       if (key in patch) {
         choice.failed = null; // a new choice replaces only one of its own kind
-        choice.save(AFTER[key](shown(choice), patch[key], at, this.isLocked));
+        choice.save(AFTER[key](shown(choice), patch[key], at, isLocked));
       } else if (choice === this.chosenKin && isPlay && !settings.kinId && shownKinId) {
         choice.save(AFTER.kinId(shown(choice), shownKinId, at), (isRefused) => this.failPlay(isRefused));
       } else if (isAll) choice.save(shown(choice));

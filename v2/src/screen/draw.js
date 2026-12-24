@@ -42,14 +42,20 @@ export function drawClock({ now, times }) {
   $('second-hand').style.setProperty('--angle', `${seconds * MINUTE_DEG}deg`);
 }
 
+/** What stands above the buttons keeps its height while a choice is being saved, so they stay under the finger. */
+function holdHeight(id, isSaving) {
+  const { style } = $(id);
+  if (!isSaving) style.minHeight = '';
+  else if (!style.minHeight) style.minHeight = `${$(id).getBoundingClientRect().height}px`;
+}
+
 /**
- * Every tap changes the status twice: to Saving, and to what it is then. So the box keeps its height until the save has ended,
- * for the buttons to stay under the finger, and a screen reader is told of Saving only when it takes long.
+ * Every tap changes the status twice: to Saving, and to what it is then. A screen reader is told of Saving only when it takes
+ * long. Returns what to do when the texts are in.
  */
 function holdStatus({ savingSince, now }) {
   const isSaving = Boolean(savingSince);
-  if (!isSaving) $('status').style.minHeight = '';
-  else if (!$('status').style.minHeight) $('status').style.minHeight = `${$('status').getBoundingClientRect().height}px`;
+  for (const id of ['status', 'notice']) holdHeight(id, isSaving);
   if (isSaving && now - savingSince < QUIET_MS) setAttribute('status', 'aria-busy', 'true');
   return () => { if (!isSaving || now - savingSince >= QUIET_MS) setAttribute('status', 'aria-busy', 'false'); };
 }

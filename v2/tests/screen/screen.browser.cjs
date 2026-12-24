@@ -1078,6 +1078,14 @@ const tests = {
     assert.equal((await p.saved()).kinId, 'k2');
     await p.close();
 
+    const narrow = await from({ rest: { width: 320 } });
+    await narrow.host(() => { window.host.save = 3000; });
+    const top = () => narrow.$('play').evaluate((button) => button.getBoundingClientRect().top);
+    const before = await top();
+    await narrow.$('pause').click();
+    assert.deepEqual([await notice(narrow), await narrow.text('title'), await top()], [GROUP, 'Saving', before], 'the buttons stay under the finger');
+    await narrow.close();
+
     const locked = await from({ rest: { state: LOCKED } });
     assert.equal(await notice(locked), GROUP);
     assert.match(await locked.text('sentence'), /^3 sends in a row failed\. .* To try sooner, press Play\.$/);

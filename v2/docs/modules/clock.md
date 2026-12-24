@@ -46,7 +46,7 @@ What the person chooses is in three files, one for each kind of choice (the owne
 ## Core, `v2/src/core/clock/` (pure, no Node, used by the run and the panel)
 
 - `INTERVALS = [15, 30, 45, 60]`, `SLOT_MS`, `slotOf(date)`: the quarter hour a start belongs to. Kindroid delays a start by 0 to 2 minutes, so 10:16 belongs to 10:15.
-- `readRun(text)`, `readInterval(text)`, `readChosenKin(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`. `joined({ run, interval, chosenKin })` makes the settings of three contents.
+- `readRun(text)`, `readInterval(text)`, `readChosenKin(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`. `joined({ run, interval, chosenKin })` makes the settings of three contents. In them, running without a Kin is stopped.
 - `nextSlot(settings, state, now)`: ISO time or null. The only place that decides when; the run and the panel both use it, so the panel promises what the run does.
   - Not running: null.
   - No attempt since `since`: the first quarter hour after `since`.
@@ -91,6 +91,7 @@ Its notice and "Try again" stay until it is saved, or replaced by a choice of it
 - A button, the slider and the choice of a Kin are saved at the tap itself: the panel may be closed right after it.
 - Each writes its own file and no other, without reading first: the Stop is on its way before anything else. What another device chose of another kind stays.
 - Play takes the Kin on the screen along when none was saved yet: both files are saved at the tap.
+- Running without a chosen Kin counts as Stopped, for the run and the panel: a start between those two saves, or a Kin that was never saved, asks nobody, notes nothing and locks nothing. The panel then shows Stopped, and the next choice saves all three files as it shows them. When one of the two saves fails, it is the Play that was not saved: "Try again" is a Play, with the Kin.
 - When one of the three files is damaged, nothing is sent and the panel shows Stopped, with the default of the damaged one. The next choice then saves all three files as the panel shows them, with that choice in it.
 - Known limits: a second choice of the same kind within the second that Kindroid asks between two saves of a file, with the panel closed before the second try; two devices that make the same kind of choice, where the later one holds, and a Play or Pause goes by what its own panel showed; and a Kin that is not saved yet when a Play is, where one send may still go to the Kin of before.
 

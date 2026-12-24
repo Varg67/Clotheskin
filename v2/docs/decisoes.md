@@ -41,6 +41,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Dois aparelhos que fazem o mesmo tipo de escolha: vale a última. Um Play ou Pause segue o que aquela tela mostrava, que pode ter até 1 minuto.
 - Se a troca de Kin ainda não foi salva e o Play já foi, um envio ainda pode ir para o Kin de antes.
 - Com a hora do celular errada, a tela só se corrige depois de ver um início do app.
+- Kin escolhido num celular adiantado em mais de 15 minutos: quando aquela hora chega, a contagem recomeça uma vez, e um ou dois envios podem ser pulados.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
 - Depois de ligar o Kin de volta ao app, a próxima tentativa pode levar até 1 hora. Stop e Play adianta.
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.

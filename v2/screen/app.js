@@ -739,54 +739,79 @@ function listOf({ kins, current }) {
   };
 }
 
+/**
+ * What was asked of the page. It may not listen yet when the panel starts, so everything goes again and again until it has
+ * answered anything. After that each question goes once: a slow Kindroid would only get slower.
+ */
+function questionsTo(send) {
+  const open = new Map(); // the questions without an answer, with the time when each went out last
+  const goOut = (messages) => messages.forEach((message) => { open.set(message, Date.now()); send(message); });
+  const again = setInterval(() => goOut([...open.keys()]), RESEND_MS);
+  let isListening = false;
+  return {
+    /** Returns how to give it up. */
+    ask(message) {
+      goOut([message]);
+      return () => open.delete(message);
+    },
+
+    /** The page answered this one, so it listens since then at the latest. It may have missed what went out before. */
+    hear(message) {
+      const since = open.get(message) ?? Infinity;
+      open.delete(message);
+      if (isListening) return;
+      isListening = true;
+      clearInterval(again);
+      goOut([...open].filter(([, at]) => at < since).map(([missed]) => missed));
+    },
+  };
+}
+
 /** The connection, or null when the panel is not inside Kindroid. `onKins({ kins, current, isGroup })` hears every list of Kins. */
 function connect(win, onKins) {
   const page = win.parent;
   if (!page || page === win) return null;
+  const send = (message) => page.postMessage(message, '*');
+  const questions = questionsTo(send);
   const waiting = new Map();
   const opened = `clock-${Date.now()}-`;
   let lastId = 0;
-  let askingKins = null;
+  let kinsQuestion = null;
 
   win.addEventListener('message', ({ source, data }) => {
     if (source !== page || !data || typeof data !== 'object') return;
     if (data.kin === 'kins') {
-      if (data.ok === false || !Array.isArray(data.kins)) return;
-      clearInterval(askingKins);
-      onKins(listOf(data));
+      questions.hear(kinsQuestion);
+      if (data.ok !== false && Array.isArray(data.kins)) onKins(listOf(data));
       return;
     }
     const request = waiting.get(data.id);
     if (!request || request.kin !== data.kin || request.path !== data.path || request.name !== data.name) return;
     waiting.delete(data.id);
+    questions.hear(request.message);
     request.answer(data);
   });
 
-  const send = (message) => page.postMessage(message, '*');
-
   return {
-    /** Asks for the list of Kins until it comes, for as long as a file is waited for. */
+    /** Asks for the list of Kins, and waits for it as long as for a file. */
     askKins() {
-      clearInterval(askingKins);
-      const until = Date.now() + ANSWER_MS;
-      askingKins = setInterval(() => (Date.now() < until ? send({ kin: 'kins' }) : clearInterval(askingKins)), RESEND_MS);
-      send({ kin: 'kins' });
+      kinsQuestion = { kin: 'kins' };
+      setTimeout(questions.ask(kinsQuestion), ANSWER_MS);
     },
 
     /** The text of a file, null when it does not exist yet. Rejects when it could not be read. */
     read: (path) => new Promise((resolve, reject) => {
       const message = { kin: 'files.read', path, id: opened + (lastId += 1) };
-      const again = setInterval(() => send(message), RESEND_MS);
       const finish = (data) => {
-        clearInterval(again);
+        giveUp();
         clearTimeout(limit);
         waiting.delete(message.id);
         if (data && data.ok !== false && (data.body === null || typeof data.body === 'string')) resolve(data.body);
         else reject(new Error(`${path} was not read`));
       };
       const limit = setTimeout(finish, ANSWER_MS);
-      waiting.set(message.id, { kin: message.kin, path, answer: finish });
-      send(message);
+      waiting.set(message.id, { message, kin: message.kin, path, answer: finish });
+      const giveUp = questions.ask(message);
     }),
 
     /** Whether the file was saved. A page that never answers leaves this open: the caller decides how long to wait. */
@@ -1191,9 +1216,7 @@ class Store {
     this.now = now;
     this.tried = tried;
     this.changed = () => { this.settle(); changed(); };
-    // A reading that is on its way may have begun too early.
-    const reread = () => { Promise.resolve(this.reading).then(() => this.refresh()); };
-    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), reread });
+    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), reread: () => this.reread() });
     this.run = choiceOf(RUN_KIND);
     this.interval = choiceOf(INTERVAL_KIND);
     this.chosenKin = choiceOf(KIN_KIND);
@@ -1267,6 +1290,9 @@ class Store {
     if (!this.reading) this.reading = this.readFiles();
     return this.reading;
   }
+
+  /** A new reading. One that is on its way may have begun too early, or lost its answers while the phone slept. */
+  reread() { Promise.resolve(this.reading).then(() => this.refresh()); }
 
   async readFiles() {
     const began = this.now();
@@ -2401,7 +2427,7 @@ function start() {
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));
   listenToSlider(store, (on) => { held = on; });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) store.refresh(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) store.reread(); });
   setInterval(() => {
     if (document.hidden) return;
     redraw();

@@ -1,6 +1,7 @@
 // The real panel over real HTTP and by the real clock, on networks from good to none. Slow must be shown as slow and never
-// as a lock, the light must come back, and no choice may be lost without a notice. In Chromium only: it slows the
-// network down itself.
+// as a lock, the light must come back, and no choice may be lost without a notice. A Kindroid that takes long for every read
+// must be measured as slow as it is: the browser queues calls for one address, so a panel that asks twice makes it slower.
+// In Chromium only: it slows the network down itself.
 import { setTimeout as pause } from 'node:timers/promises';
 import { openNetPanel, readChoice, readTexts, savedIn } from './browser.mjs';
 import { LOCK, TITLES } from './light-model.mjs';
@@ -39,9 +40,12 @@ const NETWORKS = {
   'a very slow one': { conditions: net(2500, 50), light: SLOW },
   'one that comes and goes': { flips: true },
   'one that loses 30%': { loses: LOST_SHARE },
+  'a slow Kindroid': { takes: 2500, light: SLOW },
   none: { conditions: OFF, light: OFFLINE },
 };
-const total = { networks: 0, choices: 0, 'lights read': 0 };
+const MORE_SHARE = 0.25; // a measured time may be so much longer than the real one
+const SECOND = 1000;
+const total = { networks: 0, choices: 0, 'lights read': 0, 'times measured': 0 };
 const more = { 'choices saved in trouble': 0, 'choices with a notice': 0, 'notices of a choice that was saved': 0 };
 
 /** The saved files of an app that sent well a moment ago and sends again within the hour. */
@@ -91,9 +95,12 @@ class Case {
   /** The network is bad for a while, and every second or so its light is looked at. */
   async trouble() {
     if (this.loses) this.platform.fault = ({ by }) => (by === 'panel' && this.random.is(this.loses) ? this.random.pick(LOSSES) : null);
+    if (this.takes) this.platform.fault = ({ by }) => (by === 'panel' ? { ms: this.takes } : null);
     await this.setNetwork(this.conditions ?? FREE);
     await this.panel.comeBack();
-    if (this.light) { await this.shows(this.light, 'in trouble'); return; }
+    if (this.light) await this.shows(this.light, 'in trouble');
+    if (this.takes) await this.measure();
+    if (this.light) return;
     let isOff = false;
     for (const until = Date.now() + TROUBLE_MS; Date.now() < until; await pause(ON_AND_OFF_MS)) {
       isOff = !isOff;
@@ -102,6 +109,23 @@ class Case {
       this.neverLocks(await readTexts(this.panel));
       total['lights read'] += 1;
     }
+  }
+
+  /** The number beside the light, and the one of the connection test, are the time that a read really takes. */
+  async measure() {
+    const check = (what, text) => {
+      total['times measured'] += 1;
+      const ms = Number(text.match(/([\d.]+) s/)?.[1]) * SECOND;
+      if (!(ms >= this.takes && ms <= this.takes * (1 + MORE_SHARE))) this.wrong(`a read takes ${this.takes} ms, and the ${what} says "${text}"`);
+    };
+    check('light', (await readTexts(this.panel)).ping);
+    await this.panel.tap('test-panel');
+    const result = () => this.panel.frame.textContent('#test-panel-result');
+    for (const until = Date.now() + 3 * READ_MS; !/: \w+\./.test(await result()) && Date.now() < until; await pause(100)) {
+      const texts = await readTexts(this.panel);
+      if (texts.light === OFFLINE[0]) this.wrong(`every read has its answer, and during the test it says ${texts['light-title']}`);
+    }
+    check('test', await result());
   }
 
   /** The person presses this and that in the bad network. Returns what was wanted last. */

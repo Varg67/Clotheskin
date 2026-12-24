@@ -161,7 +161,7 @@ export function start() {
   listenToButtons(store);
   listenToTests(tester, () => viewOf(store));
   listenToSlider(store, (on) => { held = on; });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) store.refresh(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) store.reread(); });
   setInterval(() => {
     if (document.hidden) return;
     redraw();

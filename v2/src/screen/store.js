@@ -35,9 +35,7 @@ export class Store {
     this.now = now;
     this.tried = tried;
     this.changed = () => { this.settle(); changed(); };
-    // A reading that is on its way may have begun too early.
-    const reread = () => { Promise.resolve(this.reading).then(() => this.refresh()); };
-    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), reread });
+    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), reread: () => this.reread() });
     this.run = choiceOf(RUN_KIND);
     this.interval = choiceOf(INTERVAL_KIND);
     this.chosenKin = choiceOf(KIN_KIND);
@@ -111,6 +109,9 @@ export class Store {
     if (!this.reading) this.reading = this.readFiles();
     return this.reading;
   }
+
+  /** A new reading. One that is on its way may have begun too early, or lost its answers while the phone slept. */
+  reread() { Promise.resolve(this.reading).then(() => this.refresh()); }
 
   async readFiles() {
     const began = this.now();

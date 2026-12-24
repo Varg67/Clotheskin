@@ -1457,6 +1457,42 @@ const tests = {
     await p.shot('next-start');
     await p.close();
   },
+  async 'a page that has answered is asked each question once, however slow it is'() {
+    const p = await open();
+    /** How often each question went out since the last time, by its file. */
+    const asked = () => p.host(() => {
+      const count = {};
+      for (const { kin, path: file = kin, id = '' } of window.host.heard.splice(0)) {
+        if (['kins', 'files.read'].includes(kin)) count[`${file} ${id}`] = (count[`${file} ${id}`] ?? 0) + 1;
+      }
+      return count;
+    });
+    assert.ok(Object.values(await asked()).every((times) => times === 1), 'the first reading');
+    await p.host(() => { window.host.read = 2500; window.host.kins = null; });
+    await p.steps(68);
+    const reading = await asked();
+    const isOnce = (questions) => Object.values(questions).every((times) => times === 1);
+    assert.deepEqual([Object.keys(reading).length, isOnce(reading)], [7, true], JSON.stringify(reading));
+    assert.match(await p.text('ping'), /^2\.5 s/);
+    await p.$('test-panel').click();
+    await p.steps(9, 0.5);
+    assert.match(await p.text('test-panel-result'), /Slow\. Of three reads, the middle one took 2\.5 s\.$/);
+    const test = await asked();
+    assert.deepEqual([Object.keys(test).length, isOnce(test)], [3, true], JSON.stringify(test));
+    await p.close();
+  },
+  async 'a reading that lost its answers while the phone slept: it fails after 8 s, and the next one goes at once'() {
+    const p = await open();
+    await p.host(() => { window.host.read = 'never'; });
+    const before = await p.reads();
+    for (let n = 0; n < 60 && await p.reads() === before; n += 1) await p.pass(1);
+    await p.host(() => { window.host.read = 'ok'; });
+    await p.frame.locator('body').evaluate(() => document.dispatchEvent(new window.Event('visibilitychange')));
+    await p.steps(8.2, 0.2);
+    assert.deepEqual([await p.light(), await p.$('notice').isVisible()], ['green', false], 'not a minute later');
+    assert.equal(await p.reads(), before + 2, 'each goes once');
+    await p.close();
+  },
   async 'a list of Kins that does not tell the chat keeps the one from before'() {
     const send = (p, list) => p.host((data) => document.querySelector('iframe').contentWindow.postMessage({ kin: 'kins', ok: true, ...data }, '*'), list);
     const inGroup = { group: { id: 'g1', name: 'Friends' } };
@@ -1571,10 +1607,10 @@ const tests = {
     await p.close();
   },
   async 'the page around the frame starts to listen late'() {
-    const p = await open({ settings: null, kins: null });
-    assert.match(await p.text('sentence'), /Looking up which Kins are attached/);
+    const p = await open({ settings: null, kins: null, host: { read: 'never' } });
+    assert.equal(await p.text('title'), 'Loading');
     assert.equal(await p.$('play').getAttribute('aria-disabled'), 'true');
-    await p.host((kins) => { window.host.kins = { ok: true, kins }; }, [ISA]);
+    await p.host((kins) => { Object.assign(window.host, { read: 'ok', kins: { ok: true, kins } }); }, [ISA]);
     await p.pass(1.5);
     assert.equal(await p.$('play').getAttribute('aria-disabled'), 'false');
     assert.match(await p.text('sentence'), /Play starts a new count/);

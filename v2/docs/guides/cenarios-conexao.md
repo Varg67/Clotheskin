@@ -1,4 +1,4 @@
-# Os 24 cenários da conexão
+# Os 28 cenários da conexão
 
 O que o app tem que fazer, escrito antes do código. Os testes seguem este guia. Se um teste e o guia discordarem, um dos dois está errado: não se muda o guia para o teste passar.
 
@@ -31,6 +31,7 @@ Todos partem de "travado às 11:00".
 | 12 | Régua em 15 minutos às 11:20 | Continua travado, próxima às 12:00. Quando funcionar, volta de 15 em 15 |
 | 13 | Troca para outro Kin às 11:20 | Solta. Envio às 11:30 para o outro Kin |
 | 14 | Stop às 12:00, com a pergunta fora | Fica parado e a resposta não é guardada. O Play seguinte começa do zero, sem trava |
+| 25 | Só Play às 11:20, um toque | Solta, como no 11. Envio às 11:30 |
 
 ## Só a tela
 
@@ -43,7 +44,10 @@ O app funciona normalmente. Nenhum destes pode mostrar "Safety pause".
 | 17 | O Kindroid não salva a régua | Amarelo, "A choice was not saved", até salvar ou ser substituída |
 | 18 | A tela aberta em dois aparelhos durante a trava | As duas mostram a mesma trava. Stop em uma aparece na outra em até 1 minuto |
 | 19 | Celular bloqueado por 3 horas e reaberto | Lê na hora e mostra a situação de agora |
-| 20 | Hora do celular 20 minutos adiantada ou atrasada | Não cria nem solta trava sozinha. Limite conhecido: com o celular atrasado, Stop e Play pode não soltar |
+| 20 | Hora do celular 20 minutos adiantada ou atrasada | Não cria nem solta trava sozinha. Limite conhecido: com o celular atrasado, o Play pode não soltar |
+| 26 | Tela aberta de um chat em grupo em que o Kin escolhido não está | Não diz que o Kin sumiu. Luz e próximo envio como sempre, e os botões funcionam |
+| 27 | A lista de Kins não chega | Depois de 8 segundos, um aviso com "Try again". Some quando a lista chega |
+| 28 | Pause e Stop seguidos no celular, que é bloqueado antes de salvar o Stop. Play no outro aparelho. O celular acorda 2 horas depois | O Stop não é mais enviado. O app continua, e o celular avisa que o Stop não foi salvo |
 
 ## Os botões de teste
 

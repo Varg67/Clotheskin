@@ -82,6 +82,9 @@ The rules for every module are in [the guide on organization](../guides/organiza
 
 Its notice and "Try again" stay until it is saved, or replaced by a choice of its own kind: a button, an interval or a Kin. The app never sends it by itself.
 
+- **Until a choice is saved, the panel says so** (the owner's decision, 24 Dec 2026), from the tap to Kindroid's yes: title "Saving", sentence "Keep Kindroid open until this is done." The buttons, the slider and the Kin already show what was chosen. So no panel that is closed too early promised anything.
+- **A choice waits 8 seconds at most.** After that no try of it goes out any more, also not when a phone that slept wakes up hours later: it was not saved, and the notice says so. In the same way, when an older save is answered that late, the panel reads the file instead of saving the newer choice again. Another device may have chosen since.
+
 - When another Kin was not saved, the notice also offers "Keep <name>": the Kin of before is chosen again, which the list cannot do because it shows that Kin already.
 - A notice about a Kin that is no longer attached ends, since that Kin cannot be chosen.
 - Known limit: when Play and then Stop are both saved but neither gets an answer, the panel shows Stopped beside "not saved" until "Try again" is pressed. The Stop does hold.
@@ -93,7 +96,7 @@ Its notice and "Try again" stay until it is saved, or replaced by a choice of it
 - Play takes the Kin on the screen along when none was saved yet: both files are saved at the tap.
 - Running without a chosen Kin counts as Stopped, for the run and the panel: a start between those two saves, or a Kin that was never saved, asks nobody, notes nothing and locks nothing. The panel then shows Stopped, and the next choice saves all three files as it shows them. When one of the two saves fails, it is the Play that was not saved: "Try again" is a Play, with the Kin.
 - When one of the three files is damaged, nothing is sent and the panel shows Stopped, with the default of the damaged one. The next choice then saves all three files as the panel shows them, with that choice in it.
-- Known limits: the whole Kindroid page closed at the very moment of the tap, where the browser may cut the save off (never when only the panel closes); a second choice of the same kind within the second that Kindroid asks between two saves of a file, with the panel closed before the second try; two devices that make the same kind of choice, where the later one holds, and a Play or Pause goes by what its own panel showed; and a Kin that is not saved yet when a Play is, where one send may still go to the Kin of before.
+- Known limits: the whole Kindroid page closed at the very moment of the tap, where the browser may cut the save off (never when only the panel closes); a second choice of the same kind within the second that Kindroid asks between two saves of a file, with the panel closed before the second try, while it says "Saving"; two devices that make the same kind of choice, where the later one holds, and a Play or Pause goes by what its own panel showed; and a Kin that is not saved yet when a Play is, where one send may still go to the Kin of before.
 
 ## Pause and Stop (the owner's decision)
 
@@ -112,7 +115,7 @@ The app stops its usual sends when the way to the Kin is broken, and lets go by 
 - **Locked** when three or more sends in a row failed, or when any of the failures in a row was a problem that only the person can mend: no permission, or the Kin is not attached. So another kind of failure during a lock never ends it. A send that was cut off counts as a failure. Only what the run noted in `state.json` locks: nothing that the panel sees or misses.
 - It is read from what is saved already (`failures`, and the last entries of `log`). There is no field for it, so it cannot disagree with them.
 - **While locked** the app makes one try an hour, at `retrySlot`. A try asks once: no second try in the same start, whatever the failure. The outfit is asked only after a reply, so only when the try worked.
-- **It lets go** when a try gets any reply, also one that is thrown away because the person changed something meanwhile; the next send is one interval later. Or at once with a new count: Stop and then Play, or another Kin.
+- **It lets go** when a try gets any reply, also one that is thrown away because the person changed something meanwhile; the next send is one interval later. Or at once with a new count: another Kin, Stop and then Play, or Play alone (the owner's decision, 24 Dec 2026). While the lock holds, Play does not look pressed and can be pressed: one tap, one save, with a new `since`. Two taps in a row could lose the second.
 - **It holds** through a Pause and Play and through a change of the slider, with the same time for the next try.
 - A damaged record (an empty file is one too) loses the count. The app starts a new one, which locks again by the same rules.
 - A Kin that was attached again waits for the next try, an hour at most.
@@ -126,9 +129,23 @@ What the panel says, with the real time, interval and count (approved by the own
 | It is `NO_KIN`, that was the last failure, and the Kin is on the list again | "The Kin is attached again. The app tries once an hour, next at 14:15." |
 | Any other lock | "3 sends in a row failed. The app tries once an hour, next at 14:15. When a try works, it goes on every 30 minutes." |
 
-- "To try sooner, press Stop and then Play." follows each of them, except while the chosen Kin is not on the list: then Play cannot begin.
-- With other Kins on the list, a chosen one that is missing reads everywhere: "The chosen Kin was detached or deleted. Choose another below, or attach it again in the app's settings."
+- "To try sooner, press Play." follows each of them, except while the chosen Kin is known to be gone: then Play cannot begin.
+- With other Kins on the list, a chosen one that is missing reads everywhere: "The chosen Kin was detached or deleted. Choose another, or attach it again in the app's settings."
 - `NO_KIN` that was not the last failure, with the Kin on the list again, takes the last row.
+
+## What the panel knows of the Kins
+
+Kindroid gives the panel the list of attached Kins. It is not always the whole list, and it may not come. (Texts approved by the owner, 24 Dec 2026.)
+
+| What is known | What the panel does |
+|---|---|
+| The whole list, and the chosen Kin is on it | everything as usual |
+| The whole list, and the chosen Kin is not on it | it is gone: red, Play cannot begin, and the sentence for a missing Kin |
+| The list of a group (`current` is `{ group }`), and the chosen Kin is not on it | nobody knows from here whether it is attached. A notice: "This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them. The sends go on as usual." The last sentence only while the app runs, nothing failed and no lock holds. The light and the status go by the record. Play, Pause, Stop and the Kin test work for the chosen Kin. The list of Kins says "Not in this group. Choose another" |
+| No list 8 seconds after it was asked for, and none before | A notice with "Try again": "Kindroid did not give the list of Kins. The panel asks again every minute." It goes when the list comes |
+| No Kin was ever chosen, and none is attached | "No Kin is attached to this app yet. Attach one in the app's settings." |
+
+Play can be pressed when a Kin was chosen and is not known to be gone. The run checks the list itself.
 
 ## Run, `v2/run/program.js` and `v2/run/kin.js`
 
@@ -137,7 +154,7 @@ What the panel says, with the real time, interval and count (approved by the own
 3. Save `sending`, then check that the Kin is attached, then ask. A `sending` left by an earlier run means that it was cut off: log it as `interrupted` and count a failure.
 4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run, and nothing is while the lock holds.
 5. After the reply, read `run.json` and `chosen-kin.json` again, at once. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`. A file that cannot be read, even at a second try, says nothing, but the other one still counts. With neither the reply is kept: losing it is worse than showing one more.
-6. Success clears the failures and returns to the chosen rhythm. So does a new count: failures belong to the count that began at `since`, so another Kin, or Stop and Play, starts again at the first wait. A Pause and the slider keep them. Known limit: with a phone clock that is behind, `since` may fall before the last send, and the old failures stay.
+6. Success clears the failures and returns to the chosen rhythm. So does a new count: failures belong to the count that began at `since`, so another Kin, Stop and Play, or a Play during the lock, starts again at the first wait. A Pause and the slider keep them. Known limit: with a phone clock that is behind, `since` may fall before the last send, and the old failures stay.
 7. A 429 on a file write waits for its Retry-After (at most 5 s) and tries once more.
 8. The time zone comes from `TZ`. The Workshop does not always set it (seen in KiStates): then the saved one stays.
 9. Logs and `kin end` never contain the reply, a Kin's name or raw errors.
@@ -155,6 +172,8 @@ In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`):
 - Every choice is sent at the tap itself: no reading first, no waiting for an answer to an earlier save. A button does not wait for the pause between two saves of its file either; a slider or a Kin does. Whoever taps Stop and closes the panel has stopped it. A refused one is tried again.
 - If an older save of a file lands late, over a newer choice, the newer one is saved again. If it lands without an answer, the panel shows what the file holds at its next reading.
 - Asks for the list of Kins again at every reading.
+- "Next send" says "at the next start", without a countdown, once the planned time is more than 5 minutes past and a newer record still shows no start.
+- Damaged choices: "The saved choices are damaged, so nothing is sent. Choose the Kin and the interval, then press Play to save them again."
 - "No sign of the 10:15 start" when nothing was noted: the panel cannot know whether Kindroid did not start the app or the app could not save.
 - Reads `state.json` when opened, when it becomes visible, every minute, and 30 s, 2 min and 5 min after a planned send.
 - Text from files goes on the page as text only.

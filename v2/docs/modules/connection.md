@@ -19,6 +19,7 @@ It shows how the connection is. It decides nothing: when to send, when to try ag
 | none | nothing is known yet, or nothing was sent since a Stop |
 
 - What comes first: the panel cannot read; the lock; the Kin is not attached; then the yellow ones: a choice that was not saved, a damaged record, a start that never came, the last send, a slow read. A locked app is red whatever else is wrong with it. Its title is "Safety pause", and the [sentence](clock.md#the-safety-lock-the-owners-decision) tells what is.
+- A choice that was not saved: "Kindroid answers this panel, but did not save a choice." It need not be the last one.
 - The panel's own trouble never locks: offline, slow, a choice that was not saved, a start that never came. The sentence says that the app goes on without the panel.
 - A Kin that was attached again while the lock holds: still red, and the sentence says that it is attached again and when the next try is.
 - Paused or stopped: no light, whatever the record says.
@@ -43,7 +44,7 @@ It shows how the connection is. It decides nothing: when to send, when to try ag
 - It never touches `state.json`: no send, no failure, no change of the rhythm. A good test does not end the lock, and a bad one does not begin it. The result goes back to the panel as the action's `summary` and is not saved.
 - It works when the app is paused or stopped, for the selected Kin.
 - One run at a time: Kindroid **skips** a scheduled start while a test runs. A start comes up to two minutes after its quarter hour. So the button waits from two minutes before a quarter hour until that start was seen, or until three minutes after it (one of them a margin, because a phone's clock can be fast), and the whole test takes at most one minute. A test right after a start waits for that run.
-- The connection test may run beside a Kin test; a Kin test waits for the connection test. The result names the Kin that was asked. The button shows that it is busy, and gives up after three and a half minutes without an answer: the test may first wait for a run of the clock. A summary that is not the JSON means that the test was not done.
+- The connection test may run beside a Kin test; a Kin test waits for the connection test. The result names the Kin that was asked, when the panel knows its name. Its words are made when the test ends and never change after that: it tells what was, and the status tells what is and what to do. A Kin that was missing then: "11:05, Isa: Failed. The Kin was not attached to the app." The button shows that it is busy, and gives up after three and a half minutes without an answer: the test may first wait for a run of the clock. A summary that is not the JSON means that the test was not done.
 - The Kin may see this app's latest answer, as it may with every question. The cost is said near the button.
 
 ## Parts
@@ -56,7 +57,7 @@ It shows how the connection is. It decides nothing: when to send, when to try ag
 
 ## To prove
 
-The 24 stories in [the guide](../guides/cenarios-conexao.md), and:
+The 28 stories in [the guide](../guides/cenarios-conexao.md), and:
 
 A test never delays or replaces a send; both tests with a lost connection, a slow reply, a detached Kin, a refused action and a closed panel; the light for every problem of the clock; the panel offline while the app goes on; readable without colour.
 

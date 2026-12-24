@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readTexts } from './browser.mjs';
 import { appAt } from './day.mjs';
-import { GONE, LOCK, SOONER } from './light-model.mjs';
+import { GOES_ON, GONE, GROUP, LOCK, NEXT_START, NO_LIST, SOONER } from './light-model.mjs';
 import { MINUTE, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
@@ -72,6 +72,7 @@ const PROBLEMS = {
   failed: { status: 500 },
 };
 const BO = KINS[1];
+const GROUP_CHAT = { group: { id: 'g1', name: 'Friends' } };
 
 /** Changes the choices or the record of the app before the panel opens. */
 const edit = (files, path, change) => { files[path] = JSON.stringify({ ...JSON.parse(files[path] ?? '{"v":1}'), ...change }); };
@@ -156,7 +157,9 @@ const MOMENTS = [
   { kins: [BO], files: isStopped }, { kins: [] }, { kins: [], files: isStopped },
   { kins: [{ id: 'k1' }], files: without(...CHOICES, FILES.STATE) },
   { trouble: { 'files.read': LOST }, act: wait(MINUTE) },
-  { trouble: { kins: LOST }, files: isStopped },
+  { trouble: { kins: LOST }, files: without(...CHOICES, FILES.STATE), act: wait(10000) },
+  { kins: [], files: without(...CHOICES, FILES.STATE) }, { kins: [BO], current: GROUP_CHAT }, { kins: [], current: GROUP_CHAT },
+  { act: async (panel) => { await panel.setTrouble({ 'files.write': LOST }); await press(['stop', 1000])(panel); } },
   { act: openAlone },
   ...CHOICES.map((path) => ({ files: damage(path) })), { files: damage(FILES.STATE) }, { files: both(damage(FILES.STATE), isPaused) },
   { files: isOut, act: wait(5 * MINUTE) },
@@ -177,17 +180,17 @@ const MOMENTS = [
   { act: loseTwo(LOST, (panel) => panel.tap('pause')) },
   { act: async (panel) => { await panel.setTrouble({ 'files.read': { ms: 3000 } }); await panel.pass(70000); } },
   { act: testPanel({}) }, { act: testPanel({ 'files.read': { ms: 3000 } }) }, { act: testPanel({ 'files.read': LOST }) },
-  { act: test(answer('ok', 4000, true)) }, { act: test(answer('ok', 45000, true)) }, { act: test(answer('ok', 4000, false)) },
+  { act: test(answer('no_kin', 900, false)) }, { act: test(answer('ok', 4000, true)) }, { act: test(answer('ok', 45000, true)) }, { act: test(answer('ok', 4000, false)) },
   { act: test(answer('slow', 49000, false)) }, { act: test(answer('connection', 900, false)) }, { act: test(answer('denied', 900, false)) },
   { act: test({ action: { fails: true } }) }, { act: test({ action: LOST }, 4 * MINUTE) },
 ];
 
-async function visit({ saved = {}, files: change = () => {}, kins = KINS, trouble, act = async () => {} }) {
+async function visit({ saved = {}, files: change = () => {}, kins = KINS, current, trouble, act = async () => {} }) {
   const world = await appAt(app, AT, { kins: KINS, ...saved });
   const files = Object.fromEntries(world.files);
   change(files);
   const onError = (message) => wrong(`an error in the page: ${message}`);
-  const panel = await openPanel(part.app, { t: AT, files, kins, trouble, prepare: watch, onError });
+  const panel = await openPanel(part.app, { t: AT, files, kins, current, trouble, prepare: watch, onError });
   await note(panel);
   await panel.pass(3000);
   await note(panel);
@@ -224,7 +227,7 @@ await inParallel(MOMENTS, visit, TOGETHER);
 const shown = [...words].join('\n');
 const folder = join(part.app, 'src/screen');
 const sentences = readdirSync(folder).flatMap((file) => sentencesOf(readFileSync(join(folder, file), 'utf8')).map((text) => [file, text]));
-for (const [file, text] of [...sentences, ...[GONE, LOCK, SOONER].map((one) => ['the approved texts', one])]) if (!shown.includes(text)) wrong(`never shown, of ${file}: ${text}`);
+for (const [file, text] of [...sentences, ...[GONE, GOES_ON, GROUP, LOCK, NEXT_START, NO_LIST, SOONER].map((one) => ['the approved texts', one])]) if (!shown.includes(text)) wrong(`never shown, of ${file}: ${text}`);
 for (const id of known.ids) if (!seen.ids.has(id) && !isNamed(id)) wrong(`nothing uses the id ${id}`);
 for (const selector of known.selectors) if (!seen.selectors.has(selector)) wrong(`nothing matches ${selector}`);
 for (const name of seen.classes) if (!css.includes(`.${name}`) && !js.includes(`'${name}'`)) wrong(`nothing uses the class ${name}`);

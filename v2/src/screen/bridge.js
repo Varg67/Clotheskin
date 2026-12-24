@@ -1,7 +1,17 @@
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
 import { ANSWER_MS, RESEND_MS } from './config.js';
 
-/** The connection, or null when the panel is not inside Kindroid. `onKins(kins, current)` hears every list of Kins. */
+/** The list of Kins as the page sent it: from a Kin's chat with that Kin as `current`, from a group chat with only its Kins. */
+function listOf({ kins, current }) {
+  return {
+    kins: kins.filter((kin) => kin && typeof kin.id === 'string')
+      .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' })),
+    current: typeof current === 'string' ? current : null,
+    isGroup: Boolean(current && current.group),
+  };
+}
+
+/** The connection, or null when the panel is not inside Kindroid. `onKins({ kins, current, isGroup })` hears every list of Kins. */
 export function connect(win, onKins) {
   const page = win.parent;
   if (!page || page === win) return null;
@@ -15,9 +25,7 @@ export function connect(win, onKins) {
     if (data.kin === 'kins') {
       if (data.ok === false || !Array.isArray(data.kins)) return;
       clearInterval(askingKins);
-      const kins = data.kins.filter((kin) => kin && typeof kin.id === 'string')
-        .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' }));
-      onKins(kins, typeof data.current === 'string' ? data.current : null);
+      onKins(listOf(data));
       return;
     }
     const request = waiting.get(data.id);

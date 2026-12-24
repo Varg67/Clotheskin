@@ -5,15 +5,19 @@ import { joined, readChosenKin, readInterval, readRun } from '../core/clock/sett
 import { FILES } from '../core/saved.js';
 import { Choice, opened } from './choice.js';
 import { ANSWER_MS } from './config.js';
-import { aheadBy, kindroidTime } from './view.js';
+import { aheadBy, isHeld, kindroidTime, stateNow } from './view.js';
 
 // The kinds of choice, by what they are called in a patch, and the contents of each file after a choice at a time.
-// `since` starts a new count: Play after Stop, or another Kin. `changedAt` keeps it: Play after Pause, or the slider.
+// `since` starts a new count: Play after Stop or during the safety lock, or another Kin. `changedAt` keeps it: Play after
+// Pause, or the slider.
 const RUN_KIND = { key: 'run', path: FILES.RUN, readFile: readRun, isButton: true };
 const INTERVAL_KIND = { key: 'intervalMin', path: FILES.INTERVAL, readFile: readInterval };
 const KIN_KIND = { key: 'kinId', path: FILES.CHOSEN_KIN, readFile: readChosenKin };
 const AFTER = {
-  run: (old, run, at) => ({ ...old, run, ...(run === RUN.RUNNING && { [old.run === RUN.STOPPED ? 'since' : 'changedAt']: at }) }),
+  run: (old, run, at, isLocked) => {
+    if (run !== RUN.RUNNING) return { ...old, run };
+    return { ...old, run, [isLocked || old.run === RUN.STOPPED ? 'since' : 'changedAt']: at };
+  },
   intervalMin: (old, intervalMin, at) => ({ ...old, intervalMin, ...(intervalMin !== old.intervalMin && { changedAt: at }) }),
   kinId: (old, kinId, at) => ({ ...old, kinId, ...(kinId !== old.kinId && { since: at }) }),
 };
@@ -25,9 +29,9 @@ export class Store {
     this.now = now;
     this.tried = tried;
     this.changed = () => { this.settle(); changed(); };
-    // What the file really holds after a save that did not work is read again.
-    const lost = () => { Promise.resolve(this.reading).then(() => this.refresh()); };
-    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), lost });
+    // A reading that is on its way may have begun too early.
+    const reread = () => { Promise.resolve(this.reading).then(() => this.refresh()); };
+    const choiceOf = (kind) => new Choice(kind, { bridge, now, changed: () => this.changed(), reread });
     this.run = choiceOf(RUN_KIND);
     this.interval = choiceOf(INTERVAL_KIND);
     this.chosenKin = choiceOf(KIN_KIND);
@@ -40,6 +44,8 @@ export class Store {
     this.ahead = 0; // how far the phone's clock is known to be ahead of Kindroid's, in ms
     this.kins = null; // null until the page sent the list
     this.current = null; // the Kin whose chat the panel was opened from
+    this.isGroup = false; // opened from a group chat: the list has only the Kins of that group
+    this.kinsAskedAt = null; // when the list was asked for that has not come
     this.reading = null;
   }
 
@@ -57,17 +63,36 @@ export class Store {
     const failed = this.choices.filter((choice) => choice.failed);
     if (!failed.length) return null;
     return {
-      patch: Object.fromEntries(failed.map((choice) => [choice.key, choice.failed.value])),
+      patch: Object.fromEntries(failed.map((choice) => [choice.key, choice.failed.content[choice.key]])),
       refused: failed.every((choice) => choice.failed.isRefused),
     };
   }
 
-  setKins(kins, current) {
-    this.kins = kins;
-    this.current = current;
+  /** Whether the safety lock holds the sends now. */
+  get isLocked() {
+    const { settings, readAt, ahead } = this;
+    const now = this.now();
+    return isHeld({ settings, state: stateNow(this.state, { readAt, now, ahead }), now, ahead });
+  }
+
+  setKins({ kins, current, isGroup }) {
+    Object.assign(this, { kins, current, isGroup });
     const { failed } = this.chosenKin;
-    if (failed && !kins.some(({ id }) => id === failed.value)) this.chosenKin.failed = null; // one that is detached cannot be chosen
+    const isDetached = failed && !isGroup && !kins.some(({ id }) => id === failed.content.kinId);
+    if (isDetached) this.chosenKin.failed = null; // it cannot be chosen
     this.changed();
+  }
+
+  /** Whether the list of Kins did not come within the longest wait, and none before it. */
+  get areKinsMissing() {
+    const passed = this.now() - this.kinsAskedAt;
+    return this.kins === null && this.kinsAskedAt !== null && (passed < 0 || passed >= ANSWER_MS);
+  }
+
+  /** Since when a choice is being saved, or null. */
+  get savingSince() {
+    const saving = this.choices.filter(({ pending }) => pending);
+    return saving.length ? Math.min(...saving.map(({ tappedAt }) => tappedAt)) : null;
   }
 
   // Reading
@@ -81,6 +106,7 @@ export class Store {
     const began = this.now();
     const marks = this.choices.map(({ mark }) => mark);
     this.triedAt = began;
+    this.kinsAskedAt ??= began;
     this.bridge.askKins();
     try {
       const paths = [FILES.STATE, ...this.choices.map(({ path }) => path)];
@@ -121,11 +147,11 @@ export class Store {
 
   /**
    * Saves the choices in `patch`, by their keys, each in its own file. `shownKinId`: the Kin on the screen. A Play takes it
-   * along when none was saved yet. All three are saved, as they are shown, when the app cannot go by the files as they are:
-   * one is damaged, or it runs without a Kin.
+   * along when none was saved yet, and begins a new count while the safety lock holds. All three are saved, as they are shown,
+   * when the app cannot go by the files as they are: one is damaged, or it runs without a Kin.
    */
   change(patch, shownKinId = null) {
-    const { settings } = this;
+    const { settings, isLocked } = this;
     if (!settings) return;
     const at = new Date(kindroidTime(this.now(), this)).toISOString();
     const isPlay = patch.run === RUN.RUNNING;
@@ -136,7 +162,7 @@ export class Store {
       const { key } = choice;
       if (key in patch) {
         choice.failed = null; // a new choice replaces only one of its own kind
-        choice.save(AFTER[key](shown(choice), patch[key], at));
+        choice.save(AFTER[key](shown(choice), patch[key], at, isLocked));
       } else if (choice === this.chosenKin && isPlay && !settings.kinId && shownKinId) {
         choice.save(AFTER.kinId(shown(choice), shownKinId, at), (isRefused) => this.failPlay(isRefused));
       } else if (isAll) choice.save(shown(choice));
@@ -146,20 +172,31 @@ export class Store {
 
   /** The Kin that a Play took along was not saved: then it is the Play that failed, unless another button came after it. */
   failPlay(isRefused) {
-    if (this.run.content.run === RUN.RUNNING) this.run.fail(RUN.RUNNING, isRefused);
+    if (this.run.content.run === RUN.RUNNING) this.run.fail(this.run.content, isRefused);
   }
 
-  /** Forgets the choices that failed and are saved after all. A Play is not, for as long as there is no Kin. */
+  /** Forgets the choices that failed and are saved after all. */
   settle() {
     for (const choice of this.choices) {
-      const isWithoutKin = choice === this.run && choice.failed?.value === RUN.RUNNING && !this.chosenKin.saved.kinId;
-      if (choice.failed && choice.isMended && !isWithoutKin) choice.failed = null;
+      if (choice.failed && choice.isMended && !(choice === this.run && this.isPlayMissing)) choice.failed = null;
     }
+  }
+
+  /** Whether a Play that failed did nothing yet in a file that says running: without a Kin, or in the count that is locked. */
+  get isPlayMissing() {
+    const { failed, saved } = this.run;
+    if (failed.content.run !== RUN.RUNNING) return false;
+    return !this.chosenKin.saved.kinId || (this.isLocked && failed.content.since !== saved.since);
   }
 
   /** Try again: the choices that failed or, without one, the reading. */
   retry(shownKinId) {
-    if (this.failed) this.change(this.failed.patch, shownKinId);
-    else this.refresh();
+    if (this.failed) {
+      this.change(this.failed.patch, shownKinId);
+      return;
+    }
+    this.kinsAskedAt = null;
+    this.refresh();
+    this.changed();
   }
 }

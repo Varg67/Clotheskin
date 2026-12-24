@@ -5,10 +5,17 @@ export const SLOW_READ = 2000; // up to and with this it is quick, ms
 export const SLOW_REPLY = 30000;
 
 export const LOCK = 'Safety pause';
-/** After each sentence of the lock, unless the chosen Kin is not on the list: then Play cannot begin. */
-export const SOONER = 'To try sooner, press Stop and then Play.';
-/** For a chosen Kin that is not on the list while others are. */
-export const GONE = 'The chosen Kin was detached or deleted. Choose another below, or attach it again in the app\'s settings.';
+/** After each sentence of the lock, unless the chosen Kin is known to be gone: then Play cannot begin. */
+export const SOONER = 'To try sooner, press Play.';
+/** For a chosen Kin that is not on the whole list while others are. */
+export const GONE = 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
+/** When the panel was opened from a group chat without the chosen Kin, and what follows while all is well. */
+export const GROUP = 'This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them.';
+export const GOES_ON = ' The sends go on as usual.';
+/** When the list of Kins never came. */
+export const NO_LIST = 'Kindroid did not give the list of Kins. The panel asks again every minute.';
+/** The next send when its start did not come. */
+export const NEXT_START = 'at the next start';
 /** What the light is called for a reason, where it has a name of its own. */
 export const TITLES = {
   good: ['Connection good'],
@@ -46,6 +53,10 @@ export function rightLight(facts) {
   const isEither = !lastSend && String(yellow) === 'slow_read'; // a slow read, or nothing sent yet
   return isEither ? null : ['yellow', yellow.slice(0, 1)];
 }
+
+/** Whether the sends go on as usual: the app runs, nothing failed, and no lock holds. */
+export const isUsual = ({ isRunning, isLocked, isDamaged, isStartMissing, lastSend }) => (
+  isRunning && !isLocked && !isDamaged && !isStartMissing && (!lastSend || lastSend.ok));
 
 const isMissed = ({ result }) => result === 'missed'; // never went out, so it neither failed nor worked
 

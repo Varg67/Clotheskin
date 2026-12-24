@@ -24,6 +24,8 @@ const PARTS = [
   ['panel-day.mjs', '--day', 'autumn'],
   ['panel-day.mjs', '--day', 'spring'],
   ['panel-storm.mjs'],
+  ['panel-asleep.mjs'],
+  ['panel-play.mjs'],
   ['panel-stories.mjs'],
   ...['right', 'slow', 'fast'].map((phone) => ['panel-clock.mjs', '--phone', phone]),
   ['panel-tests.mjs'],
@@ -39,13 +41,13 @@ if (values.against) PARTS.push(['regress.mjs', '--worlds', 300, '--against', val
 
 /** The panel in the engines of other phones. The rest of the parts needs what only Chromium has, or does not touch the panel. */
 const IN_OTHERS = ENGINES.filter((engine) => engine !== 'chromium').flatMap((engine) => (
-  ['browsers.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-tests.mjs', 'panel-light.mjs'].map((script) => [script, '--engine', engine])
+  ['browsers.mjs', 'panel-asleep.mjs', 'panel-play.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-tests.mjs', 'panel-light.mjs'].map((script) => [script, '--engine', engine])
 ));
 const canRun = ([, , engine]) => hasEngine(engine);
 PARTS.push(...IN_OTHERS.filter(canRun));
 
 /** These go by the real clock and start many processes, so they come last, and only two at a time. */
-const REAL_TIME = [['network.mjs']];
+const REAL_TIME = [['network.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-row.mjs', '--engine', engine])];
 const WITH_KIN = [
   ...['question', 'before', 'after', 'outfit', 'test'].map((calls) => ['faults.mjs', '--calls', calls]),
   ['app-load.mjs'], ['e2e.mjs'],

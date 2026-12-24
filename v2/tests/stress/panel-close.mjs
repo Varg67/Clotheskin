@@ -1,8 +1,7 @@
 // The panel is closed right after a tap, or the whole page around it goes away, over real HTTP and by the real clock. What
-// was chosen must be in the files all the same. Two things are told apart: a second choice of the same kind within the
-// second that Kindroid asks between two saves of a file, a known limit (docs/decisoes.md), and a page that goes away at the
-// tap itself. The panel has sent everything by then, as is seen where only the panel is closed, but some browsers end the
-// requests of a page with it. How many of the buttons get lost so is held to a limit.
+// was chosen must be in the files all the same. One thing is told apart: a page that goes away at the tap itself. The panel
+// has sent everything by then, as is seen where only the panel is closed, but some browsers end the requests of a page with
+// it. How many of the buttons get lost so is held to a limit. Choices of one kind in a row are in panel-row.mjs.
 /* global window */
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
@@ -44,8 +43,6 @@ const CASES = {
   'Play with a Kin that was never saved': { kins: [ISA], taps: [play], after: { run: 'running', kinId: ISA.id } },
   'the slider, another Kin, then Play': { before: STOPPED, taps: [slide, chooseKin, play], after: { run: 'running', intervalMin: 60, kinId: BO.id } },
 };
-/** Two of one kind, where the second may be lost. */
-const SAME_KIND = { 'Play, then Stop at once': { before: STOPPED, taps: [play, stop], after: { run: 'stopped' } } };
 const CALLS_MS = [0, 300]; // how long each call takes
 const AT_ONCE = { way: 'the page gone', wait: 0 };
 const HOWS = [['the panel closed', 0], ['the panel closed', 30], ['the panel closed', 300], [AT_ONCE.way, 30], [AT_ONCE.way, 300]]
@@ -63,7 +60,7 @@ const filesOf = ({ run, intervalMin, kinId }) => ({
 const FILE_OF = { run: FILES.RUN, intervalMin: FILES.INTERVAL, kinId: FILES.CHOSEN_KIN };
 
 const total = { 'panels closed': 0 };
-const more = { 'second choices of a kind at once': 0, 'of them lost': 0 };
+const more = {};
 
 /** What a file holds of a choice; a file that is missing, or was cut off, holds nothing. */
 const valueIn = (text, key) => { try { return JSON.parse(text)[key]; } catch { return null; } };
@@ -115,16 +112,10 @@ async function pagesGone(when, all, { most, rooms }) {
   if (share > most) part.note(0, `${Math.round(share * 100)}% of the buttons were lost with a page that went ${when}, at most ${most * 100}% may be`);
 }
 
-async function twice({ name, one, how }) {
-  more['second choices of a kind at once'] += 1;
-  more['of them lost'] += (await closing(one, how, wrongIn(name, how))).length;
-}
-
 const cases = Object.entries(CASES);
 const isPage = ({ way }) => way === AT_ONCE.way;
 const atOnce = plan(cases, [{ ...AT_ONCE, rest: REST_MS }], part.times * 3);
 await pagesGone('at the tap', atOnce, { most: LOST_AT_ONCE[part.engine], rooms: 1 });
 await pagesGone('later', plan(cases, HOWS.filter(isPage), part.times), { most: LOST_LATER[part.engine], rooms: ROOMS });
 await inParallel(plan(cases, HOWS.filter((how) => !isPage(how)), part.times), panelClosed, ROOMS);
-await inParallel(plan(Object.entries(SAME_KIND), [...HOWS, AT_ONCE], 1), twice, ROOMS);
 part.finish(total, more);

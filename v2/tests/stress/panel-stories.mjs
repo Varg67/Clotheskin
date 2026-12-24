@@ -3,12 +3,13 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
-import { GONE, LOCK, SOONER, TITLES } from './light-model.mjs';
+import { GOES_ON, GONE, GROUP, LOCK, NO_LIST, SOONER, TITLES } from './light-model.mjs';
 import { MINUTE } from './model.mjs';
 import { AHEAD, DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './panel-story.mjs';
+import { iso } from './part.mjs';
 import { KINS, failure } from './world.mjs';
 
-const part = openStories(Array.from({ length: 24 }, (_, i) => String(i + 1)));
+const part = openStories(Array.from({ length: 28 }, (_, i) => String(i + 1)));
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
 const [ISA, BO] = KINS;
 
@@ -138,6 +139,17 @@ const PERSON = {
     await s.sees(failing('11:45'));
     s.sent('10:15', '10:30', '11:00', '11:30');
   },
+  async 25(s) {
+    await lockAtEleven(s);
+    await s.until('11:20');
+    await s.panel.heard();
+    await s.tap('play');
+    s.same('saves', (await s.panel.heard()).filter(({ kin }) => kin === 'files.write').length, 1);
+    await s.sees({ ...DARK, next: '11:30' });
+    await s.until('11:33');
+    await s.sees(failing('11:45'));
+    s.sent('10:15', '10:30', '11:00', '11:30');
+  },
   async 12(s) {
     await lockAtEleven(s);
     await s.until('11:20');
@@ -252,6 +264,60 @@ const PANEL = {
   },
 };
 
+const noticeIs = async (s, right) => {
+  const texts = await s.day.texts();
+  s.same('the notice', texts['notice-text'] + texts['notice-rest'], right);
+};
+
+const LISTS = {
+  async 26(s) {
+    await s.day.attach(KINS, { shown: [BO], current: { group: { id: 'g1', name: 'Friends' } } });
+    await s.until('10:20');
+    await noticeIs(s, GROUP + GOES_ON);
+    await s.sees(green('10:45'));
+    await s.tap('pause');
+    await noticeIs(s, GROUP);
+    await s.until('10:22');
+    await s.tap('play');
+    await s.sees(green('10:45'));
+    await s.until('10:48');
+    await s.sees(green('11:15'));
+    await s.tap('stop');
+    s.same('the saved choices', JSON.stringify(await s.choices()), JSON.stringify({ run: 'stopped', intervalMin: 30, kinId: ISA.id }));
+    s.sent('10:15', '10:45');
+  },
+  async 27(s) {
+    await s.day.wait(10 * SECOND);
+    await noticeIs(s, NO_LIST);
+    s.same('Try again', await s.panel.frame.isVisible('#retry'), true);
+    await s.until('10:20');
+    await s.sees(green('10:45'));
+    await noticeIs(s, NO_LIST);
+    await s.panel.setTrouble({});
+    await s.tap('retry');
+    await noticeIs(s, '');
+    await s.until('10:48');
+    s.sent('10:15', '10:45');
+  },
+  async 28(s) {
+    await s.until('10:20');
+    await s.panel.tap('pause');
+    await s.day.wait(400);
+    await s.panel.tap('stop');
+    s.same('the title', (await s.day.texts()).title, 'Saving');
+    await s.day.sleep();
+    const played = JSON.stringify({ v: 1, run: 'running', since: iso(s.at('10:02')), changedAt: iso(s.at('10:25')) });
+    await s.day.put(FILES.RUN, played); // the other device
+    await s.until('12:20');
+    await s.day.wake();
+    await s.day.wait(3 * SECOND);
+    s.same('the file', await s.panel.file(FILES.RUN), played);
+    await noticeIs(s, 'Stop was not saved: Kindroid refused it. The panel shows what was saved before.');
+    await s.until('12:48');
+    s.sent('10:15', '10:45', '11:15', '11:45', '12:15', '12:45');
+  },
+};
+
 const TESTS = {
   async 21(s) {
     await lockAtEleven(s);
@@ -349,8 +415,11 @@ async function wrongClock(s) {
   s.sent('10:15', '10:30', '11:00', '12:00');
 }
 
+/** How the day of a story begins, where it is not as usual. */
+const HOW = { 18: { panels: 2 }, 27: { isRunning: true, trouble: { kins: { silent: true } } } };
+
 const RUNS = [
-  ...Object.entries({ ...LOCKS, ...PERSON, ...PANEL, ...TESTS }).map(([number, tell]) => [number, tell, number === '18' ? { panels: 2 } : {}]),
+  ...Object.entries({ ...LOCKS, ...PERSON, ...PANEL, ...LISTS, ...TESTS }).map(([number, tell]) => [number, tell, HOW[number] ?? {}]),
   ['7', night, { play: '00:20' }],
   ...[AHEAD.fast, AHEAD.slow].map((ahead) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead }]),
 ];

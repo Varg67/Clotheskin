@@ -1,16 +1,17 @@
 // The real panel beside the real app for hours in which everything changes at random: reads that are lost, refused or slow,
-// Kins that go and come, sends that fail, starts that do not come, damaged files, a phone that is locked. The light, its
-// title and the next send must be the ones of light-model.mjs. Then all is well again, and the light must turn green.
+// Kins that go and come, a list of a group or none at all, sends that fail, starts that do not come, damaged files, a phone
+// that is locked. The light, its title, the next send and the notice about the Kins must be the ones of light-model.mjs. Then
+// all is well again, and the light must turn green.
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
-import { GONE, LOCK, SOONER, TITLES, countedSends, rightLight } from './light-model.mjs';
+import { GOES_ON, GONE, GROUP, LOCK, NEXT_START, NO_LIST, SOONER, TITLES, countedSends, isUsual, rightLight } from './light-model.mjs';
 import { EVERY, MINUTE, Model, QUARTER, countedAt, isLockedAt, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, failure, loadApp, settingsIn } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 16, quarters: 10, engine: ENGINES });
+const part = openPart({ app: APP, seed: 1, worlds: 24, quarters: 10, engine: ENGINES });
 const app = await loadApp(part.app);
 
 const FROM = Date.parse('2026-08-06T07:00:40Z');
@@ -29,7 +30,10 @@ const LOST = [{ silent: true }, { fails: true }];
 const READS = [{}, {}, {}, {}, { ms: 5000 }, ...LOST];
 const DAMAGED = ['', '{', '[]', '{"v":2}', '{"v":1,"failures":-1}', '{"v":1,"log":[{}]}'];
 
-const total = { readings: 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0, 'green again': 0 };
+const FROM_GROUP = { group: { id: 'g1', name: 'Friends' } };
+const GROUPS = [[KINS[1]], [KINS[1]], KINS, []]; // which of the Kins are in it
+
+const total = { readings: 0, 'outside the group': 0, 'without a list': 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0, 'green again': 0 };
 const more = { 'wrong about a lock': 0, 'left open': 0, 'quarter hours until green': 0 };
 
 const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
@@ -44,6 +48,27 @@ class Life {
     this.kins = KINS;
     this.isDamaged = false;
     this.kin = 'good';
+    this.group = this.random.is(0.4) ? this.random.pick(GROUPS) : null; // where the panel was opened from
+    this.hasList = this.random.is(0.5); // later it comes to all
+  }
+
+  /** What Kindroid gives the panel of the Kins that are attached. */
+  get list() {
+    if (!this.group) return { shown: this.kins };
+    return { shown: this.kins.filter((kin) => this.group.includes(kin)), current: FROM_GROUP };
+  }
+
+  attach() { return this.day.attach(this.kins, this.list); }
+
+  setTrouble() {
+    const kins = LOST.includes(this.reads) ? this.reads : this.hasList ? {} : { silent: true };
+    return this.day.panel.setTrouble({ 'files.read': this.reads, kins });
+  }
+
+  /** Whether the chosen Kin is attached, as far as the panel can know: null when it cannot. */
+  isAttached(kinId) {
+    if (!this.hasList) return null;
+    return this.list.shown.some(({ id }) => id === kinId) || (this.group ? null : false);
   }
 
   wrong(what) {
@@ -55,7 +80,8 @@ class Life {
     const choices = new Model({ every: this.random.pick(EVERY) });
     choices.play(FROM - MINUTE);
     this.day = await openDay(app, part.app, {
-      t: FROM, choices: choices.files(), engine: part.engine, onError: (message) => this.wrong(`an error in the page: ${message}`),
+      t: FROM, choices: choices.files(), kins: this.list.shown, current: this.list.current,
+      trouble: this.hasList ? {} : { kins: { silent: true } }, engine: part.engine, onError: (message) => this.wrong(`an error in the page: ${message}`),
     });
     this.day.delay = () => {
       if (this.isAway) return null;
@@ -72,8 +98,10 @@ class Life {
     this.isAway = random.is(0.15);
     if (random.is(0.4)) this.reads = random.pick(READS);
     if (random.is(0.2)) this.kins = random.pick([KINS, KINS, [KINS[1]], []]);
-    await day.attach(this.kins);
-    await day.panel.setTrouble({ 'files.read': this.reads, kins: LOST.includes(this.reads) ? this.reads : {} });
+    if (this.group && random.is(0.2)) this.group = random.pick(GROUPS);
+    this.hasList ||= random.is(0.1) && !LOST.includes(this.reads);
+    await this.attach();
+    await this.setTrouble();
     if (random.is(0.05)) {
       this.isDamaged = true;
       await day.put(FILES.STATE, random.pick(DAMAGED));
@@ -104,7 +132,7 @@ class Life {
       next,
       panel: { ok: !LOST.includes(this.reads), ms: this.reads.ms ?? 0 },
       isRunning: run === 'running',
-      isAttached: this.kins.some(({ id }) => id === settings.kinId),
+      isAttached: this.isAttached(settings.kinId),
       saveFailed: false,
       isDamaged: this.isDamaged,
       isStartMissing: next !== null && next + START_IS_LATE < t,
@@ -129,11 +157,29 @@ class Life {
   /** What is wrong with the words for a Kin that is missing, or null. */
   kinWrong({ 'light-sentence': sentence }, { isAttached, isStartMissing, panel, next }, reasons) {
     const isLocked = reasons.includes('locked');
-    const isGone = panel.ok && !isAttached && this.kins.length > 0;
+    const isGone = panel.ok && isAttached === false && this.kins.length > 0;
     if (isLocked && isStartMissing) return null; // then it says that instead
     if ((isGone && (isLocked || reasons.includes('not_attached'))) !== sentence.includes(GONE)) return `a chosen Kin is missing: ${isGone}, and it says ${sentence}`;
     const isWaiting = isLocked && next > this.day.t;
-    return isWaiting && isAttached !== sentence.includes(SOONER) ? `Play can begin: ${isAttached}, and it says ${sentence}` : null;
+    return isWaiting && (isAttached !== false) !== sentence.includes(SOONER) ? `the chosen Kin is attached: ${isAttached}, and it says ${sentence}` : null;
+  }
+
+  /** What is wrong with the notice about the list of Kins, or null. Without a reading there is another one. */
+  noticeWrong({ 'notice-text': text, 'notice-rest': rest }, facts) {
+    const isOutside = this.hasList && this.group !== null && facts.isAttached === null;
+    const right = !this.hasList ? NO_LIST : isOutside ? GROUP + (isUsual(facts) ? GOES_ON : '') : '';
+    total['without a list'] += !this.hasList;
+    total['outside the group'] += isOutside;
+    return text + rest === right ? null : `the notice is "${text}${rest}", right is "${right}"`;
+  }
+
+  /** What stands beside the light, while the panel can read. */
+  checkRest(texts, facts) {
+    const isPlanned = facts.next > this.day.t;
+    const next = facts.isStartMissing ? NEXT_START : clockOf(facts.next ?? 0);
+    if ((isPlanned || facts.isStartMissing) && !texts.next.endsWith(next)) this.wrong(`next send: ${texts.next}, right is ${next}`);
+    const notice = this.noticeWrong(texts, facts);
+    if (notice) this.wrong(notice);
   }
 
   async check() {
@@ -151,9 +197,7 @@ class Life {
     const isNamed = Object.values(texts).some((text) => text.includes(LOCK));
     if (facts.panel.ok && isNamed !== reasons.includes('locked')) this.wrong(`"${LOCK}" is on the page: ${isNamed}, the light has ${reasons}`);
     if (reasons.includes('locked') && texts.sentence !== texts['light-sentence']) this.wrong(`the status says ${texts.sentence}, the light ${texts['light-sentence']}`);
-    if (facts.panel.ok && facts.next > this.day.t && !texts.next.endsWith(clockOf(facts.next))) {
-      this.wrong(`next send: ${texts.next}, right is ${clockOf(facts.next)}`);
-    }
+    if (facts.panel.ok) this.checkRest(texts, facts);
     total.readings += 1;
     total['with a lock'] += reasons.includes('locked');
     total['without the panel'] += !facts.panel.ok;
@@ -163,9 +207,9 @@ class Life {
 
   /** Nothing fails any more. */
   async recover() {
-    Object.assign(this, { reads: {}, kin: 'good', kins: KINS, isAway: false });
-    await this.day.attach(KINS);
-    await this.day.panel.setTrouble({});
+    Object.assign(this, { reads: {}, kin: 'good', kins: KINS, isAway: false, hasList: true });
+    await this.attach();
+    await this.setTrouble();
     await this.day.wait(READING);
     await this.day.panel.tap('play');
     await this.day.wait(READING);

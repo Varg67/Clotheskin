@@ -31,12 +31,13 @@ const HOST = `
     if (said) source?.postMessage({ kin: data.kin, path: data.path, name: data.name, id: data.id, ...said }, '*');
   });`;
 
-// Kindroid in the page. `trouble` holds, by the kind of a message, { ms, fails, silent }: late, refused, or never answered.
+// Kindroid in the page. `trouble` holds, by the kind of a message, { ms, fails, silent }: late, refused, or never answered. Or
+// { late }: done at once, and answered so many ms later. `current`: the chat that the panel was opened from.
 // For the app's action also the `summary` that it ends with.
 // Like the real one it refuses to write a file twice within a second. While `fates` has numbers from 0 to 1, each save takes one
 // that decides how it goes: refused, not answered (with or without the file written), late, or well.
 const IN_MEMORY = `
-  Object.assign(host, { files: {}, kins: [], trouble: {}, fates: [], wroteAt: {} });
+  Object.assign(host, { files: {}, kins: [], current: undefined, trouble: {}, fates: [], wroteAt: {} });
   const later = (panel, ms) => new Promise((resolve) => { panel.setTimeout(resolve, ms); }); // by the clock of the panel
   async function write({ path, body }, panel) {
     if (Date.now() - (host.wroteAt[path] ?? 0) < 1000) return { ok: false };
@@ -49,7 +50,7 @@ const IN_MEMORY = `
     return fate < 0.35 ? null : { ok: true };
   }
   const effects = {
-    kins: () => ({ ok: true, kins: host.kins }),
+    kins: () => ({ ok: true, kins: host.kins, current: host.current }),
     'files.read': ({ path }) => ({ ok: true, body: host.files[path] ?? null }),
     'files.write': write,
     action: (data, panel, { summary }) => ({ ok: true, summary }),
@@ -58,7 +59,9 @@ const IN_MEMORY = `
     const trouble = host.trouble[data.kin] ?? {};
     if (trouble.silent) return null;
     if (trouble.ms) await later(panel, trouble.ms);
-    return trouble.fails ? { ok: false } : effects[data.kin](data, panel, trouble);
+    const said = trouble.fails ? { ok: false } : await effects[data.kin](data, panel, trouble);
+    if (trouble.late) await later(panel, trouble.late);
+    return said;
   };`;
 
 // Kindroid over HTTP. What its real page does with a call that fails or never ends is not known: here it says that it was
@@ -168,12 +171,12 @@ const showAll = (page, isAsleep) => page.evaluate((value) => {
 
 /**
  * Opens the panel of the app in a folder, at the moment `t` of the phone. `onError` hears of every error in the page.
- * `trouble`: see setTrouble. `panels`: so many beside each other, with the same files. `screen`: { width, height }. `look`:
- * what else the page is opened with, as Playwright has it. `prepare(context)` comes before the page. `hasRealClock`: time
- * goes by itself, from now.
+ * `trouble`: see setTrouble. `kins` and `current`: see setKins. `panels`: so many beside each other, with the same files.
+ * `screen`: { width, height }. `look`: what else the page is opened with, as Playwright has it. `prepare(context)` comes
+ * before the page. `hasRealClock`: time goes by itself, from now.
  */
-export async function openPanel(app, { t, files, kins = KINS, trouble = {}, onError, panels, hasRealClock = false, ...how }) {
-  const setup = { files, kins, trouble };
+export async function openPanel(app, { t, files, kins = KINS, current, trouble = {}, onError, panels, hasRealClock = false, ...how }) {
+  const setup = { files, kins, current, trouble };
   const server = await serve(pageOf(app, { script: IN_MEMORY, setup, screen: how.screen, panels }));
   const { page, close } = await openPage({ ...how, panels, onError });
   if (!hasRealClock) await stopClock(page, t);
@@ -196,7 +199,8 @@ export async function openPanel(app, { t, files, kins = KINS, trouble = {}, onEr
       return Object.fromEntries(CHOICES.filter((path) => path in saved).map((path) => [path, saved[path]]));
     },
     setFile: (name, text) => page.evaluate(([path, body]) => { window.host.files[path] = body; }, [name, text]),
-    setKins: (attached) => page.evaluate((all) => { window.host.kins = all; }, attached),
+    /** The list that Kindroid gives from now on, and the chat that the panel was opened from, as Kindroid names it. */
+    setKins: (attached, from) => page.evaluate((list) => { Object.assign(window.host, list); }, { kins: attached, current: from }),
     setFates: (fates) => page.evaluate((all) => { window.host.fates = all; }, fates),
     /** How each kind of message goes from now on: see IN_MEMORY. */
     setTrouble: (next) => page.evaluate((all) => { window.host.trouble = all; }, next),

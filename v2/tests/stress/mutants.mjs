@@ -9,12 +9,15 @@ import { APP, openPart } from './part.mjs';
 const part = openPart({ app: APP });
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
+const SETTINGS = 'src/core/clock/settings.js';
 const RECORDS = 'src/core/clock/records.js';
 const FAILURES = 'src/core/clock/failures.js';
 const SEND = 'run/send.js';
 const ASK = 'run/ask-kin.js';
 const OUTFIT = 'run/check-outfit.js';
 const SAVED_ANSWER = 'run/saved-answer.js';
+const CHANGED_MIND = 'run/changed-mind.js';
+const SYNC_NOTES = 'run/sync-notes.js';
 const LIMITS = 'run/limits.js';
 const LIGHT = 'src/core/connection/light.js';
 const LIGHT_CONFIG = 'src/core/connection/config.js';
@@ -61,7 +64,21 @@ const OF_THE_CLOCK = [
   [SEND, '  await save({ ...state, lastSlot: slot, sending: { slot, at, kinId: settings.kinId } });\n', ''],
   [SEND, 'at, kinId: settings.kinId } });', "at, kinId: 'k1' } });"],
   [SEND, 'at, kinId: settings.kinId } });', 'at, kinId: null } });'],
-  ['run/changed-mind.js', '|| settings.kinId !== kinId', ''],
+  [CHANGED_MIND, 'chosen.kinId !== kinId', 'false'],
+  [CHANGED_MIND, 'run !== RUN.RUNNING', 'false'],
+  [CHANGED_MIND, 'catch { return false; }', 'catch { return true; }'],
+  [CHANGED_MIND, 'answers.includes(true)', 'answers.every(Boolean)'],
+  // the three files of the choices, and the settings they make
+  [SETTINGS, 'since: [run.since, chosenKin.since]', 'since: [run.since, null]'],
+  [SETTINGS, 'since: [run.since, chosenKin.since]', 'since: [chosenKin.since, null]'],
+  [SETTINGS, 'changedAt: [run.changedAt, interval.changedAt]', 'changedAt: [run.changedAt, null]'],
+  [SETTINGS, 'changedAt: [run.changedAt, interval.changedAt]', 'changedAt: [interval.changedAt, null]'],
+  [SETTINGS, 'run.run === RUN.RUNNING && chosenKin.kinId === null ? RUN.STOPPED : run.run', 'run.run'],
+  [SCHEDULE, '.sort().at(-1)', '.sort().at(0)'],
+  [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed([...times].sort().at(-1), now)'],
+  [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed(times[0] ?? times[1], now)'],
+  ['run/program.js', 'openFile(readInterval, intervalText)', 'openFile(readInterval, intervalText) ?? readInterval(null)'],
+  ['run/program.js', 'openFile(readChosenKin, chosenKinText)', "openFile(readChosenKin, chosenKinText) ?? { ...readChosenKin(null), kinId: 'k1' }"],
   // the safety lock
   [CONFIG, 'LOCKED_AFTER = 3', 'LOCKED_AFTER = 4'],
   [CONFIG, 'LOCKED_WAIT = 60', 'LOCKED_WAIT = 30'],
@@ -115,8 +132,16 @@ const OF_THE_CONNECTION = [
   ['run/kin.js', 'CUT_ANSWER.test(stderr)', 'exitCode === 1'],
   ['src/core/connection/question.js', "ready: ['yes', 'no']", "ready: ['yes']"],
 ];
+/** The yes that is read again before a note. */
+const OF_THE_NOTES = [
+  [SYNC_NOTES, 'readRun(run).run === RUN.RUNNING && ', ''],
+  [SYNC_NOTES, ' && readChosenKin(chosenKin).kinId === kinId', ''],
+];
 const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });
-const OWN_TESTS = ['core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin'].map((name) => `tests/${name}.test.js`);
+const ownTests = (...names) => ({
+  name: "the app's own tests",
+  notices: async (folder) => !(await runNode(['--test', ...names.map((name) => join(folder, `tests/${name}.test.js`))])).ok,
+});
 /** The first one that notices is enough. */
 const JUDGES = {
   clock: [
@@ -124,14 +149,13 @@ const JUDGES = {
     judge('chaos.mjs', '--worlds', 20), judge('grid.mjs'),
   ],
   outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
-  connection: [{
-    name: "the app's own tests",
-    notices: async (folder) => !(await runNode(['--test', ...OWN_TESTS.map((path) => join(folder, path))])).ok,
-  }],
+  connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
+  notes: [ownTests('run/sync-notes')],
 };
 const MUTANTS = [
   ...OF_THE_CLOCK.map((mutant) => [mutant, JUDGES.clock]), ...OF_THE_OUTFIT.map((mutant) => [mutant, JUDGES.outfit]),
   ...OF_THE_CONNECTION.map((mutant) => [mutant, JUDGES.connection]),
+  ...OF_THE_NOTES.map((mutant) => [mutant, JUDGES.notes]),
 ];
 
 /** The judge that notices, or null. */

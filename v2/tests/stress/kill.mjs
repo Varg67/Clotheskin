@@ -18,7 +18,7 @@ const LONGEST_MS = 5000; // a whole run with the stand-in for `kin` takes less
 const CALL_MS = 80; // about what one of its calls takes
 const CHILDREN_END_MS = 250; // a `kin` that was running still ends by itself
 const FAKE_KIN = fileURLToPath(new URL('../helpers/fake-kin.mjs', import.meta.url));
-const SETTINGS = new Model({ run: 'running', every: 15, since: Date.parse('2026-01-01T00:00:00Z') }).file();
+const CHOICES = new Model({ run: 'running', every: 15, since: Date.parse('2026-01-01T00:00:00Z') }).files();
 const KIN_TEST = { trigger: 'action', action: 'test_kin', input: { kinId: KINS[0].id } };
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -38,9 +38,9 @@ function lockedRecord() {
  * the next normal start when it was cut off.
  */
 const KINDS = {
-  send: { calls: 8 },
+  send: { calls: 11 },
   'try of the lock': {
-    calls: 8,
+    calls: 11,
     record: lockedRecord(),
     check: ({ after, questions, wrong }) => {
       if (!app.isLocked) wrong('the app has no isLocked() in src/core/clock/');
@@ -74,8 +74,8 @@ function openLog(home) {
 function prepare(home, record) {
   mkdirSync(join(home.folder, 'files'));
   writeFileSync(join(home.folder, 'fail.json'), '{}');
-  writeFileSync(join(home.folder, 'files', FILES.SETTINGS), SETTINGS);
-  if (record) writeFileSync(join(home.folder, 'files', FILES.STATE), record);
+  const files = { ...CHOICES, ...(record && { [FILES.STATE]: record }) };
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(home.folder, 'files', path), text);
 }
 
 /** What must hold after the normal start that follows. */

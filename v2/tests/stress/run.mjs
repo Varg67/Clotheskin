@@ -47,7 +47,7 @@ const canRun = ([, , engine]) => hasEngine(engine);
 PARTS.push(...IN_OTHERS.filter(canRun));
 
 /** These go by the real clock and start many processes, so they come last, and only two at a time. */
-const REAL_TIME = [['network.mjs']];
+const REAL_TIME = [['network.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-row.mjs', '--engine', engine])];
 const WITH_KIN = [
   ...['question', 'before', 'after', 'outfit', 'test'].map((calls) => ['faults.mjs', '--calls', calls]),
   ['app-load.mjs'], ['e2e.mjs'],
@@ -59,7 +59,7 @@ const ALONE = [['load.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['pane
 
 // These take no seed.
 const WITHOUT_CHANCE = [
-  'mutants.mjs', 'grid.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'browsers.mjs',
+  'mutants.mjs', 'grid.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
   'unused.mjs', 'load.mjs',
 ];
 const nameOf = (words) => words.join(' ');

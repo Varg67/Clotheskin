@@ -2,191 +2,161 @@
 // platform over HTTP. Hours of starts pass with outages, buttons and tests with the Kin. After every start the panel, the
 // files and the questions that the platform received must tell the same, and what the rules in model.mjs say.
 //
-// The clock of the panel stands still while the app runs. The clock of the app is moved to the same day (preload.mjs), but
-// runs at its real pace: only the time between two starts is left out.
+// Each day also has a long failure, in which Play alone ends the safety lock at any moment; hours with a panel that was opened
+// from a group chat without the chosen Kin, and with one that never gets the list of Kins; and phones that sleep with a choice
+// on its way while the other panel chooses. The platform, the starts and the rules of such a day are in e2e-day.mjs.
 import { FILES } from '../../src/core/saved.js';
 import { officialKin, openHome } from './app-process.mjs';
-import { openNetPanel, readChoice, readTexts } from './browser.mjs';
-import { clockOf } from './day.mjs';
-import { TITLES, rightLight } from './light-model.mjs';
-import { EVERY, MINUTE, Model, QUARTER } from './model.mjs';
+import { readTexts } from './browser.mjs';
+import { Day, FROM } from './e2e-day.mjs';
+import { EVERY, MINUTE, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
-import { APP, chance, iso, openPart } from './part.mjs';
-import { FAULTS, openPlatform } from './platform.mjs';
-import { KINS, PRIVATE, loadApp, settingsIn } from './world.mjs';
+import { APP, openPart } from './part.mjs';
+import { loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 4, hours: 12 }, { shown: 12 });
-const app = await loadApp(part.app);
+const QUARTERS = (part.hours * 60 * MINUTE) / QUARTER;
 
-const FIRST = Date.parse('2026-09-01T00:02:00Z');
-const FASTEST_START = 5000; // after the quarter hour
-const SLOWEST_START = 110000;
+const SECOND = 1000;
+const FASTEST_START = 5 * SECOND; // after the quarter hour
+const SLOWEST_START = 110 * SECOND;
 const LEFT_ALONE = 6 * MINUTE; // after a quarter hour: then the person may do something, and no start is near
-const LONGEST_JUMP = 5 * MINUTE;
-const SEEN = MINUTE + 1000; // the panel has read its files once more
-const LONGEST_TROUBLE = 10; // quarter hours
-
-const failing = (call, fault) => (one) => (one.call === call && one.by === 'run' ? FAULTS[fault] : null);
-/**
- * What can be wrong for some quarter hours. `result`: what the log says of a send in it; `leaves`, as in rules.mjs; `asks`:
- * how many questions go out, and only one of them while the safety lock holds.
- */
-const TROUBLES = {
-  none: { asks: 1 },
-  connection: { fault: failing('ask', 'reset'), result: 'connection', leaves: 'other', asks: 2 },
-  updating: { fault: failing('ask', 503), result: 'updating', leaves: 'updating', asks: 2 },
-  denied: { fault: failing('ask', 403), result: 'denied', leaves: 'person', asks: 1 },
-  detached: { detaches: true, result: 'no_kin', leaves: 'person', asks: 0 },
-  'all of Kindroid': { isDown: true, isPanelLost: true },
-  "the panel's way": { fault: ({ by }) => (by === 'panel' ? FAULTS.reset : null), isPanelLost: true, asks: 1 },
-};
-const NAMES = Object.keys(TROUBLES);
-
-const ANSWERS = {
-  '"ready"': '{"ready":"yes"}',
-  '"upper"': `{"same_outfit":"no","upper":"${PRIVATE} robe","lower":"one piece","shoes":"none","accessories":"none"}`,
-};
-const PLACE = `{"same_place":"no","place":"${PRIVATE} garden","action":"reading"}`;
-const topicOf = ({ body }) => Object.keys(ANSWERS).find((word) => body.question.includes(word));
-const isClockAsk = (call) => call.call === 'ask' && !topicOf(call);
+const SEEN = MINUTE + SECOND; // the panel has read its files once more
+const LONGEST_TRY = 8 * SECOND; // from the tap to the last try of a save
+const LOOKS = 50;
 
 /** What a person does one after the other. */
-const HABITS = [['slide'], ['pause', 'play'], ['stop', 'play'], ['choose']];
+const HABITS = [['slide'], ['pause', 'play'], ['stop', 'play'], ['choose'], ['play']];
+const BUTTONS = [['pause', 'play'], ['stop', 'play']];
+const LONG_FAILURE = { names: ['denied', 'connection', 'updating'], quarters: 12 };
+/** What each day has, from which share of it on. */
+const PLAN = [
+  [0.02, (life) => life.failForLong()], [0.2, (life) => life.fallAsleep()],
+  [0.33, (life) => life.moveTo(FROM.GROUP)], [0.5, (life) => life.moveTo(FROM.NO_LIST)], [0.55, (life) => life.failForLong()],
+  [0.7, (life) => life.moveTo(FROM.CHAT)], [0.72, (life) => life.fallAsleep()], [0.85, (life) => life.fallAsleep()],
+];
+/**
+ * The choices that a phone may have on their way when it falls asleep, by what the app does. Of two buttons the first is saved,
+ * and Kindroid refuses the second within the same second; one alone is refused.
+ */
+const ON_THEIR_WAY = {
+  running: [['pause', 'stop'], ['pause'], ['stop'], ['slide'], ['choose']],
+  paused: [['play'], ['stop'], ['slide'], ['choose']],
+  stopped: [['play'], ['slide'], ['choose']],
+};
+const SLEEPS = [0, 1, 3, 8]; // quarter hours, after some seconds
+const isButton = (what) => !['slide', 'choose'].includes(what);
+
 const totals = {
   hours: 0, starts: 0, sends: 0, questions: 0, 'starts in trouble': 0, 'tests with the Kin': 0,
   ...Object.fromEntries([...new Set(HABITS.flat())].map((what) => [`times "${what}"`, 0])),
+  'choices from a group chat': 0, 'choices without a list of Kins': 0, 'phones that slept': 0,
 };
+/** When the person presses Play to end a lock. */
+const WHEN = { ANY: 'any time', BEFORE: 'just before a quarter hour', AFTER: 'just after one', TRY: 'while a try is out' };
+/** In every other lock it is while a try is out, the one that waits the longest, and in the rest it is one of these after the other. */
+const WISHES = [WHEN.ANY, WHEN.BEFORE, WHEN.AFTER, 'never'];
+const plays = Object.fromEntries(Object.values(WHEN).map((when) => [`of them ${when}`, 0]));
+const FROM_ELSEWHERE = { [FROM.GROUP]: 'choices from a group chat', [FROM.NO_LIST]: 'choices without a list of Kins' };
 
-class Day {
-  constructor(seed, home) {
-    const random = chance(seed);
-    const t = FIRST + random.below(2 * 96) * QUARTER;
-    Object.assign(this, { seed, home, random, t, model: new Model({ every: 30 }), trouble: TROUBLES.none, name: 'none', left: 0, last: null, runs: 0, shiftMs: null, toPress: [], told: new Set() });
+/** When to press Play, lock by lock. */
+function* wishesOf(seed) {
+  for (let n = seed; ; n += 1) {
+    yield WHEN.TRY;
+    yield WISHES[n % WISHES.length];
+  }
+}
+
+class Life extends Day {
+  constructor(seed, stage) {
+    super(seed, stage);
+    // `toPress`: what the person is about to press. `wish`: when to press Play in this lock, of the `wishes`. `phone`: the one
+    // that sleeps, if any. `plan`: what is still to come
+    const plan = PLAN.map(([share, act]) => ({ from: Math.floor(share * QUARTERS), act }));
+    Object.assign(this, { toPress: [], wish: null, wishes: wishesOf(seed), phone: null, plan });
   }
 
-  /** The same thing is told once a day. */
-  wrong(what) {
-    if (!this.told.has(what)) part.note(this.seed, `${iso(this.t).slice(0, 19)}, trouble: ${this.name}: ${what}`);
-    this.told.add(what);
+  // What the person does
+
+  /** Another Kin than the chosen one, as the panel offers it, or none. */
+  otherKin() {
+    if (this.from === FROM.NO_LIST) return null;
+    const isOffered = ({ id }) => this.from !== FROM.GROUP || this.group.includes(id);
+    return this.platform.kins.filter(isOffered).find(({ id }) => id !== this.model.kin) ?? null;
   }
 
-  same(name, said, right) { if (String(said) !== String(right)) this.wrong(`${name}: ${said}, the rules say ${right}`); }
-
-  async open() {
-    this.platform = await openPlatform({ kins: KINS, files: this.model.files() }); // the Kin is chosen already
-    Object.assign(this.platform, {
-      reply: (body) => ANSWERS[topicOf({ body })] ?? PLACE,
-      fault: (call) => this.trouble.fault?.(call),
-      onAction: (event) => this.testKin(event),
-      now: () => (this.shiftMs === null ? this.t : Date.now() + this.shiftMs),
-    });
-    this.panel = await openNetPanel(part.app, this.platform, { t: this.t, onError: (message) => this.wrong(`an error in the page: ${message}`) });
-    await this.pass(this.t + 2000);
+  canPress(what) {
+    if (what === 'choose') return this.otherKin() !== null;
+    return what !== 'play' || this.isAttachedOnPanel() !== false; // the panel asks to choose an attached Kin first
   }
 
-  /** Time goes by for the panel. */
-  async pass(to) {
-    while (this.t < to) {
-      const ms = Math.min(LONGEST_JUMP, to - this.t);
-      await this.panel.jump(ms);
-      this.t += ms;
-    }
-  }
-
-  /** A run of the app at this moment, and the calls that it made. */
-  async run(event) {
-    const { platform } = this;
-    const name = `run-${this.runs += 1}`;
-    const before = platform.calls.length;
-    this.shiftMs = this.t - Date.now(); // the clock of this run, and of the platform while it lasts
-    const { said } = await this.home.run(part.app, { event, env: { ...platform.envOf(name), TZ: 'UTC', STRESS_SHIFT_MS: this.shiftMs } });
-    this.shiftMs = null;
-    const calls = platform.calls.slice(before).filter(({ by }) => by === 'run');
-    const end = calls.findLast(({ call }) => call === 'end')?.body;
-    if ((said + JSON.stringify(end ?? '')).includes(PRIVATE)) this.wrong(`private text in a log or in kin end: ${said}`);
-    return { calls, end };
-  }
-
-  isAttached() { return this.platform.kins.some(({ id }) => id === this.model.kin); }
-
-  /** The trouble for the chosen Kin: another one than the detached has none. */
-  troubleNow() { return this.trouble.detaches && this.isAttached() ? TROUBLES.none : this.trouble; }
-
-  // What happens
-
-  async changeTrouble() {
-    this.left -= 1;
-    if (this.left > 0) return;
-    this.name = this.random.is(0.25) ? this.random.pick(NAMES) : 'none';
-    this.trouble = TROUBLES[this.name];
-    this.left = 1 + this.random.below(this.name === 'none' ? 4 : LONGEST_TROUBLE);
-    this.platform.kins = this.trouble.detaches ? KINS.filter(({ id }) => id !== this.model.kin) : KINS;
-    if (this.trouble.isDown) this.platform.down();
-    else await this.platform.up();
-  }
-
-  /** What the rules make of a start now: how many questions go out. */
-  follow() {
-    const { model } = this;
-    const trouble = this.troubleNow();
-    if (trouble.isDown || !model.isDue(this.t)) return 0;
-    totals.sends += 1;
-    model.began(this.t);
-    const asks = model.isLocked ? Math.min(1, trouble.asks) : trouble.asks;
-    if (trouble.leaves) model.failed(model.last, trouble.leaves);
-    else model.replied();
-    this.last = { ok: !trouble.leaves, ms: 0, problem: trouble.result ?? null };
-    return asks;
-  }
-
-  async start() {
-    const { calls } = await this.run();
-    const asked = calls.filter(isClockAsk).length;
-    totals.starts += 1;
-    totals.questions += asked;
-    totals['starts in trouble'] += this.name !== 'none';
-    this.same('questions', asked, this.follow());
-    if (calls.some(({ call, body }) => call === 'ask' && body.kin !== this.model.kin)) this.wrong('it asked another Kin');
-  }
-
-  /** The person does the next thing: a button, the slider by one step, or the other Kin when it is attached. */
-  async press() {
-    const { model, panel, t } = this;
-    if (this.toPress.length === 0) this.toPress = this.random.pick(HABITS).slice();
-    if (this.toPress[0] === 'play' && !this.isAttached()) return; // the panel asks to choose an attached Kin first
-    const what = this.toPress.shift();
+  /** The next thing on a panel: a button, the slider by one step, or the other Kin. Returns what it is in the model. */
+  async touch(panel, what) {
+    const { model, t } = this;
     if (what === 'slide') {
       const isUp = model.every === EVERY[0] || (model.every < EVERY.at(-1) && this.random.is(0.5));
       await panel.slide(isUp ? 'ArrowRight' : 'ArrowLeft');
-      model.slide(EVERY[EVERY.indexOf(model.every) + (isUp ? 1 : -1)], t);
-    } else if (what === 'choose') {
-      const other = this.platform.kins.find(({ id }) => id !== model.kin);
-      if (!other) return;
-      await panel.frame.selectOption('#kin', other.id);
-      model.choose(other.id, t);
-    } else {
-      await panel.tap(what);
-      model[what](t);
+      const every = EVERY[EVERY.indexOf(model.every) + (isUp ? 1 : -1)];
+      return () => model.slide(every, t);
     }
-    totals[`times "${what}"`] += 1;
-    await panel.settled(); // what is saved at the press itself
-    for (let n = 0; n < 3; n += 1) await this.pass(this.t + 1000); // the slider is saved a moment later
+    if (what === 'choose') {
+      const { id } = this.otherKin();
+      await panel.frame.selectOption('#kin', id);
+      return () => model.choose(id, t);
+    }
+    await panel.tap(what);
+    return () => model[what](t);
   }
 
-  /** What the platform does with the action of the panel. */
-  async testKin(event) {
-    const { end } = await this.run({ trigger: 'action', action: event.name, input: event.input });
-    return { ok: end?.outcome === 'done', summary: end?.summary };
+  async press(what) {
+    const choose = await this.touch(this.panel, what);
+    choose();
+    totals[`times "${what}"`] += 1;
+    if (this.from in FROM_ELSEWHERE) totals[FROM_ELSEWHERE[this.from]] += 1;
+    await this.panel.settled(); // what is saved at the press itself
+    for (let n = 0; n < 3; n += 1) await this.pass(this.t + SECOND); // what Kindroid refused is saved a moment later
+    await this.check();
   }
+
+  async pressNext() {
+    if (this.toPress.length === 0) this.toPress = this.random.pick(HABITS).slice();
+    if (this.canPress(this.toPress[0])) await this.press(this.toPress.shift());
+  }
+
+  /** Whether the person now presses Play alone, because the lock holds. Each lock has its own moment for it, or none. */
+  wantsPlay(when) {
+    if (this.model.run !== 'running' || !this.model.lockHolds()) {
+      this.wish = null;
+      return false;
+    }
+    this.wish ??= this.wishes.next().value;
+    return this.wish === when && !this.trouble.isPanelLost && this.canPress('play') && (when === WHEN.TRY || this.random.is(0.7));
+  }
+
+  async playAgain(when) {
+    await this.press('play');
+    this.notePlay(when);
+  }
+
+  notePlay(when) { plays[`of them ${when}`] += 1; }
 
   async pressTest() {
     const before = this.platform.files.get(FILES.STATE);
     totals['tests with the Kin'] += 1;
     await this.panel.tap('test-kin');
-    await this.panel.settled();
+    const light = await this.soon(this.panel, async () => (await readTexts(this.panel))['test-kin-result']);
     this.same('state.json after a test', this.platform.files.get(FILES.STATE), before);
-    const texts = await readTexts(this.panel);
-    this.same('the light of the test', texts['test-kin-result'], this.lightOfTest());
+    this.same('the light of the test', light, this.lightOfTest());
+  }
+
+  /** What `look` finds once it finds something. On a busy computer a tap takes a while to reach the platform. */
+  async soon(panel, look) {
+    for (let n = 0; n < LOOKS; n += 1) {
+      await panel.settled();
+      const found = await look();
+      if (found) return found;
+    }
+    return null;
   }
 
   lightOfTest() {
@@ -195,68 +165,143 @@ class Day {
     return leaves === 'person' ? 'red' : 'yellow';
   }
 
-  // What must be the same
+  // The plan of the day
 
-  async check() {
-    const { model, platform, panel, trouble } = this;
-    const [choice, texts] = [await readChoice(panel), await readTexts(panel)];
-    const settings = settingsIn(app, platform.files);
-    const state = app.readState(platform.files.get(FILES.STATE) ?? null);
-    this.same('the buttons and the slider', [choice.run, choice.every], [model.run, model.every]);
-    this.same('the choices', [settings.run, settings.intervalMin, settings.kinId], [model.run, model.every, model.kin]);
-    this.same('last send in state.json', state.lastSlot, model.last && iso(model.last));
-    this.same('failures in state.json', state.failures, model.failures);
-    if (this.last) this.same('result in state.json', state.log[0].result, this.last.problem ?? 'ok');
-    const isNew = model.isNewCount();
-    if (!trouble.isPanelLost) this.same('next send on the panel', /\d\d:\d\d/.exec(texts.next)?.[0] ?? null, model.next() && clockOf(model.next()));
-    this.checkLight(texts, {
-      panel: { ok: !trouble.isPanelLost, ms: 0 }, isRunning: model.run === 'running', isAttached: this.isAttached(), saveFailed: false,
-      isLocked: model.isLocked && !isNew, lastSend: isNew ? null : this.last,
-    });
+  /** Every question fails for hours while the app runs. */
+  async failForLong() {
+    if (this.model.run !== 'running' && this.canPress('play')) await this.press('play');
+    await this.begin(this.random.pick(LONG_FAILURE.names), LONG_FAILURE.quarters);
   }
 
-  checkLight(texts, facts) {
-    const [light, reasons] = rightLight(facts);
-    const titles = reasons.flatMap((reason) => TITLES[reason] ?? []);
-    this.same('light', texts.light, light);
-    if (titles.length && !titles.includes(texts['light-title'])) this.wrong(`the light is called ${texts['light-title']}, right is ${titles.join(' or ')}`);
+  async moveTo(from) {
+    await this.openFrom(from);
+    await this.check();
+    if (from === FROM.CHAT) return;
+    this.toPress = this.model.run === 'running' ? this.random.pick(BUTTONS).slice() : ['play', 'pause'];
+    while (this.toPress.length) await this.pressNext();
+  }
+
+  /** Another device falls asleep with a choice on its way, and meanwhile the person chooses the same kind of thing on the panel. */
+  async fallAsleep() {
+    const { model, random } = this;
+    const [first, second] = random.pick(ON_THEIR_WAY[model.run].filter(([what]) => this.canPress(what)));
+    const panel = await this.openAnother();
+    this.isRefusing = !second;
+    const choose = await this.sendFrom(panel, first);
+    this.isRefusing = false;
+    if (second) {
+      choose();
+      await this.sendFrom(panel, second);
+    }
+    await panel.sleep();
+    this.phone = { panel, what: second ?? first, sleepsFor: random.pick(SLEEPS) };
+    await this.pass(this.t + SEEN); // the other panel has read what was saved of it
+    await this.chooseElsewhere(first);
+    await this.pass(this.t + LONGEST_TRY + random.below(MINUTE));
+    await this.wakeInTime();
+  }
+
+  /** A choice on another panel, until its first try has come to the platform. */
+  async sendFrom(panel, what) {
+    const { calls } = this.platform;
+    const before = calls.length;
+    const choose = await this.touch(panel, what);
+    const isSent = await this.soon(panel, () => calls.slice(before).some(({ call }) => call === 'write'));
+    if (!isSent) this.wrong(`"${what}" on a second panel was not sent at the tap`);
+    await panel.settled();
+    return choose;
+  }
+
+  async chooseElsewhere(what) {
+    const buttons = this.model.run === 'running' ? ['pause', 'stop'] : ['play'];
+    const same = isButton(what) ? this.random.pick(buttons) : what;
+    if (this.canPress(same)) await this.press(same);
+  }
+
+  /** The phone wakes up when its time has come and Kindroid answers it. */
+  async wakeInTime() {
+    if (!this.phone) return;
+    this.phone.sleepsFor -= 1;
+    if (this.phone.sleepsFor < 0 && !this.trouble.isPanelLost) await this.wakePhone();
+  }
+
+  async wakePhone() {
+    const { panel, what } = this.phone;
+    const { calls, files } = this.platform;
+    const [before, saved] = [calls.length, JSON.stringify([...files])];
+    await panel.wake(this.t);
+    for (let ms = 0; ms < 2 * LONGEST_TRY; ms += SECOND) await panel.jump(SECOND);
+    const late = calls.slice(before).filter(({ call }) => call === 'write').map(({ path, body }) => `${path} ${body}`);
+    if (late.length) this.wrong(`a phone that slept with "${what}" on its way saved ${late}`);
+    if (JSON.stringify([...files]) !== saved) this.wrong(`a phone that slept with "${what}" on its way changed the files`);
+    if (!this.trouble.isPanelLost) await this.checkChoice(panel, ` of the phone that slept with "${what}" on its way`);
+    await panel.close();
+    this.phone = null;
+    totals['phones that slept'] += 1;
   }
 
   // The hours
 
-  async quarter() {
+  /** The quarter hour itself: the start, and a Play that may come just before it, just after it, or while its try is out. */
+  async start() {
+    const { random } = this;
     const slot = this.t - (this.t % QUARTER) + QUARTER;
+    if (this.wantsPlay(WHEN.BEFORE)) {
+      await this.pass(slot - SECOND);
+      await this.playAgain(WHEN.BEFORE);
+    }
     await this.pass(slot);
-    await this.changeTrouble();
-    await this.pass(slot + FASTEST_START + this.random.below(SLOWEST_START - FASTEST_START));
-    await this.start();
+    const isKnown = await this.changeTrouble();
+    if (isKnown && this.wantsPlay(WHEN.AFTER)) {
+      await this.pass(slot + random.pick([0, SECOND]));
+      await this.playAgain(WHEN.AFTER);
+    }
+    await this.pass(slot + FASTEST_START + random.below(SLOWEST_START - FASTEST_START));
+    const isTry = isKnown && this.model.isDue(this.t) && this.wantsPlay(WHEN.TRY);
+    await super.start(isTry ? { call: this.name === 'detached' ? 'kins' : random.pick(['kins', 'ask']), act: () => this.playDuringTry() } : {});
     await this.pass(this.t + SEEN);
     await this.check();
     await this.pass(slot + LEFT_ALONE);
+  }
+
+  async playDuringTry() {
+    const choose = await this.touch(this.panel, 'play');
+    await this.panel.settled();
+    this.notePlay(WHEN.TRY);
+    return choose;
+  }
+
+  async quarter(n) {
+    await this.start();
     if (this.trouble.isPanelLost) return;
-    if (this.random.is(0.35)) { await this.press(); await this.check(); }
+    await this.wakeInTime();
+    if (this.wantsPlay(WHEN.ANY)) await this.playAgain(WHEN.ANY);
+    if (this.random.is(0.35)) await this.pressNext();
     if (this.random.is(0.1)) { await this.pressTest(); await this.check(); }
+    if (this.plan.length && n >= this.plan[0].from && !this.phone) await this.plan.shift().act(this);
   }
 
   async live() {
     await this.open();
-    await this.panel.tap('play');
-    this.model.play(this.t);
-    for (let n = 0; n < (part.hours * 60 * MINUTE) / QUARTER; n += 1) await this.quarter();
+    await this.press('play');
+    for (let n = 0; n < QUARTERS; n += 1) await this.quarter(n);
+    if (this.phone) await this.wakePhone();
     totals.hours += part.hours;
   }
 
   async close() {
-    await this.panel?.close();
-    this.platform?.close();
+    await this.phone?.panel.close();
+    await super.close();
   }
 }
 
+const app = await loadApp(part.app);
 const home = openHome(officialKin());
 await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), async (seed) => {
-  const day = new Day(seed, home);
-  await day.live().catch((error) => day.wrong(`it threw ${error.stack}`));
-  await day.close();
+  const life = new Life(seed, { app, folder: part.app, home, totals, note: (what) => part.note(seed, what) });
+  await life.live().catch((error) => life.wrong(`it threw ${error.stack}`));
+  await life.close();
 });
 home.remove();
-part.finish(totals);
+const ended = Object.values(plays).reduce((a, b) => a + b);
+part.finish({ ...totals, 'Plays that ended a lock': ended }, plays);

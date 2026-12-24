@@ -1,12 +1,13 @@
 // The battery itself: one rule of the clock is broken at a time, in a copy of the app, and a part must notice. The light
-// and the test with the Kin have rules too: those the app's own tests must notice.
+// and the test with the Kin have rules too: those the app's own tests must notice. What the panel does with a choice e2e.mjs
+// must notice: it needs the official `kin`, so without KIN_CLI that group is left out.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'regress'];
+const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'regress', 'panel'];
 const part = openPart({ app: APP, group: ['all', ...GROUPS] });
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
@@ -23,6 +24,7 @@ const LIMITS = 'run/limits.js';
 const LIGHT = 'src/core/connection/light.js';
 const LIGHT_CONFIG = 'src/core/connection/config.js';
 const KIN_TEST = 'run/test-kin.js';
+const [BRIDGE, CHOICE, DRAW, STORE] = ['bridge', 'choice', 'draw', 'store'].map((name) => `src/screen/${name}.js`);
 
 /** A file, what stands there once, and what it becomes. This one breaks nothing, so nobody may object to it. */
 const NONE = [SCHEDULE, 'retrySlot ?? plus', 'retrySlot ?? plus'];
@@ -53,6 +55,7 @@ const OF_THE_CLOCK = [
   [ASK, ' && failure.status !== STATUS.TOO_MANY', ''],
   [LIMITS, 'ASK_AGAIN_MS = 3000', 'ASK_AGAIN_MS = 70000'],
   [CONFIG, 'LOG_LENGTH = 24', 'LOG_LENGTH = 25'],
+  [RECORDS, '[entry, ...state.log]', '[entry, ...state.log.slice(1)]'],
   [CONFIG, 'AHEAD_MAX = 15', 'AHEAD_MAX = 9000'],
   [FAILURES, 'waits[failures - 1]', 'waits[0]'],
   [FAILURES, '[STATUS.BAD_GATEWAY]: PROBLEM.UPDATING', '[STATUS.BAD_GATEWAY]: PROBLEM.BUSY'],
@@ -90,6 +93,9 @@ const OF_THE_CLOCK = [
   [RECORDS, 'log.filter(({ result }) => result !== RESULT.MISSED)', 'log'],
   [FAILURES, ' || problem === PROBLEM.NO_KIN;', ';'],
   [SEND, 'once: isLocked(state)', 'once: false'],
+  // the Play that ends it
+  ['run/program.js', 'isNewCount(settings, state, now) ? withoutFailures(state)', 'isNewCount(settings, state, now) && state.failures < 3 ? withoutFailures(state)'],
+  [SCHEDULE, 'state.lastSlot <= since', 'slotAfter(state.lastSlot) <= since'],
 ];
 /** What outfit.json notes of the last question. */
 const OF_THE_OUTFIT = [
@@ -150,6 +156,17 @@ const OF_THE_COMPARISON = [
   [SAVED_ANSWER, '...before.lastQuestion, [kinId]', '[kinId]'],
   [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed([...times].sort().at(-1), now)'],
 ];
+const OF_THE_PANEL = [
+  // a Play alone during the lock
+  [STORE, "[isLocked || old.run === RUN.STOPPED ? 'since' : 'changedAt']", "[old.run === RUN.STOPPED ? 'since' : 'changedAt']"],
+  [DRAW, "run === value && !(id === 'play' && isHeld(view))", 'run === value'],
+  // a list of Kins without the chosen one, or none at all
+  [BRIDGE, 'isGroup: Boolean(current && current.group)', 'isGroup: false'],
+  [DRAW, 'play: Boolean(settings && kinId) && !isGone(view)', 'play: Boolean(settings && view.kin)'],
+  [DRAW, 'play: Boolean(settings && kinId) && !isGone(view)', 'play: Boolean(settings && kinId && view.kins) && !isGone(view)'],
+  // a phone that slept with a choice on its way
+  [CHOICE, 'return passed < 0 || passed >= ANSWER_MS;', 'return false;'],
+];
 const BEFORE_THE_LOCK = '31035ca';
 const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });
 const ownTests = (...names) => ({
@@ -165,12 +182,14 @@ const JUDGES = {
   outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [ownTests('run/sync-notes')],
+  panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100)],
 };
 const BROKEN = {
   clock: OF_THE_CLOCK, outfit: OF_THE_OUTFIT, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, regress: OF_THE_COMPARISON,
+  panel: OF_THE_PANEL,
 };
-const groups = part.group === 'all' ? GROUPS : [part.group];
+const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
 const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]]));
 
 /** The judge that notices, or null. */
@@ -182,6 +201,7 @@ async function noticedBy([file, right, broken], judges) {
     const source = readFileSync(path, 'utf8');
     if (source.split(right).length !== 2) throw new Error(`${file} does not hold this once any more: ${right}`);
     writeFileSync(path, source.replace(right, () => broken));
+    if (file.startsWith('src/')) await runNode([join(folder, 'scripts/build-screen.mjs')]);
     for (const { name, notices } of judges) if (await notices(folder)) return name;
     return null;
   } finally {

@@ -62,7 +62,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `kill` | O app de verdade, interrompido no meio de um envio, da trava ou do teste do Kin, e iniciado de novo |
 | `faults` | Cada chamada do app com tudo o que pode dar errado nela. Usa o `kin` oficial |
 | `app-load` | Muitos inícios seguidos, arquivos enormes e um Kindroid lento para começar. Usa o `kin` oficial |
-| `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa |
+| `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa. Também com o Play que solta a trava, com a tela aberta de um grupo ou sem a lista de Kins, e com um celular que dorme com uma escolha a caminho |
 | `zones` | Todos os fusos horários, comparados com o comando `date` |
 | `panel-day` | A tela de verdade na virada do ano e nas mudanças de horário |
 | `panel-storm` | Botões apertados enquanto salvar falha, e dois aparelhos que escolhem ao mesmo tempo: nenhum desfaz a escolha do outro |
@@ -77,6 +77,6 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `load` | Arquivos enormes, 20 telas juntas, celular 6 vezes mais lento e uma tela aberta por 7 dias |
 | `unused` | Frases que nunca aparecem, e partes da tela ou do estilo que ninguém usa |
 | `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito; `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto e a nota da última pergunta da roupa |
-| `mutants` | Quebra uma regra de cada vez e confere se a bateria percebe |
+| `mutants` | Quebra uma regra de cada vez e confere se a bateria percebe. O grupo da tela usa o `kin` oficial |
 
 Se uma regra de `clock.md` mudar, mude também `model.mjs`, a partir do documento e não do código.

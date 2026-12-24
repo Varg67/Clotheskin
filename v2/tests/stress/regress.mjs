@@ -33,7 +33,8 @@ function checkOut(revision) {
 const FIRST = Date.parse('2026-06-01T00:00:00Z');
 const QUARTERS = 3 * 96;
 const FAILURES = [{ offline: true }, { timedOut: true }, ...[403, 404, 429, 500, 502, 504].map((status) => ({ status }))].map(failure);
-const PRESSES = [(model, random, t) => model.play(t), (model, random, t) => model.play(t), (model) => model.pause(),
+const play = (model, random, t, isHeld) => model.play(t, isHeld);
+const PRESSES = [play, play, (model) => model.pause(),
   (model) => model.stop(),
   (model, random, t) => model.slide(random.pick(EVERY), t), (model, random, t) => model.choose(random.pick(['k1', 'k2']), t)];
 
@@ -48,9 +49,10 @@ function openChoices(random, from) {
   const model = new Model();
   const last = { since: null, changed: null }; // as the older version has them: the one that was written last
   const wrongBy = part.explain !== 'nothing' && random.is(0.3) ? random.pick(PHONE_WRONG_BY) : 0;
-  function press(what, t) {
+  /** `isHeld`: whether the record says that the lock holds. */
+  function press(what, t, isHeld = false) {
     const before = { since: model.since, changed: model.changed };
-    what(model, random, t + (random.is(0.5) ? wrongBy : 0));
+    what(model, random, t + (random.is(0.5) ? wrongBy : 0), isHeld);
     for (const [name, times] of Object.entries(before)) last[name] = model[name].find((time, i) => time !== times[i]) ?? last[name];
   }
   press(PRESSES[0], from);
@@ -308,7 +310,10 @@ async function live(apps, seed) {
   for (let n = 0; n < QUARTERS; n += 1) {
     const slot = from + (n + 1) * QUARTER;
     trouble.n = n;
-    if (random.is(0.12)) choices.press(random.pick(PRESSES), slot - 1 - random.below(QUARTER - START_DELAY_MS));
+    if (random.is(0.12)) {
+      const at = slot - 1 - random.below(QUARTER - START_DELAY_MS);
+      choices.press(random.pick(PRESSES), at, isLockedAt(at, withCutOff(recordOf(now)), choices.settings()));
+    }
     now.save(choices.files());
     if (random.is(0.02)) now.files.set(FILES.STATE, DAMAGED);
     const t = quarterOf(slot) + random.below(START_DELAY_MS + 1);

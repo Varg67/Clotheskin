@@ -73,7 +73,7 @@ const OVER_HTTP = `
     return answer;
   };
   const effects = {
-    kins: async () => ({ ok: true, kins: (await (await call('/kin/kins')).json()).kins }),
+    kins: async () => ({ ok: true, ...await (await call('/kin/kins')).json() }), // what the platform gives: kins, current
     'files.read': async ({ path }) => {
       const answer = await call(host.files + path);
       return { ok: true, body: answer.ok ? await answer.text() : null };
@@ -234,6 +234,9 @@ export async function openNetPanel(app, platform, { t, onError, ...how }) {
     jump: async (ms) => { await page.clock.fastForward(ms); await settled(); },
     /** What a phone does when its owner comes back to the panel. */
     comeBack: () => showAll(page, false),
+    /** The phone is locked: nothing in the panel runs until `wake`, at the moment `at`, and then its timers are still to come. */
+    sleep: () => showAll(page, true),
+    wake: async (at) => { await page.clock.setSystemTime(new Date(at)); await showAll(page, false); await settled(); },
   };
 }
 

@@ -1,5 +1,5 @@
 // The stories of docs/guides/cenarios-conexao.md that are about the app, by their numbers and with their times. Stories 15
-// to 20, 22 and 23 are about the panel. How one is lived is in stories.mjs.
+// to 20, 22, 23 and 26 to 28 are about the panel. How one is lived is in stories.mjs.
 import { FILES } from '../../src/core/saved.js';
 import { KINS, failure } from './world.mjs';
 
@@ -157,5 +157,28 @@ export const CONNECTION_STORIES = {
     await story.until('12:15');
     story.sends('11:30- 11:45- 12:15-');
     story.is({ locked: true, next: '13:15', failures: 3 });
+  },
+  25: async (story) => {
+    await lockedAtEleven(story);
+    await story.until('11:15');
+    story.press('11:20', 'play');
+    story.press('11:21', 'play'); // nothing holds any more, so this one changes nothing
+    story.now('11:21');
+    story.next('11:30');
+    await story.until('11:30');
+    story.is({ locked: false, next: '11:45', failures: 1 });
+    story.press('11:40', 'play');
+    await story.until('11:45', WELL);
+    story.sends('10:15- 10:30- 11:00- 11:30- 11:45');
+    story.is({ locked: false, next: '12:15', failures: 0 });
+
+    story.begin(); // the same Play while the try of 12:00 is out, which fails too
+    await lockedAtEleven(story);
+    await story.until('11:45');
+    await story.until('12:00', { during: () => story.press('12:00:30', 'play') });
+    story.next('12:15');
+    await story.until('12:15', { during: () => {} });
+    story.sends('10:15- 10:30- 11:00- 12:00- 12:15-');
+    story.is({ locked: false, next: '12:30', failures: 1 });
   },
 };

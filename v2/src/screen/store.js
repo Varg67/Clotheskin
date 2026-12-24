@@ -90,9 +90,6 @@ export class Store {
   /** Takes a list of Kins. The chat it was opened from never changes: a list that does not tell it keeps the one from before. */
   setKins({ kins, current = this.current, isGroup = this.isGroup }) {
     Object.assign(this, { kins, current, isGroup });
-    const { failed } = this.chosenKin;
-    const isDetached = failed && !isGroup && !kins.some(({ id }) => id === failed.content.kinId);
-    if (isDetached) this.chosenKin.failed = null; // it cannot be chosen
     this.changed();
   }
 
@@ -248,8 +245,18 @@ export class Store {
     if (this.run.content.run === RUN.RUNNING) this.run.fail(this.run.content, isRefused);
   }
 
-  /** Forgets the choices that failed and are saved after all, and those that nobody tapped and no file needs any more. */
+  /** Whether the Kin that was not saved cannot be chosen any more: it is not attached. A group shows only its own Kins. */
+  get isFailedKinGone() {
+    const { failed } = this.chosenKin;
+    return Boolean(failed && this.kins) && !this.isGroup && !this.kins.some(({ id }) => id === failed.content.kinId);
+  }
+
+  /**
+   * Forgets the choices that failed and are saved after all, those that nobody tapped and no file needs any more, and a Kin
+   * that cannot be chosen.
+   */
   settle() {
+    if (this.isFailedKinGone) this.chosenKin.failed = null;
     for (const choice of this.choices) {
       const { failed } = choice;
       const isMended = failed && choice.isMended && !(choice === this.run && this.isPlayMissing);

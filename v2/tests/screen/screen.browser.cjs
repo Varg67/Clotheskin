@@ -175,7 +175,18 @@ async function woken({ settings = SETTINGS, damaged, read, elsewhere = {}, kins 
   await p.page.clock.fastForward(2 * 3600 * 1000);
   return p;
 }
-const slideHome = async (p) => { await p.$('interval').focus(); await p.page.keyboard.press('Home'); };
+const slideTo = async (p, key) => { await p.$('interval').focus(); await p.page.keyboard.press(key); };
+const slideHome = (p) => slideTo(p, 'Home');
+/** An older choice and a newer one of each kind. `name`: what the notice calls the newer one, `key` in `file` holds them. */
+const TAKEN_AWAY = [
+  { settings: { run: 'stopped' }, older: (p) => p.$('play').click(), newer: (p) => p.$('stop').click(), name: 'Stop', file: 'run.json', key: 'run' },
+  { older: (p) => p.$('pause').click(), newer: (p) => p.$('play').click(), name: 'Play', file: 'run.json', key: 'run' },
+  { older: (p) => slideTo(p, 'End'), newer: slideHome, name: 'Every 15 minutes', file: 'interval.json', key: 'intervalMin' },
+  {
+    older: (p) => p.$('kin').selectOption('k2'), newer: (p) => p.$('kin').selectOption('k1'),
+    name: 'The chosen Kin', file: 'chosen-kin.json', key: 'kinId',
+  },
+];
 /** The files that the panel has saved, in that order. */
 const savedNames = async (p) => {
   await p.pass(0);
@@ -519,6 +530,29 @@ const tests = {
       await p.close();
     }
   },
+  async 'an old answer that comes while a tap waits for its reading sends nothing that nobody tapped'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'paused' }, state: null, kins: [ISA, BEA], host: { save: 'never' } });
+    await p.$('play').click();
+    await p.pass(0);
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.pass(1.2);
+    await p.$('stop').click();
+    await p.host(() => { window.host.files['interval.json'] = '{'; });
+    await p.steps(62);
+    for (const [name, value] of Object.entries(THEIRS)) await p.file(name, value);
+    await p.host(() => { window.host.read = 3000; });
+    await p.page.clock.fastForward(2 * 3600 * 1000);
+    await slideHome(p);
+    await p.pass(1);
+    await p.host(() => {
+      const first = window.host.heard.find((m) => m.kin === 'files.write');
+      document.querySelector('iframe').contentWindow.postMessage({ ...first, ok: true }, '*');
+    });
+    await p.steps(9);
+    assert.deepEqual(await p.sent('run'), ['running', 'stopped']);
+    assert.deepEqual([await p.held('run.json'), await pressed(p)], [THEIRS['run.json'], 'play'], 'as another device chose');
+    await p.close();
+  },
   async 'after a sleep a tap saves the rest that is still needed, once it was read'() {
     const first = await woken({ settings: null, read: 700, kins: [ISA] });
     await first.$('play').click();
@@ -668,6 +702,122 @@ const tests = {
     assert.equal(await p.host(() => window.host.heard.filter((m) => m.kin === 'files.write').length), 3, 'Stop is saved again');
     assert.equal((await p.saved()).run, 'stopped');
     assert.equal(await pressed(p), 'stop');
+    await p.close();
+  },
+  async 'a newer choice that an older save takes away when it is answered late was not saved'() {
+    for (const { settings, older, newer, name, file, key } of TAKEN_AWAY) {
+      const p = await open({ settings: { ...SETTINGS, ...settings }, kins: [ISA, BEA], host: { save: 9000 } });
+      await older(p);
+      await p.pass(0);
+      await p.host(() => { window.host.save = 'ok'; });
+      await p.pass(0.3);
+      await newer(p);
+      await p.steps(3);
+      const [chosen, wrote] = [await p.held(file), (await p.sent(key)).length];
+      assert.equal(await p.$('notice').isVisible(), false, `${name}: Kindroid confirmed it`);
+      await p.steps(7);
+      assert.notEqual((await p.held(file))[key], chosen[key], `${name}: the older one landed over it`);
+      assert.match(await p.text('notice-text'), new RegExp(`^${name} was not saved: Kindroid did not confirm it`));
+      await p.steps(70);
+      assert.match(await p.text('notice-text'), new RegExp(`^${name} was not saved`), 'also after the next reading');
+      assert.equal((await p.sent(key)).length, wrote, 'nothing goes out by itself so late');
+      await p.$('retry').click();
+      await p.pass(0);
+      assert.deepEqual([(await p.held(file))[key], await p.$('notice').isVisible()], [chosen[key], false]);
+      await p.close();
+    }
+  },
+  async 'a newer choice that an older save takes away without an answer was not saved'() {
+    for (const { settings, older, newer, name, file, key } of TAKEN_AWAY) {
+      const p = await open({ settings: { ...SETTINGS, ...settings }, kins: [ISA, BEA], host: { save: 'never' } });
+      await older(p);
+      await p.pass(0);
+      const [[, late]] = await p.writes();
+      await p.host(() => { window.host.save = 'ok'; });
+      await p.pass(1.2);
+      await newer(p);
+      await p.steps(12);
+      assert.equal(await p.$('notice').isVisible(), false, `${name}: Kindroid confirmed it`);
+      const chosen = (await p.held(file))[key];
+      await p.file(file, late);
+      await p.steps(62);
+      assert.match(await p.text('notice-text'), new RegExp(`^${name} was not saved: Kindroid did not confirm it`));
+      assert.equal((await p.sent(key)).length, 2, 'nothing goes out by itself');
+      await p.$('retry').click();
+      await p.pass(0);
+      assert.deepEqual([(await p.held(file))[key], await p.$('notice').isVisible()], [chosen, false]);
+      await p.close();
+    }
+  },
+  async 'what another device chose is no older choice of this panel: no notice'() {
+    for (const { settings, older, newer, name, file, key } of TAKEN_AWAY) {
+      const p = await open({ settings: { ...SETTINGS, ...settings }, kins: [ISA, BEA], host: { save: 'never' } });
+      await older(p);
+      await p.pass(0);
+      const [[, mine]] = await p.writes();
+      await p.host(() => { window.host.save = 'ok'; });
+      await p.pass(1.2);
+      await newer(p);
+      await p.steps(12);
+      const theirs = { ...mine, ...('since' in mine && { since: at('10:05:09') }), ...('changedAt' in mine && { changedAt: at('10:05:09') }) };
+      await p.file(file, theirs); // the same choice as the older one here, at a time of its own
+      await p.steps(62);
+      assert.deepEqual([await p.held(file), await p.$('notice').isVisible()], [theirs, false], `${name} was saved, and somebody chose ${mine[key]} since`);
+      await p.close();
+    }
+  },
+  async 'a choice that only a reading found in its file counts as saved, until an older one takes it away'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'stopped' }, host: { save: 'never' } });
+    await p.$('play').click();
+    await p.pass(0);
+    const [[, late]] = await p.writes();
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.pass(1.2);
+    await p.$('pause').click();
+    await p.pass(1.2);
+    await p.host(() => { window.host.save = 'never'; });
+    await p.$('stop').click();
+    await p.pass(0);
+    await p.file('run.json', (await p.writes()).at(-1)[1]); // carried out, and never answered
+    await p.steps(70);
+    assert.deepEqual([await pressed(p), await p.$('notice').isVisible()], ['stop', false], 'a reading found it');
+    await p.file('run.json', late);
+    await p.steps(62);
+    assert.match(await p.text('notice-text'), /^Stop was not saved: Kindroid did not confirm it/);
+    assert.equal(await pressed(p), 'play', 'as the file says');
+    await p.close();
+  },
+  async 'no notice asks for a Kin that was taken away and is not attached any more'() {
+    const p = await open({ kins: [ISA, BEA], host: { save: 'never' } });
+    await p.$('kin').selectOption('k2');
+    await p.pass(0);
+    const [[, late]] = await p.writes();
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.pass(1.2);
+    await p.$('kin').selectOption('k1');
+    await p.steps(10);
+    await p.host((kins) => { window.host.kins = { ok: true, kins }; }, [BEA]);
+    await p.file('chosen-kin.json', late);
+    await p.steps(62);
+    assert.deepEqual([await p.text('kin-name'), await p.$('notice').isVisible()], ['Bea', false]);
+    await p.close();
+  },
+  async 'an older save that lands under a choice made since says nothing about the one between them'() {
+    const p = await open({ settings: { ...SETTINGS, run: 'stopped' }, host: { save: 'never' } });
+    await p.$('play').click();
+    await p.pass(0);
+    const [[, late]] = await p.writes();
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.pass(1.2);
+    await p.$('stop').click();
+    await p.steps(10);
+    await p.host(() => { window.host.save = 'refuse'; });
+    await p.$('play').click();
+    await p.steps(3);
+    assert.match(await p.text('notice-text'), /^Play was not saved/);
+    await p.file('run.json', late);
+    await p.steps(130);
+    assert.deepEqual([await pressed(p), await p.$('notice').isVisible()], ['play', false], 'it runs, as the last tap asked');
     await p.close();
   },
   async 'a Play that was not saved stays, with its notice, when the slider is moved and saved'() {

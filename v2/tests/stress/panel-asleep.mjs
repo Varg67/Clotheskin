@@ -6,6 +6,7 @@ import { ENGINES, openPanel, readChoice, readTexts, savedIn } from './browser.mj
 import { EVERY, MINUTE, Model } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, openPart } from './part.mjs';
+import { SAID_OF } from './tap-model.mjs';
 import { WakingPhone, totals } from './waking-phone.mjs';
 import { KINS } from './world.mjs';
 
@@ -19,7 +20,6 @@ const SLEEPS = [2 * SECOND, 6 * SECOND, 9 * SECOND, 5 * MINUTE, 2 * HOUR, 26 * H
 const GAPS = [0, 100, 400, 900, 1200, 3000];
 const SAVES = [{}, {}, {}, { late: 5 * SECOND }, { silent: true }, { fails: true }];
 const FILE_OF = { run: 'run.json', intervalMin: 'interval.json', kinId: 'chosen-kin.json' };
-const SAID = { running: 'Play', paused: 'Pause', stopped: 'Stop' };
 
 const total = { phones: 0, choices: 0, 'long sleeps': 0, 'chosen elsewhere meanwhile': 0, 'said not to be saved': 0 };
 
@@ -31,9 +31,6 @@ const shownOn = async (panel) => {
   });
   return { run: { play: 'running', pause: 'paused', stop: 'stopped' }[run], intervalMin: every, kinId: await panel.frame.inputValue('#kin') };
 };
-
-/** What the notice must call a choice that is not in its file. */
-const nameOf = (kind, value) => (kind === 'run' ? SAID[value] : kind === 'intervalMin' ? `Every ${value === 60 ? '1 hour' : `${value} minutes`}` : 'The chosen Kin');
 
 class Phone {
   constructor(seed) { Object.assign(this, { seed, random: chance(seed), t: START, wanted: {}, tappedAt: {}, did: [] }); }
@@ -124,7 +121,7 @@ class Phone {
     for (const [kind, value] of Object.entries(this.wanted)) {
       if (saved[kind] === value || holds[kind] === value) continue;
       total['said not to be saved'] += 1;
-      if (!notice.includes(nameOf(kind, value))) this.wrong(`${value} was never saved, and the notice is "${notice}"`);
+      if (!notice.includes(SAID_OF[kind](value))) this.wrong(`${value} was never saved, and the notice is "${notice}"`);
     }
   }
 }

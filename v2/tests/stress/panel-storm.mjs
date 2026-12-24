@@ -1,17 +1,24 @@
 // Buttons and the slider pressed as fast as can be while saving is refused, lost or late. When Kindroid saves again, the
-// files must hold what the panel shows. Then two devices, each before it has read what the other one chose. With kinds of
-// choice of their own, at the same moment, in any order, however slow Kindroid saves and reads, nothing is undone: the files
-// hold the choices of both, and the next send that follows from them. With the same kinds the later choice holds.
+// files must hold what the panel shows, and the last tap of each kind, or the notice names it. Then an older choice that
+// Kindroid carries out long after a newer one, with or without an answer, while another device may choose too: the notice
+// must name the newer one when the older one took it away, and only then. Then two devices, each before it has read what the
+// other one chose. With kinds of choice of their own, at the same moment, in any order, however slow Kindroid saves and
+// reads, nothing is undone: the files hold the choices of both, and the next send that follows from them. With the same
+// kinds the later choice holds.
 import { FILES } from '../../src/core/saved.js';
-import { openPanel, readChoice, savedIn } from './browser.mjs';
+import { openPanel, readChoice, readTexts, savedIn } from './browser.mjs';
+import { LatePhone, totals } from './late-phone.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
+import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
+import { SAID_OF } from './tap-model.mjs';
 import { KINS } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, rounds: 40 });
 const random = chance(part.seed);
 const START = Date.parse('2026-08-01T10:02:00Z');
 const PRESSES = 12;
+const PHONES = 6; // at the same time
 const PAUSES = [0, 20, 300, 2000, 9000];
 
 const model = new Model();
@@ -25,15 +32,28 @@ const hasNotice = () => panel.frame.isVisible('#notice');
 /** Two minutes: longer than the panel waits for an answer and tries again. */
 const settle = async () => { for (let n = 0; n < 8; n += 1) await panel.pass(MINUTE / 4); };
 
+/** What was tapped last must be in its file, or in the notice. `wanted`: by its key there. */
+async function checkLast(wanted) {
+  const holds = savedIn(await panel.choices());
+  const { 'notice-text': notice } = await readTexts(panel);
+  for (const [key, value] of Object.entries(wanted)) {
+    if (holds[key] !== value && !notice.includes(SAID_OF[key](value))) wrong(`${value} was tapped last, the file holds ${holds[key]}, and the notice is "${notice}"`);
+  }
+}
+
 for (round = 1; round <= part.rounds; round += 1) {
+  const wanted = {};
   await panel.setFates(Array.from({ length: 100 }, random.next));
   for (let n = 0; n < PRESSES; n += 1) {
     const what = random.pick(['play', 'play', 'pause', 'stop', 'ArrowLeft', 'ArrowRight']);
     await (what.startsWith('Arrow') ? panel.slide(what) : panel.tap(what));
+    const { run, every } = await readChoice(panel);
+    Object.assign(wanted, what.startsWith('Arrow') ? { intervalMin: every } : { run });
     await panel.pass(random.pick(PAUSES));
   }
   await panel.setFates([]);
   await settle();
+  await checkLast(wanted);
   if (await hasNotice()) { // it gave up and offers to try again
     await panel.tap('retry');
     await settle();
@@ -44,6 +64,11 @@ for (round = 1; round <= part.rounds; round += 1) {
   if (run !== shown.run || intervalMin !== shown.every) wrong(`it shows ${shown.run} ${shown.every}, the file holds ${run} ${intervalMin}`);
 }
 await panel.close();
+
+await inParallel(Array.from({ length: part.rounds }, (_, i) => part.seed + i), (seed) => {
+  const how = { app: part.app, note: (what) => part.note(seed, `an older save that lands late: ${what}`) };
+  return new LatePhone(chance(seed), how).live();
+}, PHONES);
 
 const TURNS = 6;
 const STEPS = [200, 1000, 1800]; // after a choice: its save, a second one and the answer to it
@@ -154,4 +179,4 @@ for (round = 1; round <= part.rounds; round += 1) {
   await twoDevices(togetherWith(random.pick([[own, others], [others, own]])), meaning);
 }
 const { 'saved twice': twice, ...checked } = total;
-part.finish({ rounds: part.rounds, presses: part.rounds * PRESSES, ...checked }, { 'saved twice': twice });
+part.finish({ rounds: part.rounds, presses: part.rounds * PRESSES, ...totals, ...checked }, { 'saved twice': twice });

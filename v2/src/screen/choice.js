@@ -11,6 +11,8 @@ export function opened(readFile, text) {
   }
 }
 
+const isSame = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+
 export class Choice {
   /**
    * `key` names the choice in the contents of the file at `path`, and `readFile` reads them. `isButton`: its first try does
@@ -29,14 +31,17 @@ export class Choice {
     this.saved = null; // the contents as last read or confirmed; null until they were read
     this.pending = null; // the contents that are being saved
     this.tappedAt = 0; // when the person made that choice
+    this.isWaiting = false; // whether a reading must tell first if it is needed (saveAfter)
     // the choice that was not saved: { content, isRefused }, and `isNeeded()` when nobody tapped it (saveAfter)
     this.failed = null;
     this.isDamaged = false;
     this.newest = null; // the newest save that was confirmed: { content, tappedAt }
+    this.chosen = { content: null, order: 0, isSaved: false }; // the last choice of the person here, and the number of its save
     this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
     this.confirmed = 0;
-    this.unanswered = new Map(); // the contents of the saves without an answer yet, by number: each may still land
+    // the contents of the saves that may still land, by number: without an answer, or with one that came too late for putBack()
+    this.unanswered = new Map();
   }
 
   /** The contents as the panel shows them. */
@@ -60,10 +65,27 @@ export class Choice {
     const content = opened(this.readFile, text);
     this.isDamaged = content === null;
     this.saved = content || this.readFile(null);
+    if (content && isSame(content, this.chosen.content)) this.chosen.isSaved = true;
+    else if (content && this.isTakenAway) this.failed = { content: this.chosen.content, isRefused: false, isNeeded: null };
   }
 
-  /** Saves what the person chose now. A newer save ends this one. `giveUp(isRefused)` is told when it did not work. */
-  save(content, giveUp) { return this.send({ content, tappedAt: this.now() }, giveUp); }
+  /**
+   * Whether the last choice of the person was saved, and the file holds an older one that this panel sent before it. That is
+   * known by all of its contents: another device may have chosen the same at a time of its own.
+   */
+  get isTakenAway() {
+    const { isSaved, order } = this.chosen;
+    return isSaved && [...this.unanswered].some(([older, content]) => older < order && isSame(content, this.saved));
+  }
+
+  /**
+   * Saves what the person chose now. A newer save ends this one. What nobody tapped comes with `giveUp(isRefused)`, which is
+   * told when it did not work.
+   */
+  save(content, giveUp) {
+    if (!giveUp) this.chosen = { content, order: 0, isSaved: false };
+    return this.send({ content, tappedAt: this.now() }, giveUp);
+  }
 
   /**
    * Saves what goes along with a tap of another kind after `reading`, which gives whether the files were read. It is shown at
@@ -71,7 +93,7 @@ export class Choice {
    */
   async saveAfter(reading, { content, giveUp, isNeeded }) {
     const tappedAt = this.now();
-    Object.assign(this, { pending: content, tappedAt });
+    Object.assign(this, { pending: content, tappedAt, isWaiting: true });
     const isRead = await reading;
     if (this.pending !== content) return;
     if (isRead && isNeeded()) {
@@ -88,7 +110,7 @@ export class Choice {
    * is over: after a sleep of the phone, another device may have chosen since.
    */
   async send({ content, tappedAt }, giveUp = (isRefused) => this.fail(content, isRefused)) {
-    Object.assign(this, { pending: content, tappedAt });
+    Object.assign(this, { pending: content, tappedAt, isWaiting: false });
     let result = 'silent';
     for (let tries = 0; tries < 2 && (tries === 0 || result === 'refused'); tries += 1) {
       const pause = this.isButton && tries === 0 ? null : this.pauseBefore();
@@ -128,11 +150,13 @@ export class Choice {
     this.sent += 1;
     const order = this.sent;
     this.unanswered.set(order, content);
+    if (isSame(content, this.chosen.content)) this.chosen.order = order;
     const answer = this.bridge.write(this.path, JSON.stringify(content)).then((ok) => {
-      this.unanswered.delete(order);
+      const isOlder = order < this.confirmed;
+      if (!ok || !isOlder) this.unanswered.delete(order);
       if (!ok) return 'refused';
-      if (order > this.confirmed) this.takeConfirmed(choice, order);
-      else this.putBack();
+      if (isOlder) this.putBack(order);
+      else this.takeConfirmed(choice, order);
       if (this.isOver(tappedAt)) this.reread();
       return 'saved';
     });
@@ -141,13 +165,16 @@ export class Choice {
 
   takeConfirmed(choice, order) {
     Object.assign(this, { confirmed: order, saved: choice.content, newest: choice, isDamaged: false });
+    if (isSame(choice.content, this.chosen.content)) this.chosen.isSaved = true;
     this.changed();
   }
 
-  /** An older save landed after a newer one: the newer one goes again, for as long as it may be sent. */
-  putBack() {
-    const { content, tappedAt } = this.pending ? { content: this.pending, tappedAt: this.tappedAt } : this.newest;
-    if (!this.isOver(tappedAt)) this.send({ content: { ...content }, tappedAt });
+  /** An older save landed after a newer one: the newer one goes again, for as long as it may be sent. Then a reading tells. */
+  putBack(order) {
+    const { content, tappedAt } = this.pending && !this.isWaiting ? { content: this.pending, tappedAt: this.tappedAt } : this.newest;
+    if (this.isOver(tappedAt)) return;
+    this.unanswered.delete(order);
+    this.send({ content: { ...content }, tappedAt });
   }
 
   /** Whether the file holds the choice that had failed after all, and no newer save is out that may take it away again. */

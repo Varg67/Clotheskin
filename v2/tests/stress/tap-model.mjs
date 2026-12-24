@@ -7,6 +7,12 @@ export const KINDS = Object.keys(NAMES);
 
 export const nameOf = (kind) => NAMES[kind];
 
+const SAID = { running: 'Play', paused: 'Pause', stopped: 'Stop' };
+/** What the notice calls a choice that is not saved, by its key in the file. */
+export const SAID_OF = {
+  run: (value) => SAID[value], intervalMin: (value) => `Every ${value === 60 ? '1 hour' : `${value} minutes`}`, kinId: () => 'The chosen Kin',
+};
+
 const OURS = '"ours"';
 /** Files after the panel has saved these choices, by kind. Such a file is known by its choice alone. */
 export const withSaved = (files, choices) => ({

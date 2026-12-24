@@ -66,8 +66,9 @@ export class Model {
 
   // What the person does
 
-  play(t) {
-    if (this.run === 'stopped') this.since = [t, this.since[1]];
+  /** While the safety lock holds for the running app, Play alone begins a new count. Else it changes nothing there. */
+  play(t, isHeld = this.lockHolds()) {
+    if (this.run === 'stopped' || (this.run === 'running' && isHeld)) this.since = [t, this.since[1]];
     else if (this.run === 'paused') this.changed = [t, this.changed[1]];
     this.run = 'running';
   }
@@ -82,6 +83,11 @@ export class Model {
     if (this.run !== 'stopped' && kin !== this.kin) this.since = [this.since[0], t];
     this.kin = kin;
   }
+
+  /** What run.json holds, and the same put back later: a save that a sleeping phone sent late. */
+  buttons() { return { run: this.run, played: this.since[0], resumed: this.changed[0] }; }
+
+  putBack({ run, played, resumed }) { Object.assign(this, { run, since: [played, this.since[1]], changed: [resumed, this.changed[1]] }); }
 
   /** The files of the choices as the panel would save them, by name. That of the Kin is missing until one is chosen. */
   files() {
@@ -98,6 +104,13 @@ export class Model {
   isNewCount() {
     const since = latest(this.since);
     return this.last === null || (since !== null && this.last <= since);
+  }
+
+  /** Whether the lock holds back the count that runs now, with a send that was cut off as the failure that it is. */
+  lockHolds() {
+    const closed = new Model(this);
+    closed.closeCut();
+    return closed.isLocked && !closed.isNewCount();
   }
 
   /** Whether anybody can be asked: running, and a Kin is saved. */

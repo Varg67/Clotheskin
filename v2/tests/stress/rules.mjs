@@ -73,10 +73,27 @@ const OUTFIT_ANSWERS = [
 ];
 const NAMES = [...Object.keys(OUTCOMES), 'ok', 'ok', 'ok'];
 
-/** The person presses something. */
-function press(model, random, t) {
-  const what = random.pick(['play', 'play', 'pause', 'stop', 'slide', 'slide', 'choose']);
-  model[what](...{ slide: [random.pick(EVERY), t], choose: [random.pick(KINS).id, t] }[what] ?? [t]);
+/** The time on the phone of the person: right, or up to half an hour behind or almost a quarter hour ahead. */
+const phoneAt = (random, t) => t + random.pick([0, 0, 0, 0, 0, 0, 0, 0, -30, 15]) * random.below(MINUTE);
+
+/**
+ * The person presses something, and it is saved. While the lock holds that is often a Play. Now and then what comes is an
+ * older run.json instead, from a phone that slept: `world.buttons` holds all that were saved.
+ */
+function press(world, model, random) {
+  const isHeld = model.lockHolds();
+  if (random.is(0.06)) {
+    model.putBack(random.pick(world.buttons));
+    presses.late += 1;
+  } else {
+    const t = phoneAt(random, world.t);
+    const what = isHeld && random.is(0.4) ? 'play' : random.pick(['play', 'play', 'pause', 'stop', 'slide', 'slide', 'choose']);
+    const wasRunning = model.run === 'running';
+    model[what](...{ slide: [random.pick(EVERY), t], choose: [random.pick(KINS).id, t] }[what] ?? [t]);
+    if (what === 'play' && wasRunning && isHeld && !model.lockHolds()) presses[world.isAsking ? 'endedInATry' : 'ended'] += 1;
+  }
+  world.buttons.push(model.buttons());
+  world.save(model.files());
 }
 
 /** What the rules make of a start at `t`: the model afterwards, whether a send was due, and whether it was a try of the safety lock. */
@@ -147,6 +164,7 @@ const isOutfit = (question) => question.includes('What are you wearing');
 const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0 }) };
 
 let triesOfTheLock = 0;
+const presses = { ended: 0, endedInATry: 0, late: 0 }; // Plays that ended the lock, also while a try was out; older run.json saved late
 
 /** Answers the questions of a start: the clock's as its outcome says, and the one about the outfit in any way. `how` tells that one. */
 function answerOutfit(world, { onAsk }, random) {
@@ -172,10 +190,11 @@ async function startOnce(world, model, name, { random, seed }) {
   const ofTheOutfit = answerOutfit(world, outcome, random);
   world.plan = (call, path, n) => outcome.plan(call, path, n, { isDue, asked: world.asked }) || {};
   world.during = (question) => {
-    if (part.quiet || !random.is(0.08)) return;
-    press(model, random, world.t);
+    if (part.quiet || !random.is(isLocked ? 0.2 : 0.08)) return;
+    world.isAsking = true;
+    press(world, model, random);
+    world.isAsking = false;
     if (!isOutfit(question)) hasChanged = model.differs({ run, kin }, outcome.unread);
-    world.save(model.files());
   };
   const before = world.asks.length;
   const end = await world.start();
@@ -200,9 +219,14 @@ async function startOnce(world, model, name, { random, seed }) {
 function pressSome(world, model, { random, n, until }) {
   for (let i = 0; i < n; i += 1) {
     world.t += random.below(Math.max(1, until - world.t));
-    press(model, random, world.t);
+    press(world, model, random);
   }
-  world.save(model.files());
+}
+
+/** Presses one button around the quarter hour itself: before the start that belongs to it, but not always before the hour. */
+function pressAtTheEdge(world, model, { random, slot }) {
+  world.t = Math.max(world.t, slot + random.pick([-1, 0, 1]));
+  press(world, model, random);
 }
 
 /** The quarter hours of a life in which Kindroid starts the app, and how often: some are lost, some come twice. */
@@ -222,6 +246,7 @@ function firstPlay(world, model, random) {
   let left = part.quiet ? 0 : random.pick([0, 0, 1, 1, 30]);
   model.play(t);
   if (left) model.kin = null;
+  world.buttons = [model.buttons()];
   world.save(model.files());
   return function beforeStart() {
     left -= 1;
@@ -241,6 +266,7 @@ async function live(seed) {
   const pressing = part.quiet ? 0 : random.pick([0.06, 0.06, 0.5]);
   for (const { slot, times } of startsOf(random, { from, isCalm })) {
     if (random.is(pressing)) pressSome(world, model, { random, n: 1 + random.below(4), until: slot });
+    if (random.is(pressing / 2)) pressAtTheEdge(world, model, { random, slot });
     beforeStart();
     for (let n = 0; n < times; n += 1) {
       world.t = Math.max(world.t, slot + random.below(START_DELAY_MS + 1));
@@ -263,4 +289,6 @@ if (!app.isLocked && !part.quiet) part.note(part.seed, 'the app has no isLocked(
 for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) {
   await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
 }
-part.finish({ worlds: part.worlds, days: part.worlds * part.days, ...totals, ...(part.worlds >= MANY && !part.quiet && { 'tries of the lock': triesOfTheLock }) });
+part.finish({ worlds: part.worlds, days: part.worlds * part.days, ...totals, ...(part.worlds >= MANY && !part.quiet && {
+  'tries of the lock': triesOfTheLock, 'Plays that ended it': presses.ended, 'more of them during a try': presses.endedInATry, 'older run.json saved late': presses.late,
+}) });

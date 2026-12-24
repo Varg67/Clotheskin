@@ -2,7 +2,7 @@
 //   node v2/tests/stress/stories.mjs [--guide connection|clock] [--story <number>]
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
-import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
+import { MINUTE, Model, QUARTER, isLockedAt, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { CLOCK_STORIES } from './stories-clock.mjs';
 import { CONNECTION_STORIES } from './stories-connection.mjs';
@@ -38,9 +38,11 @@ function openStory(random, wrong) {
       return midnight + (hours * 60 + minutes + seconds / 60) * MINUTE;
     },
     now(time) { story.world.t = story.at(time); },
-    /** What the person does with the buttons, as saved. */
+    /** What the person does with the buttons, as saved. Whether the lock holds is in the record, that the panel shows. */
     press(time, what, ...values) {
-      model[what](...values, story.at(time));
+      const at = story.at(time);
+      if (what === 'play') model.play(at, isLockedAt(at, story.record(), settingsIn(app, story.world.files)));
+      else model[what](...values, at);
       story.world.save(model.files());
     },
     /** One start at this very moment. */

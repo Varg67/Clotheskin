@@ -143,7 +143,8 @@ Kindroid gives the panel the list of attached Kins. It is not always the whole l
 |---|---|
 | The whole list, and the chosen Kin is on it | everything as usual |
 | The whole list, and the chosen Kin is not on it | it is gone: red, Play cannot begin, and the sentence for a missing Kin |
-| The list of a group (`current` is `{ group }`), and the chosen Kin is not on it | nobody knows from here whether it is attached. A notice: "This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them. The sends go on as usual." The last sentence only while the app runs, nothing failed and no lock holds. The light and the status go by the record. Play, Pause, Stop and the Kin test work for the chosen Kin. The list of Kins says "Not in this group. Choose another" |
+| The list of a group (`current` is `{ group }`), and the chosen Kin is not on it | nobody knows from here whether it is attached. A notice: "This panel was opened from a group chat and only sees the Kins of that group. The chosen Kin is not one of them. The sends go on as usual." The last sentence only while the app runs, nothing failed, no lock holds, and the newest send in the record, of any count, got a reply: after a Play nobody knows yet. The light and the status go by the record. Play, Pause, Stop and the Kin test work for the chosen Kin. The list of Kins says "Not in this group. Choose another" |
+| The list of a group with other Kins on it, and the last send failed because the chosen Kin was not attached | the record knows it: the sentence for a missing Kin, as from any other chat ("The chosen Kin was detached or deleted. Choose another, or attach it again in the app's settings."), in the status and in the light. Play stays possible, since it may be attached again |
 | No list 8 seconds after it was asked for, and none before | A notice with "Try again": "Kindroid did not give the list of Kins. The panel asks again every minute." It goes when the list comes |
 | No Kin was ever chosen, and none is attached | "No Kin is attached to this app yet. Attach one in the app's settings." |
 
@@ -176,6 +177,7 @@ In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`):
 - Every choice is sent at the tap itself: no reading first, no waiting for an answer to an earlier save. A button does not wait for the pause between two saves of its file either; a slider or a Kin does. Whoever taps Stop and closes the panel has stopped it. A refused one is tried again.
 - If an older save of a file lands late, over a newer choice, the newer one is saved again, up to 8 s after its tap. Later, or when it lands without an answer, the next reading shows what the file holds and that the newer one was not saved.
 - Asks for the list of Kins again at every reading.
+- A question to the page goes again every 1.5 s, because the page may not listen yet when the panel starts. Once the page has answered anything, it listens: from then on each question goes once. Asking a slow Kindroid again only makes it slower, up to a panel that says it is offline while every reading gets its answer.
 - "Next send" says "at the next start", without a countdown, once the planned time is more than 5 minutes past and a newer record still shows no start.
 - Damaged choices: "The saved choices are damaged, so nothing is sent. Choose the Kin and the interval, then press Play to save them again."
 - "No sign of the 10:15 start" when nothing was noted: the panel cannot know whether Kindroid did not start the app or the app could not save.

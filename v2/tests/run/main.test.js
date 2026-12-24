@@ -185,7 +185,7 @@ const TESTING = JSON.stringify({ trigger: 'action', action: 'test_kin', input: {
 
 test('the test with the Kin asks once, outside the chat, and touches no file: running, paused, stopped, damaged or never set', () => {
   const sent = run();
-  const states = [undefined, JSON.stringify(sent.state), JSON.stringify({ ...sent.state, sending: { slot: '2026-01-01T00:00:00.000Z', at: '2026-01-01T00:01:00.000Z' } }), '{"v":1,'];
+  const states = [undefined, JSON.stringify(sent.state), JSON.stringify({ ...sent.state, sending: { slot: '2026-01-01T00:00:00.000Z', at: '2026-01-01T00:01:00.000Z', kinId: 'k1' } }), '{"v":1,'];
   const settings = [PLAYING, PLAYING.replace('running', 'paused'), PLAYING.replace('running', 'stopped'), '{"v":1,', null];
   settings.forEach((saved, index) => {
     const dir = folderWith(fakeKin);

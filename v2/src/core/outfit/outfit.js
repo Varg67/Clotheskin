@@ -1,7 +1,7 @@
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
 import { ANSWER_STATUS, NO, YES, checkedAgain, confirmedNow, isCurrent } from '../field.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
-import { ONE_PIECE } from './config.js';
+import { LAST_QUESTION, ONE_PIECE } from './config.js';
 
 const hasClothes = ({ upper, lower }) => upper !== null || lower !== null;
 
@@ -15,8 +15,14 @@ const isInShape = hasShape({
   status: isOneOf(Object.values(ANSWER_STATUS)),
 });
 
-/** outfit.json as text (null: no file yet), as { v, outfits }: an outfit by the id of its Kin. Throws DamagedFile. */
-export const readOutfits = (text) => readByKin(text, 'outfits', (outfit) => isInShape(outfit) && hasClothes(outfit));
+/**
+ * outfit.json as text (null: no file yet), as { v, outfits, lastQuestion }: by the id of its Kin an outfit, and one of
+ * LAST_QUESTION, which is there without an outfit too. Throws DamagedFile.
+ */
+export const readOutfits = (text) => readByKin(text, {
+  outfits: (outfit) => isInShape(outfit) && hasClothes(outfit),
+  lastQuestion: isOneOf(Object.values(LAST_QUESTION)),
+});
 
 /** Whether a part names something that is worn. */
 export const isGarment = (part) => part !== null && !/^none\.?$/i.test(part.trim());

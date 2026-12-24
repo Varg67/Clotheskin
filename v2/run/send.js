@@ -24,7 +24,7 @@ const ENDINGS = {
  */
 export async function send({ settings, state, save, slot, at, io }) {
   const place = openPlace({ kinId: settings.kinId, tz: state.tz }, io);
-  await save({ ...state, lastSlot: slot, sending: { slot, at } });
+  await save({ ...state, lastSlot: slot, sending: { slot, at, kinId: settings.kinId } });
   const { ms, text, ...answer } = await ask({ kinId: settings.kinId, question: place.question, once: isLocked(state) }, io);
   const replied = answer.result === RESULT.OK;
   const result = replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result;

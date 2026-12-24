@@ -39,7 +39,7 @@ const OUTCOMES = {
   tooMany: { onAsk: always({ ms: 500, fails: status(429) }), leaves: 'other' },
   forbidden: { onAsk: always({ ms: 300, fails: status(403) }), leaves: 'person' },
   notSignedIn: { onAsk: always({ ms: 300, fails: status(401) }), leaves: 'person' },
-  notFound: { onAsk: always({ ms: 300, fails: status(404) }), leaves: 'person' },
+  notFound: { onAsk: always({ ms: 300, fails: status(404) }), leaves: 'other' },
   empty: { onAsk: always({ ms: 3000, text: '' }), leaves: 'other' },
   tooSlow: { onAsk: always({ ms: ENDLESS }), leaves: 'other' },
   notAttached: { kins: [{ id: 'other', name: 'Other' }], asks: 0, leaves: 'person' },
@@ -55,6 +55,16 @@ const OUTCOMES = {
   noSaveAfter: { plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { fails: status(500) }, leaves: 'cut' },
   savedButFailed: { plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { fails: status(500), lands: true } },
 };
+/** What the Kin or Kindroid may do with the question about the outfit, and what of it outfit.json must note. */
+const UNKNOWN = JSON.stringify({ same_outfit: 'unknown', upper: 'unknown', lower: 'unknown', shoes: 'unknown', accessories: 'unknown' });
+const OUTFIT_ANSWERS = [
+  ['read', { text: `{"same_outfit":"no","upper":"${PRIVATE} robe","lower":"none","shoes":"none","accessories":"none"}` }],
+  ['read', { text: 'Yes. {"same_outfit":"yes","upper":"unknown"}' }], ['read', { text: UNKNOWN }],
+  ['unreadable', {}], ['unreadable', { text: '' }], ['unreadable', { text: `{"upper":"${PRIVATE} ro` }],
+  ['unreadable', { text: '{"same_outfit":"[yes|no|unknown]","upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}' }],
+  ['failed', { ms: 1000, fails: OFFLINE }], ['failed', { fails: status(403) }], ['failed', { fails: status(404) }], ['failed', { ms: ENDLESS }],
+  [null, { kill: 'before' }], [null, { kill: 'after' }], // the run ends there
+];
 const NAMES = [...Object.keys(OUTCOMES), 'ok', 'ok', 'ok'];
 
 /** The person presses something. */
@@ -65,6 +75,7 @@ function press(model, random, t) {
 
 /** What the rules make of a start at `t`: the model afterwards, whether a send was due, and whether it was a try of the safety lock. */
 function follow(model, { leaves, alone }, t) {
+  const { kin } = model;
   if (leaves === 'nothing') {
     const later = new Model(model);
     later.closeCut();
@@ -76,7 +87,7 @@ function follow(model, { leaves, alone }, t) {
   const { isLocked } = model;
   const result = (isLocked && alone) || leaves;
   const settle = () => { // after the person may have pressed something during the question
-    if (result === 'cut') model.cut = quarterOf(t);
+    if (result === 'cut') model.cutOff(quarterOf(t), kin);
     else if (result) model.failed(quarterOf(t), result);
     else model.replied();
   };
@@ -87,15 +98,30 @@ function follow(model, { leaves, alone }, t) {
 function compareRecord(world, model, state, wrong) {
   if (state.log.length > LOG_LENGTH) wrong(`a log of ${state.log.length}`);
   if (JSON.stringify(state.log).includes(PRIVATE)) wrong('the reply is in the log');
-  if ((state.sending === null) !== (model.cut === null)) wrong(`sending ${JSON.stringify(state.sending)}, the rules ${model.cut}`);
   const time = (value) => (value === null ? null : Date.parse(value));
-  if (state.sending !== null && time(state.lastSlot) !== model.cut) wrong(`a send is open, but the last one is ${state.lastSlot}`);
-  if (state.sending !== null || model.cut !== null) return;
+  if (state.sending !== null || model.cut !== null) {
+    const said = [time(state.sending?.slot ?? null), state.sending?.kinId, time(state.lastSlot)];
+    const right = [model.cut, model.cutKin, model.cut];
+    if (said.join() !== right.join()) wrong(`the open send, its Kin and the last send are ${said}, the rules say ${right}`);
+    return;
+  }
   const promised = app.nextSlot(app.readSettings(world.files.get(FILES.SETTINGS)), state, new Date(world.t));
   const said = [time(state.lastSlot), state.failures, time(promised)];
   const right = [model.last, model.failures, model.next()];
   if (said.join() !== right.join()) wrong(`last send, failures and next send are ${said}, the rules say ${right}`);
   if (app.isLocked && app.isLocked(state) !== model.isLocked) wrong(`locked: ${app.isLocked(state)}, the rules say ${model.isLocked}`);
+}
+
+/** What outfit.json notes of the last question about the outfit, by Kin. */
+function compareOutfit(world, model, wrong) {
+  const { lastQuestion } = app.readOutfits(world.files.get(FILES.OUTFIT) ?? null); // throws when the app wrote a damaged one
+  const inOrder = (all) => JSON.stringify(Object.entries(all).sort());
+  if (inOrder(lastQuestion) !== inOrder(model.lastQuestion)) wrong(`the last questions about the outfit went ${inOrder(lastQuestion)}, the rules say ${inOrder(model.lastQuestion)}`);
+}
+
+function compareFiles(world, model, state, wrong) {
+  if (world.files.has(FILES.STATE)) compareRecord(world, model, state, wrong);
+  if (part.outfit) compareOutfit(world, model, wrong);
 }
 
 /** What went out in a start: `most` questions at the most, to the chosen Kin, and an end that tells nothing private. */
@@ -110,6 +136,18 @@ const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the 
 
 let triesOfTheLock = 0;
 
+/** Answers the questions of a start: the clock's as its outcome says, and the one about the outfit in any way. `how` tells that one. */
+function answerOutfit(world, { onAsk }, random) {
+  const about = { how: null };
+  world.onAsk = (n, question) => {
+    if (!isOutfit(question)) return onAsk(n);
+    const [how, answer] = random.pick(OUTFIT_ANSWERS);
+    about.how = how;
+    return answer;
+  };
+  return about;
+}
+
 /** One start with one outcome, compared with the rules. */
 async function startOnce(world, model, name, { random, seed }) {
   const outcome = { onAsk: always({}), plan: always({}), kins: KINS, asks: 1, ...OUTCOMES[name] };
@@ -119,7 +157,7 @@ async function startOnce(world, model, name, { random, seed }) {
   const { isDue, isLocked, settle } = follow(model, outcome, t);
   let hasChanged = false; // to another choice, while the clock's own question was out
   world.kins = outcome.kins;
-  world.onAsk = outcome.onAsk;
+  const ofTheOutfit = answerOutfit(world, outcome, random);
   world.plan = (call, path, n) => outcome.plan(call, path, n, { isDue, asked: world.asked }) || {};
   world.during = (question) => {
     if (part.quiet || !random.is(0.08)) return;
@@ -130,6 +168,7 @@ async function startOnce(world, model, name, { random, seed }) {
   const before = world.asks.length;
   const end = await world.start();
   settle();
+  model.noted(kin, ofTheOutfit.how);
 
   totals.starts += 1;
   totals.sends += isDue;
@@ -142,7 +181,7 @@ async function startOnce(world, model, name, { random, seed }) {
   compareAsks(asks, end, { most: isDue ? mostNow : 0, kin }, wrong);
   const state = app.readState(world.files.get(FILES.STATE) ?? null); // throws when the app wrote a damaged one
   if (hasChanged && state.reply?.at >= iso(t)) wrong('a reply was kept after another choice');
-  if (world.files.has(FILES.STATE)) compareRecord(world, model, state, wrong);
+  compareFiles(world, model, state, wrong);
 }
 
 /** The person presses `n` buttons at moments before `until`. */

@@ -22,7 +22,7 @@ test('a damaged file is said to be damaged, never read as empty', () => {
     assert.throws(() => readSettings(text), DamagedFile, text);
   }
   for (const text of ['', '{"v":1,', '{"v":1,"lastSlot":"2026-12-22T10:16:00.000Z"}', '{"v":1,"failures":-1}', '{"v":1,"problem":"odd"}',
-    '{"v":1,"log":{}}', '{"v":1,"log":[null]}', '{"v":1,"sending":{}}', '{"v":1,"reply":{"text":1}}']) {
+    '{"v":1,"log":{}}', '{"v":1,"log":[null]}', '{"v":1,"sending":{}}', `{"v":1,"sending":{"slot":"${at('10:15')}","at":"${at('10:16')}"}}`, '{"v":1,"reply":{"text":1}}']) {
     assert.throws(() => readState(text), DamagedFile, text);
   }
 });
@@ -35,7 +35,7 @@ test('a file with fields missing opens with their defaults', () => {
 });
 
 test('a send that was cut off counts as a failure, and the state given is left alone', () => {
-  const st = state({ sending: { slot: at('10:15'), at: at('10:16') }, lastSlot: at('10:15'), failures: 1, problem: PROBLEM.SLOW });
+  const st = state({ sending: { slot: at('10:15'), at: at('10:16'), kinId: 'k1' }, lastSlot: at('10:15'), failures: 1, problem: PROBLEM.SLOW });
   const before = JSON.stringify(st);
   const closed = closeCutOff(st);
   assert.equal(JSON.stringify(st), before);
@@ -94,6 +94,13 @@ test('the third wait is an hour, and so is every one while locked', () => {
 
 test('a try that was cut off while locked is one more failure, and keeps the lock', () => {
   const locked = after(PROBLEM.DENIED);
-  const closed = closeCutOff({ ...locked, sending: { slot: at('11:00'), at: at('11:01') }, lastSlot: at('11:00') });
+  const closed = closeCutOff({ ...locked, sending: { slot: at('11:00'), at: at('11:01'), kinId: 'k1' }, lastSlot: at('11:00') });
   assert.deepEqual([closed.failures, isLocked(closed), personProblem(closed), closed.retrySlot], [2, true, PROBLEM.DENIED, at('12:00')]);
+});
+
+test('an open send holds the Kin that was asked, or null when none was chosen', () => {
+  for (const kinId of ['k1', null]) {
+    const sending = { slot: at('10:15'), at: at('10:16'), kinId };
+    assert.deepEqual(readState(JSON.stringify({ v: 1, sending })).sending, sending);
+  }
 });

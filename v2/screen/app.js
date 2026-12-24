@@ -75,8 +75,11 @@ function read(text, defaults, isValid) {
   return value;
 }
 
-/** A file that holds something of each Kin, by its id under `key`. */
-const readByKin = (text, key, isValid) => read(text, { v: 1, [key]: {} }, hasShape({ v: isOneOf([1]), [key]: everyValue(isValid) }));
+/** A file that holds something of each Kin, by its id. `checks`: by the key it stands under, the check of what one Kin has there. */
+function readByKin(text, checks) {
+  const byKey = (value) => Object.fromEntries(Object.entries(checks).map(([key, check]) => [key, value(check)]));
+  return read(text, { v: 1, ...byKey(() => ({})) }, hasShape({ v: isOneOf([1]), ...byKey(everyValue) }));
+}
 
 // --- core/clock/config.js
 // The settings of the clock: every value it decides with. Times are in minutes.
@@ -123,7 +126,6 @@ const PROBLEM = {
 const PROBLEM_OF_STATUS = {
   [STATUS.NOT_SIGNED_IN]: PROBLEM.DENIED,
   [STATUS.FORBIDDEN]: PROBLEM.DENIED,
-  [STATUS.NOT_FOUND]: PROBLEM.NO_KIN,
   [STATUS.TOO_MANY]: PROBLEM.BUSY,
   [STATUS.BAD_GATEWAY]: PROBLEM.UPDATING,
   [STATUS.UNAVAILABLE]: PROBLEM.UPDATING,
@@ -133,7 +135,7 @@ const PROBLEM_OF_STATUS = {
 /**
  * The problem behind a failed call.
  * @param {{ timedOut?: boolean, offline?: boolean, noKin?: boolean, empty?: boolean, status?: number|null }} failure
- *   `status` is the HTTP status that `kin` reported
+ *   `status` is the HTTP status that `kin` reported. A 404 does not say which Kin is attached: only the list does, as `noKin`
  */
 function classify({ timedOut, offline, noKin, empty, status }) {
   if (timedOut) return PROBLEM.SLOW;
@@ -247,7 +249,7 @@ const isState = hasShape({
   version: orNull(isText),
   tz: orNull(isText),
   lastStartAt: orNull(isIso),
-  sending: orNull(hasShape({ slot: isSlot, at: isIso })),
+  sending: orNull(hasShape({ slot: isSlot, at: isIso, kinId: orNull(isText) })), // the Kin that was asked,
   lastSlot: orNull(isSlot),
   failures: isCount,
   retrySlot: orNull(isSlot),
@@ -527,6 +529,19 @@ function understood(value, field) {
   return wanted === 'unknown' ? null : field.find((option) => option.toLowerCase() === wanted) ?? null;
 }
 
+/** What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is broken. */
+function saidIn(reply, fields) {
+  const text = reply.slice(0, REPLY_LENGTH);
+  const objects = objectsIn(text);
+  return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
+    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
+    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
+    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
+    const filled = said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field));
+    return [name, isClear ? [...new Set(filled)] : []];
+  }));
+}
+
 /**
  * The fields of a reply, each `null` when it is unknown. A field that is said twice with different values, or once more
  * in a part that is broken or cut off, is unknown too: choosing one would be a guess.
@@ -534,16 +549,11 @@ function understood(value, field) {
  * @param {Record<string, string[]|'text'>} fields the ones given to closedPrompt
  */
 function readAnswer(reply, fields) {
-  const text = reply.slice(0, REPLY_LENGTH);
-  const objects = objectsIn(text);
-  return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
-    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
-    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
-    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
-    const values = new Set(said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field)));
-    return [name, isClear && values.size === 1 ? [...values][0] : null];
-  }));
+  return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
 }
+
+/** Whether a reply has the form of an answer: at least one field is clearly filled in, if only with unknown. */
+const isReadable = (reply, fields) => Object.values(saidIn(reply, fields)).some((values) => values.length === 1);
 
 // --- core/place/place.js
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
@@ -560,7 +570,7 @@ const isPlace = hasShape({
 });
 
 /** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
-const readPlaces = (text) => readByKin(text, 'places', isPlace);
+const readPlaces = (text) => readByKin(text, { places: isPlace });
 
 /**
  * What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays.
@@ -595,6 +605,13 @@ const placeQuestion = (saved) => ({
 /** `lower` of an outfit whose `upper` is one piece for both, like a dress. */
 const ONE_PIECE = 'one piece';
 
+/** How the last question about the outfit went: `lastQuestion` in outfit.json, by Kin. It says nothing about the outfit. */
+const LAST_QUESTION = {
+  READ: 'read', // it was answered in a form that can be read, whatever the answer says
+  UNREADABLE: 'unreadable', // it was answered, but not in that form
+  FAILED: 'failed', // it did not get through
+};
+
 // --- core/outfit/outfit.js
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
 
@@ -610,8 +627,14 @@ const isInShape = hasShape({
   status: isOneOf(Object.values(ANSWER_STATUS)),
 });
 
-/** outfit.json as text (null: no file yet), as { v, outfits }: an outfit by the id of its Kin. Throws DamagedFile. */
-const readOutfits = (text) => readByKin(text, 'outfits', (outfit) => isInShape(outfit) && hasClothes(outfit));
+/**
+ * outfit.json as text (null: no file yet), as { v, outfits, lastQuestion }: by the id of its Kin an outfit, and one of
+ * LAST_QUESTION, which is there without an outfit too. Throws DamagedFile.
+ */
+const readOutfits = (text) => readByKin(text, {
+  outfits: (outfit) => isInShape(outfit) && hasClothes(outfit),
+  lastQuestion: isOneOf(Object.values(LAST_QUESTION)),
+});
 
 /** Whether a part names something that is worn. */
 const isGarment = (part) => part !== null && !/^none\.?$/i.test(part.trim());
@@ -748,21 +771,29 @@ function connect(win, onKins) {
 // --- screen/view.js
 // What the panel concludes from the saved files at this moment. The sentences about it are in texts.js.
 
-/** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
-function stateNow(state, { readAt, now }) {
-  if (!state || !state.sending) return state;
-  const end = Date.parse(state.sending.at) + CUT_OFF_MS;
-  return Math.min(readAt, now) < end ? state : closeCutOff(state); // only a record read after that time can tell
+/**
+ * Kindroid's time at a moment of this phone, in ms, as far as the panel knows it: corrected by what the starts show
+ * (aheadBy), and never before the last start that was saved. All saved times are judged by it.
+ */
+function kindroidTime(moment, { state, ahead }) {
+  const lastStart = state && state.lastStartAt ? Date.parse(state.lastStartAt) : 0;
+  return Math.max(moment - ahead, lastStart);
 }
 
-/** The time that the saved times are judged by: Kindroid's last start, for a phone that is behind it. */
-const latest = ({ state, now }) => Math.max(now, state.lastStartAt ? Date.parse(state.lastStartAt) : 0);
+/** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
+function stateNow(state, { readAt, now, ahead }) {
+  if (!state || !state.sending) return state;
+  const end = Date.parse(state.sending.at) + CUT_OFF_MS;
+  // Only a record read after that time can tell.
+  return kindroidTime(Math.min(readAt, now), { state, ahead }) < end ? state : closeCutOff(state);
+}
 
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
-function nextSend({ settings, state, now }) {
+function nextSend(view) {
+  const { settings, state, now } = view;
   if (!settings || !state) return null;
   const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
-  const time = latest({ state, now });
+  const time = kindroidTime(now, view);
   const next = nextSlot(settings, known, new Date(time));
   const soon = new Date(time + SLOT_MS);
   // Without a saved time to believe, the rule gives the quarter hour of now, whatever it is: the send goes at the next start.
@@ -771,9 +802,9 @@ function nextSend({ settings, state, now }) {
 }
 
 /** Whether a record read long after the planned time still shows no start. */
-function hasNoSign({ readAt, now }, next) {
+function hasNoSign(view, next) {
   const limit = Date.parse(next) + LATE_MS;
-  return now > limit && readAt >= limit;
+  return kindroidTime(view.now, view) > limit && kindroidTime(view.readAt, view) >= limit;
 }
 
 /** The sends of this count, newest first: the log since Play after Stop, or since this Kin was chosen. */
@@ -785,18 +816,42 @@ function sendsSince({ settings, state }) {
 // All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
 const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_OR_NO, ...placeQuestion(null).fields });
 
-/** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
-function unreadReply({ state, kinId }) {
+/** The last reply of this Kin and what it says: { reply, said }, `said` null when nothing in it could be read. Or null. */
+function lastReply({ state, kinId }) {
   const reply = state && state.reply;
   if (!reply || reply.kinId !== kinId) return null;
-  return Object.values(readAnswer(reply.text, ASKED)).every((said) => said === null) ? reply : null;
+  const { same_place, place, action } = readAnswer(reply.text, ASKED);
+  const isEmpty = [same_place, place, action].every((value) => value === null);
+  return { reply, said: isEmpty ? null : { same_place, place, action } };
+}
+
+/** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
+function unreadReply(view) {
+  const last = lastReply(view);
+  return last && !last.said ? last.reply : null;
+}
+
+/**
+ * The last reply when place.json (a KinFile) does not hold what it says, or null. The run saves the place after the
+ * reply, so only a reading from after the end of that run can tell.
+ */
+function unsavedReply(view, { byKin, readAt }) {
+  const last = lastReply(view);
+  if (!last || !last.said || !byKin) return null;
+  const { reply, said } = last;
+  const endsAt = Math.min(Date.parse(view.state.lastStartAt), Date.parse(reply.at)) + RUN_ENDS_MS;
+  if (kindroidTime(readAt, view) < endsAt) return null;
+  const saved = byKin[view.kinId] ?? null;
+  if (saved && [saved.checkedAt, saved.actionAt].some((at) => at !== null && at >= reply.at)) return null;
+  const right = placeAfter(saved, said, reply.at);
+  return right === null || JSON.stringify(right) === JSON.stringify(saved) ? null : reply;
 }
 
 /** The one in the middle, by size. */
 const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
 
 /** Whether the failures of the record belong to the count that runs now, and not to one before the last Play or another Kin. */
-const isSameCount = ({ settings, state, now }) => !isNewCount(settings, state, new Date(latest({ state, now })));
+const isSameCount = (view) => !isNewCount(view.settings, view.state, new Date(kindroidTime(view.now, view)));
 
 /** Whether the safety lock stops the usual sends now. */
 function isHeld(view) {
@@ -804,11 +859,13 @@ function isHeld(view) {
   return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
 }
 
+/** Whether the chosen Kin is known not to be on the list. */
+const isGone = ({ kins, kin }) => Boolean(kins) && !kin;
+
 /** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
 function problemNow(view) {
-  const { state, kins, kin } = view;
-  if (kins && !kin) return PROBLEM.NO_KIN;
-  return isSameCount(view) ? state.problem : null;
+  if (isGone(view)) return PROBLEM.NO_KIN;
+  return isSameCount(view) ? view.state.problem : null;
 }
 
 /** The last send since the count began. */
@@ -841,15 +898,16 @@ function factsOf(view) {
 }
 
 /**
- * How far the clock of this phone is ahead of Kindroid's, in ms, as far as a start shows it that was not in the record at
- * `missingAt` and was read at `seenAt`, both by the phone. Below 0 it is behind. 0 when the two agree or cannot be told
- * apart: most often only a phone that is fast by minutes shows.
+ * How far the clock of this phone is ahead of Kindroid's, in ms, or below 0 behind it. A start tells it that was read at
+ * `seenAt` and was not in the record at `missingAt` (null: nothing was read before), both by the phone. That gives only
+ * bounds: `ahead`, what was thought until now, stays when it is within them. So it stays 0 for a clock that is right.
  */
-function aheadBy(startAt, { missingAt, seenAt }) {
-  const least = missingAt - Date.parse(startAt);
+function aheadBy(startAt, { missingAt, seenAt, ahead }) {
+  const least = missingAt === null ? -Infinity : missingAt - Date.parse(startAt);
   const most = seenAt - Date.parse(startAt);
   if (least > most) return 0; // the phone's clock was set meanwhile
-  return Math.max(least, Math.min(0, most));
+  const known = Math.max(least, Math.min(ahead, most));
+  return known > 0 && known < TEST_MARGIN_MS ? 0 : known; // so little is no proof: a start is saved a moment after it began
 }
 
 /**
@@ -882,6 +940,11 @@ function stampsOf({ run, kinId, intervalMin }, old, at) {
   return { ...(starts && { since: at }), ...(goesOn && { changedAt: at }) };
 }
 
+/** What a person can choose, as it stands in the settings. */
+const CHOICES = ['run', 'intervalMin', 'kinId'];
+
+const isSame = (one, other) => Object.keys(one).every((key) => one[key] === other[key]);
+
 class Store {
   /** `now()` in ms; `changed()` is called after every change of what the panel knows, `tried()` after every reading. */
   constructor({ bridge, now, changed, tried = () => {} }) {
@@ -890,8 +953,9 @@ class Store {
     this.changed = changed;
     this.tried = tried;
     this.saved = null; // the settings as last confirmed; null until they were read
-    this.pending = null; // what is being saved: the choices and the times that belong to them
-    this.choices = {}; // the person's choices in it: { run, intervalMin, kinId }, only those that were made
+    this.pending = null; // what is being saved: the choices, the times that belong to them, and what others chose meanwhile
+    this.choices = /** @type {any} */ ({}); // the choices made here in it, only those that were made: see CHOICES
+    this.base = null; // the settings that were known when `pending` began
     this.failed = null; // the choices that were not saved: { patch, refused }
     this.saveFailed = false; // no save worked since one failed
     this.settingsDamaged = false;
@@ -952,8 +1016,8 @@ class Store {
 
   takeState(state) {
     const startAt = state && state.lastStartAt;
-    const isNew = startAt && this.readAt !== null && startAt !== (this.state && this.state.lastStartAt);
-    if (isNew) this.ahead = aheadBy(startAt, { missingAt: this.readAt, seenAt: this.now() });
+    const isNew = startAt && startAt !== (this.state && this.state.lastStartAt);
+    if (isNew) this.ahead = aheadBy(startAt, { missingAt: this.readAt, seenAt: this.now(), ahead: this.ahead });
     this.state = state;
   }
 
@@ -977,6 +1041,13 @@ class Store {
 
   // Saving
 
+  kindroidNow() { return new Date(kindroidTime(this.now(), this)).toISOString(); }
+
+  hold(pending) {
+    if (!this.pending) this.base = this.saved;
+    this.pending = pending;
+  }
+
   /** `shownKinId`: the Kin on the screen. A Play takes it along when none was saved yet. */
   change(patch, shownKinId = null) {
     const old = this.settings();
@@ -984,7 +1055,7 @@ class Store {
     this.keepFailed(([key]) => !(key in patch)); // a new choice replaces only one of its own kind
     this.choices = { ...this.choices, ...patch };
     const wanted = patch.run === RUN.RUNNING && !old.kinId ? { kinId: shownKinId, ...patch } : patch;
-    this.pending = { ...this.pending, ...wanted, ...stampsOf(wanted, old, new Date(this.now()).toISOString()) };
+    this.hold({ ...this.pending, ...wanted, ...stampsOf(wanted, old, this.kindroidNow()) });
     this.changed();
     this.save(Boolean(patch.run));
   }
@@ -997,29 +1068,43 @@ class Store {
 
   /**
    * Saves every change that is not confirmed yet. A newer change holds the older ones too, so an older save stops there.
-   * `atOnce`: a button. It is sent at the tap itself, because the panel may be closed right after it.
+   * It is sent at the tap itself, because the panel may be closed right after it, and once more with what another device
+   * chose meanwhile. `isUrgent`: a button. It is sent even when Kindroid will most likely refuse it, so soon after another.
    */
-  async save(atOnce) {
+  async save(isUrgent) {
     const patch = this.pending;
     const began = this.now();
-    let result = 'refused';
-    for (let tries = 0; tries < 2 && result === 'refused'; tries += 1) {
-      if (!atOnce || tries > 0) await this.waitToSave();
-      if (!atOnce) await this.readBeforeSave(patch);
-      if (this.pending !== patch) return;
-      result = await this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
-      if (this.pending !== patch) return;
+    const isOver = () => this.pending !== patch;
+    const write = () => this.write({ ...this.saved, ...patch }, ANSWER_MS - (this.now() - began));
+    if (!isUrgent) await this.waitToSave();
+    if (isOver()) return;
+    const sent = { ...patch };
+    const looking = this.takeOthers(); // it asks before the save goes out: after it, the file holds only this choice
+    const first = write();
+    const order = this.sent;
+    await looking;
+    const isWhole = Object.entries(patch).every(([key, value]) => sent[key] === value);
+    let result = isWhole ? await first : 'refused';
+    for (let tries = isWhole ? 1 : 0; tries < 2 && result === 'refused' && !isOver(); tries += 1) {
+      await this.waitToSave();
+      if (!isOver()) result = await write();
     }
-    const { choices } = this;
+    if (isOver()) return;
+    // Once the first save held, only what another device chose can be lost.
+    const choices = this.confirmed < order ? this.choices : this.missingOf(patch);
     this.pending = null;
     this.choices = {};
-    if (result !== 'saved') {
-      const before = this.failed || { patch: {}, refused: true };
-      this.failed = { patch: { ...before.patch, ...choices }, refused: before.refused && result === 'refused' };
-      this.saveFailed = true;
-      Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
-    }
+    if (result !== 'saved') this.noteFailed(choices, result === 'refused');
     this.changed();
+  }
+
+  noteFailed(choices, isRefused) {
+    if (Object.keys(choices).length) {
+      const before = this.failed || { patch: {}, refused: true };
+      this.failed = { patch: { ...before.patch, ...choices }, refused: before.refused && isRefused };
+      this.saveFailed = true;
+    }
+    Promise.resolve(this.reading).then(() => this.refresh()); // what the file really holds now
   }
 
   /**
@@ -1031,12 +1116,18 @@ class Store {
     return new Promise((resolve) => { if (passed < SAVE_EVERY_MS) setTimeout(resolve, SAVE_EVERY_MS - passed); else resolve(); });
   }
 
-  /** Another device may have saved since the last reading: only what was touched here is changed. */
-  async readBeforeSave(patch) {
-    try {
-      const settings = opened(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS));
-      if (settings && this.pending === patch) this.saved = settings;
-    } catch { /* what is known has to do */ }
+  /** What another device chose since the last reading goes along with what is being saved, but never over a choice made here. */
+  async takeOthers() {
+    const { base } = this;
+    let held = null;
+    try { held = opened(readSettings, await this.bridge.read(FILES.SETTINGS, READ_FIRST_MS)); } catch { /* what is known has to do */ }
+    if (!held || !this.pending || this.base !== base) return;
+    if (isSame(held, base) || isSame(held, { ...base, ...this.pending })) return; // as it was, or this save landed already
+    const stamps = stampsOf(this.choices, held, this.kindroidNow());
+    const isMine = (key) => (CHOICES.includes(key) ? key in this.choices : key in this.pending || key in stamps);
+    const others = Object.entries(held).filter(([key, value]) => !isMine(key) && value !== base[key]);
+    Object.assign(this.pending, { ...stamps, ...this.pending, ...Object.fromEntries(others) });
+    this.changed();
   }
 
   /** 'saved', 'refused' or 'silent' within the limit. A later yes still counts: then the file does hold the change. */
@@ -1071,6 +1162,11 @@ class Store {
     return [this.saved, ...newer].some((settings) => settings[key] !== value);
   }
 
+  /** The choices in `settings` that are missing. */
+  missingOf(settings) {
+    return Object.fromEntries(Object.entries(settings).filter(([key, value]) => CHOICES.includes(key) && this.isMissing([key, value])));
+  }
+
   /** Forgets the failed choices that no save is needed for any more. Without one left, there is no trouble to show. */
   settleFailed(isKept) {
     if (!this.failed) return;
@@ -1088,7 +1184,7 @@ class Store {
   saveNewestAgain() {
     const { run, intervalMin, kinId } = this.newest;
     this.choices = { run, intervalMin, ...(kinId && { kinId }), ...(this.failed && this.failed.patch), ...this.choices };
-    this.pending = { ...this.newest, ...this.pending };
+    this.hold({ ...this.newest, ...this.pending });
     this.save(true);
   }
 }
@@ -1152,19 +1248,39 @@ const PROBLEM_TEXT = {
   [PROBLEM.FAILED]: ['The send failed', 'Something went wrong while asking.'],
 };
 
+/** Whether the chosen Kin is missing while another one can be chosen. */
+const canChooseAnother = (view) => isGone(view) && Boolean(view.kinId) && view.kins.length > 0;
+
+/** Why there is no Kin to ask, and what to do. */
+const noKinText = (view) => (canChooseAnother(view)
+  ? 'The chosen Kin was detached or deleted. Choose another below, or attach it again in the app\'s settings.'
+  : PROBLEM_TEXT[PROBLEM.NO_KIN][1]);
+
 /** What the app does about a send that failed, when no time can be named. */
 const TRYING = { NOW: 'The app is asking again now.', SOON: 'The app is about to try again.' };
 const lookingFor = (what) => `Looking up ${what}.`;
 const noStart = (slot) => `No sign of the ${slot} start. The question goes out at the next start; one is planned every ${everyText(SLOT_MIN)}.`;
 const whetherItWent = (slot) => lookingFor(`whether the ${slot} send went out`);
-const isOut = ({ sending }, now) => now < Date.parse(sending.at) + CUT_OFF_MS;
+const isOut = (view) => kindroidTime(view.now, view) < Date.parse(view.state.sending.at) + CUT_OFF_MS;
 const howItEnded = ({ sending }, times) => lookingFor(`how the ${times.time(sending.at)} send ended`);
 
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 
+/** Whether a question is out to another Kin than the chosen one. */
+const askedOther = (view) => {
+  const sending = view.state && view.state.sending;
+  return Boolean(sending) && isOut(view) && sending.kinId !== null && sending.kinId !== view.kinId;
+};
+
+function otherText({ state, kins, times }) {
+  const asked = (kins || []).find(({ id }) => id === state.sending.kinId);
+  return `The question sent at ${times.time(state.sending.at)} went to ${asked ? asked.name : 'another Kin'}, and that reply will not be kept.`;
+}
+
 /** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
 function playText(view) {
-  const { settings, state, now, times } = view;
+  const { settings, state, times } = view;
+  const now = kindroidTime(view.now, view);
   if (settings.run === RUN.STOPPED) return `Play starts a new count: at the next quarter hour, then every ${everyText(settings.intervalMin)}.`;
   if (!state) return 'Press Play to go on.';
   const next = nextSend({ ...view, settings: { ...settings, run: RUN.RUNNING, changedAt: new Date(now).toISOString() } });
@@ -1173,9 +1289,10 @@ function playText(view) {
 }
 
 function idleText(view) {
-  const { settings, state, kins, kin, now, times } = view;
-  const asking = state && state.sending && isOut(state, now);
-  const left = asking ? ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.` : '';
+  const { settings, state, kins, kin, times } = view;
+  let left = '';
+  if (askedOther(view)) left = ` ${otherText(view)}`;
+  else if (state && state.sending && isOut(view)) left = ` The question sent at ${times.time(state.sending.at)} is still out, and its reply will not be kept.`;
   const title = settings.run === RUN.PAUSED ? 'Paused' : 'Stopped';
   let start = playText(view);
   if (!kins) start = 'Looking up which Kins are attached.';
@@ -1183,35 +1300,41 @@ function idleText(view) {
   return said('idle', title, `Nothing is sent. ${start}${left}`);
 }
 
-function sendingText({ state, now, times }) {
-  return isOut(state, now)
+function sendingText(view) {
+  const { state, times } = view;
+  return isOut(view)
     ? said('wait', 'Waiting for the reply', `The question went out at ${times.time(state.sending.at)}. The app waits up to ${minutesText(RUN_ENDS_MS)}.`)
     : said('wait', 'Checking', howItEnded(state, times));
 }
 
 /** A problem in a title and a sentence, the same for the status and the light. */
-function problemText(problem, { state, times }) {
-  const last = state.log[0];
+function problemText(problem, view) {
+  const [title, sentence] = PROBLEM_TEXT[problem];
+  if (problem === PROBLEM.NO_KIN) return [title, noKinText(view)];
+  const last = view.state.log[0];
   return problem === PROBLEM.FAILED && last && last.result === RESULT.INTERRUPTED
-    ? ['Send not finished', `The ${times.time(last.at)} send was not finished.`]
-    : PROBLEM_TEXT[problem];
+    ? ['Send not finished', `The ${view.times.time(last.at)} send was not finished.`]
+    : [title, sentence];
 }
 
 const LOCK_TITLE = 'Safety pause';
 
-/** What only the person could mend, or that it is mended; null when the lock holds for the number of failures alone. */
-function personText({ state, kin }) {
+/** What only the person can mend, or that it is mended; null when the lock holds for the number of failures alone. */
+function personText(view) {
+  if (canChooseAnother(view)) return noKinText(view); // whatever began the lock
+  const { state, kin } = view;
   const problem = personProblem(state);
-  if (problem !== PROBLEM.NO_KIN || !kin) return problem && PROBLEM_TEXT[problem][1];
+  if (problem !== PROBLEM.NO_KIN || !kin) return problem && problemText(problem, view)[1];
   return state.problem === problem ? 'The Kin is attached again.' : null; // the list of Kins is newer than the record
 }
 
 /** Why the safety lock holds, and what the app does about it: the same for the status and the light. */
 function lockText(view) {
-  const { settings, state, now, times } = view;
+  const { settings, state, times } = view;
+  const now = kindroidTime(view.now, view);
   const forPerson = personText(view);
   const cause = forPerson || `${state.failures} sends in a row failed.`;
-  if (state.sending) return `${cause} ${isOut(state, now) ? TRYING.NOW : howItEnded(state, times)}`;
+  if (state.sending) return `${cause} ${isOut(view) ? TRYING.NOW : howItEnded(state, times)}`;
   const next = nextSend(view);
   const slot = times.when(next, now);
   if (now >= Date.parse(next)) {
@@ -1219,11 +1342,12 @@ function lockText(view) {
     return `${cause} ${now > Date.parse(next) + LATE_MS ? whetherItWent(slot) : TRYING.SOON}`;
   }
   const goesOn = forPerson ? '' : ` When a try works, it goes on every ${everyText(settings.intervalMin)}.`;
-  return `${cause} The app tries once an hour, next at ${slot}.${goesOn} To try sooner, press Stop and then Play.`;
+  return `${cause} The app tries once an hour, next at ${slot}.${goesOn}${isGone(view) ? '' : ' To try sooner, press Stop and then Play.'}`;
 }
 
 function plannedText(view) {
-  const { settings, kin, now, times } = view;
+  const { settings, kin, times } = view;
+  const now = kindroidTime(view.now, view);
   const next = nextSend(view);
   const due = Date.parse(next);
   const slot = times.when(next, now);
@@ -1249,6 +1373,10 @@ function describe(view) {
   if (settings.run !== RUN.RUNNING) return idleText(view);
   if (!state) return said('problem', 'The record is damaged', `The panel cannot tell when the last send was. The app starts a new record at its next start; one is planned every ${everyText(SLOT_MIN)}.`);
   if (isHeld(view)) return said('problem', LOCK_TITLE, lockText(view));
+  if (askedOther(view)) {
+    const { tone, title, sentence } = plannedText(view);
+    return said(tone, title, `${sentence} ${otherText(view)}`);
+  }
   return state.sending ? sendingText(view) : plannedText(view);
 }
 
@@ -1317,8 +1445,9 @@ const pingText = (ms) => (ms < SECOND_MS ? `${Math.round(ms)} ms` : `${(ms / SEC
 const causeText = (problem, [title, sentence]) => (NEEDS_PERSON.includes(problem) ? sentence : `${title}.`);
 
 function againText(view) {
-  const { state, now, times } = view;
+  const { state, times } = view;
   if (state.sending) return TRYING.NOW;
+  const now = kindroidTime(view.now, view);
   const next = nextSend(view);
   return Date.parse(next) > now ? `The app tries again at ${times.when(next, now)}.` : TRYING.SOON;
 }
@@ -1329,7 +1458,6 @@ const REASON_TEXT = {
   [REASON.SLOW_REPLY]: ['The Kin is slow', 'The last reply took long.'],
   [REASON.PANEL_LOST]: ['This panel is offline', 'No internet here, or Kindroid is in maintenance or updating. The app does not need this panel.'],
   [REASON.NOT_SAVED]: ['A choice was not saved', 'Kindroid answers this panel, but did not save the last choice.'],
-  [REASON.NOT_ATTACHED]: PROBLEM_TEXT[PROBLEM.NO_KIN],
   [REASON.NO_START]: ['No sign of a start', 'Kindroid did not start the app, or the app could not read or save its files.'],
   [REASON.DAMAGED]: ['The record is damaged', 'It cannot tell how the last send went. The app starts a new one.'],
   [REASON.UNKNOWN]: ['Not known yet', 'The panel is reading the files.'],
@@ -1340,6 +1468,7 @@ const REASON_TEXT = {
 /** The light in words: [title, sentence]. The reason is one of REASON or a problem of the clock. */
 function lightText(reason, view) {
   if (reason === REASON.LOCKED) return [LOCK_TITLE, lockText(view)];
+  if (reason === REASON.NOT_ATTACHED) return problemText(PROBLEM.NO_KIN, view);
   if (REASON_TEXT[reason]) return REASON_TEXT[reason];
   return ['The last send failed', `${problemText(reason, view)[0]}. ${againText(view)}`]; // one that only the person can mend locks at once
 }
@@ -1357,7 +1486,8 @@ function replyLine(view, { lastSend }) {
   const replies = sendsSince(view).filter(({ result, ms }) => result === RESULT.OK && ms !== null).map(({ ms }) => ms);
   const usual = replies.length < USUAL_FROM ? '' : `, usually ${took(middle(replies))}`;
   if (state && state.sending) {
-    return [`${took(Math.max(0, now - Date.parse(state.sending.at)))} so far`, `no reply by ${times.time(readAt)}${usual}`];
+    const waited = kindroidTime(now, view) - Date.parse(state.sending.at);
+    return [`${took(waited)} so far`, `no reply by ${times.time(kindroidTime(readAt, view))}${usual}`];
   }
   if (!lastSend) return [NOTHING, 'no send to show'];
   const at = `at ${times.when(sendsSince(view)[0].at, now)}`;
@@ -1372,13 +1502,14 @@ function panelTestText({ ok, ms }) {
 }
 
 /** The result of the Kin test: [light, sentence]. `wayMs` is the time from the tap to the answer. */
-function kinTestText({ result, ms, ready, wayMs }) {
+function kinTestText({ result, ms, ready, wayMs }, view) {
   if (result === SILENT) {
     return [LIGHT.RED, `No answer in ${minutesText(KIN_TEST_MS)}. The test may still wait for a run of the app. If an answer comes, it shows here.`];
   }
   if (result === null) return [LIGHT.RED, 'Not done. The app did not start the test. Try again later.'];
   const { light, reason } = lightOfTest({ result, ms, ready });
   if (result === PROBLEM.SLOW) return [light, `Slow. No reply in ${took(ms)}. A send waits longer, so it may still get one.`];
+  if (result === PROBLEM.NO_KIN) return [light, `Failed. ${noKinText(view)}`];
   if (result !== RESULT.OK) return [light, `Failed. ${causeText(result, PROBLEM_TEXT[result] || PROBLEM_TEXT[PROBLEM.FAILED])}`];
   const word = { [REASON.GOOD]: 'Good', [REASON.SLOW_REPLY]: 'Slow' }[reason] || 'Works';
   const form = reason === REASON.NOT_READY ? ' The reply was not in the form that was asked for.' : '';
@@ -1481,7 +1612,7 @@ function drawKin({ settings, kins, kinId, kin }) {
 function drawSends(view) {
   const { state, now, times } = view;
   const next = nextSend(view);
-  const left = Date.parse(next) - now;
+  const left = Date.parse(next) - kindroidTime(now, view);
   setText('next', next ? times.when(next, now) : '\u2014');
   setText('countdown', next ? countdownText(left) : '');
 
@@ -1551,7 +1682,7 @@ class KinFile {
     this.bridge = bridge;
     this.now = now;
     this.changed = changed;
-    this.byKin = null; // what is saved, by the id of the Kin; null when never read or damaged
+    this.content = null; // the whole file as it was checked; null when never read or damaged
     this.isDamaged = false;
     this.hasFailed = false; // the last reading
     this.readAt = null; // when the last good reading began
@@ -1561,6 +1692,9 @@ class KinFile {
     this.isReading = false;
   }
 
+  /** What is saved, by the id of the Kin; null when never read or damaged. */
+  get byKin() { return this.content && this.content[this.key]; }
+
   /** After a reading of the store, with the last start it knows. */
   async follow(startAt) {
     const began = this.now();
@@ -1568,9 +1702,8 @@ class KinFile {
     if (!this.isDue || this.isReading) return;
     this.isReading = true;
     try {
-      const file = opened(this.read, await this.bridge.read(this.path));
-      this.byKin = file && file[this.key];
-      this.isDamaged = file === null;
+      this.content = opened(this.read, await this.bridge.read(this.path));
+      this.isDamaged = this.content === null;
       this.hasFailed = false;
       this.readAt = began;
       if (began >= this.runEndsAt) this.isDue = false;
@@ -1593,36 +1726,65 @@ const PLACE_CARD = {
   nothing: (kin) => `The next send asks ${kin} where they are and what they are doing.`,
   unclear: 'The last reply was not clear about the place.',
   again: 'at the next send',
+  unsaved: unsavedText,
 };
 const OUTFIT_CARD = {
   id: 'outfit',
   name: 'Outfit',
   damaged: 'The saved outfits are damaged',
   nothing: (kin) => `Right after a reply, the app asks ${kin} what they are wearing.`,
-  unclear: 'The last question had no clear answer.', // or it failed
+  unclear: 'The last question had no clear answer.',
+  failed: 'The last outfit question did not get through.',
+  unreadable: (kin) => `${kin} answered about the outfit, but not in a form the app can read.`,
   again: 'after the next reply',
+  unsaved: () => null,
 };
 
-/** What is known of the one the card is about, as [title, sentence]. */
-function savedText({ name, unclear, again }, { since, checkedAt, status }, { now, times }) {
-  if (checkedAt === null) return [`${name} not known`, `${unclear} The app asks again ${again}.`];
+const asksAgain = ({ again }) => `The app asks again ${again}.`;
+
+/** What is known of the one the card is about, as [title, sentence]. `hasFailed`: the last question did not get through. */
+function savedText(card, { since, checkedAt, status }, { hasFailed, now, times }) {
+  const { name } = card;
+  const why = hasFailed ? card.failed : card.unclear;
+  if (checkedAt === null) return [`${name} not known`, `${why} ${asksAgain(card)}`];
   const checked = times.when(checkedAt, now);
-  const next = `Last confirmed at ${checked}. The app asks again ${again}.`;
-  if (status === ANSWER_STATUS.CHANGED) return [`${name} changed`, `The new one is not known yet. This is the one from before. ${next}`];
-  if (status === ANSWER_STATUS.UNCONFIRMED) return [`${name} not confirmed`, `${unclear} ${next}`];
+  const next = `Last confirmed at ${checked}. ${asksAgain(card)}`;
+  if (status === ANSWER_STATUS.CHANGED) {
+    return [`${name} changed`, `The new one is not known yet. This is the one from before. ${hasFailed ? `${why} ` : ''}${next}`];
+  }
+  if (status === ANSWER_STATUS.UNCONFIRMED) return [`${name} not confirmed`, `${why} ${next}`];
   return [`${name} confirmed`, `Confirmed at ${checked}.${since === checkedAt ? '' : ` The same since ${times.when(since, now)}.`}`];
+}
+
+/** Without anything saved: the first question is still to come or, by how the last one went, what came of it. */
+function nothingText(card, last, { kin }) {
+  if (!last) return card.nothing(kin ? kin.name : 'the Kin');
+  const why = { [LAST_QUESTION.FAILED]: card.failed, [LAST_QUESTION.UNREADABLE]: card.unreadable(kin ? kin.name : 'The Kin') }[last];
+  return `${why ?? card.unclear} ${asksAgain(card)}`;
+}
+
+/** The same when the place that the last reply told could not be saved, or null. What is saved is older than that, or nothing. */
+function unsavedText(file, saved, view) {
+  const reply = unsavedReply(view, file);
+  if (!reply) return null;
+  const { now, times } = view;
+  const text = `The ${times.when(reply.at, now)} reply could not be saved.`;
+  const from = saved ? [saved.checkedAt, saved.actionAt].filter(Boolean).sort().pop() : null;
+  return from ? ['Place not confirmed', `${text} This is from ${times.when(from, now)}.`] : ['No place yet', `${text} ${asksAgain(PLACE_CARD)}`];
 }
 
 /** The title and the sentence of a card. `saved` is what the file holds of the Kin, or null. */
 function cardText(card, file, saved, view) {
-  const { kin, now, times } = view;
+  const { kinId, now, times } = view;
   if (file.isDamaged) return [card.damaged, `None can be shown. The app starts over, and asks again ${card.again}.`];
-  if (!file.byKin) {
+  if (!file.content) {
     return file.hasFailed ? [`${card.name} not known`, 'Kindroid did not give it to the panel, which tries again within a minute.']
       : [card.name, 'Reading what was saved.'];
   }
-  if (!saved) return [`No ${card.id} yet`, card.nothing(kin ? kin.name : 'the Kin')];
-  const [title, sentence] = savedText(card, saved, view);
+  const { lastQuestion = {} } = file.content; // only of the outfit
+  const last = lastQuestion[kinId];
+  if (!saved) return [`No ${card.id} yet`, nothingText(card, last, view)];
+  const [title, sentence] = savedText(card, saved, { ...view, hasFailed: last === LAST_QUESTION.FAILED });
   const latest = file.hasFailed ? ` Kindroid did not give the panel the latest. This is what was known at ${times.when(file.readAt, now)}.` : '';
   return [title, sentence + latest];
 }
@@ -1630,7 +1792,7 @@ function cardText(card, file, saved, view) {
 /** Draws a card but for its parts, and returns what is saved of the Kin, or null. */
 function drawCard(card, file, view) {
   const saved = (file.byKin && file.byKin[view.kinId]) || null;
-  const [title, sentence] = cardText(card, file, saved, view);
+  const [title, sentence] = card.unsaved(file, saved, view) || cardText(card, file, saved, view);
   setText(`${card.id}-title`, title);
   setText(`${card.id}-sentence`, sentence);
   $(`${card.id}-parts`).hidden = !saved;
@@ -1753,7 +1915,7 @@ function drawTest(id, { tester, view, isClosed, describeOutcome }) {
   const name = run && run.kin ? run.kin.name : '';
   let [light, sentence] = ['', isRunning ? `Testing${name && ` ${name}`}.` : ''];
   if (run && !isRunning) {
-    [light, sentence] = describeOutcome(run.outcome);
+    [light, sentence] = describeOutcome(run.outcome, view);
     sentence = `${view.times.time(run.endedAt)}${name && `, ${name}`}: ${sentence}`; // another Kin may be chosen by now
   }
   $(`${id}-result`).dataset.light = light;
@@ -1792,8 +1954,8 @@ function kinToAsk({ kins, current }, settings) {
 let times = timesIn(null);
 function viewOf(store) {
   const now = Date.now();
-  const state = stateNow(store.state, { readAt: store.readAt, now });
   const { kins, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead } = store;
+  const state = stateNow(store.state, { readAt, now, ahead });
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const settings = store.settings();
   const kinId = kinToAsk(store, settings);
@@ -1806,7 +1968,8 @@ function readingDue({ triedAt }, view) {
   const passed = view.now - triedAt;
   if (passed < 0 || passed >= READ_EVERY_MS) return true;
   const next = nextSend(view);
-  return next !== null && AFTER_SEND_MS.map((ms) => Date.parse(next) + ms).some((at) => triedAt < at && at <= view.now);
+  const [last, now] = [triedAt, view.now].map((moment) => kindroidTime(moment, view));
+  return next !== null && AFTER_SEND_MS.map((ms) => Date.parse(next) + ms).some((at) => last < at && at <= now);
 }
 
 function listenToButtons(store) {

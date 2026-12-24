@@ -14,7 +14,7 @@ import { drawOutfit, drawPlace } from './cards.js';
 import { KinFile } from './kin-file.js';
 import { Tester, drawTests, listenToTests } from './tester.js';
 import { timesIn } from './times.js';
-import { nextSend, stateNow } from './view.js';
+import { kindroidTime, nextSend, stateNow } from './view.js';
 
 /** The Kin a send would ask: the chosen one or, before any choice, the one of this chat or the only one. */
 function kinToAsk({ kins, current }, settings) {
@@ -27,8 +27,8 @@ function kinToAsk({ kins, current }, settings) {
 let times = timesIn(null);
 function viewOf(store) {
   const now = Date.now();
-  const state = stateNow(store.state, { readAt: store.readAt, now });
   const { kins, failed, settingsDamaged, readFailed, readAt, ping, saveFailed, ahead } = store;
+  const state = stateNow(store.state, { readAt, now, ahead });
   if (state && state.tz && state.tz !== times.asked) times = timesIn(state.tz);
   const settings = store.settings();
   const kinId = kinToAsk(store, settings);
@@ -41,7 +41,8 @@ function readingDue({ triedAt }, view) {
   const passed = view.now - triedAt;
   if (passed < 0 || passed >= READ_EVERY_MS) return true;
   const next = nextSend(view);
-  return next !== null && AFTER_SEND_MS.map((ms) => Date.parse(next) + ms).some((at) => triedAt < at && at <= view.now);
+  const [last, now] = [triedAt, view.now].map((moment) => kindroidTime(moment, view));
+  return next !== null && AFTER_SEND_MS.map((ms) => Date.parse(next) + ms).some((at) => last < at && at <= now);
 }
 
 function listenToButtons(store) {

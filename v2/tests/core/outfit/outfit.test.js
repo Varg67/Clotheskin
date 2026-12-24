@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ANSWER_STATUS } from '../../../src/core/field.js';
-import { ONE_PIECE } from '../../../src/core/outfit/config.js';
+import { LAST_QUESTION, ONE_PIECE } from '../../../src/core/outfit/config.js';
 import { outfitAfter, readOutfits } from '../../../src/core/outfit/outfit.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 
@@ -82,11 +82,17 @@ test('two parts stay two parts, as written', () => {
 });
 
 test('outfit.json: missing is none, damaged is said to be damaged', () => {
-  assert.deepEqual(readOutfits(null), { v: 1, outfits: {} });
+  assert.deepEqual(readOutfits(null), { v: 1, outfits: {}, lastQuestion: {} });
   const file = (fields) => JSON.stringify({ v: 1, outfits: { k1: { ...WORN, ...fields } } });
   for (const good of [{}, { upper: null }, parts('dress', null)]) assert.deepEqual(readOutfits(file(good)).outfits.k1, { ...WORN, ...good });
   for (const text of ['', '{"v":1,', '{}', '{"v":2,"outfits":{}}', '{"v":1,"outfits":[]}', '{"v":1,"outfits":{"k1":null}}',
     ...[parts(null, null), { upper: '' }, { lower: undefined }, { shoes: 3 }, { status: 'odd' }, { since: 'soon' }, { checkedAt: null }].map(file)]) {
     assert.throws(() => readOutfits(text), DamagedFile, text);
   }
+});
+
+test('outfit.json also holds how the last question went, by Kin, without an outfit too', () => {
+  const file = (lastQuestion) => JSON.stringify({ v: 1, outfits: {}, lastQuestion });
+  for (const how of Object.values(LAST_QUESTION)) assert.deepEqual(readOutfits(file({ k1: how })).lastQuestion, { k1: how });
+  for (const damaged of [{ k1: 'odd' }, { k1: null }, [], 'read']) assert.throws(() => readOutfits(file(damaged)), DamagedFile);
 });

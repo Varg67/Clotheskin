@@ -16,7 +16,7 @@ export class KinFile {
     this.bridge = bridge;
     this.now = now;
     this.changed = changed;
-    this.byKin = null; // what is saved, by the id of the Kin; null when never read or damaged
+    this.content = null; // the whole file as it was checked; null when never read or damaged
     this.isDamaged = false;
     this.hasFailed = false; // the last reading
     this.readAt = null; // when the last good reading began
@@ -26,6 +26,9 @@ export class KinFile {
     this.isReading = false;
   }
 
+  /** What is saved, by the id of the Kin; null when never read or damaged. */
+  get byKin() { return this.content && this.content[this.key]; }
+
   /** After a reading of the store, with the last start it knows. */
   async follow(startAt) {
     const began = this.now();
@@ -33,9 +36,8 @@ export class KinFile {
     if (!this.isDue || this.isReading) return;
     this.isReading = true;
     try {
-      const file = opened(this.read, await this.bridge.read(this.path));
-      this.byKin = file && file[this.key];
-      this.isDamaged = file === null;
+      this.content = opened(this.read, await this.bridge.read(this.path));
+      this.isDamaged = this.content === null;
       this.hasFailed = false;
       this.readAt = began;
       if (began >= this.runEndsAt) this.isDue = false;

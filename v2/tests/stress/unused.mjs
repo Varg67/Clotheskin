@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readTexts } from './browser.mjs';
 import { appAt } from './day.mjs';
-import { LOCK } from './light-model.mjs';
+import { GONE, LOCK, SOONER } from './light-model.mjs';
 import { MINUTE, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
@@ -69,7 +69,7 @@ const LOST = { silent: true };
 const answer = (result, ms, ready) => ({ action: { ms: 2000, summary: JSON.stringify({ result, ms, ready }) } });
 const PROBLEMS = {
   connection: { offline: true }, updating: { status: 503 }, busy: { status: 429, retryAfterMs: 1100 }, denied: { status: 403 },
-  no_kin: { status: 404 }, failed: { status: 500 },
+  failed: { status: 500 },
 };
 const BO = KINS[1];
 
@@ -120,13 +120,16 @@ const openAlone = async ({ page }) => {
   await note({ frame: page.mainFrame() });
 };
 const missed = (n, count) => ({ slot: iso(slot - n * QUARTER), at: iso(slot), ms: null, result: 'missed', count });
-const nothing = (files) => { for (const name of [FILES.SETTINGS, FILES.STATE]) delete files[name]; };
+const without = (...names) => (files) => { for (const name of names) delete files[name]; };
 const damage = (...names) => (files) => { for (const name of names) files[name] = '{'; };
 const both = (...changes) => (files) => changes.forEach((change) => change(files));
-const isOut = record({ sending: { slot: iso(slot), at: iso(AT - 10000) } });
+const isOutTo = (kinId) => record({ sending: { slot: iso(slot), at: iso(AT - 10000), kinId } });
+const isOut = isOutTo('k1');
 const editKin = (path, key) => (saved) => (files) => edit(files, path, { [key]: { k1: { ...JSON.parse(files[path])[key].k1, ...saved } } });
 const place = editKin(FILES.PLACE, 'places');
 const outfit = editKin(FILES.OUTFIT, 'outfits');
+
+const asked = (last) => (files) => edit(files, FILES.OUTFIT, { lastQuestion: { k1: last } });
 
 const WORN = { upper: 'a white shirt', lower: 'jeans', shoes: 'boots', accessories: 'none' };
 const said = (more) => (n, question) => ({ text: JSON.stringify(question.includes('"upper"') ? { ...WORN, ...more } : { place: 'the kitchen', action: 'cooking' }) });
@@ -140,12 +143,15 @@ const MOMENTS = [
   { saved: { onAsk: said() }, files: place({ place: null, checkedAt: null, since: null, status: 'unconfirmed' }) },
   { saved: { onAsk: said(), sends: 4 }, act: lose(2 * MINUTE) },
   { files: damage(FILES.PLACE, FILES.OUTFIT) },
+  { saved: { onAsk: said() }, files: both(place({ checkedAt: iso(slot - QUARTER), actionAt: iso(slot - QUARTER) }), asked('failed')), act: wait(5 * MINUTE) },
+  { saved: { onAsk: said() }, files: without(FILES.PLACE, FILES.OUTFIT), act: wait(5 * MINUTE) },
+  ...['failed', 'unreadable', 'read'].map((last) => ({ files: asked(last) })),
   ...Object.values(PROBLEMS).flatMap((fields) => [1, 8].map((sends) => ({ saved: { sends, onAsk: fails(fields) } }))),
   { saved: { onAsk: () => ({ text: '' }) } },
   { saved: { onAsk: () => ({ ms: 10 * MINUTE }) } },
   { saved: { onAsk: () => ({ ms: 45000 }) } },
-  { kins: [BO] }, { kins: [BO], files: choose({ run: 'stopped' }) }, { kins: [] }, { kins: [], files: choose({ run: 'stopped' }) },
-  { kins: [{ id: 'k1' }], files: nothing },
+  { kins: [BO] }, ...[[], [BO], KINS].map((kins) => ({ saved: { kins: [BO] }, kins })), { kins: [BO], files: choose({ run: 'stopped' }) }, { kins: [] }, { kins: [], files: choose({ run: 'stopped' }) },
+  { kins: [{ id: 'k1' }], files: without(FILES.SETTINGS, FILES.STATE) },
   { trouble: { 'files.read': LOST }, act: wait(MINUTE) },
   { trouble: { kins: LOST }, files: choose({ run: 'stopped' }) },
   { act: openAlone },
@@ -154,6 +160,7 @@ const MOMENTS = [
   { saved: { sends: 2, onAsk: fails({ offline: true }) }, files: isOut },
   { saved: { onAsk: fails({ offline: true }) }, act: wait(11 * MINUTE) },
   { files: isOut, act: (panel) => panel.tap('stop') },
+  { files: isOut, act: (panel) => panel.frame.selectOption('#kin', BO.id) }, { files: isOutTo('k9') },
   { files: isOut, act: lose(4 * MINUTE) },
   { files: record({ log: [missed(1, 3), missed(2, 1)] }) },
   { files: record({ log: [{ slot: iso(slot), at: iso(AT), ms: 4000, result: 'discarded' }] }) },
@@ -214,7 +221,7 @@ await inParallel(MOMENTS, visit, TOGETHER);
 const shown = [...words].join('\n');
 const folder = join(part.app, 'src/screen');
 const sentences = readdirSync(folder).flatMap((file) => sentencesOf(readFileSync(join(folder, file), 'utf8')).map((text) => [file, text]));
-for (const [file, text] of [...sentences, ['the approved texts', LOCK]]) if (!shown.includes(text)) wrong(`never shown, of ${file}: ${text}`);
+for (const [file, text] of [...sentences, ...[GONE, LOCK, SOONER].map((one) => ['the approved texts', one])]) if (!shown.includes(text)) wrong(`never shown, of ${file}: ${text}`);
 for (const id of known.ids) if (!seen.ids.has(id) && !isNamed(id)) wrong(`nothing uses the id ${id}`);
 for (const selector of known.selectors) if (!seen.selectors.has(selector)) wrong(`nothing matches ${selector}`);
 for (const name of seen.classes) if (!css.includes(`.${name}`) && !js.includes(`'${name}'`)) wrong(`nothing uses the class ${name}`);

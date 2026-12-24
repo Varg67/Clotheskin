@@ -7,24 +7,33 @@ import { TEST_GAP_MS, TEST_MARGIN_MS } from '../core/connection/config.js';
 import { readAnswer } from '../core/communication/ask.js';
 import { YES_OR_NO } from '../core/field.js';
 import { START_DELAY_MS } from '../core/kindroid.js';
+import { placeAfter } from '../core/place/place.js';
 import { placeQuestion } from '../core/place/question.js';
-import { CUT_OFF_MS, LATE_MS } from './config.js';
+import { CUT_OFF_MS, LATE_MS, RUN_ENDS_MS } from './config.js';
 
-/** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
-export function stateNow(state, { readAt, now }) {
-  if (!state || !state.sending) return state;
-  const end = Date.parse(state.sending.at) + CUT_OFF_MS;
-  return Math.min(readAt, now) < end ? state : closeCutOff(state); // only a record read after that time can tell
+/**
+ * Kindroid's time at a moment of this phone, in ms, as far as the panel knows it: corrected by what the starts show
+ * (aheadBy), and never before the last start that was saved. All saved times are judged by it.
+ */
+export function kindroidTime(moment, { state, ahead }) {
+  const lastStart = state && state.lastStartAt ? Date.parse(state.lastStartAt) : 0;
+  return Math.max(moment - ahead, lastStart);
 }
 
-/** The time that the saved times are judged by: Kindroid's last start, for a phone that is behind it. */
-const latest = ({ state, now }) => Math.max(now, state.lastStartAt ? Date.parse(state.lastStartAt) : 0);
+/** The run's record as it stands now: a send that is out for too long was cut off, even before the next run notes it. */
+export function stateNow(state, { readAt, now, ahead }) {
+  if (!state || !state.sending) return state;
+  const end = Date.parse(state.sending.at) + CUT_OFF_MS;
+  // Only a record read after that time can tell.
+  return kindroidTime(Math.min(readAt, now), { state, ahead }) < end ? state : closeCutOff(state);
+}
 
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
-export function nextSend({ settings, state, now }) {
+export function nextSend(view) {
+  const { settings, state, now } = view;
   if (!settings || !state) return null;
   const known = state.sending ? { ...state, retrySlot: null } : state; // that try is the one that is out now
-  const time = latest({ state, now });
+  const time = kindroidTime(now, view);
   const next = nextSlot(settings, known, new Date(time));
   const soon = new Date(time + SLOT_MS);
   // Without a saved time to believe, the rule gives the quarter hour of now, whatever it is: the send goes at the next start.
@@ -33,9 +42,9 @@ export function nextSend({ settings, state, now }) {
 }
 
 /** Whether a record read long after the planned time still shows no start. */
-export function hasNoSign({ readAt, now }, next) {
+export function hasNoSign(view, next) {
   const limit = Date.parse(next) + LATE_MS;
-  return now > limit && readAt >= limit;
+  return kindroidTime(view.now, view) > limit && kindroidTime(view.readAt, view) >= limit;
 }
 
 /** The sends of this count, newest first: the log since Play after Stop, or since this Kin was chosen. */
@@ -47,18 +56,42 @@ export function sendsSince({ settings, state }) {
 // All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
 const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_OR_NO, ...placeQuestion(null).fields });
 
-/** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
-export function unreadReply({ state, kinId }) {
+/** The last reply of this Kin and what it says: { reply, said }, `said` null when nothing in it could be read. Or null. */
+function lastReply({ state, kinId }) {
   const reply = state && state.reply;
   if (!reply || reply.kinId !== kinId) return null;
-  return Object.values(readAnswer(reply.text, ASKED)).every((said) => said === null) ? reply : null;
+  const { same_place, place, action } = readAnswer(reply.text, ASKED);
+  const isEmpty = [same_place, place, action].every((value) => value === null);
+  return { reply, said: isEmpty ? null : { same_place, place, action } };
+}
+
+/** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
+export function unreadReply(view) {
+  const last = lastReply(view);
+  return last && !last.said ? last.reply : null;
+}
+
+/**
+ * The last reply when place.json (a KinFile) does not hold what it says, or null. The run saves the place after the
+ * reply, so only a reading from after the end of that run can tell.
+ */
+export function unsavedReply(view, { byKin, readAt }) {
+  const last = lastReply(view);
+  if (!last || !last.said || !byKin) return null;
+  const { reply, said } = last;
+  const endsAt = Math.min(Date.parse(view.state.lastStartAt), Date.parse(reply.at)) + RUN_ENDS_MS;
+  if (kindroidTime(readAt, view) < endsAt) return null;
+  const saved = byKin[view.kinId] ?? null;
+  if (saved && [saved.checkedAt, saved.actionAt].some((at) => at !== null && at >= reply.at)) return null;
+  const right = placeAfter(saved, said, reply.at);
+  return right === null || JSON.stringify(right) === JSON.stringify(saved) ? null : reply;
 }
 
 /** The one in the middle, by size. */
 export const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
 
 /** Whether the failures of the record belong to the count that runs now, and not to one before the last Play or another Kin. */
-const isSameCount = ({ settings, state, now }) => !isNewCount(settings, state, new Date(latest({ state, now })));
+const isSameCount = (view) => !isNewCount(view.settings, view.state, new Date(kindroidTime(view.now, view)));
 
 /** Whether the safety lock stops the usual sends now. */
 export function isHeld(view) {
@@ -66,11 +99,13 @@ export function isHeld(view) {
   return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
 }
 
+/** Whether the chosen Kin is known not to be on the list. */
+export const isGone = ({ kins, kin }) => Boolean(kins) && !kin;
+
 /** What stands between the question and the Kin now. The list of attached Kins is newer than what the run noted. */
 export function problemNow(view) {
-  const { state, kins, kin } = view;
-  if (kins && !kin) return PROBLEM.NO_KIN;
-  return isSameCount(view) ? state.problem : null;
+  if (isGone(view)) return PROBLEM.NO_KIN;
+  return isSameCount(view) ? view.state.problem : null;
 }
 
 /** The last send since the count began. */
@@ -103,15 +138,16 @@ export function factsOf(view) {
 }
 
 /**
- * How far the clock of this phone is ahead of Kindroid's, in ms, as far as a start shows it that was not in the record at
- * `missingAt` and was read at `seenAt`, both by the phone. Below 0 it is behind. 0 when the two agree or cannot be told
- * apart: most often only a phone that is fast by minutes shows.
+ * How far the clock of this phone is ahead of Kindroid's, in ms, or below 0 behind it. A start tells it that was read at
+ * `seenAt` and was not in the record at `missingAt` (null: nothing was read before), both by the phone. That gives only
+ * bounds: `ahead`, what was thought until now, stays when it is within them. So it stays 0 for a clock that is right.
  */
-export function aheadBy(startAt, { missingAt, seenAt }) {
-  const least = missingAt - Date.parse(startAt);
+export function aheadBy(startAt, { missingAt, seenAt, ahead }) {
+  const least = missingAt === null ? -Infinity : missingAt - Date.parse(startAt);
   const most = seenAt - Date.parse(startAt);
   if (least > most) return 0; // the phone's clock was set meanwhile
-  return Math.max(least, Math.min(0, most));
+  const known = Math.max(least, Math.min(ahead, most));
+  return known > 0 && known < TEST_MARGIN_MS ? 0 : known; // so little is no proof: a start is saved a moment after it began
 }
 
 /**

@@ -19,7 +19,7 @@ function light(time, { settings, state, ...rest } = {}) {
   const view = {
     settings: settings === null ? null : { ...readSettings(null), kinId: 'k1', run: 'running', since: at('08:50'), ...settings },
     state: state === null ? null : { ...readState(null), lastSlot: at('10:00'), log: [entry('10:00')], ...state },
-    kins: [KIN], kin: KIN, kinId: 'k1', readAt: ms(time), now: ms(time), ping: { ok: true, ms: 100, goodAt: ms(time) }, times: timesIn('UTC'), ...rest,
+    kins: [KIN], kin: KIN, kinId: 'k1', readAt: ms(time), now: ms(time), ahead: 0, ping: { ok: true, ms: 100, goodAt: ms(time) }, times: timesIn('UTC'), ...rest,
   };
   const facts = factsOf(view);
   const shown = lightOf(facts);
@@ -60,13 +60,16 @@ test('the safety lock says why it holds, when the app tries and how to try soone
   assert.equal(LOCKED_WAIT, 60, 'the sentences say "once an hour"');
   assert.equal(lock('10:05', { state: locked(OTHERS.SLOW, OTHERS.SLOW, OTHERS.CONNECTION) }), `3 sends in a row failed. ${AN_HOUR} When a try works, it goes on every 30 minutes. ${SOONER}`);
   assert.equal(lock('10:05', { state: locked(DENIED) }), `Kindroid did not let the app ask. Check what the app is allowed to do in its settings. ${AN_HOUR} ${SOONER}`);
-  const gone = `The Kin was detached from this app or deleted. Attach one in the app's settings. ${AN_HOUR} ${SOONER}`;
+  const gone = `The Kin was detached from this app or deleted. Attach one in the app's settings. ${AN_HOUR}`; // without a Kin, Play cannot begin
   assert.equal(lock('10:05', { state: locked(NO_KIN), ...NO_KINS }), gone);
-  assert.equal(lock('10:05', { state: locked(NO_KIN), kins: null, kin: null }), gone, 'before the list of Kins came');
+  assert.equal(lock('10:05', { state: locked(NO_KIN), kins: null, kin: null }), `${gone} ${SOONER}`, 'before the list of Kins came');
   assert.equal(lock('10:05', { state: locked(NO_KIN) }), `The Kin is attached again. ${AN_HOUR} ${SOONER}`);
   assert.match(lock('10:05', { state: locked(OTHERS.SLOW, NO_KIN), ...NO_KINS }), /^The Kin was detached/, 'another failure does not hide it');
   assert.match(lock('10:05', { state: locked(OTHERS.SLOW, NO_KIN) }), /^2 sends in a row failed\./, 'attached again, and it failed since');
   assert.match(lock('10:05', { state: locked(OTHERS.SLOW, DENIED) }), /^Kindroid did not let the app ask\./);
+  const missing = `The chosen Kin was detached or deleted. Choose another below, or attach it again in the app's settings. ${AN_HOUR}`;
+  const others = { kins: [{ id: 'k2', name: 'Bo' }], kin: null };
+  for (const state of [locked(NO_KIN), locked(DENIED), locked(OTHERS.SLOW, OTHERS.SLOW, OTHERS.SLOW)]) assert.equal(lock('10:05', { state, ...others }), missing);
 });
 
 test('a try of the lock that is due, out or missing never keeps a time that is over', () => {
@@ -74,7 +77,7 @@ test('a try of the lock that is due, out or missing never keeps a time that is o
   assert.equal(lock('11:01', { state }), '3 sends in a row failed. The app is about to try again.');
   assert.match(lock('11:20', { state }), /^No sign of the 11:00 start\. The question goes out at the next start;/);
   assert.equal(lock('11:20', { state, readAt: ms('10:59') }), '3 sends in a row failed. Looking up whether the 11:00 send went out.');
-  const out = { ...state, lastSlot: at('11:00'), sending: { slot: at('11:00'), at: at('11:00') } };
+  const out = { ...state, lastSlot: at('11:00'), sending: { slot: at('11:00'), at: at('11:00'), kinId: 'k1' } };
   assert.equal(lock('11:01', { state: out }), '3 sends in a row failed. The app is asking again now.');
   assert.equal(lock('11:20', { state: out, readAt: ms('11:01') }), '3 sends in a row failed. Looking up how the 11:00 send ended.');
 });
@@ -107,7 +110,7 @@ test('a Kin that is gone is red, one that was not chosen yet is not', () => {
 });
 
 test('while the app asks again it says so, not the time of a later try', () => {
-  const again = light('10:16', { state: { ...failed(PROBLEM.CONNECTION), lastSlot: at('10:15'), sending: { slot: at('10:15'), at: at('10:15') } } });
+  const again = light('10:16', { state: { ...failed(PROBLEM.CONNECTION), lastSlot: at('10:15'), sending: { slot: at('10:15'), at: at('10:15'), kinId: 'k1' } } });
   assert.match(again.text, /The app is asking again now\.$/);
   assert.deepEqual(again.reply, ['60 s so far', 'no reply by 10:16']);
 });
@@ -138,7 +141,7 @@ test('the results of the tests begin with a word, never colour alone', () => {
   assert.match(panelTestText({ ok: true, ms: 120 }).join(' '), /^green Good\. .*120 ms/);
   assert.match(panelTestText({ ok: true, ms: 2600 }).join(' '), /^yellow Slow\. .*2\.6 s/);
   assert.match(panelTestText({ ok: false, ms: null }).join(' '), /^red Failed\. /);
-  for (const result of Object.values(PROBLEM).filter((problem) => problem !== PROBLEM.SLOW)) assert.match(kinTestText({ result, ms: 1, ready: false, wayMs: 9 })[1], /^Failed\. \w/);
+  for (const result of Object.values(PROBLEM).filter((problem) => problem !== PROBLEM.SLOW)) assert.match(kinTestText({ result, ms: 1, ready: false, wayMs: 9 }, NO_KINS)[1], /^Failed\. \w/);
   assert.equal(kinTestText({ result: 'slow', ms: 49000, ready: false, wayMs: 60000 }).join(' '), 'yellow Slow. No reply in 49 s. A send waits longer, so it may still get one.');
   assert.match(kinTestText({ result: 'ok', ms: 45000, ready: true, wayMs: 60000 }).join(' '), /^yellow Slow\. The Kin replied in 45 s/);
   assert.match(kinTestText({ result: 'ok', ms: 4000, ready: false, wayMs: 9000 }).join(' '), /^yellow Works\. /);
@@ -172,4 +175,30 @@ test('what the panel can know about the clock of the phone', async () => {
   assert.equal(await readAt('10:34'), 3, 'at 10:33 there was no start of 10:30 yet: at least three minutes fast');
   lastStartAt = at('10:45');
   assert.equal(await readAt('10:43'), -2, 'a start that is still to come: at least two minutes slow');
+  await readAt('10:57');
+  lastStartAt = at('11:00');
+  assert.equal(await readAt('10:59'), -2, 'what is known stays while it can be so');
+  await readAt('11:14');
+  lastStartAt = at('11:15');
+  assert.equal(await readAt('11:16'), -1, 'the clock was set right: the bounds come closer');
+  now = ms('11:30') + 40000;
+  await store.refresh();
+  lastStartAt = at('11:30');
+  assert.equal(await readAt('11:31'), 0, 'less than a minute is a start that was saved late');
+});
+
+test('a panel that opens on a slow phone knows it from the last start', async () => {
+  const lastStartAt = at('10:15');
+  const saves = [];
+  const bridge = {
+    askKins() {},
+    read: async (path) => (path === 'state.json' ? JSON.stringify({ ...readState(null), lastStartAt }) : JSON.stringify({ ...readSettings(null), kinId: 'k1', run: 'stopped' })),
+    write: async (path, text) => { saves.push(JSON.parse(text)); return true; },
+  };
+  let now = ms('09:56');
+  const store = new Store({ bridge, now: () => now, changed() {} });
+  await store.refresh();
+  now = ms('10:01');
+  store.change({ run: 'running' });
+  assert.equal(saves[0].since, at('10:20'), 'Play begins a new count, after the last send');
 });

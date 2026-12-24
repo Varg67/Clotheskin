@@ -13,6 +13,8 @@ const RECORDS = 'src/core/clock/records.js';
 const FAILURES = 'src/core/clock/failures.js';
 const SEND = 'run/send.js';
 const ASK = 'run/ask-kin.js';
+const OUTFIT = 'run/check-outfit.js';
+const SAVED_ANSWER = 'run/saved-answer.js';
 const LIMITS = 'run/limits.js';
 const LIGHT = 'src/core/connection/light.js';
 const LIGHT_CONFIG = 'src/core/connection/config.js';
@@ -35,6 +37,7 @@ const OF_THE_CLOCK = [
   [CONFIG, 'WAITS = [15, 30]', 'WAITS = [15, 60]'],
   [CONFIG, 'WAITS_UPDATING = [30, 60]', 'WAITS_UPDATING = [30, 30]'],
   [FAILURES, 'problem === PROBLEM.UPDATING ? WAITS_UPDATING : WAITS', 'WAITS'],
+  [FAILURES, '[STATUS.TOO_MANY]: PROBLEM.BUSY', '[STATUS.NOT_FOUND]: PROBLEM.NO_KIN, [STATUS.TOO_MANY]: PROBLEM.BUSY'],
   [FAILURES, 'if (timedOut) return PROBLEM.SLOW;', 'if (timedOut) return PROBLEM.UPDATING;'],
   [FAILURES, 'if (noKin) return PROBLEM.NO_KIN;', 'if (noKin) return PROBLEM.UPDATING;'],
   [RECORDS, 'state.failures + 1', '1'],
@@ -54,8 +57,10 @@ const OF_THE_CLOCK = [
   ['src/core/saved.js', ' && /^\\d{4}-/.test(v)', ''],
   ['run/program.js', 'isNewCount(settings, state, now) ? withoutFailures(state) : state', 'state'],
   [SEND, 'replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result', 'answer.result'],
-  [SEND, 'lastSlot: slot, sending: { slot, at }', 'sending: { slot, at }'],
-  [SEND, '  await save({ ...state, lastSlot: slot, sending: { slot, at } });\n', ''],
+  [SEND, 'lastSlot: slot, sending: {', 'sending: {'],
+  [SEND, '  await save({ ...state, lastSlot: slot, sending: { slot, at, kinId: settings.kinId } });\n', ''],
+  [SEND, 'at, kinId: settings.kinId } });', "at, kinId: 'k1' } });"],
+  [SEND, 'at, kinId: settings.kinId } });', 'at, kinId: null } });'],
   ['run/changed-mind.js', '|| settings.kinId !== kinId', ''],
   // the safety lock
   [CONFIG, 'LOCKED_AFTER = 3', 'LOCKED_AFTER = 4'],
@@ -67,6 +72,18 @@ const OF_THE_CLOCK = [
   [RECORDS, 'log.filter(({ result }) => result !== RESULT.MISSED)', 'log'],
   [FAILURES, ' || problem === PROBLEM.NO_KIN;', ';'],
   [SEND, 'once: isLocked(state)', 'once: false'],
+];
+/** What outfit.json notes of the last question. */
+const OF_THE_OUTFIT = [
+  [OUTFIT, 'if (reply === null) return LAST_QUESTION.FAILED;', ''],
+  [OUTFIT, 'LAST_QUESTION.READ : LAST_QUESTION.UNREADABLE', 'LAST_QUESTION.READ : LAST_QUESTION.READ'],
+  [OUTFIT, "result === PROBLEM.EMPTY ? '' : said", 'said'],
+  [OUTFIT, 'if (!await hasChangedMind(kinId, io)) ', ''],
+  [OUTFIT, '  howItWent,\n', ''],
+  [SAVED_ANSWER, '...before.lastQuestion, [kinId]', '[kinId]'],
+  [SAVED_ANSWER, '...(howItWent && {', '...(howItWent && now && {'],
+  ['src/core/communication/ask.js', '.some((values) => values.length === 1)', '.some((values) => values.length === 1 && values[0] !== null)'],
+  ['src/core/communication/ask.js', '.some((values) => values.length === 1)', '.every((values) => values.length === 1)'],
 ];
 const OF_THE_CONNECTION = [
   [LIGHT, 'if (!ok) return show(RED', 'if (!ok) return show(YELLOW'],
@@ -94,7 +111,6 @@ const OF_THE_CONNECTION = [
   [KIN_TEST, '({ ok: true, message', "({ ok: result === 'ok', message"],
   [KIN_TEST, 'message: JSON.stringify({ result, ms, ready }) });', 'message: JSON.stringify({ result, ms, ready, text: result }) });'],
   [LIMITS, 'WATCHDOG_TEST_MS = LAST_END_TEST_MS - 2000', 'WATCHDOG_TEST_MS = LAST_END_TEST_MS + 2000'],
-  [ASK, 'failure.status === STATUS.NOT_FOUND ? failureOf({}) : failure', 'failure'],
   ['run/kin.js', ' || CUT_ANSWER.test(stderr)', ''],
   ['run/kin.js', 'CUT_ANSWER.test(stderr)', 'exitCode === 1'],
   ['src/core/connection/question.js', "ready: ['yes', 'no']", "ready: ['yes']"],
@@ -107,13 +123,15 @@ const JUDGES = {
     judge('rules.mjs', '--worlds', 12, '--days', 4), judge('stories.mjs'), judge('fuzz.mjs', '--files', 40000),
     judge('chaos.mjs', '--worlds', 20), judge('grid.mjs'),
   ],
+  outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
   connection: [{
     name: "the app's own tests",
     notices: async (folder) => !(await runNode(['--test', ...OWN_TESTS.map((path) => join(folder, path))])).ok,
   }],
 };
 const MUTANTS = [
-  ...OF_THE_CLOCK.map((mutant) => [mutant, JUDGES.clock]), ...OF_THE_CONNECTION.map((mutant) => [mutant, JUDGES.connection]),
+  ...OF_THE_CLOCK.map((mutant) => [mutant, JUDGES.clock]), ...OF_THE_OUTFIT.map((mutant) => [mutant, JUDGES.outfit]),
+  ...OF_THE_CONNECTION.map((mutant) => [mutant, JUDGES.connection]),
 ];
 
 /** The judge that notices, or null. */

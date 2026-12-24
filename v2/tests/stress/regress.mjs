@@ -1,6 +1,7 @@
-// The same days in this version and in an older one: every send, its time, the record and the end of every start must be
-// the same. A difference is right only when the clock was changed on purpose: `--explain` names that change, and then its
-// differences are counted, while any other is still wrong.
+// The same days in this version and in an older one: every question, its time, the record, the outfits, the number of saves
+// and the end of every start must be the same. A difference is right only when it was made on purpose: `--explain lock`
+// names the changes since the safety lock, and then their differences are counted, while any other is still wrong. They are
+// the lock, a 404 that blames no Kin, the Kin in an open send, and the note of the last question in outfit.json.
 //   node v2/tests/stress/regress.mjs --against <git revision> [--explain lock]
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -45,17 +46,71 @@ function recordOf({ files }) {
   return text === DAMAGED ? NO_RECORD : JSON.parse(text);
 }
 
+const isOutfit = (question) => question.includes('What are you wearing');
+
+/** What a version noted in outfit.json, or nothing. */
+const outfitsOf = ({ files }) => JSON.parse(files.get(FILES.OUTFIT) ?? '{"v":1,"outfits":{}}');
+
 /** One start of a version: what it told, asked and saved. */
 async function startOf(world) {
-  const before = world.asks.length;
+  const [before, saves] = [world.asks.length, world.writes.length];
   const end = await world.start();
-  const asks = world.asks.slice(before).map(({ kinId, at, timeoutMs }) => [kinId, iso(at), timeoutMs]);
+  const all = world.asks.slice(before);
+  const ofTheClock = all.filter(({ question }) => !isOutfit(question));
+  const asks = ofTheClock.map(({ kinId, at, timeoutMs }) => [kinId, iso(at), timeoutMs]);
+  const aboutOutfit = all.filter(({ question }) => isOutfit(question))
+    .map(({ kinId, at, timeoutMs, question }) => [kinId, iso(at), timeoutMs, question]);
   const state = { ...recordOf(world), version: null };
-  return { tries: Math.max(world.tries, asks.length), end, asks, state };
+  const saved = world.writes.slice(saves).map(({ path }) => path);
+  const outfit = { asks: aboutOutfit, saves: saved.filter((path) => path === FILES.OUTFIT).length, file: outfitsOf(world) };
+  return { tries: Math.max(world.tries, asks.length), end, asks, state, saves: saved.filter((path) => path !== FILES.OUTFIT), outfit };
 }
 
-const told = ({ end, asks, state }) => JSON.stringify([end, asks, state]);
+const WORN = ['a shirt', 'a robe'].map((upper) => ({ upper, lower: 'none', shoes: 'none', accessories: 'none' }));
+const OUTFIT_REPLIES = [...WORN.flatMap((worn) => ['yes', 'no'].map((same) => JSON.stringify({ same_outfit: same, ...worn }))),
+  '{"same_outfit":"no"}', '{"same_outfit":"unknown","upper":"unknown"}', 'Clothes.', ''];
+const outfitAnswer = (own, share) => (own.is(share) ? { fails: own.pick(FAILURES) }
+  : { ms: own.below(40000), text: own.pick(OUTFIT_REPLIES), kill: own.is(0.02) ? own.pick(['before', 'after']) : undefined });
+
+const told = ({ end, asks, state, saves, outfit }) => JSON.stringify([end, asks, state, saves, outfit]);
 const withoutRetry = (start) => told({ ...start, state: { ...start.state, retrySlot: null } });
+
+const without = (value, name) => value && Object.fromEntries(Object.entries(value).filter(([key]) => key !== name));
+
+/** Whether an open send names the Kin that it asked: the chosen one, or the one from before when it is the same send. */
+function namesItsKin({ now, found, settings }) {
+  const { sending } = now.state;
+  const isOld = found.sending?.at === sending?.at;
+  return !sending || sending.kinId === (isOld ? found.sending?.kinId : settings.kinId);
+}
+
+/** Whether outfit.json notes the last question of the Kin that was asked now, and of no other. */
+function notesOnlyItsKin({ now, noted }) {
+  const [before, after] = [noted, now.outfit.file.lastQuestion ?? {}];
+  const changed = Object.keys(after).filter((kin) => after[kin] !== before[kin]);
+  return changed.every((kin) => now.outfit.asks.some(([asked]) => asked === kin));
+}
+
+/** A start without the two fields that this version adds: the Kin of the open send, and the note in outfit.json. */
+function withoutAdded({ state, outfit, ...start }, isOnlyNote) {
+  const file = without(outfit.file, 'lastQuestion');
+  const saves = outfit.saves - Number(isOnlyNote);
+  return { ...start, state: { ...state, sending: without(state.sending, 'kinId') }, outfit: { ...outfit, saves, file } };
+}
+
+/** The same start as if this version had not added its two fields, and which of them it had. */
+function addedOf(start) {
+  const { now, then } = start;
+  if (!namesItsKin(start) || !notesOnlyItsKin(start)) return { plain: start, names: [] };
+  const same = JSON.stringify(without(now.outfit.file, 'lastQuestion')) === JSON.stringify(without(then.outfit.file, 'lastQuestion'));
+  const isNoted = JSON.stringify(now.outfit.file) !== JSON.stringify(then.outfit.file);
+  const isOnlyNote = same && isNoted && now.outfit.saves === then.outfit.saves + 1;
+  const names = [
+    JSON.stringify(now.state.sending) !== JSON.stringify(then.state.sending) && 'an open send names its Kin',
+    isNoted && 'outfit.json notes the last question', isOnlyNote && 'one more save, for that note alone',
+  ].filter(Boolean);
+  return { plain: { ...start, now: withoutAdded(now, isOnlyNote), then: withoutAdded(then, false) }, names };
+}
 
 /** The safety lock, for `--explain lock`: which of its rules makes this start differ from the older version, or null. */
 function ruleOfTheLock({ now, then, found, settings, t }) {
@@ -70,7 +125,7 @@ function ruleOfTheLock({ now, then, found, settings, t }) {
 
 const BLAMED = 'The selected Kin is not attached to the app.';
 
-/** The same start of the older version, told as this one tells it: a list of Kins that is not found (404) blames no Kin. */
+/** The same start of the older version, told as this one tells it: a 404 blames no Kin. */
 function withoutBlame({ end, state, ...start }) {
   const [last, ...earlier] = state.log;
   return {
@@ -92,25 +147,28 @@ async function live(apps, seed) {
   const random = chance(seed);
   const from = FIRST + random.below(100 * 96) * QUARTER;
   const share = random.next() * 0.25;
-  const [now, then] = apps.map((app) => createWorld(app, { t: from }));
+  const [now, then] = apps.map((app) => createWorld(app, { t: from, withOutfit: true }));
   const both = [now, then];
   const model = new Model();
   model.play(from);
   let n = 0;
-  let isListMissing = false; // Kindroid answered 404 for the list of Kins
+  let isNotFound = false; // Kindroid answered 404, for the list of Kins or for a question
+  const pickFailure = (own) => {
+    const fails = own.pick(FAILURES);
+    if (fails.status === NOT_FOUND) isNotFound = true;
+    return fails;
+  };
   const plan = (call, path, nth) => {
     if (path === FILES.PLACE) return {}; // not in every version
+    if (path === FILES.OUTFIT && call === 'write') return {}; // this version saves it more often, for its note
     const own = chanceOf(seed, n, call, path, nth);
-    if (own.is(share)) {
-      const fails = own.pick(FAILURES);
-      if (call === 'kins' && fails.status === NOT_FOUND) isListMissing = true;
-      return { fails, lands: own.is(0.4) };
-    }
+    if (own.is(share)) return { fails: call === 'kins' ? pickFailure(own) : own.pick(FAILURES), lands: own.is(0.4) };
     return own.is(0.005) ? { kill: own.pick(['before', 'after']) } : {};
   };
-  const onAsk = (nth) => {
+  const onAsk = (nth, question) => {
+    if (isOutfit(question)) return outfitAnswer(chanceOf(seed, n, 'outfit'), share);
     const own = chanceOf(seed, n, 'ask', nth);
-    if (own.is(share)) return { fails: own.pick(FAILURES), ms: own.below(10000) };
+    if (own.is(share)) return { fails: pickFailure(own), ms: own.below(10000) };
     return { ms: own.is(0.03) ? 90000 : own.below(60000), text: `reply ${n}`, kill: own.is(0.01) ? 'after' : undefined };
   };
   both.forEach((world) => Object.assign(world, { plan, onAsk }));
@@ -123,27 +181,31 @@ async function live(apps, seed) {
     const kins = random.is(0.02) ? [KINS[1]] : KINS;
     if (random.is(0.03)) continue;
     const found = recordOf(now);
+    const noted = outfitsOf(now).lastQuestion ?? {};
     then.files = new Map(now.files);
     both.forEach((world) => Object.assign(world, { t, kins }));
-    isListMissing = false;
-    compare({ now: await startOf(now), then: await startOf(then), found, settings: JSON.parse(model.file()), t, isListMissing }, seed);
+    isNotFound = false;
+    compare({ now: await startOf(now), then: await startOf(then), found, noted, settings: JSON.parse(model.file()), t, isNotFound }, seed);
   }
 }
 
-/** Which rule makes this start differ, or null. With `isBlamed` the older version blamed the Kin for a list that was missing. */
+/** Which rule makes this start differ, or null. With `isBlamed` the older version blamed the Kin for a 404. */
 function explanationOf(start, isBlamed) {
   if (!isBlamed) return EXPLAINS[part.explain](start);
   const then = withoutBlame(start.then);
-  return told(start.now) === told(then) ? 'a missing list of Kins blames no Kin' : EXPLAINS[part.explain]({ ...start, then });
+  return told(start.now) === told(then) ? 'a 404 blames no Kin' : EXPLAINS[part.explain]({ ...start, then });
 }
 
 function compare(start, seed) {
-  const { now, then, t, isListMissing } = start;
+  const { now, then, t, isNotFound } = start;
   totals.starts += 1;
   totals.questions += now.asks.length;
   if (told(now) === told(then)) return;
-  const rule = explanationOf(start, isListMissing && part.explain === 'lock' && then.state.problem === 'no_kin');
-  if (rule) explained[rule] = (explained[rule] ?? 0) + 1;
+  const isLock = part.explain === 'lock';
+  const { plain, names } = isLock ? addedOf(start) : { plain: start, names: [] };
+  const isSame = told(plain.now) === told(plain.then);
+  const rule = isSame ? null : explanationOf(plain, isNotFound && isLock && then.state.problem === 'no_kin');
+  if (isSame || rule) for (const name of [...names, rule].filter(Boolean)) explained[name] = (explained[name] ?? 0) + 1;
   else part.note(seed, `${iso(t)} is not the same\n    now  ${told(now).slice(0, 400)}\n    then ${told(then).slice(0, 400)}`);
 }
 

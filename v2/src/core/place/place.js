@@ -14,7 +14,7 @@ const isPlace = hasShape({
 });
 
 /** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
-export const readPlaces = (text) => readByKin(text, 'places', isPlace);
+export const readPlaces = (text) => readByKin(text, { places: isPlace });
 
 /**
  * What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays.

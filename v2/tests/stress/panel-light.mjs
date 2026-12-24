@@ -4,7 +4,7 @@
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
-import { LOCK, TITLES, countedSends, rightLight } from './light-model.mjs';
+import { GONE, LOCK, SOONER, TITLES, countedSends, rightLight } from './light-model.mjs';
 import { EVERY, MINUTE, Model, QUARTER, isLockedAt, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
@@ -23,7 +23,7 @@ const BACK_WITHIN = 5; // quarter hours until a send works again
 const fails = (fields) => () => ({ fails: failure(fields) });
 const KIN = {
   good: () => ({}), offline: fails({ offline: true }), updating: fails({ status: 503 }), denied: fails({ status: 403 }),
-  gone: fails({ status: 404 }), broken: fails({ status: 500 }), slow: () => ({ ms: 45000 }), silent: () => ({ ms: 10 * MINUTE }), empty: () => ({ text: '' }),
+  notFound: fails({ status: 404 }), broken: fails({ status: 500 }), slow: () => ({ ms: 45000 }), silent: () => ({ ms: 10 * MINUTE }), empty: () => ({ text: '' }),
 };
 const LOST = [{ silent: true }, { fails: true }];
 const READS = [{}, {}, {}, {}, { ms: 5000 }, ...LOST];
@@ -125,13 +125,23 @@ class Life {
     return isTrying && facts.next > this.day.t && !sentence.includes(clockOf(facts.next)) ? `it does not say ${clockOf(facts.next)}: ${shown}` : null;
   }
 
+  /** What is wrong with the words for a Kin that is missing, or null. */
+  kinWrong({ 'light-sentence': sentence }, { isAttached, isStartMissing, panel, next }, reasons) {
+    const isLocked = reasons.includes('locked');
+    const isGone = panel.ok && !isAttached && this.kins.length > 0;
+    if (isLocked && isStartMissing) return null; // then it says that instead
+    if ((isGone && (isLocked || reasons.includes('not_attached'))) !== sentence.includes(GONE)) return `a chosen Kin is missing: ${isGone}, and it says ${sentence}`;
+    const isWaiting = isLocked && next > this.day.t;
+    return isWaiting && isAttached !== sentence.includes(SOONER) ? `Play can begin: ${isAttached}, and it says ${sentence}` : null;
+  }
+
   async check() {
     const facts = await this.facts();
     const texts = await this.day.texts();
     const right = rightLight(facts);
     if (!right) { more['left open'] += 1; return null; }
     const [light, reasons] = right;
-    const wrong = this.lightWrong(texts, facts, right);
+    const wrong = this.lightWrong(texts, facts, right) ?? this.kinWrong(texts, facts, reasons);
     if (wrong) {
       more['wrong about a lock'] += facts.isLocked;
       this.wrong(wrong);

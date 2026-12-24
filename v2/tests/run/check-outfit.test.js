@@ -3,12 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkOutfit } from '../../run/check-outfit.js';
 import { WATCHDOG_MS } from '../../run/limits.js';
+import { LAST_QUESTION } from '../../src/core/outfit/config.js';
 import { readOutfits } from '../../src/core/outfit/outfit.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const at = (time) => `2026-12-22T${time}:00.000Z`;
 const JEANS = { upper: 'PRIVATE shirt', lower: 'jeans', shoes: 'sneakers', accessories: 'none' };
 const DRESS = { upper: 'PRIVATE dress', lower: 'one piece', shoes: 'PRIVATE boots', accessories: 'ring' };
+const UNKNOWN = { upper: 'unknown', lower: 'unknown', shoes: 'unknown', accessories: 'unknown' };
+const { READ, UNREADABLE, FAILED } = LAST_QUESTION;
 const YES = { same_outfit: 'yes' };
 const kindOf = (question) => (question.includes('What are you wearing now?') ? 'outfit' : 'clock');
 const BOTH = ['clock', 'outfit'];
@@ -30,6 +33,8 @@ function wearing(says = {}, { outfit = true } = {}) {
   /** Whether the last message held a saved outfit. */
   world.heldSaved = () => /Your saved outfit: .*\n[^]*Still exactly[^]*"same_outfit"/.test(world.asks.at(-1).question);
   world.outfits = () => readOutfits(world.files.get('outfit.json') ?? null).outfits;
+  /** How the last question of each Kin went. */
+  world.went = () => readOutfits(world.files.get('outfit.json') ?? null).lastQuestion;
   /** One start at a time; returns the kinds of the questions it asked. */
   world.asksAt = async (time) => {
     world.jumpTo(at(time));
@@ -62,7 +67,8 @@ test('every row of the table', async () => {
   world.writes.length = 0;
   await world.asksAt('10:45');
   assert.equal(world.heldSaved(), true);
-  assert.deepEqual(world.writes, ['state.json', 'state.json'], 'the same is not saved again');
+  assert.deepEqual(world.outfits().k1, { ...same, status: 'unconfirmed' });
+  assert.deepEqual(world.writes, ['state.json', 'state.json', 'outfit.json'], 'only the note is new: this one could be read');
 
   world.says.outfit = { same_outfit: 'no', shoes: 'boots' };
   await world.asksAt('11:00');
@@ -83,12 +89,55 @@ test('every row of the table', async () => {
   assert.equal(world.tells.length, 0, 'nothing is told to the Kin');
 });
 
-test('no answer to the first message, or only the template: nothing is saved, and the next send asks again', async () => {
+test('no answer to the first message, or only the template: no outfit is saved, and the next send asks again', async () => {
   for (const outfit of ['A shirt!', { upper: '[...]', lower: '[...]', shoes: '[...]', accessories: '[...]' }]) {
     const world = wearing({ outfit });
     await world.asksAt('10:00');
-    assert.equal(world.files.has('outfit.json'), false);
+    assert.deepEqual([world.outfits(), world.went()], [{}, { k1: UNREADABLE }]);
     assert.deepEqual(await world.asksAt('10:15'), BOTH);
+    assert.equal(world.heldSaved(), false);
+  }
+});
+
+test('how the last question went is noted for its Kin, with an outfit or without one, and never changes the outfit', async () => {
+  const cases = [
+    [UNKNOWN, READ], [{ shoes: 'boots' }, READ], ['PRIVATE dress and boots', UNREADABLE], ['{"upper":"PRIVATE dre', UNREADABLE], ['', UNREADABLE],
+    [throws(OFFLINE), FAILED], [throws(status(500)), FAILED], [throws(failure({ timedOut: true })), FAILED],
+  ];
+  for (const [outfit, how] of cases) for (const first of [JEANS, UNKNOWN]) {
+    const world = wearing({ outfit: first });
+    await world.asksAt('10:00');
+    assert.deepEqual(world.went(), { k1: READ });
+    const { k1 = null } = world.outfits();
+    world.play({ kinId: 'k2' });
+    await world.asksAt('10:15');
+    world.play({ kinId: 'k1' });
+    world.says.outfit = outfit;
+    world.writes.length = 0;
+    await world.asksAt('10:30');
+    assert.deepEqual(world.went(), { k1: how, k2: READ });
+    assert.deepEqual(world.outfits().k1 ?? null, k1 && { ...k1, status: 'unconfirmed' });
+    assert.doesNotMatch(JSON.stringify(world.went()), /PRIVATE/);
+    const isSame = first === UNKNOWN && how === READ;
+    assert.equal(world.writes.filter((path) => path === 'outfit.json').length, isSame ? 0 : 1);
+    world.writes.length = 0;
+    await world.asksAt('10:45');
+    assert.equal(world.writes.includes('outfit.json'), false, 'the same is not saved again');
+  }
+});
+
+test('the question is the same whatever is noted of the one before it', async () => {
+  const asked = async (first, note) => {
+    const world = wearing({ outfit: first });
+    await world.asksAt('10:00');
+    const file = JSON.parse(world.files.get('outfit.json'));
+    world.files.set('outfit.json', JSON.stringify({ ...file, lastQuestion: note }));
+    await world.asksAt('10:15');
+    return world.asks.at(-1).question;
+  };
+  for (const first of [JEANS, UNKNOWN]) {
+    const without = await asked(first, {});
+    for (const how of Object.values(LAST_QUESTION)) assert.equal(await asked(first, { k1: how, k2: how }), without);
   }
 });
 

@@ -1,7 +1,7 @@
 // Closed questions and the replies to them, in every form a Kin may give them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closedPrompt, readAnswer } from '../../../src/core/communication/ask.js';
+import { closedPrompt, isReadable, readAnswer } from '../../../src/core/communication/ask.js';
 import { TEXT } from '../../../src/core/field.js';
 
 const FIELDS = { same: ['yes', 'no', 'unknown'], clothes: TEXT };
@@ -114,4 +114,15 @@ test('a very long or strange reply is read quickly', () => {
   const startedAt = performance.now();
   for (const reply of ['{'.repeat(200000), '{"'.repeat(100000), `${'{}'.repeat(100000)}`, '{"a":'.repeat(50000)]) assert.deepEqual(readAnswer(reply, FIELDS), NOTHING);
   assert.ok(performance.now() - startedAt < 2000);
+});
+
+test('a reply can be read when it fills in one field clearly, also with unknown; what it says is another matter', () => {
+  const unknown = '{"same":"unknown","clothes":"unknown"}';
+  for (const reply of [GOOD, `Sure! ${GOOD}`, unknown, '{"clothes":"unknown"}', '{"same":"yes"}', '{"same":"yes","clothes":"[...]"}']) {
+    assert.equal(isReadable(reply, FIELDS), true, reply);
+  }
+  assert.deepEqual(readAnswer(unknown, FIELDS), NOTHING);
+  for (const reply of ['', 'A white shirt and jeans.', TEMPLATE, '{}', '{"mood":"good"}', '{"same":"yes","clo', '{"same":"yes","same":"no"}', '{"clothes":""}']) {
+    assert.equal(isReadable(reply, FIELDS), false, reply);
+  }
 });

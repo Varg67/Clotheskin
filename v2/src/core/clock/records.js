@@ -31,7 +31,7 @@ const isState = hasShape({
   version: orNull(isText),
   tz: orNull(isText),
   lastStartAt: orNull(isIso),
-  sending: orNull(hasShape({ slot: isSlot, at: isIso })),
+  sending: orNull(hasShape({ slot: isSlot, at: isIso, kinId: orNull(isText) })), // the Kin that was asked,
   lastSlot: orNull(isSlot),
   failures: isCount,
   retrySlot: orNull(isSlot),

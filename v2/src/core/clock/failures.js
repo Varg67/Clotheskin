@@ -17,7 +17,6 @@ export const PROBLEM = {
 const PROBLEM_OF_STATUS = {
   [STATUS.NOT_SIGNED_IN]: PROBLEM.DENIED,
   [STATUS.FORBIDDEN]: PROBLEM.DENIED,
-  [STATUS.NOT_FOUND]: PROBLEM.NO_KIN,
   [STATUS.TOO_MANY]: PROBLEM.BUSY,
   [STATUS.BAD_GATEWAY]: PROBLEM.UPDATING,
   [STATUS.UNAVAILABLE]: PROBLEM.UPDATING,
@@ -27,7 +26,7 @@ const PROBLEM_OF_STATUS = {
 /**
  * The problem behind a failed call.
  * @param {{ timedOut?: boolean, offline?: boolean, noKin?: boolean, empty?: boolean, status?: number|null }} failure
- *   `status` is the HTTP status that `kin` reported
+ *   `status` is the HTTP status that `kin` reported. A 404 does not say which Kin is attached: only the list does, as `noKin`
  */
 export function classify({ timedOut, offline, noKin, empty, status }) {
   if (timedOut) return PROBLEM.SLOW;

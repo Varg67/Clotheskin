@@ -30,8 +30,8 @@ async function asked({ kins = async () => [{ id: 'k1' }], reply = async () => 'A
 }
 const fails = (failure) => async () => { throw failure; };
 
-test('a 404 is a Kin that is not there only for the question; for the list of Kins it says nothing about this Kin', async () => {
-  assert.deepEqual(await asked({ reply: fails(status(404)) }), ['no_kin', 1, 1]);
+test('only the list of Kins says whether the Kin is attached: a 404, whatever it answers, does not', async () => {
+  assert.deepEqual(await asked({ reply: fails(status(404)) }), ['failed', 1, 1]);
   assert.deepEqual(await asked({ kins: async () => [{ id: 'k2' }] }), ['no_kin', 1, 0]);
   assert.deepEqual(await asked({ kins: fails(status(404)) }), ['failed', 1, 0]);
   assert.deepEqual(await asked({ kins: fails(status(403)) }), ['denied', 1, 0], 'every other problem stays what it is');

@@ -8,9 +8,6 @@ import { isBrief, twice } from './twice.js';
 
 const failureOf = (fields) => Object.assign(new Error('the send failed'), fields);
 
-/** The list of Kins that is not found says nothing about one Kin: only the question's 404 does. */
-const failureOfList = (failure) => (failure.status === STATUS.NOT_FOUND ? failureOf({}) : failure);
-
 /** A question is asked again only after a quick failure of the connection or the server. */
 const askTwice = (attempt, io, limits) => twice(attempt, io, {
   until: limits.UNTIL_MS - limits.MIN_MS,
@@ -30,8 +27,7 @@ export async function ask({ kinId, question, fields, noChat = false, once = fals
   let startedAt = io.elapsed();
   const took = () => Math.round(io.elapsed() - startedAt);
   try {
-    const kins = await attempts(() => { startedAt = io.elapsed(); return io.kin.kins(); })
-      .catch((failure) => { throw failureOfList(failure); });
+    const kins = await attempts(() => { startedAt = io.elapsed(); return io.kin.kins(); });
     const kin = kins.find(({ id }) => id === kinId);
     if (!kin) throw failureOf({ noKin: true });
     const prompt = typeof question === 'function' ? question(kin) : question;

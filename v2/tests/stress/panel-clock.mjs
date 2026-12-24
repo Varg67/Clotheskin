@@ -187,9 +187,13 @@ const TROUBLE = {
   },
 };
 
-/** Story 6: sends every 30 real minutes through a night in which the clocks change. `right`: each next send as it is shown. */
+/**
+ * Story 6: sends every 30 real minutes through a night in which the clocks change. `right`: each next send as it is shown. For
+ * a fast phone the first one is over before the panel has seen a start.
+ */
 const night = (...right) => async (s) => {
-  for (const next of right) {
+  for (const [i, time] of right.entries()) {
+    const next = i === 0 && s.ahead > 0 ? 'at the next start' : time;
     const { next: shown } = await s.day.texts();
     s.same('next', s.ahead ? shown.slice(-next.length) : shown, next); // the day of a wrong phone may be another one
     await s.day.wait(2 * QUARTER);

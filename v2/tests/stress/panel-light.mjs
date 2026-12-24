@@ -1,7 +1,7 @@
 // The real panel beside the real app for hours in which everything changes at random: reads that are lost, refused or slow,
-// Kins that go and come, a list of a group or none at all, sends that fail, starts that do not come, damaged files, a phone
-// that is locked. The light, its title, the next send and the notice about the Kins must be the ones of light-model.mjs. Then
-// all is well again, and the light must turn green.
+// Kins that go and come, a list of a group or none at all, lists that do not tell the chat, sends that fail, starts that do
+// not come, damaged files, a phone that is locked. The light, its title, the next send and the notice about the Kins must be
+// the ones of light-model.mjs. Then all is well again, and the light must turn green.
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
@@ -50,6 +50,7 @@ class Life {
     this.kin = 'good';
     this.group = this.random.is(0.4) ? this.random.pick(GROUPS) : null; // where the panel was opened from
     this.hasList = this.random.is(0.5); // later it comes to all
+    this.hasToldChat = this.hasList; // then the lists after it need not tell the chat any more
   }
 
   /** What Kindroid gives the panel of the Kins that are attached. */
@@ -58,7 +59,10 @@ class Life {
     return { shown: this.kins.filter((kin) => this.group.includes(kin)), current: FROM_GROUP };
   }
 
-  attach() { return this.day.attach(this.kins, this.list); }
+  attach() {
+    const isTold = !this.hasToldChat || this.random.is(0.5);
+    return this.day.attach(this.kins, { ...this.list, ...(!isTold && { current: undefined }) });
+  }
 
   setTrouble() {
     const kins = LOST.includes(this.reads) ? this.reads : this.hasList ? {} : { silent: true };

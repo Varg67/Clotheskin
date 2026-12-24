@@ -13,7 +13,10 @@ const DAMAGED = '{';
 const [ISA] = KINS;
 const RUNS = ['running', 'paused', 'stopped'];
 
-/** What happens before the tap. After more than a minute and some seconds a reading is old. `null`: awake, but no reading works. */
+/**
+ * What happens before the tap. After more than a minute and some seconds a reading is old, and also when a newer one failed.
+ * `null`: awake, but no reading works.
+ */
 const SLEEPS = { fresh: [5 * SECOND, 30 * SECOND], old: [2 * MINUTE, 2 * HOUR, 26 * HOUR, -HOUR, null, null] };
 /** How the readings go from the waking on. `at`: when the first good one has its answer, `then`: from then on they work. */
 const READS = {
@@ -29,8 +32,8 @@ const CLOSED_AT = [0, 400, 5 * SECOND]; // after the tap
 const MOMENT = 100;
 
 export const totals = {
-  'taps after waking': 0, 'on an old reading': 0, 'with something along': 0, 'files that needed it no more': 0,
-  'without a reading': 0, 'closed after the tap': 0,
+  'taps after waking': 0, 'on an old reading': 0, 'a good reading and a newer one that failed': 0,
+  'with something along': 0, 'files that needed it no more': 0, 'without a reading': 0, 'closed after the tap': 0,
 };
 
 /** Files as one device saves them all. */
@@ -86,7 +89,7 @@ export class WakingPhone {
       t: START, files: this.seen, current: ISA.id, engine: this.engine, onError: (message) => this.wrong(`an error in the page: ${message}`),
     });
     await this.pass(3 * SECOND);
-    this.isFresh = random.is(0.2);
+    this.isFresh = random.is(0.3);
     const [name, reads] = random.pick(Object.entries(READS));
     await this.sleep(random.pick(SLEEPS[this.isFresh ? 'fresh' : 'old']), { name, reads });
     await this.panel.heard();
@@ -111,7 +114,9 @@ export class WakingPhone {
       await panel.wake(this.t);
     }
     this.did.push(ms === null ? 'readings failed for 3 minutes' : `asleep for ${ms / SECOND} s`, `then they are: ${name}`);
-    this.hasFailed = ms === null;
+    this.hasFailed = ms === null || reads.trouble.fails === true; // the one of the waking fails at once
+    totals['a good reading and a newer one that failed'] += this.isFresh && this.hasFailed;
+    this.isFresh &&= !this.hasFailed;
     this.held = { ...this.seen, ...between };
     if (ms === null || reads.at > 0) return;
     this.seen = this.held; // it has read again before the tap
@@ -168,7 +173,7 @@ export class WakingPhone {
     if (closedAt < Infinity) return;
     const isLost = isWaiting && reads.at === Infinity;
     // Without a reading that a save waits for, the next one comes a minute after the one before.
-    const isUnread = isLost || (!isWaiting && (this.hasFailed || reads.at === Infinity || reads.then > 0));
+    const isUnread = isLost || (!isWaiting && (this.hasFailed || reads.at === Infinity));
     const known = isUnread ? withSaved(seen, { ...(isFresh && savedAlong(tap, { seen, isFresh })), [tap.kind]: tap.value }) : right;
     await this.checkNotice(toldAbout(tap, { seen, known, isLost, isUnread }));
     await this.panel.setTrouble({});

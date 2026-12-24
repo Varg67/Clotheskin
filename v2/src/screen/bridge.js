@@ -1,13 +1,16 @@
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
 import { ANSWER_MS, RESEND_MS } from './config.js';
 
-/** The list of Kins as the page sent it: from a Kin's chat with that Kin as `current`, from a group chat with only its Kins. */
+/**
+ * The list of Kins as the page sent it: from a Kin's chat with that Kin as `current`, from a group chat with only its Kins. When
+ * the message does not tell the chat, neither does this: the panel was opened from Apps, or the page sent the list by itself.
+ */
 function listOf({ kins, current }) {
+  const chat = { current: typeof current === 'string' ? current : null, isGroup: Boolean(current && current.group) };
   return {
     kins: kins.filter((kin) => kin && typeof kin.id === 'string')
       .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' })),
-    current: typeof current === 'string' ? current : null,
-    isGroup: Boolean(current && current.group),
+    ...((chat.current || chat.isGroup) && chat),
   };
 }
 

@@ -499,6 +499,26 @@ const tests = {
     assert.deepEqual([await pressed(chosen), await chosen.$('notice').isVisible()], ['play', false]);
     await chosen.close();
   },
+  async 'a good reading is not fresh any more once a newer one has failed'() {
+    const readAgain = (p) => p.frame.locator('body').evaluate(() => document.dispatchEvent(new window.Event('visibilitychange')));
+    for (const [damaged, act, right] of [[null, (p) => p.$('play').click(), 'run.json'], ['interval.json', slideHome, 'interval.json']]) {
+      const p = await open({ settings: damaged ? SETTINGS : null, state: null, kins: [ISA] });
+      if (damaged) await p.host((name) => { window.host.files[name] = '{'; }, damaged);
+      await p.steps(61);
+      await p.host(() => { window.host.read = 'refuse'; });
+      await p.steps(30);
+      await readAgain(p);
+      await p.pass(0);
+      assert.match(await p.text('notice-text'), /^Kindroid did not give the panel the latest\./);
+      for (const [name, value] of Object.entries(THEIRS)) await p.file(name, value);
+      await p.host(() => { window.host.read = 'ok'; });
+      await act(p);
+      await p.steps(3);
+      assert.deepEqual(await savedNames(p), [right], 'what nobody tapped was read first');
+      assert.deepEqual([await p.held('chosen-kin.json'), await pressed(p)], [THEIRS['chosen-kin.json'], 'play']);
+      await p.close();
+    }
+  },
   async 'after a sleep a tap saves the rest that is still needed, once it was read'() {
     const first = await woken({ settings: null, read: 700, kins: [ISA] });
     await first.$('play').click();
@@ -1264,6 +1284,37 @@ const tests = {
     assert.deepEqual([await p.text('next'), await p.text('countdown')], ['at the next start', '']);
     await p.shot('next-start');
     await p.close();
+  },
+  async 'a list of Kins that does not tell the chat keeps the one from before'() {
+    const send = (p, list) => p.host((data) => document.querySelector('iframe').contentWindow.postMessage({ kin: 'kins', ok: true, ...data }, '*'), list);
+    const inGroup = { group: { id: 'g1', name: 'Friends' } };
+    const group = await open({ host: { kins: { ok: true, kins: [BEA], current: inGroup } } });
+    const [notice, title] = [await group.text('notice'), await group.text('title')];
+    assert.match(notice, /^This panel was opened from a group chat/);
+    for (const list of [{ kins: [BEA] }, { kins: [] }, { kins: [BEA], current: null }]) {
+      await send(group, list);
+      await group.pass(0);
+      assert.deepEqual([await group.text('notice'), await group.text('title')], [notice, title], JSON.stringify(list));
+    }
+    await group.close();
+
+    const chat = await open({ settings: null, kins: null, host: { kins: { ok: true, kins: [ISA, BEA], current: 'k2' } } });
+    await send(chat, { kins: [ISA, BEA] });
+    await chat.pass(0);
+    assert.equal(await chat.$('kin').inputValue(), 'k2', 'the Kin of the chat');
+    await send(chat, { kins: [ISA, BEA], current: inGroup });
+    await chat.pass(0);
+    assert.equal(await chat.$('kin').inputValue(), '', 'a list that tells it counts as it says');
+    await send(chat, { kins: [ISA, BEA], current: 'k1' });
+    await chat.pass(0);
+    assert.equal(await chat.$('kin').inputValue(), 'k1');
+    await chat.close();
+
+    const apps = await open({ settings: null, kins: [ISA, BEA] });
+    await send(apps, { kins: [ISA, BEA] });
+    await apps.pass(0);
+    assert.deepEqual([await apps.$('kin').inputValue(), await apps.$('notice').isVisible()], ['', false], 'opened from Apps it never tells one');
+    await apps.close();
   },
   async 'the closed list of Kins shows its whole sentence at every width, and stays in its row for a name'() {
     const look = (p) => p.$('kin').evaluate((list) => {

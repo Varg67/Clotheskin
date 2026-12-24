@@ -726,13 +726,16 @@ const MOVED_PX = 8; // a finger that moved less than this is a tap
 // --- screen/bridge.js
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
 
-/** The list of Kins as the page sent it: from a Kin's chat with that Kin as `current`, from a group chat with only its Kins. */
+/**
+ * The list of Kins as the page sent it: from a Kin's chat with that Kin as `current`, from a group chat with only its Kins. When
+ * the message does not tell the chat, neither does this: the panel was opened from Apps, or the page sent the list by itself.
+ */
 function listOf({ kins, current }) {
+  const chat = { current: typeof current === 'string' ? current : null, isGroup: Boolean(current && current.group) };
   return {
     kins: kins.filter((kin) => kin && typeof kin.id === 'string')
       .map(({ id, name }) => ({ id, name: typeof name === 'string' && name.trim() ? name.trim() : 'Kin without a name' })),
-    current: typeof current === 'string' ? current : null,
-    isGroup: Boolean(current && current.group),
+    ...((chat.current || chat.isGroup) && chat),
   };
 }
 
@@ -1193,10 +1196,10 @@ class Store {
     };
   }
 
-  /** Whether the files were read a short while ago. A clock that went back says nothing, so then they were not. */
+  /** Whether the files were read a short while ago, and no newer reading failed. A clock that went back says nothing: then no. */
   get isFresh() {
     const passed = this.now() - this.readAt;
-    return this.readAt !== null && passed >= 0 && passed < FRESH_MS;
+    return this.readAt !== null && !this.readFailed && passed >= 0 && passed < FRESH_MS;
   }
 
   /** Whether the safety lock holds the sends now. */
@@ -1206,7 +1209,8 @@ class Store {
     return isHeld({ settings, state: stateNow(this.state, { readAt, now, ahead }), now, ahead });
   }
 
-  setKins({ kins, current, isGroup }) {
+  /** Takes a list of Kins. The chat it was opened from never changes: a list that does not tell it keeps the one from before. */
+  setKins({ kins, current = this.current, isGroup = this.isGroup }) {
     Object.assign(this, { kins, current, isGroup });
     const { failed } = this.chosenKin;
     const isDetached = failed && !isGroup && !kins.some(({ id }) => id === failed.content.kinId);

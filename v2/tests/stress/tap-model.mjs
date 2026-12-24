@@ -55,7 +55,7 @@ function needs(files, other, { seen, kind, value }) {
 
 /**
  * What may go out besides the tapped choice, by kind. `seen`: the files as the panel read them last. `isFresh`: a short while
- * ago. `found`: the files as it reads them after the tap, or null when it does not get that far.
+ * ago, and no newer reading failed. `found`: the files as it reads them after the tap, or null when it does not get that far.
  */
 export function savedAlong(tap, { seen, isFresh, found }) {
   const along = goAlong(seen, tap);

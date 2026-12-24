@@ -74,10 +74,10 @@ export class Store {
     };
   }
 
-  /** Whether the files were read a short while ago. A clock that went back says nothing, so then they were not. */
+  /** Whether the files were read a short while ago, and no newer reading failed. A clock that went back says nothing: then no. */
   get isFresh() {
     const passed = this.now() - this.readAt;
-    return this.readAt !== null && passed >= 0 && passed < FRESH_MS;
+    return this.readAt !== null && !this.readFailed && passed >= 0 && passed < FRESH_MS;
   }
 
   /** Whether the safety lock holds the sends now. */
@@ -87,7 +87,8 @@ export class Store {
     return isHeld({ settings, state: stateNow(this.state, { readAt, now, ahead }), now, ahead });
   }
 
-  setKins({ kins, current, isGroup }) {
+  /** Takes a list of Kins. The chat it was opened from never changes: a list that does not tell it keeps the one from before. */
+  setKins({ kins, current = this.current, isGroup = this.isGroup }) {
     Object.assign(this, { kins, current, isGroup });
     const { failed } = this.chosenKin;
     const isDetached = failed && !isGroup && !kins.some(({ id }) => id === failed.content.kinId);

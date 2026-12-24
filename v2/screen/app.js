@@ -1768,6 +1768,7 @@ function drawKin(view) {
   const choose = Boolean(kins && settings) && (kins.length > 1 || (kins.length === 1 && !kin));
   $('kin').hidden = !choose;
   $('kin-name').hidden = choose;
+  setAttribute('kin-row', 'data-long', String(choose && Boolean(kinId) && !kin)); // then the list says why
   if (!choose) {
     setText('kin-name', kin ? kin.name : emptyText(view));
     return;

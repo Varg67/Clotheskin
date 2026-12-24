@@ -41,6 +41,7 @@ const STATES = {
   'failing for long': { light: 'red', saved: { sends: 8, every: 30, onAsk: fails({ status: 503 }) } },
   'no access': { light: 'red', saved: { onAsk: fails({ status: 403 }) } },
   'not attached': { light: 'red', title: TITLES.not_attached, saved: {}, kins: [KINS[1]] },
+  'from a group chat': { light: 'green', title: TITLES.good, saved: {}, kins: [KINS[1]], current: { group: { id: 'g1', name: 'Friends' } } },
   offline: {
     light: 'red', title: TITLES.panel_lost, saved: {}, later: { 'files.read': { fails: true } }, act: (panel) => panel.pass(MINUTE),
   },
@@ -56,10 +57,10 @@ const checked = { looks: 0, texts: 0, 'things to press': 0, 'moments of the cloc
 const wrong = (what) => part.note(null, what);
 
 async function open(state, { screen, look, text } = {}, onError = wrong) {
-  const { saved = {}, kins = KINS, later = {}, act = () => {} } = state;
+  const { saved = {}, kins = KINS, current, later = {}, act = () => {} } = state;
   const world = await appAt(app, AT, { kins: KINS, ...saved });
   const files = Object.fromEntries(world.files);
-  const panel = await openPanel(part.app, { t: AT, files, kins, engine: part.engine, screen, look, onError });
+  const panel = await openPanel(part.app, { t: AT, files, kins, current, engine: part.engine, screen, look, onError });
   if (text) await panel.frame.evaluate((size) => { globalThis.document.documentElement.style.fontSize = size; }, text);
   await panel.pass(3000);
   await panel.setTrouble(later);
@@ -86,16 +87,19 @@ const checkTexts = ({ frame }, word) => frame.evaluate((longest) => {
     if (!node.textContent.trim() || element.closest('[hidden], .dial, select')) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
-    const { left, right, y, height } = range.getBoundingClientRect();
+    const { left, right } = range.getBoundingClientRect();
     if (left < -1 || right > innerWidth + 1) found.push(`"${node.textContent}" goes over the edge`);
     const { left: from, right: to } = element.getBoundingClientRect();
     if (left < from - 1 || right > to + 1) found.push(`"${node.textContent}" does not fit its box`);
     const broken = brokenWord(node, range);
     if (broken) found.push(`"${broken[0]}" is broken over two lines`);
-    // Letters are lower than their line.
-    const ink = { left, right, top: y + height * 0.2, bottom: y + height * 0.8, text: node.textContent };
-    found.push(...boxes.filter((box) => areOver(ink, box)).map(({ text }) => `"${ink.text}" is on top of "${text}"`));
-    boxes.push(ink);
+    range.selectNodeContents(node);
+    // Line by line, because the next text may begin where this one ends. Letters are lower than their line.
+    const lines = [...range.getClientRects()].map((line) => (
+      { left: line.left, right: line.right, top: line.y + line.height * 0.2, bottom: line.y + line.height * 0.8 }));
+    const below = boxes.filter((box) => box.lines.some((other) => lines.some((line) => areOver(line, other))));
+    found.push(...below.map(({ text }) => `"${node.textContent}" is on top of "${text}"`));
+    boxes.push({ text: node.textContent, lines });
   }
   return { count: boxes.length, found };
 }, word);
@@ -108,6 +112,16 @@ const checkPage = ({ frame }, touch) => frame.evaluate((smallest) => {
   for (const element of document.querySelectorAll('button, select, input')) {
     const { width, height } = element.getBoundingClientRect();
     if (!element.closest('[hidden]') && Math.min(width, height) < smallest) found.push(`#${element.id} is ${width} by ${height}`);
+  }
+  for (const list of document.querySelectorAll('select:not([hidden])')) {
+    if (list.value) continue; // a name may be cut off, a sentence may not
+    const alone = list.cloneNode();
+    alone.append(new globalThis.Option(list.selectedOptions[0].text));
+    Object.assign(alone.style, { position: 'absolute', width: 'max-content', maxWidth: 'none' });
+    list.after(alone); // as wide as the sentence needs
+    const missing = alone.getBoundingClientRect().width - list.getBoundingClientRect().width;
+    alone.remove();
+    if (missing > 0.5) found.push(`"${list.selectedOptions[0].text}" does not fit its list by ${missing.toFixed(1)}`);
   }
   if (document.getAnimations().length) found.push('something moves');
   return { found, colour: globalThis.getComputedStyle(document.body).backgroundColor };

@@ -1167,6 +1167,45 @@ const tests = {
     await p.shot('next-start');
     await p.close();
   },
+  async 'the closed list of Kins shows its whole sentence at every width, and stays in its row for a name'() {
+    const look = (p) => p.$('kin').evaluate((list) => {
+      const alone = list.cloneNode();
+      alone.append(new window.Option(list.selectedOptions[0].text));
+      alone.removeAttribute('id');
+      Object.assign(alone.style, { position: 'absolute', width: 'max-content', maxWidth: 'none' });
+      list.after(alone); // as wide as this text needs
+      const [needs, box, label] = [alone, list, list.parentElement.querySelector('label')].map((el) => el.getBoundingClientRect());
+      alone.remove();
+      return {
+        text: list.selectedOptions[0].text, isWhole: needs.width <= box.width + 0.5, isInRow: label.right <= box.left,
+        font: window.getComputedStyle(list).fontSize, height: box.height,
+      };
+    });
+    const others = [BEA, { id: 'k3', name: 'Bo' }];
+    const GROUP = { ok: true, kins: others, current: { group: { id: 'g1', name: 'Friends' } } };
+    for (const width of [320, 360, 390, 430]) {
+      for (const [text, host] of [['Not in this group. Choose another', { kins: GROUP }], ['Not attached. Choose another', {}]]) {
+        const p = await open({ width, kins: others, host });
+        const { font, height, ...shown } = await look(p);
+        assert.deepEqual(shown, { text, isWhole: true, isInRow: false }, `${width}`);
+        assert.ok(parseFloat(font) >= (width < 390 ? 13 : 16) && height >= 48, `${width}: ${font}, ${height} high`);
+        if (host.kins) await p.shot(`group-${width}`);
+        await p.$('kin').selectOption('k2');
+        const { font: usual, ...after } = await look(p);
+        assert.deepEqual([after.text, after.isWhole, after.isInRow, usual], ['Bea', true, true, '16px'], `${width}`);
+        await p.close();
+      }
+      const only = await open({ width, kins: [BEA] });
+      await only.$('kin').selectOption('k2');
+      assert.equal(await only.text('kin-name'), 'Bea');
+      const [label, name] = [await only.page.frames()[1].locator('#kin-row label').boundingBox(), await only.$('kin-name').boundingBox()];
+      assert.ok(name.x >= label.x + label.width && Math.abs(name.y - label.y) < 4, `${width}: the only Kin stands beside the label`);
+      await only.close();
+      const long = await open({ width, kins: [{ id: 'k1', name: 'Isa '.repeat(30).trim() }, BEA] });
+      assert.equal((await look(long)).isInRow, true, 'a long name may be cut');
+      await long.close();
+    }
+  },
   async 'the chosen Kin is not attached any more'() {
     const p = await open({ kins: [BEA], state: { ...NOT_JSON, problem: 'slow', failures: 1, retrySlot: at('11:00') } });
     assert.equal(await p.text('title'), 'Kin not attached');

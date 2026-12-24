@@ -161,6 +161,27 @@ async function open({
 }
 const pressed = async (p) => (await Promise.all(['play', 'pause', 'stop'].map(async (id) => ((await p.$(id).getAttribute('aria-pressed')) === 'true' ? id : '')))).join('');
 
+// What another device chose while the phone slept, and a panel that slept for two hours: with a file that was damaged before, and
+// with a reading under way that takes `read`.
+const THEIRS = filesOf({ ...SETTINGS, intervalMin: 60, kinId: 'k2', since: at('11:30') });
+async function woken({ settings = SETTINGS, damaged, read, elsewhere = {}, kins = [ISA, BEA] }) {
+  const p = await open({ settings, state: null, kins });
+  if (damaged) {
+    await p.host((name) => { window.host.files[name] = '{'; }, damaged);
+    await p.pass(61);
+  }
+  for (const [name, value] of Object.entries(elsewhere)) await p.file(name, value);
+  await p.host((how) => { window.host.read = how; }, read);
+  await p.page.clock.fastForward(2 * 3600 * 1000);
+  return p;
+}
+const slideHome = async (p) => { await p.$('interval').focus(); await p.page.keyboard.press('Home'); };
+/** The files that the panel has saved, in that order. */
+const savedNames = async (p) => {
+  await p.pass(0);
+  return (await p.writes()).map(([name]) => name);
+};
+
 const tests = {
   async 'running: next send, countdown, last send, reply and list'() {
     const p = await open();
@@ -456,6 +477,83 @@ const tests = {
     await p.steps(3);
     assert.deepEqual(await p.sent('run'), ['paused', 'stopped', 'running', 'running']);
     assert.deepEqual(await p.held('run.json'), theirs);
+    await p.close();
+  },
+  async 'after a sleep only the tapped choice goes out at the tap, and what another device chose of the rest stays'() {
+    const mended = await woken({ damaged: 'interval.json', elsewhere: THEIRS, read: 700 });
+    await slideHome(mended);
+    assert.deepEqual([await savedNames(mended), await mended.text('title'), await pressed(mended)], [['interval.json'], 'Saving', 'stop'], 'as it was shown');
+    await mended.steps(3);
+    assert.deepEqual(await savedNames(mended), ['interval.json'], 'another device mended the rest');
+    assert.deepEqual([await mended.held('run.json'), await mended.held('chosen-kin.json')], [THEIRS['run.json'], THEIRS['chosen-kin.json']]);
+    assert.deepEqual([await pressed(mended), await mended.$('kin').inputValue(), await mended.$('notice').isVisible()], ['play', 'k2', false]);
+    await mended.close();
+
+    const chosen = await woken({ settings: null, elsewhere: THEIRS, read: 7000, kins: [ISA] });
+    await chosen.$('play').click();
+    assert.deepEqual([await savedNames(chosen), await chosen.text('title')], [['run.json'], 'Saving']);
+    await chosen.steps(6.5, 0.5);
+    assert.equal(await chosen.text('title'), 'Saving', 'until all of it is saved');
+    await chosen.steps(2);
+    assert.deepEqual([await savedNames(chosen), await chosen.held('chosen-kin.json')], [['run.json'], THEIRS['chosen-kin.json']], 'the Kin of another device stays');
+    assert.deepEqual([await pressed(chosen), await chosen.$('notice').isVisible()], ['play', false]);
+    await chosen.close();
+  },
+  async 'after a sleep a tap saves the rest that is still needed, once it was read'() {
+    const first = await woken({ settings: null, read: 700, kins: [ISA] });
+    await first.$('play').click();
+    await first.steps(3);
+    assert.deepEqual([await savedNames(first), (await first.saved()).kinId, await pressed(first)], [['run.json', 'chosen-kin.json'], 'k1', 'play']);
+    await first.close();
+    const chooseBea = (p) => p.$('kin').selectOption('k2');
+    for (const [damaged, act, right] of [
+      ['interval.json', slideHome, ['interval.json', 'run.json']], // the file still says running, but the panel said Stopped
+      ['chosen-kin.json', slideHome, ['interval.json', 'run.json', 'chosen-kin.json']],
+      ['run.json', slideHome, ['interval.json', 'run.json']],
+      ['chosen-kin.json', chooseBea, ['chosen-kin.json', 'run.json']],
+    ]) {
+      const p = await woken({ settings: { ...SETTINGS, intervalMin: 60 }, damaged, read: 700 });
+      await act(p);
+      assert.deepEqual(await savedNames(p), right.slice(0, 1), damaged);
+      await p.steps(3);
+      assert.deepEqual(await savedNames(p), right, damaged);
+      assert.deepEqual([(await p.saved()).run, await pressed(p), await p.$('notice').isVisible()], ['stopped', 'stop', false], damaged);
+      await p.close();
+    }
+  },
+  async 'after a sleep without a reading nothing but the tapped choice goes out, also with Try again'() {
+    for (const read of ['refuse', 'never']) {
+      const p = await woken({ settings: null, read, kins: [ISA] });
+      await p.$('play').click();
+      await p.steps(9);
+      assert.deepEqual([await savedNames(p), await p.text('title')], [['run.json'], 'Stopped'], read);
+      assert.match(await p.text('notice-text'), /^Play was not saved: Kindroid did not confirm it\./);
+      await p.host(() => { window.host.read = 'ok'; });
+      for (const [name, value] of Object.entries(THEIRS)) await p.file(name, value);
+      await p.steps(61);
+      assert.deepEqual([await savedNames(p), await pressed(p)], [['run.json'], 'play'], 'nothing more goes out');
+      await p.close();
+    }
+    const offline = await woken({ settings: null, read: 'refuse', kins: [ISA] });
+    await offline.$('play').click();
+    await offline.steps(2);
+    await offline.host(() => { window.host.read = 'ok'; });
+    await offline.steps(2);
+    assert.deepEqual([await savedNames(offline), await offline.text('title')], [['run.json', 'chosen-kin.json'], 'Running'], 'it reads until it works');
+    await offline.close();
+
+    const p = await woken({ damaged: 'interval.json', read: 'refuse' });
+    await slideHome(p);
+    await p.steps(9);
+    assert.match(await p.text('notice-text'), /^Stop was not saved: /);
+    for (const [name, value] of Object.entries(THEIRS)) await p.file(name, value);
+    await p.$('retry').click();
+    await p.steps(9);
+    assert.deepEqual(await savedNames(p), ['interval.json'], 'nobody pressed Stop, so Try again reads first too');
+    assert.match(await p.text('notice-text'), /^Stop was not saved: /);
+    await p.host(() => { window.host.read = 'ok'; });
+    await p.steps(61);
+    assert.deepEqual([await savedNames(p), await pressed(p), await p.$('notice').isVisible()], [['interval.json'], 'play', false], 'and another device pressed Play');
     await p.close();
   },
   async 'the 8 s count from the tap, also when the first try was refused'() {

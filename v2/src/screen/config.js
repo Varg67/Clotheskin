@@ -14,6 +14,8 @@ export const CUT_OFF_MS = RUN_ENDS_MS + MINUTE_MS; // no run lives this long, so
 
 // When the files are read again
 export const READ_EVERY_MS = MINUTE_MS;
+// What was read is fresh until the next reading has its answer. Older than that, the phone slept or the readings fail.
+export const FRESH_MS = READ_EVERY_MS + ANSWER_MS;
 export const AFTER_SEND_MS = [30 * SECOND_MS, 2 * MINUTE_MS, LATE_MS]; // extra readings after a planned send
 
 // The two tests

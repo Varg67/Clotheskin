@@ -3,8 +3,9 @@ import { RUN } from '../core/clock/config.js';
 import { readState } from '../core/clock/records.js';
 import { joined, readChosenKin, readInterval, readRun } from '../core/clock/settings.js';
 import { FILES } from '../core/saved.js';
+import { SECOND_MS } from '../core/time.js';
 import { Choice, opened } from './choice.js';
-import { ANSWER_MS } from './config.js';
+import { ANSWER_MS, FRESH_MS } from './config.js';
 import { aheadBy, isHeld, kindroidTime, stateNow } from './view.js';
 
 // The kinds of choice, by what they are called in a patch, and the contents of each file after a choice at a time.
@@ -21,6 +22,11 @@ const AFTER = {
   intervalMin: (old, intervalMin, at) => ({ ...old, intervalMin, ...(intervalMin !== old.intervalMin && { changedAt: at }) }),
   kinId: (old, kinId, at) => ({ ...old, kinId, ...(kinId !== old.kinId && { since: at }) }),
 };
+
+/**
+ * One file to save. What nobody tapped has `isNeeded()`: whether its file still needs it, by what was read of it last.
+ * @typedef {{ choice: Choice, content: object, isNeeded?: () => boolean, giveUp?: (isRefused: boolean) => void }} Save
+ */
 
 export class Store {
   /** `now()` in ms; `changed()` is called after every change of what the panel knows, `tried()` after every reading. */
@@ -66,6 +72,12 @@ export class Store {
       patch: Object.fromEntries(failed.map((choice) => [choice.key, choice.failed.content[choice.key]])),
       refused: failed.every((choice) => choice.failed.isRefused),
     };
+  }
+
+  /** Whether the files were read a short while ago. A clock that went back says nothing, so then they were not. */
+  get isFresh() {
+    const passed = this.now() - this.readAt;
+    return this.readAt !== null && passed >= 0 && passed < FRESH_MS;
   }
 
   /** Whether the safety lock holds the sends now. */
@@ -125,6 +137,21 @@ export class Store {
     this.tried();
   }
 
+  /** Reads the files for a tap, until it works: true when they were read, false after the longest wait. */
+  readNow() {
+    const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+    let isOver = false;
+    const read = async () => {
+      await this.refresh(); // this one may have begun before the phone slept
+      while (!this.isFresh && !isOver) {
+        if (this.readFailed) await wait(SECOND_MS); // the phone may not be connected again yet
+        await this.refresh();
+      }
+      return this.isFresh;
+    };
+    return Promise.race([read(), wait(ANSWER_MS).then(() => { isOver = true; return false; })]);
+  }
+
   takeState(state) {
     const startAt = state && state.lastStartAt;
     const isNew = startAt && startAt !== (this.state && this.state.lastStartAt);
@@ -148,25 +175,70 @@ export class Store {
   /**
    * Saves the choices in `patch`, by their keys, each in its own file. `shownKinId`: the Kin on the screen. A Play takes it
    * along when none was saved yet, and begins a new count while the safety lock holds. All three are saved, as they are shown,
-   * when the app cannot go by the files as they are: one is damaged, or it runs without a Kin.
+   * when the app cannot go by the files as they are: one is damaged, or it runs without a Kin. `again`: what went along with
+   * a tap before and was not saved.
    */
-  change(patch, shownKinId = null) {
+  change(patch, shownKinId = null, again = []) {
     const { settings, isLocked } = this;
     if (!settings) return;
     const at = new Date(kindroidTime(this.now(), this)).toISOString();
-    const isPlay = patch.run === RUN.RUNNING;
-    const isAll = this.settingsDamaged || settings.run !== this.run.content.run;
     const shown = (choice) => ({ ...choice.content, [choice.key]: settings[choice.key] });
-    // A Play goes last, and anything else after a Stop: nothing is sent by choices that are only half saved.
-    for (const choice of isPlay ? [...this.choices].reverse() : this.choices) {
-      const { key } = choice;
-      if (key in patch) {
-        choice.failed = null; // a new choice replaces only one of its own kind
-        choice.save(AFTER[key](shown(choice), patch[key], at, isLocked));
-      } else if (choice === this.chosenKin && isPlay && !settings.kinId && shownKinId) {
-        choice.save(AFTER.kinId(shown(choice), shownKinId, at), (isRefused) => this.failPlay(isRefused));
-      } else if (isAll) choice.save(shown(choice));
+    /** @type {Save[]} */
+    const saves = this.choices.flatMap((choice) => {
+      const { key, failed } = choice;
+      if (key in patch) return [{ choice, content: AFTER[key](shown(choice), patch[key], at, isLocked) }];
+      if (again.includes(choice)) return [this.along(choice, failed)];
+      return this.alongWith(patch, { choice, settings, content: shown(choice), shownKinId, at });
+    });
+    for (const choice of this.choices) {
+      if (choice.key in patch || again.includes(choice)) choice.failed = null; // a new choice replaces only one of its own kind
     }
+    this.saveAll(saves, patch.run === RUN.RUNNING);
+  }
+
+  /**
+   * The save of a choice of another kind than the tapped one, or none. `content`: how the panel shows it.
+   * @returns {Save[]}
+   */
+  alongWith(patch, { choice, settings, content, shownKinId, at }) {
+    if (choice === this.chosenKin && patch.run === RUN.RUNNING && !settings.kinId && shownKinId) {
+      const isNeeded = () => choice.isDamaged || !choice.saved.kinId;
+      const giveUp = (isRefused) => this.failPlay(isRefused);
+      return [{ choice, content: AFTER.kinId(content, shownKinId, at), isNeeded, giveUp }];
+    }
+    const isAll = this.settingsDamaged || settings.run !== this.run.content.run;
+    return isAll ? [this.along(choice, { content, isNeeded: this.needOf(choice, 'kinId' in patch) })] : [];
+  }
+
+  /** The save of a choice that nobody tapped. */
+  along(choice, { content, isNeeded }) {
+    return { choice, content, isNeeded, giveUp: (isRefused) => choice.fail(content, isRefused, isNeeded) };
+  }
+
+  /**
+   * When a file that is saved along with a tap still needs it: while it is damaged. That of the buttons also while it runs
+   * without a Kin, and for as long as nobody has changed it: the panel showed Stopped, and the tap was no Play.
+   */
+  needOf(choice, isKinTapped) {
+    if (choice !== this.run) return () => choice.isDamaged;
+    const before = JSON.stringify(choice.saved);
+    return () => {
+      const { isDamaged, saved } = choice;
+      const isWithoutKin = saved.run === RUN.RUNNING && !isKinTapped && !this.chosenKin.saved.kinId;
+      return isDamaged || isWithoutKin || (saved.run !== RUN.STOPPED && JSON.stringify(saved) === before);
+    };
+  }
+
+  /**
+   * On a fresh reading all go at the tap: a Play last, and anything else after a Stop, so nothing is sent by choices that are
+   * only half saved. On an old one only what was tapped goes, and the rest after a new reading.
+   */
+  saveAll(saves, isPlay) {
+    const along = this.isFresh ? [] : saves.filter(({ isNeeded }) => isNeeded);
+    const now = saves.filter((save) => !along.includes(save));
+    for (const { choice, content, giveUp } of isPlay ? now.reverse() : now) choice.save(content, giveUp);
+    const reading = along.length ? this.readNow() : null;
+    for (const save of along) save.choice.saveAfter(reading, save);
     this.changed();
   }
 
@@ -175,10 +247,12 @@ export class Store {
     if (this.run.content.run === RUN.RUNNING) this.run.fail(this.run.content, isRefused);
   }
 
-  /** Forgets the choices that failed and are saved after all. */
+  /** Forgets the choices that failed and are saved after all, and those that nobody tapped and no file needs any more. */
   settle() {
     for (const choice of this.choices) {
-      if (choice.failed && choice.isMended && !(choice === this.run && this.isPlayMissing)) choice.failed = null;
+      const { failed } = choice;
+      const isMended = failed && choice.isMended && !(choice === this.run && this.isPlayMissing);
+      if (isMended || (failed && failed.isNeeded && !failed.isNeeded())) choice.failed = null;
     }
   }
 
@@ -192,7 +266,9 @@ export class Store {
   /** Try again: the choices that failed or, without one, the reading. */
   retry(shownKinId) {
     if (this.failed) {
-      this.change(this.failed.patch, shownKinId);
+      const again = this.choices.filter(({ failed }) => failed && failed.isNeeded);
+      const tapped = this.choices.filter(({ failed }) => failed && !failed.isNeeded);
+      this.change(Object.fromEntries(tapped.map(({ key, failed }) => [key, failed.content[key]])), shownKinId, again);
       return;
     }
     this.kinsAskedAt = null;

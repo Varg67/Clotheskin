@@ -29,7 +29,8 @@ export class Choice {
     this.saved = null; // the contents as last read or confirmed; null until they were read
     this.pending = null; // the contents that are being saved
     this.tappedAt = 0; // when the person made that choice
-    this.failed = null; // the choice that was not saved: { content, isRefused }
+    // the choice that was not saved: { content, isRefused }, and `isNeeded()` when nobody tapped it (saveAfter)
+    this.failed = null;
     this.isDamaged = false;
     this.newest = null; // the newest save that was confirmed: { content, tappedAt }
     this.savedAt = 0; // when the last save began
@@ -65,6 +66,24 @@ export class Choice {
   save(content, giveUp) { return this.send({ content, tappedAt: this.now() }, giveUp); }
 
   /**
+   * Saves what goes along with a tap of another kind after `reading`, which gives whether the files were read. It is shown at
+   * once, but it goes only when `isNeeded()` by what the files hold then: another device may have chosen since.
+   */
+  async saveAfter(reading, { content, giveUp, isNeeded }) {
+    const tappedAt = this.now();
+    Object.assign(this, { pending: content, tappedAt });
+    const isRead = await reading;
+    if (this.pending !== content) return;
+    if (isRead && isNeeded()) {
+      this.send({ content, tappedAt }, giveUp);
+      return;
+    }
+    this.pending = null;
+    if (!isRead) giveUp(false);
+    this.changed();
+  }
+
+  /**
    * Sends these contents at the tap itself, because the panel may be closed right after it. No try goes out when the choice
    * is over: after a sleep of the phone, another device may have chosen since.
    */
@@ -88,9 +107,9 @@ export class Choice {
   }
 
   /** After a save that only put back what an older one took away, a choice that had failed before is still the one that failed. */
-  fail(content, isRefused) {
-    const before = this.failed || { content, isRefused: true };
-    this.failed = { content: before.content, isRefused: before.isRefused && isRefused };
+  fail(content, isRefused, isNeeded = null) {
+    const before = this.failed || { content, isRefused: true, isNeeded };
+    this.failed = { ...before, isRefused: before.isRefused && isRefused };
   }
 
   /** The time until Kindroid takes the next save of this file, or null when it is over. A clock that jumped never makes it longer. */

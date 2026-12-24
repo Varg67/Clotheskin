@@ -38,7 +38,7 @@ const HOST = `
 // that decides how it goes: refused, not answered (with or without the file written), late, or well.
 const IN_MEMORY = `
   Object.assign(host, { files: {}, kins: [], current: undefined, trouble: {}, fates: [], wroteAt: {} });
-  const later = (panel, ms) => new Promise((resolve) => { panel.setTimeout(resolve, ms); }); // by the clock of the panel
+  const later = (panel, ms) => new Promise((resolve) => { (panel ?? window).setTimeout(resolve, ms); }); // by the clock of the panel, if it is still there
   async function write({ path, body }, panel) {
     if (Date.now() - (host.wroteAt[path] ?? 0) < 1000) return { ok: false };
     host.wroteAt[path] = Date.now();

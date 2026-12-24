@@ -1,10 +1,12 @@
 // A phone that is locked with choices on their way: Kindroid answered not at all, refused them, or answers only when the phone
 // wakes up. Meanwhile another device chooses. After a sleep of minutes or hours nothing of the phone may go out any more, no
 // try may ever go out more than 8 s after its tap, and the phone must show what the files hold or say what was not saved.
+// Then taps right after waking, before the panel has read again: see waking-phone.mjs.
 import { ENGINES, openPanel, readChoice, readTexts, savedIn } from './browser.mjs';
 import { EVERY, MINUTE, Model } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, openPart } from './part.mjs';
+import { WakingPhone, totals } from './waking-phone.mjs';
 import { KINS } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 60, engine: ENGINES });
@@ -98,7 +100,9 @@ class Phone {
     const ms = this.random.pick(SLEEPS);
     await this.sleep(ms);
     const files = await this.panel.choices();
-    for (let n = 0; n < 30; n += 1) await this.pass(SECOND);
+    // A message is dated when it comes in, at the end of a step. So the steps are small for as long as one may still go out.
+    if (ms < LONGEST_TRY) for (let n = 0; n < 80; n += 1) await this.pass(SECOND / 10);
+    for (let n = 0; n < 25; n += 1) await this.pass(SECOND);
     await this.panel.setTrouble({});
     for (let n = 0; n < 3; n += 1) await this.pass(25 * SECOND);
     await this.check({ saved, files, before, isLong: ms > LONGEST_TRY });
@@ -126,4 +130,8 @@ class Phone {
 }
 
 await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), (seed) => new Phone(seed).live(), TOGETHER);
-part.finish(total);
+await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), (seed) => {
+  const how = { app: part.app, engine: part.engine, note: (what) => part.note(seed, `after waking: ${what}`) };
+  return new WakingPhone(chance(seed), how).live();
+}, TOGETHER);
+part.finish({ ...total, ...totals });

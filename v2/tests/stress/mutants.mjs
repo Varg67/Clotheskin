@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const part = openPart({ app: APP });
+const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'regress'];
+const part = openPart({ app: APP, group: ['all', ...GROUPS] });
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
 const SETTINGS = 'src/core/clock/settings.js';
@@ -137,6 +138,19 @@ const OF_THE_NOTES = [
   [SYNC_NOTES, 'readRun(run).run === RUN.RUNNING && ', ''],
   [SYNC_NOTES, ' && readChosenKin(chosenKin).kinId === kinId', ''],
 ];
+/** What goes wrong only in a start that differs from an older version on purpose: the comparison must not take it for that. */
+const OF_THE_COMPARISON = [
+  [RECORDS, 'return { ...failed, retrySlot',
+    "return { ...failed, ...(isLocked(state) && ['connection', 'updating'].includes(problem) && { log: [], tz: null }), retrySlot"],
+  [RECORDS, '{ ...state, sending: null, lastSlot: slot }', '{ ...state, ...(isLocked(state) && { tz: null }), sending: null, lastSlot: slot }'],
+  [RECORDS, 'return { ...failed, retrySlot', 'return { ...failed, ...(isLocked(failed) && { reply: null }), retrySlot'],
+  [SEND, 'once: isLocked(state)', 'once: false'],
+  [CONFIG, 'LOCKED_WAIT = 60', 'LOCKED_WAIT = 45'],
+  [OUTFIT, 'LAST_QUESTION.READ : LAST_QUESTION.UNREADABLE', 'LAST_QUESTION.READ : LAST_QUESTION.READ'],
+  [SAVED_ANSWER, '...before.lastQuestion, [kinId]', '[kinId]'],
+  [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed([...times].sort().at(-1), now)'],
+];
+const BEFORE_THE_LOCK = '31035ca';
 const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });
 const ownTests = (...names) => ({
   name: "the app's own tests",
@@ -151,12 +165,13 @@ const JUDGES = {
   outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [ownTests('run/sync-notes')],
+  regress: [judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100)],
 };
-const MUTANTS = [
-  ...OF_THE_CLOCK.map((mutant) => [mutant, JUDGES.clock]), ...OF_THE_OUTFIT.map((mutant) => [mutant, JUDGES.outfit]),
-  ...OF_THE_CONNECTION.map((mutant) => [mutant, JUDGES.connection]),
-  ...OF_THE_NOTES.map((mutant) => [mutant, JUDGES.notes]),
-];
+const BROKEN = {
+  clock: OF_THE_CLOCK, outfit: OF_THE_OUTFIT, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, regress: OF_THE_COMPARISON,
+};
+const groups = part.group === 'all' ? GROUPS : [part.group];
+const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]]));
 
 /** The judge that notices, or null. */
 async function noticedBy([file, right, broken], judges) {
@@ -176,7 +191,7 @@ async function noticedBy([file, right, broken], judges) {
 
 const counts = {};
 const objecting = [];
-for (const judges of Object.values(JUDGES)) {
+for (const judges of groups.map((group) => JUDGES[group])) {
   const objection = await noticedBy(NONE, judges);
   if (!objection) continue;
   objecting.push(judges);

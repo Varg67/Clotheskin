@@ -96,12 +96,13 @@ function kinOf(world, life) {
  * `plan(call, path, n)` for the nth such call of a start: { fails, lands (fails after it worked), kill: 'before'|'after', ms }
  * `onAsk(n, question)` for the nth question of a start: { text, ms, fails, kill }
  * `during(question)` is what the person does while the Kin replies.
+ * `beforeWait()` comes before a second try. What it throws takes the place of that try.
  */
 export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = false }) {
   if (withOutfit && !app.checkOutfit) throw new Error('this app has no checkOutfit() in run/check-outfit.js');
   const world = {
     t, tz, kins: KINS, callMs: CALL_MS, files: new Map(),
-    plan: () => ({}), onAsk: () => ({}), during: () => {},
+    plan: () => ({}), onAsk: () => ({}), during: () => {}, beforeWait: () => {},
     asks: [], writes: [], lines: [], asked: 0, tries: 0, // of this start: questions, and times that it asked for the list of Kins
   };
   const save = (files) => { for (const [path, text] of Object.entries(files)) world.files.set(path, text); };
@@ -113,7 +114,7 @@ export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = fal
     const pause = atOnce(world);
     const io = {
       kin: kinOf(world, life), tz: world.tz, now: () => new Date(world.t), elapsed: () => world.t - life.startedAt + PROCESS_MS,
-      wait: async (ms) => { pause(ms); }, log: (line) => world.lines.push(line),
+      wait: async (ms) => { world.beforeWait(); pause(ms); }, log: (line) => world.lines.push(line),
     };
     return Promise.race([what(io), over]);
   }

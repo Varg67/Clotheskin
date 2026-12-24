@@ -64,7 +64,9 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `app-load` | Muitos inícios seguidos, arquivos enormes e um Kindroid lento para começar. Usa o `kin` oficial |
 | `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa |
 | `zones` | Todos os fusos horários, comparados com o comando `date` |
-| `panel-day`, `panel-storm` | A tela de verdade: a virada do ano, as mudanças de horário, e botões apertados enquanto salvar falha |
+| `panel-day` | A tela de verdade na virada do ano e nas mudanças de horário |
+| `panel-storm` | Botões apertados enquanto salvar falha, e dois aparelhos que escolhem ao mesmo tempo: nenhum desfaz a escolha do outro |
+| `panel-close` | A tela, ou a página inteira, fechada logo depois de um toque: a escolha tem que estar salva |
 | `panel-stories`, `panel-clock` | A tela de verdade nos cenários da [conexão](cenarios-conexao.md) e do [relógio](cenarios-relogio.md), pelo número: `--story 5`. `--phone slow` ou `fast` põe a hora do celular 20 minutos errada |
 | `light`, `panel-light`, `panel-tests` | O semáforo em todas as combinações e em dias com defeitos sorteados, e os dois botões de teste |
 | `network` | A tela em redes boas e ruins, sem rede, e com escolhas feitas no meio |

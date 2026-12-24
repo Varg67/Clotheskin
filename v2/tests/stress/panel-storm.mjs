@@ -1,7 +1,7 @@
 // Buttons and the slider pressed as fast as can be while saving is refused, lost or late. When Kindroid saves again, the
-// files must hold what the panel shows. Then two devices, each before it has read what the other one chose: in turn, whatever
-// the choice, and at the same moment, each another kind of choice, in any order, however slow Kindroid saves and reads. The
-// files must hold the choices of both, and none is saved twice.
+// files must hold what the panel shows. Then two devices, each before it has read what the other one chose. With kinds of
+// choice of their own, at the same moment, in any order, however slow Kindroid saves and reads, nothing is undone: the files
+// hold the choices of both, and the next send that follows from them. With the same kinds the later choice holds.
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readChoice, savedIn } from './browser.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
@@ -51,7 +51,7 @@ const LATER = 8000; // a phone and a tablet are not in step
 const LAST = START - (START % QUARTER);
 const TOGETHER = [0, 20, 300, 900]; // between the choices of the two
 const SLOW = [0, 300, 700]; // a save or a reading; what is read is what the file holds at its end, so a save may go first
-const KINDS = { run: ['play', 'pause', 'stop'], interval: ['slide'], kin: ['kin'] };
+const KINDS = [['play', 'pause', 'stop'], ['slide'], ['kin']];
 const total = { turns: 0, 'choices together': 0, 'saved twice': 0 };
 
 /** One choice on one of the devices, and the same in the model. A button that looks pressed or closed there chooses nothing. */
@@ -78,23 +78,29 @@ async function choose({ devices, both, now }, frame, what) {
   return true;
 }
 
+/** The choices alone. When both devices pressed buttons, the next send goes by what the later one showed (docs/decisoes.md). */
+const chosenOf = ({ run, kin, every }) => `${run}, ${kin}, every ${every}`;
+
 /** What the choices come to: the choices, and the next send if it runs. After a Stop, Play begins a new count anyway. */
 const meaning = (choices) => {
   const next = choices.run === 'stopped' ? 'a new count' : iso(new Model({ ...choices, run: 'running' }).next());
-  return `${choices.run}, ${choices.kin}, every ${choices.every}, ${next}`;
+  return `${chosenOf(choices)}, ${next}`;
 };
 
 const timeOf = (text) => (text ? Date.parse(text) : null);
-const meaningOf = (files) => {
+const modelOf = (files) => {
   const [run, interval, chosenKin] = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN].map((path) => JSON.parse(files[path]));
   const { run: button, intervalMin: every, kinId: kin } = savedIn(files);
   const since = [run, chosenKin].map((file) => timeOf(file.since));
   const changed = [run, interval].map((file) => timeOf(file.changedAt));
-  return meaning({ kin, run: button, every, since, changed, last: LAST });
+  return { kin, run: button, every, since, changed, last: LAST };
 };
 
-/** Two devices with the same files. `turn({ devices, both, now, pass })` is what is done on them, `both` the same in the model. */
-async function twoDevices(turn) {
+/**
+ * Two devices with the same files. `turn({ devices, both, now, pass })` is what is done on them, `both` the same in the model,
+ * and `sayOf(choices)` what must be the same in both.
+ */
+async function twoDevices(turn, sayOf) {
   const both = new Model({ last: LAST });
   both.play(LAST - QUARTER);
   const onError = (message) => wrong(`two devices, an error in the page: ${message}`);
@@ -110,9 +116,9 @@ async function twoDevices(turn) {
     const saves = (await devices.heard()).filter(({ kin }) => kin === 'files.write').length;
     if (saves !== chosen) wrong(`two devices, turn ${n}, ${what}: ${chosen} choices, and ${saves} saves`);
     total['saved twice'] += saves > chosen;
-    const saved = meaningOf(await devices.choices());
-    if (saved === meaning(both)) continue;
-    wrong(`two devices, turn ${n}, ${what}: the files hold ${saved}, right is ${meaning(both)}`);
+    const saved = sayOf(modelOf(await devices.choices()));
+    if (saved === sayOf(both)) continue;
+    wrong(`two devices, turn ${n}, ${what}: the files hold ${saved}, right is ${sayOf(both)}`);
     break;
   }
   await devices.close();
@@ -126,22 +132,26 @@ async function inTurn(day) {
   return [what, Number(isChosen)];
 }
 
-async function together(day) {
-  const kinds = Object.values(KINDS);
-  const [first] = kinds.splice(random.below(kinds.length), 1);
-  const choices = [first, random.pick(kinds)].map(random.pick);
+/** Each device has kinds of choice of its own: `kinds` holds those of the first and of the second. */
+const togetherWith = (kinds) => async (day) => {
+  const order = random.pick([[0, 1], [1, 0]]);
+  const names = [];
   let chosen = 0;
-  for (const [i, what] of choices.entries()) {
+  for (const i of order) {
+    const what = random.pick(random.pick(kinds[i]));
+    names.push(what);
     chosen += await choose(day, day.devices.frames[i], what);
     await day.pass(random.pick(TOGETHER));
   }
   if (chosen === 2) total['choices together'] += 2;
-  return [choices.join(' and '), chosen];
-}
+  return [names.join(' and '), chosen];
+};
 
 for (round = 1; round <= part.rounds; round += 1) {
-  await twoDevices(inTurn);
-  await twoDevices(together);
+  await twoDevices(inTurn, chosenOf);
+  const others = [...KINDS];
+  const own = others.splice(random.below(others.length), 1);
+  await twoDevices(togetherWith(random.pick([[own, others], [others, own]])), meaning);
 }
 const { 'saved twice': twice, ...checked } = total;
 part.finish({ rounds: part.rounds, presses: part.rounds * PRESSES, ...checked }, { 'saved twice': twice });

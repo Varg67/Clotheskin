@@ -23,7 +23,7 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 | 5 | Role a tela com o dedo começando em cima da régua | O intervalo não muda |
 | 6 | Régua em 1 hora | O próximo envio passa para 1 hora depois do último |
 | 7 | Pause e, uns minutos depois, Play | A hora do próximo envio continua a mesma |
-| 8 | Régua em 15. Depois Stop, espere 2 segundos e feche a tela. Volte 5 minutos depois do próximo quarto de hora | Está "Stopped" e não houve envio novo |
+| 8 | Régua em 15. Depois Stop, espere o "Saving" sumir, se ele aparecer, e feche a tela. Volte 5 minutos depois do próximo quarto de hora | Está "Stopped" e não houve envio novo |
 | 9 | Régua em 1 hora, Play, e deixe o resto do dia com a tela fechada | A lista mostra os 6 últimos envios, um por hora |
 
 ## O que me mandar
@@ -36,10 +36,10 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 ## Já sabemos
 
 - O app só foi testado com um Kin simulado. Este é o primeiro teste de verdade.
-- Depois de uma queda longa, pode levar até 1 hora para ele tentar de novo.
+- Depois de uma queda longa, pode levar até 1 hora para ele tentar de novo. Um toque no Play adianta essa tentativa.
 - Se você apertar Stop no segundo em que uma pergunta está falhando, ela ainda pode ser repetida uma vez. A resposta é descartada.
 - Logo depois de um envio começar, a frase do Pause pode mostrar a hora errada por até 1 minuto.
-- Stop logo depois de mexer na régua ou trocar o Kin: espere 2 segundos antes de fechar a tela.
+- Enquanto a tela disser "Saving", a sua escolha ainda não está salva. Se você fechar o Kindroid nessa hora, ela pode se perder.
 - O Stop para as perguntas, mas o Kindroid continua iniciando o app a cada 15 minutos, o que gasta um pouco de créditos.
 
 ## Antes de instalar: a bateria de estresse

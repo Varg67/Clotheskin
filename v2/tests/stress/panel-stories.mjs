@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
-import { LOCK, TITLES } from './light-model.mjs';
+import { GONE, LOCK, SOONER, TITLES } from './light-model.mjs';
 import { MINUTE } from './model.mjs';
 import { AHEAD, DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './panel-story.mjs';
 import { KINS, failure } from './world.mjs';
@@ -18,9 +18,7 @@ const LOST = { 'files.read': { silent: true }, 'files.write': { silent: true }, 
 const slowly = (ms) => ({ 'files.read': { ms } });
 
 // What the person reads. The texts of the lock are the ones that the owner approved.
-const SOONER = 'To try sooner, press Stop and then Play.';
 const NO_ACCESS = 'Kindroid did not let the app ask. Check what the app is allowed to do in its settings.';
-const NOT_ATTACHED = 'The Kin was detached from this app or deleted. Attach one in the app\'s settings.';
 const locked = (next, failures, every = '30 minutes') => ({
   light: 'red', title: [LOCK], next,
   says: [`${failures} sends in a row failed. The app tries once an hour, next at ${next}. When a try works, it goes on every ${every}.`, SOONER],
@@ -68,7 +66,7 @@ const LOCKS = {
   async 4(s) {
     await s.day.attach([BO]);
     await s.until('10:18');
-    await s.sees(lockedFor('11:15', NOT_ATTACHED));
+    await s.sees({ ...lockedFor('11:15'), says: [GONE, 'The app tries once an hour, next at 11:15.'] }); // Play cannot begin
     s.sent();
   },
   async 5(s) {

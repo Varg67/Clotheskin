@@ -6,7 +6,7 @@ import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { CLOCK_STORIES } from './stories-clock.mjs';
 import { CONNECTION_STORIES } from './stories-connection.mjs';
-import { createWorld, loadApp } from './world.mjs';
+import { createWorld, loadApp, settingsIn } from './world.mjs';
 
 const GUIDES = { connection: CONNECTION_STORIES, clock: CLOCK_STORIES };
 const part = openPart({ app: APP, seed: 1, guide: ['all', ...Object.keys(GUIDES)], story: 'all' }, { shown: 48 });
@@ -41,7 +41,7 @@ function openStory(random, wrong) {
     /** What the person does with the buttons, as saved. */
     press(time, what, ...values) {
       model[what](...values, story.at(time));
-      story.world.save(model.file());
+      story.world.save(model.files());
     },
     /** One start at this very moment. */
     async startAt(time) {
@@ -71,7 +71,7 @@ function openStory(random, wrong) {
       story.same('sends', sent.map(({ slot: time, result }) => clock(time) + (MARKS[result] ?? '-')).reverse().join(' '), right);
     },
     next(right) {
-      story.same('next try', clock(app.nextSlot(app.readSettings(model.file()), story.record(), new Date(story.world.t))), right);
+      story.same('next try', clock(app.nextSlot(settingsIn(app, story.world.files), story.record(), new Date(story.world.t))), right);
     },
     /** What the record says of the count that runs now. */
     is({ locked, next, failures }) {

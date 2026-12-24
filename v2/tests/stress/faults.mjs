@@ -11,12 +11,13 @@ import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
-import { KINS, PRIVATE, createWorld, loadApp } from './world.mjs';
+import { KINS, PRIVATE, createWorld, loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'outfit', 'test'], only: 'all' }, { shown: 60 });
 const app = await loadApp(part.app);
 const home = openHome(officialKin());
 const AT_ONCE = 8; // most of a run is waiting
+const CALLS_AT_ONCE = 4; // of one run: it reads its files together, and each call has a folder of its own
 const SHORT_WATCHDOG_MS = 12000;
 const SLOW_MS = 3000;
 const REPLY_TIME = { ms: 1100 }; // a file takes one save a second, and the record is saved before and after the question
@@ -72,7 +73,10 @@ const CUT_BEFORE = { ...NOTHING, send: 'open', end: 'none' };
 /** By the call that goes wrong and by its fault. The names of the calls are given by `nameOf`. */
 const RIGHT = {
   before: {
-    settings: { ...NEVER_READ, 404: { ...NOTHING, end: 'done' }, ...each(DAMAGED, NOTHING), closes: OPEN },
+    // each file of the choices alone, while the others come. One that is not there yet: stopped, every 30 minutes, or no Kin
+    buttons: { ...NEVER_READ, 404: { ...NOTHING, end: 'done' }, ...each(DAMAGED, NOTHING), closes: OPEN },
+    slider: { ...NEVER_READ, 404: GOOD, ...each(DAMAGED, NOTHING), closes: OPEN },
+    'chosen Kin': { ...NEVER_READ, 404: { ...NOTHING, end: 'done' }, ...each(DAMAGED, NOTHING), closes: OPEN },
     state: { ...NEVER_READ, 404: GOOD, ...each(DAMAGED, GOOD), closes: OPEN },
     // the question does not wait for this file: it is read again for the answer when it came too late, or not at all
     place: { ...each(UNREAD, GOOD), slow: GOOD, 404: OPEN, closes: OPEN },
@@ -89,7 +93,7 @@ const RIGHT = {
     'question, once': each(TWICE, { ...GOOD, questions: 2 }),
   },
   after: {
-    'settings again': { ...each([...UNREAD, ...DAMAGED, 'slow'], GOOD), 404: OPEN, closes: { ...CUT_BEFORE, questions: 1 } },
+    ...each(['buttons again', 'chosen Kin again'], { ...each([...UNREAD, ...DAMAGED, 'slow'], GOOD), 404: OPEN, closes: { ...CUT_BEFORE, questions: 1 } }),
     'state after': {
       ...savedOr({ ...NOTHING, send: 'open', questions: 1 }, { ...GOOD, end: 'failed', place: OPEN, outfit: OPEN, noted: OPEN }),
       closes: { ...NOT_ENDED, place: 'kept', outfit: 'kept' },
@@ -108,7 +112,7 @@ const RIGHT = {
       ...each(['says nothing', 'says much'], { ...GOOD, outfit: OPEN, noted: 'unreadable' }),
       never: { ...GOOD, end: 'failed', outfit: 'kept' }, closes: { ...NOT_ENDED, outfit: OPEN, noted: OPEN },
     },
-    'settings for the outfit': { ...each([...UNREAD, ...DAMAGED, 'slow'], GOOD), 404: OPEN, closes: { ...NOT_ENDED, outfit: 'kept' } },
+    ...each(['buttons for the outfit', 'chosen Kin for the outfit'], { ...each([...UNREAD, ...DAMAGED, 'slow'], GOOD), 404: OPEN, closes: { ...NOT_ENDED, outfit: 'kept' } }),
     'outfit saved': { ...savedOr({ ...GOOD, outfit: 'kept' }, GOOD), closes: NOT_ENDED },
     end: { ...savedOr(NOT_ENDED, { ...GOOD, end: 'any' }), closes: GOOD },
   },
@@ -136,7 +140,9 @@ function replyTo({ question }) {
 
 /** The step that a call about a file is: before the question, after it, and after the one about the outfit. */
 const FILE_STEPS = {
-  [`read ${FILES.SETTINGS}`]: ['settings', 'settings again', 'settings for the outfit'],
+  [`read ${FILES.RUN}`]: ['buttons', 'buttons again', 'buttons for the outfit'],
+  [`read ${FILES.INTERVAL}`]: ['slider'],
+  [`read ${FILES.CHOSEN_KIN}`]: ['chosen Kin', 'chosen Kin again', 'chosen Kin for the outfit'],
   [`read ${FILES.STATE}`]: ['state'],
   [`write ${FILES.STATE}`]: ['state before', 'state after', 'state after'],
   [`read ${FILES.PLACE}`]: ['place', 'place again', 'place again'],
@@ -160,7 +166,7 @@ function filesAt(now) {
   const seen = { since: last, checkedAt: last, status: 'confirmed' };
   const byKin = (of) => ({ [KIN]: of, [OTHER]: of });
   const texts = {
-    [FILES.SETTINGS]: new Model({ run: 'running', every: 15, since: now - 24 * 60 * MINUTE }).file(),
+    ...new Model({ run: 'running', every: 15, since: now - 24 * 60 * MINUTE }).files(),
     [FILES.STATE]: { v: 1, lastSlot: last, reply: { kinId: KIN, at: last, ms: 5000, text: `${PRIVATE} old` }, log: [{ slot: last, at: last, ms: 5000, result: 'ok' }] },
     [FILES.PLACE]: { v: 1, places: byKin({ place: `${PRIVATE} kitchen`, action: null, actionAt: null, ...seen }) },
     [FILES.OUTFIT]: { v: 1, outfits: byKin({ upper: `${PRIVATE} shirt`, lower: 'jeans', shoes: 'none', accessories: 'none', ...seen }), lastQuestion: { [OTHER]: 'failed' } },
@@ -248,11 +254,11 @@ function checkAlways(platform, { said, ms }, before, wrong) {
   const told = platform.calls.filter(({ call }) => call === 'end').map(({ body }) => body);
   if (said.includes(PRIVATE) || JSON.stringify(told).includes(PRIVATE)) wrong(`private text in a log or in kin end: ${said} ${JSON.stringify(told)}`);
   if (/xxxx|undici|Error/.test(said)) wrong(`a raw error in the log: ${said}`);
-  if (platform.files.get(FILES.SETTINGS) !== before[FILES.SETTINGS]) wrong('it changed settings.json');
+  for (const path of [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN]) if (platform.files.get(path) !== before[path]) wrong(`it changed ${path}`);
   if (platform.strays.length) wrong(`calls that Kindroid does not know: ${platform.strays}`);
   if (ms > (isTest ? LONGEST_TEST_MS : LONGEST_RUN_MS)) wrong(`it took ${ms} ms`);
   if (told.length > 2) wrong(`${told.length} calls of kin end`);
-  if (home.leftovers().length > AT_ONCE * 2) wrong(`temporary files stay behind: ${home.leftovers().length}`);
+  if (home.leftovers().length > AT_ONCE * CALLS_AT_ONCE) wrong(`temporary files stay behind: ${home.leftovers().length}`);
 }
 
 /** The start after a send that was cut off, with everything well again. */
@@ -286,7 +292,7 @@ async function checkClock(platform, right, t, same) {
   const hasSent = app.readState(world.files.get(FILES.STATE)).lastSlot === iso(slot);
   if (asked && !hasSent) same('the send that went out is in the record', false, true);
   same('questions in a second start in the same quarter hour', await asksOf(world, slot + SAME_QUARTER), Number(!hasSent));
-  const [settings, state] = [app.readSettings(world.files.get(FILES.SETTINGS)), app.readState(world.files.get(FILES.STATE))];
+  const [settings, state] = [settingsIn(app, world.files), app.readState(world.files.get(FILES.STATE))];
   if (right !== OPEN) same('next send', app.nextSlot(settings, state, new Date(world.t)), iso(slot + (WAIT[right.send] ?? FIRST_WAIT) * MINUTE));
   same('questions after a gap', await asksOf(world, slot + GAP), 1);
   same('questions in a second start after the gap', await asksOf(world, slot + GAP + SAME_QUARTER), 0);

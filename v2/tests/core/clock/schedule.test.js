@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INTERVALS } from '../../../src/core/clock/config.js';
 import { PROBLEM } from '../../../src/core/clock/failures.js';
-import { isDue, isNewCount, missedSends, nextSlot, slotOf } from '../../../src/core/clock/schedule.js';
+import { countedSince, isDue, isNewCount, missedSends, nextSlot, slotOf } from '../../../src/core/clock/schedule.js';
 import { at, due, next, settings, state } from '../../helpers/clock.js';
 
 test('a start belongs to the quarter hour before it', () => {
@@ -59,10 +59,10 @@ test('a phone up to 15 minutes ahead: its times count as they are', () => {
   assert.equal(next(played, st, '10:14:58'), at('10:30'));
   assert.equal(due(played, st, '10:15'), false);
   assert.equal(due(played, st, '10:30'), true);
-  const moved = settings({ intervalMin: 15, since: at('08:50'), changedAt: at('10:29') });
-  assert.equal(due(moved, st, '10:15'), false);
-  assert.equal(due({ ...moved, changedAt: at('10:31') }, st, '10:15'), true, 'further ahead it is ignored');
-  assert.equal(due({ ...played, since: at('10:31') }, st, '10:15'), true);
+  const moved = (changedAt) => settings({ intervalMin: 15, since: at('08:50'), changedAt });
+  assert.equal(due(moved(at('10:29')), st, '10:15'), false);
+  assert.equal(due(moved(at('10:31')), st, '10:15'), true, 'further ahead it is ignored');
+  assert.equal(due(settings({ intervalMin: 60, since: at('10:31') }), st, '10:15'), true);
 });
 
 test('a phone a little behind the run still shows the right next send', () => {
@@ -141,4 +141,45 @@ test('a new count: the last send was before another Kin or a Play after Stop', (
   assert.equal(isNew(null, at('10:45')), false);
   assert.equal(isNew(at('10:46'), null), false, 'nothing was sent, so nothing is left behind');
   assert.equal(isNew(at('10:46'), '2027-03-01T10:00:00.000Z'), false, 'a last send that cannot be right tells nothing');
+});
+
+// Each kind of time comes from two files (settings.js)
+
+/** The same for a time in the one file and in the other. */
+function inEither(times, check) {
+  check(times);
+  check([...times].reverse());
+}
+
+test('of two times the later one counts, whichever file it is in', () => {
+  const st = state({ lastSlot: at('10:15'), retrySlot: at('11:15'), failures: 3 });
+  inEither([at('09:50'), at('10:20')], (since) => {
+    assert.equal(countedSince(settings({ since }), new Date(at('10:21'))), at('10:20'));
+    assert.equal(next(settings({ since }), st, '10:21'), at('10:30'), 'another Kin, or a Play after Stop');
+  });
+  inEither([at('10:16'), at('10:40')], (changedAt) => {
+    assert.equal(next(settings({ intervalMin: 15, changedAt }), state({ lastSlot: at('10:15') }), '10:41'), at('10:45'), 'a Play after Pause, or the slider');
+  });
+});
+
+test('one time alone counts, and with none the count began before all that is known', () => {
+  const since = (times) => countedSince(settings({ since: times }), new Date(at('10:21')));
+  inEither([null, at('10:20')], (times) => assert.equal(since(times), at('10:20')));
+  assert.equal(since([null, null]), null);
+});
+
+test('a time from a wrong clock in one file never hides the good one in the other', () => {
+  const st = state({ lastSlot: at('10:15'), retrySlot: at('11:15'), failures: 3 });
+  inEither([at('11:20'), at('10:20')], (since) => { // a Kin chosen on a phone that is an hour fast, then Stop and Play on a right one
+    const s = settings({ since });
+    assert.equal(countedSince(s, new Date(at('10:21'))), at('10:20'));
+    assert.equal(isNewCount(s, st, new Date(at('10:21'))), true);
+    assert.equal(next(s, st, '10:21'), at('10:30'));
+  });
+  inEither([at('11:40'), at('10:40')], (changedAt) => {
+    assert.equal(next(settings({ intervalMin: 15, changedAt }), state({ lastSlot: at('10:15') }), '10:41'), at('10:45'));
+  });
+  const wrong = [at('11:20'), '2027-03-01T10:00:00.000Z'];
+  assert.equal(countedSince(settings({ since: wrong }), new Date(at('10:21'))), null, 'two wrong ones say nothing');
+  assert.equal(countedSince(settings({ since: [at('10:36'), at('10:20')] }), new Date(at('10:21'))), at('10:36'), 'a phone that is a little ahead');
 });

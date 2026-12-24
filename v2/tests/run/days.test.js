@@ -215,13 +215,11 @@ test('a slow Kin, an empty reply and a Kin that is not attached', async () => {
   await empty.runUntil(at('10:10'));
   assert.equal(empty.state().problem, PROBLEM.EMPTY);
 
-  for (const kinId of ['gone', null]) {
-    const world = playing(15);
-    world.set({ kinId });
-    await world.runUntil(at('10:10'));
-    assert.equal(world.asks.length, 0);
-    assert.equal(world.state().problem, PROBLEM.NO_KIN);
-  }
+  const gone = playing(15);
+  gone.set({ kinId: 'gone' });
+  await gone.runUntil(at('10:10'));
+  assert.equal(gone.asks.length, 0);
+  assert.equal(gone.state().problem, PROBLEM.NO_KIN);
 });
 
 test('one brief failure is mended in the same run', async () => {

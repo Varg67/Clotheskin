@@ -1,6 +1,6 @@
-// What the clock saves: the person's settings (settings.json) and its own record (state.json).
+// What the clock saves: its own record (state.json).
 import { hasShape, isCount, isIso, isOneOf, isText, orNull, read } from '../saved.js';
-import { FIRST_INTERVAL, INTERVALS, LOCKED_AFTER, LOG_LENGTH, RUN } from './config.js';
+import { LOCKED_AFTER, LOG_LENGTH } from './config.js';
 import { PROBLEM, needsPerson, retryAfter } from './failures.js';
 import { plus, slotOf } from './schedule.js';
 
@@ -16,22 +16,13 @@ export const RESULT = {
 
 const isSlot = (v) => isIso(v) && slotOf(v) === v;
 
-const isSettings = hasShape({
-  v: isOneOf([1]),
-  kinId: orNull(isText),
-  run: isOneOf(Object.values(RUN)),
-  intervalMin: isOneOf(INTERVALS),
-  since: orNull(isIso),
-  changedAt: orNull(isIso),
-});
-
 const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText });
 const isState = hasShape({
   v: isOneOf([1]),
   version: orNull(isText),
   tz: orNull(isText),
   lastStartAt: orNull(isIso),
-  sending: orNull(hasShape({ slot: isSlot, at: isIso, kinId: orNull(isText) })), // the Kin that was asked,
+  sending: orNull(hasShape({ slot: isSlot, at: isIso, kinId: orNull(isText) })), // the Kin that was asked
   lastSlot: orNull(isSlot),
   failures: isCount,
   retrySlot: orNull(isSlot),
@@ -39,11 +30,6 @@ const isState = hasShape({
   reply: orNull(hasShape({ kinId: isText, at: isIso, ms: isCount, text: isText })),
   log: (v) => Array.isArray(v) && v.every(isLogEntry),
 });
-
-/** settings.json as text (null: no file yet). Throws DamagedFile. */
-export function readSettings(text) {
-  return read(text, { v: 1, kinId: null, run: RUN.STOPPED, intervalMin: FIRST_INTERVAL, since: null, changedAt: null }, isSettings);
-}
 
 /** state.json as text (null: no file yet). Throws DamagedFile. */
 export function readState(text) {

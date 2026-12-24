@@ -2,7 +2,9 @@
 // missing, old or damaged.
 
 export const FILES = {
-  SETTINGS: 'settings.json', // what the person chose; the panel writes it
+  RUN: 'run.json', // Play, Pause or Stop; the panel writes it
+  INTERVAL: 'interval.json', // how often it sends; the panel writes it
+  CHOSEN_KIN: 'chosen-kin.json', // the Kin that is asked; the panel writes it
   STATE: 'state.json', // what the clock did; the run writes it
   SCENE: 'scene.json', // what the Kin was told; the run writes it
   PLACE: 'place.json', // where each Kin is and what it is doing; the run writes it

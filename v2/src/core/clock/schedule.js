@@ -17,13 +17,18 @@ const later = (a, b) => (b !== null && b > a ? b : a);
 
 /** A saved time, or null when it is so far ahead that a clock that was wrong wrote it. */
 const believed = (iso, now, minutes = AHEAD_MAX) => (iso !== null && iso <= plus(now, minutes) ? iso : null);
+/** The latest of the saved times that can be right, or null: one from a wrong clock never hides a good one. */
+const latest = (times, now) => times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null;
+
+/** When the count that runs now began: the last Play after Stop, or the choice of another Kin. Null when nobody knows. */
+export const countedSince = (settings, now) => latest(settings.since, now);
 
 /**
- * Whether the count that runs now has no send yet: the last one was before `since`, so before another Kin or a Play after
- * Stop. Its failures and its waiting are over. A pause starts no new count.
+ * Whether the count that runs now has no send yet: the last one was before another Kin or a Play after Stop. Its failures
+ * and its waiting are over. A pause starts no new count.
  */
 export function isNewCount(settings, state, now) {
-  const since = believed(settings.since, now);
+  const since = countedSince(settings, now);
   return since !== null && state.lastSlot !== null && state.lastSlot <= since;
 }
 
@@ -34,8 +39,8 @@ export function isNewCount(settings, state, now) {
 export function nextSlot(settings, state, now) {
   if (settings.run !== RUN.RUNNING) return null;
   const slot = slotOf(now);
-  const since = believed(settings.since, now);
-  const changedAt = believed(settings.changedAt, now);
+  const since = countedSince(settings, now);
+  const changedAt = latest(settings.changedAt, now);
   const lastSlot = believed(state.lastSlot, now);
   const retrySlot = believed(state.retrySlot, now, AHEAD_MAX + LOCKED_WAIT); // no wait is longer
 

@@ -28,7 +28,7 @@ const replyTo = (say) => ({ question }) => {
   if (question.includes('"upper"')) return JSON.stringify({ same_outfit: 'no', upper: say, lower: say, shoes: say, accessories: say });
   return JSON.stringify({ same_place: 'no', place: say, action: say });
 };
-const settings = (now) => new Model({ run: 'running', every: 15, since: quarterOf(now) - 1 }).file(); // Play was just before
+const choices = (now) => new Model({ run: 'running', every: 15, since: quarterOf(now) - 1 }).files(); // Play was just before
 const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
 const megabytes = (kilobytes) => Math.round(kilobytes / 1024);
 const totals = { starts: 0, questions: 0, 'runs with the largest files': 0, 'runs in a slow container': 0 };
@@ -56,7 +56,7 @@ async function lane(seed) {
   const wrong = (what) => part.note(seed, what);
   const home = openHome(officialKin());
   const first = quarterOf(Date.now()) + chance(seed).below(96) * QUARTER;
-  const platform = await openPlatform({ files: { [FILES.SETTINGS]: settings(first) }, kins: KINS });
+  const platform = await openPlatform({ files: choices(first), kins: KINS });
   Object.assign(platform, { reply: replyTo(`${PRIVATE} garden`), now: withoutLimit() });
   const runs = [];
   for (let n = 0; n < Math.ceil(part.starts / LANES); n += 1) {
@@ -90,7 +90,7 @@ function largestFiles(now) {
   const byKin = (of) => Object.fromEntries(ids.map((id) => [id, { ...of, ...seen }]));
   const say = 'x'.repeat(200);
   return {
-    [FILES.SETTINGS]: settings(now),
+    ...choices(now),
     [FILES.STATE]: JSON.stringify({
       v: 1, lastSlot: slots[0], reply: { kinId: KIN.id, at: slots[0], ms: 75000, text: LONG }, log: slots.map((slot) => ({ slot, at: slot, ms: 75000, result: 'interrupted' })),
     }),
@@ -128,7 +128,7 @@ const SLOW = [
 async function slow({ name, inside = 0, outside = 0, most, event }) {
   const wrong = (what) => part.note(part.seed, `${name}: ${what}`);
   const home = openHome(officialKin());
-  const platform = await openPlatform({ files: { [FILES.SETTINGS]: settings(Date.now()) }, kins: KINS });
+  const platform = await openPlatform({ files: choices(Date.now()), kins: KINS });
   platform.fault = ({ call }) => (call === 'ask' ? FAULTS.never : null);
   await pause(outside);
   const run = await measured(home, platform, { event, env: { STRESS_START_MS: inside } });

@@ -16,20 +16,41 @@ export const KINS = [{ id: 'k1', name: `${PRIVATE} Isa` }, { id: 'k2', name: `${
 /** The parts of the app in a folder. The outfit and the safety lock are not in every version. */
 export async function loadApp(folder) {
   const load = (path) => import(pathToFileURL(join(folder, path)).href);
+  const ifThere = (path) => load(path).catch((error) => { if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; return {}; });
   return {
     ...await load('src/core/clock/failures.js'), ...await load('run/program.js'), ...await load('run/test-kin.js'), ...await load('src/core/clock/schedule.js'), ...await load('src/core/clock/records.js'),
+    ...await ifThere('src/core/clock/settings.js'), // the older versions have one file, that regress.mjs makes for them
     ...await load('src/core/saved.js'), ...await load('src/core/outfit/outfit.js'), checkOutfit: await load('run/check-outfit.js').then((module) => module.checkOutfit, () => undefined),
   };
 }
 
+/** What the person chose, from a Map of files. Throws when one of the three is damaged. */
+export function settingsIn(app, files) {
+  const [run, interval, chosenKin] = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN].map((path) => files.get(path) ?? null);
+  return app.joined({ run: app.readRun(run), interval: app.readInterval(interval), chosenKin: app.readChosenKin(chosenKin) });
+}
+
 /** A failed call of `kin`. */
 export const failure = (fields) => Object.assign(new Error(`${PRIVATE} raw error`), { timedOut: false, offline: false, status: null, retryAfterMs: SAVE_EVERY_MS, ...fields });
+
+/** Lets time pass in a world. What begins at once, like the reads of a start, takes the time of the longest. */
+function atOnce(world) {
+  let from = null;
+  return (ms) => {
+    if (from === null) {
+      from = world.t;
+      Promise.resolve().then(() => { from = null; });
+    }
+    world.t = Math.max(world.t, from + ms);
+  };
+}
 
 /** The calls of one start. `life.end()` ends it where it is: no call answers any more. */
 function kinOf(world, life) {
   const counts = new Map();
   const never = () => new Promise(() => {});
   const die = () => { life.end(); return never(); };
+  const pass = atOnce(world);
 
   async function step(call, path, effect) {
     if (life.isOver) return never();
@@ -37,7 +58,7 @@ function kinOf(world, life) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const { kill, ms = world.callMs, fails, lands } = world.plan(call, path, counts.get(key)) ?? {};
     if (kill === 'before') return die();
-    if (key !== `read ${FILES.PLACE}` || counts.get(key) > 1) world.t += ms; // the first read of that one is beside the other calls
+    if (key !== `read ${FILES.PLACE}` || counts.get(key) > 1) pass(ms); // the first read of that one is beside the other calls
     if (fails && !lands) throw fails;
     const result = effect();
     if (kill === 'after') return die();
@@ -83,15 +104,16 @@ export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = fal
     plan: () => ({}), onAsk: () => ({}), during: () => {},
     asks: [], writes: [], lines: [], asked: 0, tries: 0, // of this start: questions, and times that it asked for the list of Kins
   };
-  const save = (text) => world.files.set(FILES.SETTINGS, text);
+  const save = (files) => { for (const [path, text] of Object.entries(files)) world.files.set(path, text); };
   /** One run of the app, `what` of it: how it told `kin end`, or null when it was ended before that. */
   async function run(what) {
     const life = { startedAt: world.t, isOver: false };
     const over = new Promise((resolve) => { life.end = () => { life.isOver = true; resolve(null); }; });
     Object.assign(world, { asked: 0, tries: 0 });
+    const pause = atOnce(world);
     const io = {
       kin: kinOf(world, life), tz: world.tz, now: () => new Date(world.t), elapsed: () => world.t - life.startedAt + PROCESS_MS,
-      wait: async (ms) => { world.t += ms; }, log: (line) => world.lines.push(line),
+      wait: async (ms) => { pause(ms); }, log: (line) => world.lines.push(line),
     };
     return Promise.race([what(io), over]);
   }

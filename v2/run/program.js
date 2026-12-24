@@ -1,9 +1,10 @@
-// One start of the app, every 15 minutes: read the two files, send when it is time (send.js), then the notes
-// (sync-notes.js) and, after a send with a reply, what follows it (check-outfit.js, given by main.js).
+// One start of the app, every 15 minutes: read the files of the choices and the record, send when it is time (send.js),
+// then the notes (sync-notes.js) and, after a send with a reply, what follows it (check-outfit.js, given by main.js).
 // When to send is decided in src/core/clock/schedule.js.
 import { RUN } from '../src/core/clock/config.js';
-import { RESULT, closeCutOff, readSettings, readState, withEntry, withoutFailures } from '../src/core/clock/records.js';
+import { RESULT, closeCutOff, readState, withEntry, withoutFailures } from '../src/core/clock/records.js';
 import { isDue, isNewCount, missedSends, nextSlot, slotOf } from '../src/core/clock/schedule.js';
+import { joined, readChosenKin, readInterval, readRun } from '../src/core/clock/settings.js';
 import { FILES } from '../src/core/saved.js';
 import { VERSION } from '../src/core/version.js';
 import { openFile, read, write } from './files.js';
@@ -12,6 +13,14 @@ import { syncNotes } from './sync-notes.js';
 
 function isTimeZone(tz) {
   try { return Boolean(tz && new Intl.DateTimeFormat('en', { timeZone: tz })); } catch { return false; }
+}
+
+/** What the person chose, or null when one of its files is damaged. */
+function openSettings({ runText, intervalText, chosenKinText }) {
+  const run = openFile(readRun, runText);
+  const interval = openFile(readInterval, intervalText);
+  const chosenKin = openFile(readChosenKin, chosenKinText);
+  return run && interval && chosenKin && joined({ run, interval, chosenKin });
 }
 
 /** The state as this start finds it. A damaged one is copied, and then starts over. */
@@ -32,7 +41,7 @@ async function tick({ settings, stateText, now, io }) {
 
   if (!settings || !isDue(settings, state, now)) {
     if (hasChanged) await save(state);
-    if (!settings) return { ok: false, message: 'The settings file is damaged. Nothing is sent until it is saved again.' };
+    if (!settings) return { ok: false, message: 'A settings file is damaged. Nothing is sent until it is saved again.' };
     return { ok: true, message: settings.run === RUN.RUNNING ? 'Not time to send yet.' : 'Sending is off.' };
   }
   const count = isNew ? 0 : missedSends(settings, state, now); // a state that starts over cannot know
@@ -43,8 +52,9 @@ async function tick({ settings, stateText, now, io }) {
 
 async function start(io, wantedNotes, afterSend) {
   const now = io.now();
-  const [settingsText, stateText] = await Promise.all([read(io, FILES.SETTINGS), read(io, FILES.STATE)]);
-  const settings = openFile(readSettings, settingsText);
+  const paths = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN, FILES.STATE];
+  const [runText, intervalText, chosenKinText, stateText] = await Promise.all(paths.map((path) => read(io, path)));
+  const settings = openSettings({ runText, intervalText, chosenKinText });
   let attached = /** @type {{ id: string, name?: string }[]|null} */ (null);
   const kin = { ...io.kin, kins: async () => { attached ??= await io.kin.kins(); return attached; } };
   const { answered, ...result } = await tick({ settings, stateText, now, io: { ...io, kin } });

@@ -1,19 +1,23 @@
 // The same days in this version and in an older one: every question, its time, the record, the outfits, the number of saves
-// and the end of every start must be the same. A difference is right only when it was made on purpose: `--explain lock`
-// names the changes since the safety lock, and then their differences are counted, while any other is still wrong. They are
-// the lock, a 404 that blames no Kin, the Kin in an open send, and the note of the last question in outfit.json.
-//   node v2/tests/stress/regress.mjs --against <git revision> [--explain lock]
+// and the end of every start must be the same. The older one had one file for all choices: it gets the same ones in that.
+// A difference is right only when it was made on purpose. Then `--explain` names the change, its differences are counted,
+// and any other is still wrong:
+//   files  one file for each kind of choice. In some worlds one of two phones is wrong then, and of two saved times the
+//          latest that can be believed counts, instead of the one that was written last
+//   lock   that, and the changes from the safety lock on: the lock, a 404 that blames no Kin, the Kin in an open send, and
+//          the note of the last question in outfit.json
+//   node v2/tests/stress/regress.mjs --against <git revision> [--explain files|lock]
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
-import { EVERY, LOCKED_WAIT, MINUTE, Model, QUARTER, isLockedAt, isLockedIn, quarterOf, withCutOff } from './model.mjs';
+import { EVERY, LOCKED_WAIT, MINUTE, Model, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, createWorld, failure, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'lock'] });
+const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'files', 'lock'] });
 
 /** The app as it was at a git revision, in a folder of its own. */
 function checkOut(revision) {
@@ -29,6 +33,41 @@ const FAILURES = [{ offline: true }, { timedOut: true }, ...[403, 404, 429, 500,
 const PRESSES = [(model, random, t) => model.play(t), (model, random, t) => model.play(t), (model) => model.pause(),
   (model) => model.stop(),
   (model, random, t) => model.slide(random.pick(EVERY), t), (model, random, t) => model.choose(random.pick(['k1', 'k2']), t)];
+
+const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
+const ONE_FILE = 'settings.json'; // the choices in the older version
+const PHONE_WRONG_BY = [-6 * 60, -40, -10, 10, 40, 6 * 60].map((minutes) => minutes * MINUTE);
+
+const isoOrNull = (time) => (time === null ? null : iso(time));
+
+/** The choices of a person with two phones, of which one may be wrong, for both versions. */
+function openChoices(random, from) {
+  const model = new Model();
+  const last = { since: null, changed: null }; // as the older version has them: the one that was written last
+  const wrongBy = part.explain !== 'nothing' && random.is(0.3) ? random.pick(PHONE_WRONG_BY) : 0;
+  function press(what, t) {
+    const before = { since: model.since, changed: model.changed };
+    what(model, random, t + (random.is(0.5) ? wrongBy : 0));
+    for (const [name, times] of Object.entries(before)) last[name] = model[name].find((time, i) => time !== times[i]) ?? last[name];
+  }
+  press(PRESSES[0], from);
+  const inOne = ({ since, changed }) => {
+    const { kin: kinId, run, every: intervalMin } = model;
+    return { [ONE_FILE]: JSON.stringify({ v: 1, kinId, run, intervalMin, since: isoOrNull(since), changedAt: isoOrNull(changed) }) };
+  };
+  return {
+    press,
+    files: () => model.files(),
+    settings: () => ({ kinId: model.kin, since: model.since.map(isoOrNull) }),
+    oneFile: () => inOne(last),
+    /** The older file with the times that count at `t` by the rule of this version, or null when those are the last ones. */
+    otherTimes(t) {
+      const countedOf = (times) => countedAt(t, times.map(isoOrNull));
+      const isSame = ['since', 'changed'].every((name) => countedOf(model[name]) === countedOf([last[name]]));
+      return isSame ? null : inOne({ since: countedOf(model.since), changed: countedOf(model.changed) });
+    },
+  };
+}
 
 /** Chance that belongs to one call, so that a version that makes other calls beside it still meets the same trouble. */
 function chanceOf(...names) {
@@ -133,7 +172,7 @@ function withoutBlame({ end, state, ...start }) {
     state: { ...state, problem: 'failed', log: [{ ...last, result: 'failed' }, ...earlier] },
   };
 }
-const EXPLAINS = { nothing: () => null, lock: ruleOfTheLock };
+const EXPLAINS = { nothing: () => null, files: () => null, lock: ruleOfTheLock };
 const NOT_FOUND = 404;
 
 const totals = { starts: 0, questions: 0 };
@@ -149,8 +188,7 @@ async function live(apps, seed) {
   const share = random.next() * 0.25;
   const [now, then] = apps.map((app) => createWorld(app, { t: from, withOutfit: true }));
   const both = [now, then];
-  const model = new Model();
-  model.play(from);
+  const choices = openChoices(random, from);
   let n = 0;
   let isNotFound = false; // Kindroid answered 404, for the list of Kins or for a question
   const pickFailure = (own) => {
@@ -161,7 +199,7 @@ async function live(apps, seed) {
   const plan = (call, path, nth) => {
     if (path === FILES.PLACE) return {}; // not in every version
     if (path === FILES.OUTFIT && call === 'write') return {}; // this version saves it more often, for its note
-    const own = chanceOf(seed, n, call, path, nth);
+    const own = chanceOf(seed, n, call, CHOICES.includes(path) ? ONE_FILE : path, nth); // the three fail as the one did
     if (own.is(share)) return { fails: call === 'kins' ? pickFailure(own) : own.pick(FAILURES), lands: own.is(0.4) };
     return own.is(0.005) ? { kill: own.pick(['before', 'after']) } : {};
   };
@@ -174,18 +212,31 @@ async function live(apps, seed) {
   both.forEach((world) => Object.assign(world, { plan, onAsk }));
   for (n = 0; n < QUARTERS; n += 1) {
     const slot = from + (n + 1) * QUARTER;
-    if (random.is(0.12)) random.pick(PRESSES)(model, random, slot - 1 - random.below(QUARTER - START_DELAY_MS));
-    now.save(model.file());
+    if (random.is(0.12)) choices.press(random.pick(PRESSES), slot - 1 - random.below(QUARTER - START_DELAY_MS));
+    now.save(choices.files());
     if (random.is(0.02)) now.files.set(FILES.STATE, DAMAGED);
     const t = quarterOf(slot) + random.below(START_DELAY_MS + 1);
     const kins = random.is(0.02) ? [KINS[1]] : KINS;
     if (random.is(0.03)) continue;
     const found = recordOf(now);
     const noted = outfitsOf(now).lastQuestion ?? {};
-    then.files = new Map(now.files);
-    both.forEach((world) => Object.assign(world, { t, kins }));
+    const files = new Map(now.files);
+    const olderStart = (choice) => {
+      Object.assign(then, { t, kins, files: new Map(files) });
+      then.save(choice);
+      return startOf(then);
+    };
     isNotFound = false;
-    compare({ now: await startOf(now), then: await startOf(then), found, noted, settings: JSON.parse(model.file()), t, isNotFound }, seed);
+    Object.assign(now, { t, kins });
+    const start = { found, noted, settings: choices.settings(), t, now: await startOf(now), then: await olderStart(choices.oneFile()) };
+    const otherTimes = part.explain === 'nothing' ? null : choices.otherTimes(t);
+    const names = []; // of what differs by a rule
+    if (otherTimes && told(start.now) !== told(start.then)) {
+      const older = await olderStart(otherTimes);
+      if (told(older) !== told(start.then)) names.push('the latest time counts, not the last one written');
+      start.then = older;
+    }
+    compare({ ...start, isNotFound }, names, seed);
   }
 }
 
@@ -196,16 +247,15 @@ function explanationOf(start, isBlamed) {
   return told(start.now) === told(then) ? 'a 404 blames no Kin' : EXPLAINS[part.explain]({ ...start, then });
 }
 
-function compare(start, seed) {
+function compare(start, names, seed) {
   const { now, then, t, isNotFound } = start;
   totals.starts += 1;
   totals.questions += now.asks.length;
-  if (told(now) === told(then)) return;
   const isLock = part.explain === 'lock';
-  const { plain, names } = isLock ? addedOf(start) : { plain: start, names: [] };
+  const { plain, names: added } = isLock ? addedOf(start) : { plain: start, names: [] };
   const isSame = told(plain.now) === told(plain.then);
   const rule = isSame ? null : explanationOf(plain, isNotFound && isLock && then.state.problem === 'no_kin');
-  if (isSame || rule) for (const name of [...names, rule].filter(Boolean)) explained[name] = (explained[name] ?? 0) + 1;
+  if (isSame || rule) for (const name of [...names, ...added, rule].filter(Boolean)) explained[name] = (explained[name] ?? 0) + 1;
   else part.note(seed, `${iso(t)} is not the same\n    now  ${told(now).slice(0, 400)}\n    then ${told(then).slice(0, 400)}`);
 }
 

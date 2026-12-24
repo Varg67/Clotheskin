@@ -1,18 +1,19 @@
 // The panel is closed right after a tap, or the whole page around it goes away, over real HTTP and by the real clock. What
-// was chosen must be in the files all the same. Two things are told apart: a second choice of the same kind within the
-// second that Kindroid asks between two saves of a file, a known limit (docs/decisoes.md), and a page that goes away at the
-// tap itself. The panel has sent everything by then, as is seen where only the panel is closed, but some browsers end the
-// requests of a page with it. How many of the buttons get lost so is held to a limit.
+// was chosen must be in the files all the same. Two things are told apart. Two or three choices of one kind, up to a second
+// and a half apart: Kindroid asks for a second between two saves of a file, so the last one may be lost, but only while the
+// panel says "Saving". And a page that goes away at the tap itself. The panel has sent everything by
+// then, as is seen where only the panel is closed, but some browsers end the requests of a page with it. How many of the
+// buttons get lost so is held to a limit.
 /* global window */
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES, openNetPanel } from './browser.mjs';
 import { inParallel } from './parallel.mjs';
-import { APP, openPart } from './part.mjs';
+import { APP, chance, openPart } from './part.mjs';
 import { openPlatform } from './platform.mjs';
 import { KINS } from './world.mjs';
 
-const part = openPart({ app: APP, engine: ENGINES, times: 3 });
+const part = openPart({ app: APP, engine: ENGINES, times: 3, seed: 1 });
 
 const SAVED_MS = 2000; // from the tap to the file, on a busy computer
 const ROOMS = 2; // panels at the same time: Firefox loses requests of its own on a busy computer
@@ -44,8 +45,15 @@ const CASES = {
   'Play with a Kin that was never saved': { kins: [ISA], taps: [play], after: { run: 'running', kinId: ISA.id } },
   'the slider, another Kin, then Play': { before: STOPPED, taps: [slide, chooseKin, play], after: { run: 'running', intervalMin: 60, kinId: BO.id } },
 };
-/** Two of one kind, where the second may be lost. */
-const SAME_KIND = { 'Play, then Stop at once': { before: STOPPED, taps: [play, stop], after: { run: 'stopped' } } };
+/** Each kind of choice: how it is made, and what the file holds then. */
+const KINDS = {
+  run: [['running', play], ['paused', (panel) => panel.tap('pause')], ['stopped', stop]],
+  intervalMin: [[15, (panel) => panel.slide('Home')], [60, slide]],
+  kinId: [[ISA.id, (panel) => panel.frame.selectOption('#kin', ISA.id)], [BO.id, chooseKin]],
+};
+const GAP_MS = 1500; // the longest between two of them, and from the last one to the end
+const CLOSE_MS = 2500;
+const ROWS = 40; // for each time
 const CALLS_MS = [0, 300]; // how long each call takes
 const AT_ONCE = { way: 'the page gone', wait: 0 };
 const HOWS = [['the panel closed', 0], ['the panel closed', 30], ['the panel closed', 300], [AT_ONCE.way, 30], [AT_ONCE.way, 300]]
@@ -62,8 +70,9 @@ const filesOf = ({ run, intervalMin, kinId }) => ({
 });
 const FILE_OF = { run: FILES.RUN, intervalMin: FILES.INTERVAL, kinId: FILES.CHOSEN_KIN };
 
-const total = { 'panels closed': 0 };
-const more = { 'second choices of a kind at once': 0, 'of them lost': 0 };
+const total = { 'panels closed': 0, 'choices in a row': 0 };
+const SAVING = 'Saving';
+const more = { 'closed while saving': 0, 'of them lost': 0 };
 
 /** What a file holds of a choice; a file that is missing, or was cut off, holds nothing. */
 const valueIn = (text, key) => { try { return JSON.parse(text)[key]; } catch { return null; } };
@@ -115,9 +124,44 @@ async function pagesGone(when, all, { most, rooms }) {
   if (share > most) part.note(0, `${Math.round(share * 100)}% of the buttons were lost with a page that went ${when}, at most ${most * 100}% may be`);
 }
 
-async function twice({ name, one, how }) {
-  more['second choices of a kind at once'] += 1;
-  more['of them lost'] += (await closing(one, how, wrongIn(name, how))).length;
+/** Closes the panel and tells what it said at that moment. */
+const closeAndTell = ({ page }) => page.evaluate(() => {
+  const frame = window.document.querySelector('iframe');
+  const said = frame.contentWindow.document.getElementById('title').textContent;
+  frame.remove();
+  return said;
+});
+
+/** Choices of one kind in a row: the last one is saved, or the panel said "Saving" when it was closed. */
+async function inARow(seed) {
+  const random = chance(seed);
+  const key = random.pick(Object.keys(KINDS));
+  const callMs = random.pick([0, 100, 300]);
+  const platform = await openPlatform({ files: filesOf(random.pick([RUNNING, STOPPED])), kins: KINS });
+  const did = [];
+  const wrong = (what) => part.note(seed, `${did.join(', ')}, calls of ${callMs} ms: ${what}`);
+  const panel = await openNetPanel(part.app, platform, { engine: part.engine, onError: (message) => wrong(`an error in the page: ${message}`) });
+  await panel.settled();
+  platform.fault = () => ({ ms: callMs });
+  let last;
+  for (let n = 2 + random.below(2); n > 0; n -= 1) {
+    const [value, choose] = random.pick(KINDS[key].filter(([one]) => one !== last && one !== 'paused'));
+    last = value;
+    await choose(panel);
+    const ms = random.below(n > 1 ? GAP_MS : CLOSE_MS);
+    did.push(value, `${ms} ms`);
+    await pause(ms);
+  }
+  const said = await closeAndTell(panel);
+  await pause(callMs + 200); // a save that is under way
+  const isSaved = valueIn(platform.files.get(FILE_OF[key]), key) === last;
+  if (said === SAVING) {
+    more['closed while saving'] += 1;
+    more['of them lost'] += !isSaved;
+  } else if (!isSaved) wrong(`closed while it said ${said}, and the file holds ${platform.files.get(FILE_OF[key])}`);
+  total['choices in a row'] += 1;
+  await panel.close();
+  platform.close();
 }
 
 const cases = Object.entries(CASES);
@@ -126,5 +170,5 @@ const atOnce = plan(cases, [{ ...AT_ONCE, rest: REST_MS }], part.times * 3);
 await pagesGone('at the tap', atOnce, { most: LOST_AT_ONCE[part.engine], rooms: 1 });
 await pagesGone('later', plan(cases, HOWS.filter(isPage), part.times), { most: LOST_LATER[part.engine], rooms: ROOMS });
 await inParallel(plan(cases, HOWS.filter((how) => !isPage(how)), part.times), panelClosed, ROOMS);
-await inParallel(plan(Object.entries(SAME_KIND), [...HOWS, AT_ONCE], 1), twice, ROOMS);
+await inParallel(Array.from({ length: ROWS * part.times }, (_, i) => part.seed + i), inARow, ROOMS);
 part.finish(total, more);

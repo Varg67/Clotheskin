@@ -343,6 +343,15 @@ const tests = {
       await isShown(p);
       await p.close();
     }
+    const long = await open({ state: LOCKED, host: { save: 3000 } });
+    const box = () => long.$('status').evaluate((status) => status.getBoundingClientRect().height);
+    const before = await box();
+    await long.$('pause').click();
+    assert.deepEqual([await long.text('title'), await box()], ['Saving', before], 'also below a long sentence');
+    await long.pass(3.1);
+    assert.equal(await long.text('title'), 'Paused');
+    assert.ok(await box() < before, 'only until then');
+    await long.close();
     const quick = await open();
     await quick.$('pause').click();
     await quick.pass(0.3);
@@ -424,6 +433,51 @@ const tests = {
     assert.deepEqual(await p.sent('run'), ['paused', 'stopped']);
     assert.deepEqual(await p.held('run.json'), theirs);
     assert.equal(await pressed(p), 'play', 'as the file says');
+    assert.equal(await p.$('notice').isVisible(), false, 'Stop was saved, and somebody chose since');
+    await p.close();
+  },
+  async 'a choice that was saved long ago is not put back by an old answer that comes right after a new choice failed'() {
+    const p = await open({ host: { save: 'never' } });
+    await p.$('pause').click();
+    await p.pass(2);
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('stop').click();
+    await p.steps(20);
+    const theirs = { v: 1, run: 'running', since: at('10:06'), changedAt: null };
+    await p.file('run.json', theirs);
+    await p.host(() => { window.host.save = 'refuse'; });
+    await p.$('play').click();
+    await p.steps(3);
+    await p.host(() => {
+      window.host.save = 'ok';
+      const first = window.host.heard.find((m) => m.kin === 'files.write');
+      document.querySelector('iframe').contentWindow.postMessage({ ...first, ok: true }, '*');
+    });
+    await p.steps(3);
+    assert.deepEqual(await p.sent('run'), ['paused', 'stopped', 'running', 'running']);
+    assert.deepEqual(await p.held('run.json'), theirs);
+    await p.close();
+  },
+  async 'the 8 s count from the tap, also when the first try was refused'() {
+    const p = await open({ host: { refusals: 1, save: 'never' } });
+    await p.$('stop').click();
+    await p.steps(7.8, 0.2);
+    assert.equal((await p.sent('run')).length, 2);
+    assert.equal(await p.text('title'), 'Saving');
+    await p.steps(0.4, 0.2);
+    assert.match(await p.text('notice-text'), /^Stop was not saved/);
+    await p.close();
+  },
+  async 'a clock of the phone that goes back does not give an old choice more time'() {
+    const p = await open();
+    await p.$('pause').click();
+    await p.pass(0.4);
+    await p.$('stop').click();
+    await p.page.waitForTimeout(30);
+    await p.page.clock.setSystemTime(new Date(at('09:00')));
+    await p.steps(4);
+    assert.deepEqual(await p.sent('run'), ['paused', 'stopped']);
+    assert.match(await p.text('notice-text'), /^Stop was not saved: Kindroid refused it/);
     await p.close();
   },
   async 'a yes that comes hours late is not taken for what the file holds now'() {

@@ -8,6 +8,12 @@ export const YES = 'yes';
 export const NO = 'no';
 /** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
 export const YES_OR_NO = [YES, NO, 'unknown'];
+/** In place of one of those: the reply does not name the field at all. Then what the Kin wrote beside it can tell. */
+export const LEFT_OUT = 'left out';
+
+const plain = (text) => text.toLowerCase().replace(/[\s.]+/g, ' ').trim();
+/** Whether two texts of the Kin say the same, apart from capitals, spaces and full stops. One that is unknown (null) says nothing. */
+export const isSameText = (one, other) => one !== null && other !== null && plain(one) === plain(other);
 
 /** How sure a saved answer is: its `status`. `since` is when the Kin gave it, `checkedAt` when it last confirmed it. */
 export const ANSWER_STATUS = {

@@ -89,6 +89,30 @@ test('every row of the table', async () => {
   assert.equal(world.tells.length, 0, 'nothing is told to the Kin');
 });
 
+test('a reply that leaves out same_outfit counts by the parts that it names; one that says it in any way does not', async () => {
+  const cases = [
+    [JEANS, 'yes'], [{ upper: 'private SHIRT.', lower: ' Jeans' }, 'yes'], [DRESS, 'no'], [{ ...JEANS, shoes: 'boots' }, 'no'], [{ upper: 'PRIVATE shirt', lower: 'skirt' }, 'no'],
+    [{ shoes: 'boots' }, null], [{ same_outfit: 'unknown', ...DRESS }, null], [{ same_outfit: '[yes|no|unknown]', ...JEANS }, null],
+    [`{"same_outfit":"yes, ${JSON.stringify(JEANS)}`, null],
+  ];
+  for (const [says, means] of cases) {
+    const world = wearing();
+    await world.asksAt('10:00');
+    const { k1: first } = world.outfits();
+    world.says.outfit = says;
+    await world.asksAt('10:15');
+    assert.equal(world.heldSaved(), true, 'it was asked');
+    const { k1 } = world.outfits();
+    const right = {
+      yes: { ...first, checkedAt: k1.checkedAt },
+      no: { shoes: null, accessories: null, ...says, since: k1.since, checkedAt: k1.since, status: 'confirmed' },
+    }[means] ?? { ...first, status: 'unconfirmed' };
+    assert.deepEqual(k1, right, JSON.stringify(says));
+    assert.equal(k1.checkedAt > at('10:15'), means !== null);
+    assert.equal(k1.since > at('10:15'), means === 'no');
+  }
+});
+
 test('no answer to the first message, or only the template: no outfit is saved, and the next send asks again', async () => {
   for (const outfit of ['A shirt!', { upper: '[...]', lower: '[...]', shoes: '[...]', accessories: '[...]' }]) {
     const world = wearing({ outfit });

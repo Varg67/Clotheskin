@@ -65,7 +65,7 @@ test('any reply is a send that worked; what it does not clearly say is unknown',
     ['{"same_place":"[yes|no|unknown]","place":"[...]","action":"[...]"}', 'unconfirmed', null],
     ['{"same_place":"sim","place":"praia","action":"nadando"}', 'unconfirmed', 'nadando'],
     ['{"action":"swimming"}', 'unconfirmed', 'swimming'], ['{"same_place":"yes"}', 'confirmed', null],
-    ['{"place":"beach"}', 'unconfirmed', null], ['*smiles* {"same_place":"yes","place":"","action":"swimming"} *winks*', 'confirmed', 'swimming'],
+    ['*smiles* {"same_place":"yes","place":"","action":"swimming"} *winks*', 'confirmed', 'swimming'],
   ];
   for (const [reply, expected, action] of cases) {
     const world = living();
@@ -79,6 +79,30 @@ test('any reply is a send that worked; what it does not clearly say is unknown',
   const world = living('What?');
   await world.askedAt('10:00');
   assert.equal(world.files.has('place.json'), false, 'nothing known, nothing saved');
+});
+
+test('a reply that leaves out same_place counts by the place that it names; one that says it in any way does not', async () => {
+  const saved = KITCHEN.place;
+  const cases = [
+    [{ place: 'PRIVATE office', action: 'answering' }, 'PRIVATE office', 'confirmed', true],
+    [{ place: ' private  KITCHEN. ', action: 'answering' }, saved, 'confirmed', false],
+    [{ place: 'unknown', action: 'answering' }, saved, 'unconfirmed', false],
+    [{ same_place: 'unknown', place: 'PRIVATE office', action: 'answering' }, saved, 'unconfirmed', false],
+    [{ same_place: '[yes|no|unknown]', place: 'PRIVATE office', action: 'answering' }, saved, 'unconfirmed', false],
+    ['{"same_place":"n, {"place":"PRIVATE office","action":"answering"}', saved, 'unconfirmed', false],
+  ];
+  for (const [says, place, known, isNew] of cases) {
+    const world = living();
+    await world.askedAt('10:00');
+    const { k1: first } = world.places();
+    world.says = says;
+    const asked = await world.askedAt('10:15');
+    assert.equal(asked[2], 'It is Tuesday, 07:15. Your saved place: PRIVATE kitchen.', 'it was asked');
+    const { k1 } = world.places();
+    assert.deepEqual([k1.place, k1.status, k1.since === first.since, k1.checkedAt > at('10:15')], [place, known, !isNew, known === 'confirmed']);
+    assert.match((await world.askedAt('10:30'))[2], isNew ? /Your saved place: PRIVATE office\.$/ : /Your saved place: PRIVATE kitchen\.$/);
+    assert.doesNotMatch(JSON.stringify([world.lines, world.ends]), /PRIVATE/);
+  }
 });
 
 test('another Kin has its own place, and the first one is there on the way back, also after Pause and Stop', async () => {

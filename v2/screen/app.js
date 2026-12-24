@@ -433,6 +433,12 @@ const YES = 'yes';
 const NO = 'no';
 /** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
 const YES_OR_NO = [YES, NO, 'unknown'];
+/** In place of one of those: the reply does not name the field at all. Then what the Kin wrote beside it can tell. */
+const LEFT_OUT = 'left out';
+
+const plain = (text) => text.toLowerCase().replace(/[\s.]+/g, ' ').trim();
+/** Whether two texts of the Kin say the same, apart from capitals, spaces and full stops. One that is unknown (null) says nothing. */
+const isSameText = (one, other) => one !== null && other !== null && plain(one) === plain(other);
 
 /** How sure a saved answer is: its `status`. `since` is when the Kin gave it, `checkedAt` when it last confirmed it. */
 const ANSWER_STATUS = {
@@ -576,6 +582,15 @@ function readAnswer(reply, fields) {
   return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
 }
 
+/**
+ * readAnswer for a question about something saved: a field with options that the reply names nowhere, also not in a part
+ * that is broken, is LEFT_OUT. That is not the same as unknown.
+ */
+function readCheck(reply, fields) {
+  const isLeftOut = (name) => fields[name] !== TEXT && !new RegExp(name, 'i').test(reply);
+  return Object.fromEntries(Object.entries(readAnswer(reply, fields)).map(([name, value]) => [name, isLeftOut(name) ? LEFT_OUT : value]));
+}
+
 /** Whether a reply has the form of an answer: at least one field is clearly filled in, if only with unknown. */
 const isReadable = (reply, fields) => Object.values(saidIn(reply, fields)).some((values) => values.length === 1);
 
@@ -596,16 +611,24 @@ const isPlace = hasShape({
 /** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
 const readPlaces = (text) => readByKin(text, { places: isPlace });
 
+/** Whether the Kin is still in the saved place: its own yes or no or, when it left that out, by the place that it wrote. */
+function samePlace(saved, same, place) {
+  if (same !== LEFT_OUT || place === null) return same;
+  return isSameText(saved, place) ? YES : NO;
+}
+
 /**
  * What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays.
- * Without `same_place` in what was said, the question went without the saved place, so nothing says that it still holds.
+ * Without `same_place` in what was said (undefined) the question went without the saved place, so nothing says that it
+ * still holds. LEFT_OUT is another thing: it was asked, and the Kin did not name it.
  */
-function placeAfter(last, { same_place: same, place, action }, at) {
+function placeAfter(last, { same_place: said, place, action }, at) {
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
-  const hasPlace = isCurrent(last) && last.place !== null;
-  if (place !== null && (!hasPlace || same === NO || same === undefined)) return { place, ...confirmedNow(at), ...now };
-  return { ...(last ?? NO_PLACE), ...(hasPlace && checkedAgain(last, same, at)), ...now };
+  const saved = isCurrent(last) ? last.place : null;
+  const same = samePlace(saved, said, place);
+  if (place !== null && (saved === null || same === NO || same === undefined)) return { place, ...confirmedNow(at), ...now };
+  return { ...(last ?? NO_PLACE), ...(saved !== null && checkedAgain(last, same, at)), ...now };
 }
 
 // --- core/place/question.js
@@ -664,28 +687,35 @@ const readOutfits = (text) => readByKin(text, {
 const isGarment = (part) => part !== null && !/^none\.?$/i.test(part.trim());
 
 const saysOnePiece = (part) => part !== null && /^one[\s\p{Pd}]*piece\.?$/iu.test(part.trim());
-const plain = (part) => part.toLowerCase().replace(/[\s.]+/g, ' ').trim();
-const isSamePiece = (one, other) => one !== null && other !== null && plain(one) === plain(other);
 
 /** `upper` and `lower` as the Kin meant them: one piece stands in `upper`, however it was written. */
 function clothesOf({ upper, lower }) {
   const isMarked = saysOnePiece(upper) || saysOnePiece(lower);
   const [top, bottom] = [upper, lower].map((part) => (saysOnePiece(part) ? null : part));
   const piece = top ?? bottom;
-  const isOne = isGarment(piece) && (isMarked || isSamePiece(top, bottom));
+  const isOne = isGarment(piece) && (isMarked || isSameText(top, bottom));
   return isOne ? { upper: piece, lower: ONE_PIECE } : { upper: top, lower: bottom };
 }
 
 /** The clothes that stay after a yes: word for word, and only a part that was unknown is filled in. */
 function clothesKept({ upper, lower }, said) {
-  const isOther = said.lower === ONE_PIECE && !isSamePiece(said.upper, upper ?? lower); // one piece says nothing about a shirt
+  const isOther = said.lower === ONE_PIECE && !isSameText(said.upper, upper ?? lower); // one piece says nothing about a shirt
   return isOther ? { upper, lower } : clothesOf({ upper: upper ?? said.upper, lower: lower ?? said.lower });
 }
 
+/** Whether the Kin still wears the saved outfit: its own yes or no or, when it left that out, by the parts that it named. */
+function sameOutfit(saved, same, worn) {
+  if (same !== LEFT_OUT || !hasClothes(worn)) return same;
+  const isSaved = Object.entries(worn).every(([part, text]) => text === null || isSameText(saved[part], text));
+  return isSaved ? YES : NO;
+}
+
 /** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
-function outfitAfter(last, { same_outfit: same, upper, lower, shoes, accessories }, at) {
+function outfitAfter(last, { same_outfit: said, upper, lower, shoes, accessories }, at) {
   const clothes = clothesOf({ upper, lower });
-  if (hasClothes(clothes) && (!isCurrent(last) || same === NO)) return { ...clothes, shoes, accessories, ...confirmedNow(at) };
+  const worn = { ...clothes, shoes, accessories };
+  const same = isCurrent(last) ? sameOutfit(last, said, worn) : NO; // without one that can be the same, any other is new
+  if (hasClothes(worn) && same === NO) return { ...worn, ...confirmedNow(at) };
   if (!isCurrent(last)) return last;
   const checked = { ...last, ...checkedAgain(last, same, at) };
   if (same !== YES) return checked;
@@ -859,8 +889,8 @@ const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_
 function lastReply({ state, kinId }) {
   const reply = state && state.reply;
   if (!reply || reply.kinId !== kinId) return null;
-  const { same_place, place, action } = readAnswer(reply.text, ASKED);
-  const isEmpty = [same_place, place, action].every((value) => value === null);
+  const { same_place, place, action } = readCheck(reply.text, ASKED);
+  const isEmpty = [same_place, place, action].every((value) => value === null || value === LEFT_OUT);
   return { reply, said: isEmpty ? null : { same_place, place, action } };
 }
 

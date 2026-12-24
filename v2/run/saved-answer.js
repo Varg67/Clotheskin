@@ -1,6 +1,6 @@
 // A question about something the app saves of each Kin, like its place or its outfit: made with what is saved, and what the
 // reply does to it. What differs between them is in `about`.
-import { closedPrompt, readAnswer } from '../src/core/communication/ask.js';
+import { closedPrompt, readCheck } from '../src/core/communication/ask.js';
 import { directed } from '../src/core/communication/directive.js';
 import { openFile, write } from './files.js';
 import { LAST_SAVE_MS } from './limits.js';
@@ -49,7 +49,7 @@ export function savedAnswer(about, { kinId, tz, fileText, readAgain }, io) {
       const at = io.now().toISOString();
       try {
         const { text, saved, last } = asked.file ?? opened(await (/** @type {() => Promise<string|null>} */ (readAgain))());
-        const now = after(last, readAnswer(reply ?? '', asked.fields), at);
+        const now = after(last, readCheck(reply ?? '', asked.fields), at);
         const before = saved ?? read(null);
         const changed = JSON.stringify({
           ...before,

@@ -1,8 +1,8 @@
 // Closed questions and the replies to them, in every form a Kin may give them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closedPrompt, isReadable, readAnswer } from '../../../src/core/communication/ask.js';
-import { TEXT } from '../../../src/core/field.js';
+import { closedPrompt, isReadable, readAnswer, readCheck } from '../../../src/core/communication/ask.js';
+import { LEFT_OUT, TEXT, YES_OR_NO } from '../../../src/core/field.js';
 
 const FIELDS = { same: ['yes', 'no', 'unknown'], clothes: TEXT };
 const TEMPLATE = '{"same":"[yes|no|unknown]","clothes":"[...]"}';
@@ -125,4 +125,21 @@ test('a reply can be read when it fills in one field clearly, also with unknown;
   for (const reply of ['', 'A white shirt and jeans.', TEMPLATE, '{}', '{"mood":"good"}', '{"same":"yes","clo', '{"same":"yes","same":"no"}', '{"clothes":""}']) {
     assert.equal(isReadable(reply, FIELDS), false, reply);
   }
+});
+
+test('of a question about something saved: a field with options that the reply names nowhere was left out, which is not unknown', () => {
+  const fields = { same_thing: YES_OR_NO, thing: TEXT };
+  const left = (reply) => readCheck(reply, fields).same_thing;
+  const [thing, more] = ['{"thing":"office"}', '{"thing":"office","mood":"good"}'];
+  for (const reply of [thing, more, `Sure! ${thing} The same thing.`, '{"thing":"off', '{"thing":"[...]"}', '', 'The same thing.']) assert.equal(left(reply), LEFT_OUT, reply);
+  for (const reply of [
+    '{"same_thing":"unknown","thing":"office"}', '{"same_thing":"[yes|no|unknown]","thing":"office"}', '{"same_thing":"mostly","thing":"office"}',
+    '{"same_thing":"","thing":"office"}', '{"same_thing":null,"thing":"office"}', '{"Same_Thing":"yes","thing":"office"}', '{“same_thing”:“sim”,“thing”:“office”}',
+    `${thing} {"same_thing":"no`, `{"same_thing":"yes",,} ${thing}`, `{same_thing: yes} ${thing}`, `{'same_thing': 'yes'} ${thing}`, `same_thing: yes ${thing}`,
+    '{"before":{"same_thing":"no"},"thing":"office"}', `{"same_thing":"yes"} {"same_thing":"no"} ${thing}`, `${thing}${' '.repeat(5000)}{"same_thing":"no"}`,
+  ]) assert.equal(left(reply), null, reply);
+  assert.deepEqual(readCheck('{"same_thing":"no","thing":"office"}', fields), { same_thing: 'no', thing: 'office' });
+  assert.deepEqual(readCheck('{"same_thing":"yes"}', fields), { same_thing: 'yes', thing: null }, 'a text that is missing is unknown');
+  assert.deepEqual(readCheck(thing, { thing: TEXT }), { thing: 'office' }, 'only what was asked');
+  assert.deepEqual(readAnswer(thing, fields), { same_thing: null, thing: 'office' });
 });

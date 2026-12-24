@@ -296,3 +296,36 @@ test('place and action from the real entry: they come with the clock, and a file
   assert.equal(hanging.calls.some((c) => c[2]?.startsWith('place') && c[1] === 'put'), false);
   assert.ok(Date.now() - startedAt < 20000);
 });
+
+test('the official kin.mjs: a reply without same_place and same_outfit counts by what the Kin wrote', { skip: official ? false : 'set KIN_CLI to its path' }, () => {
+  const before = { since: '2026-01-01T00:00:00.000Z', checkedAt: '2026-01-01T09:00:00.000Z', status: 'unconfirmed' };
+  const saved = {
+    'place.json': JSON.stringify({ v: 1, places: { 'kin-a': { place: 'PRIVATE kitchen', ...before, action: null, actionAt: null } } }),
+    'outfit.json': JSON.stringify({ v: 1, outfits: { 'kin-a': { upper: 'PRIVATE robe', lower: 'jeans', shoes: 'boots', accessories: null, ...before } } }),
+  };
+  const after = (reply) => {
+    const dir = folderWith(null);
+    writeFileSync(join(dir, 'bin', 'kin'), `#!/bin/sh\nexec "${process.execPath}" "${official}" "$@"\n`, { mode: 0o755 });
+    const log = join(dir, 'log.jsonl');
+    mkdirSync(`${log}.files`);
+    const file = (name) => join(`${log}.files`, encodeURIComponent(`/files/data/mock/${name}`));
+    writeAll({ ...choicesFor('kin-a'), ...saved }, file);
+    const r = runMain(dir, { KIN_MOCK: log, KIN_MOCK_ASK: JSON.stringify(reply) });
+    assert.equal(r.status, 0, r.stderr);
+    const calls = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.doesNotMatch(r.stderr + JSON.stringify(calls.filter((call) => call.path.endsWith(':end'))), /PRIVATE/);
+    const asked = calls.filter((call) => call.path === '/kin/ask').map((call) => JSON.parse(call.body).question);
+    assert.deepEqual(asked.map((question) => /"(same_\w+)"/.exec(question)?.[1]), ['same_place', 'same_outfit']);
+    const read = (name, key) => JSON.parse(readFileSync(file(name), 'utf8'))[key]['kin-a'];
+    return { place: read('place.json', 'places'), outfit: read('outfit.json', 'outfits') };
+  };
+  const other = after({ place: 'PRIVATE office', action: 'answering emails', upper: 'PRIVATE shirt', lower: 'jeans' });
+  assert.deepEqual([other.place.place, other.place.action, other.place.status], ['PRIVATE office', 'answering emails', 'confirmed']);
+  assert.deepEqual([other.outfit.upper, other.outfit.lower, other.outfit.shoes, other.outfit.status], ['PRIVATE shirt', 'jeans', null, 'confirmed']);
+  assert.ok(other.place.since > before.checkedAt && other.outfit.since > before.checkedAt);
+  const same = after({ place: 'Private kitchen.', action: 'cooking', upper: 'PRIVATE ROBE', lower: 'jeans' });
+  assert.deepEqual([same.place.place, same.place.since, same.place.status], ['PRIVATE kitchen', before.since, 'confirmed']);
+  assert.deepEqual([same.outfit.upper, same.outfit.shoes, same.outfit.since, same.outfit.status], ['PRIVATE robe', 'boots', before.since, 'confirmed']);
+  const unclear = after({ same_place: 'unknown', place: 'PRIVATE office', same_outfit: 'unknown', upper: 'PRIVATE shirt', lower: 'jeans' });
+  assert.deepEqual([unclear.place.place, unclear.place.status, unclear.outfit.upper, unclear.outfit.status], ['PRIVATE kitchen', 'unconfirmed', 'PRIVATE robe', 'unconfirmed']);
+});

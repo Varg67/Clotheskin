@@ -24,7 +24,8 @@ const GARBAGE = '\u0000<html>\ud83d not JSON {"text":';
 const BODIES = { empty: () => '', half: (body) => body.slice(0, Math.ceil(body.length / 2)), garbage: () => GARBAGE, huge: () => HUGE };
 
 /**
- * How a call can go wrong. A fault is one of these, or { ms } for a slow answer; `ms` goes with any other too.
+ * How a call can go wrong. A fault is one of these, or { ms } for a slow answer; `ms` goes with any other too, and so does
+ * `until`, a promise: the call waits for it.
  * `closes` answers well, and then nobody can connect until `up()`: the outage that begins in the middle of a run.
  */
 export const FAULTS = {
@@ -70,7 +71,10 @@ function effectsOf(platform) {
       platform.files.set(path, body);
       return OK;
     },
-    kins: () => good(JSON.stringify({ kins: platform.kins.map((kin) => ({ ...kin, groups: [] })) })),
+    kins: ({ by }) => {
+      const kins = platform.kins.map((kin) => ({ ...kin, groups: [] }));
+      return good(JSON.stringify(by === 'panel' ? platform.given(kins) : { kins }));
+    },
     ask: ({ body }) => {
       if (body.question.length > ASK_LENGTH) return refused(400);
       return isAttached(body.kin) ? good(JSON.stringify({ text: platform.reply(body) })) : refused(404);
@@ -118,6 +122,7 @@ async function listenSomewhere(server) {
 /**
  * Opens a platform. What a part may change at any time:
  * `files` (texts by name) and `kins` ({ id, name }); `now()`, the clock of its limits;
+ * `given(kins)`, what the page gives the panel of these, as { kins, current }: `current` is the chat that it was opened from;
  * `reply(body)`, what a Kin says; `onAction(body)`, what an action of the panel does, as { ok, summary };
  * `fault({ call, path, n, by, body })`, for the nth such call: one of FAULTS, or nothing. `call` is read, write, kins, ask,
  * tell, end or action, `by` is `run` or `panel`. `page(path)`, a file of the page as { type, body }, or nothing.
@@ -126,7 +131,7 @@ async function listenSomewhere(server) {
 export async function openPlatform({ files = {}, kins = [], page = () => null } = {}) {
   const platform = {
     files: new Map(Object.entries(files)), kins, page, now: Date.now, calls: [], strays: [],
-    fault: () => null, reply: () => `${PRIVATE} reply`, onAction: () => ({ ok: false, summary: '' }),
+    fault: () => null, given: (attached) => ({ kins: attached }), reply: () => `${PRIVATE} reply`, onAction: () => ({ ok: false, summary: '' }),
   };
   const effects = effectsOf(platform);
   const counts = new Map();
@@ -144,6 +149,7 @@ export async function openPlatform({ files = {}, kins = [], page = () => null } 
     const fault = noted(call);
     if (fault.closes) platform.down();
     if (fault.ms) await pause(fault.ms);
+    await fault.until;
     if (fault.ends === 'never') return;
     if (fault.ends === 'reset') { socket.resetAndDestroy(); return; }
     if (fault.status) { send(response, refused(fault.status)); return; }

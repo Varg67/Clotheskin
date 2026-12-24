@@ -1,0 +1,261 @@
+// A day of e2e.mjs: one platform with the panel in a browser, `node main.js` and the official `kin`, what can go wrong with
+// them, and what the rules in model.mjs make of it. What the person does in that day is in e2e.mjs.
+//
+// The clock of the panel stands still while the app runs. The clock of the app is moved to the same day (preload.mjs), but
+// runs at its real pace: only the time between two starts is left out.
+import { FILES } from '../../src/core/saved.js';
+import { openNetPanel, readChoice, readTexts } from './browser.mjs';
+import { clockOf } from './day.mjs';
+import { TITLES, rightLight } from './light-model.mjs';
+import { MINUTE, Model, QUARTER } from './model.mjs';
+import { chance, iso } from './part.mjs';
+import { FAULTS, openPlatform } from './platform.mjs';
+import { KINS, PRIVATE, settingsIn } from './world.mjs';
+
+const FIRST = Date.parse('2026-09-01T00:02:00Z');
+const LONGEST_JUMP = 5 * MINUTE;
+const LIST_LATE = 9000; // the panel waits 8 s for the list of Kins
+const LONGEST_TROUBLE = 10; // quarter hours
+
+const failing = (call, fault) => (one) => (one.call === call && one.by === 'run' ? FAULTS[fault] : null);
+/**
+ * What can be wrong for some quarter hours. `result`: what the log says of a send in it; `leaves`, as in rules.mjs; `asks`:
+ * how many questions go out, and only one of them while the safety lock holds.
+ */
+const TROUBLES = {
+  none: { asks: 1 },
+  connection: { fault: failing('ask', 'reset'), result: 'connection', leaves: 'other', asks: 2 },
+  updating: { fault: failing('ask', 503), result: 'updating', leaves: 'updating', asks: 2 },
+  denied: { fault: failing('ask', 403), result: 'denied', leaves: 'person', asks: 1 },
+  detached: { detaches: true, result: 'no_kin', leaves: 'person', asks: 0 },
+  'all of Kindroid': { isDown: true, isPanelLost: true },
+  "the panel's way": { fault: ({ by }) => (by === 'panel' ? FAULTS.reset : null), isPanelLost: true, asks: 1 },
+};
+const NAMES = Object.keys(TROUBLES);
+
+/** Where a panel is opened from. In a group it is told only of the group's Kins; without a list it is never told of any. */
+export const FROM = { CHAT: 'chat', GROUP: 'group', NO_LIST: 'no list' };
+const GROUP = { group: { id: 'g1', name: `${PRIVATE} friends` } };
+/** What the panel says of the Kins in its notice when it cannot know whether the chosen one is attached. */
+const UNKNOWN_KINS = { [FROM.GROUP]: 'only sees the Kins of that group', [FROM.NO_LIST]: 'did not give the list of Kins' };
+const GONE = 'The chosen Kin was detached';
+
+const ANSWERS = {
+  '"ready"': '{"ready":"yes"}',
+  '"upper"': `{"same_outfit":"no","upper":"${PRIVATE} robe","lower":"one piece","shoes":"none","accessories":"none"}`,
+};
+const PLACE = `{"same_place":"no","place":"${PRIVATE} garden","action":"reading"}`;
+const topicOf = ({ body }) => Object.keys(ANSWERS).find((word) => body.question.includes(word));
+const isClockAsk = (call) => call.call === 'ask' && !topicOf(call);
+const NO_BUTTON = 'no button'; // while the lock holds, none looks pressed
+
+export class Day {
+  /** `app`: the parts of the app (loadApp) in `folder`. `home`: where it runs. `note(what)` tells of a failure, `totals` counts. */
+  constructor(seed, { app, folder, home, note, totals }) {
+    const random = chance(seed);
+    const t = FIRST + random.below(2 * 96) * QUARTER;
+    Object.assign(this, { app, folder, home, note, totals, random, t, model: new Model({ every: 30 }), told: new Set() });
+    Object.assign(this, { trouble: TROUBLES.none, name: 'none', left: 0, runs: 0, shiftMs: null, from: FROM.CHAT, group: [] });
+    // `last`: the last send. `isHeldOnPanel`: whether the lock held when the panel last read its files. `isRefusing`: whether
+    // no save of a panel is taken. `onCall(call)`: a promise that this call of the run waits for, or null.
+    Object.assign(this, { last: null, isHeldOnPanel: false, isRefusing: false, onCall: () => null });
+  }
+
+  /** The same thing is told once a day. */
+  wrong(what) {
+    if (!this.told.has(what)) this.note(`${iso(this.t).slice(0, 19)}, trouble: ${this.name}, from a ${this.from}: ${what}`);
+    this.told.add(what);
+  }
+
+  same(name, said, right) { if (String(said) !== String(right)) this.wrong(`${name}: ${said}, the rules say ${right}`); }
+
+  async open() {
+    this.platform = await openPlatform({ kins: KINS, files: this.model.files() }); // the Kin is chosen already
+    Object.assign(this.platform, {
+      reply: (body) => ANSWERS[topicOf({ body })] ?? PLACE,
+      fault: (call) => this.faultOf(call),
+      given: (kins) => (this.from === FROM.GROUP ? { kins: kins.filter(({ id }) => this.group.includes(id)), current: GROUP } : { kins }),
+      onAction: (event) => this.testKin(event),
+      now: () => (this.shiftMs === null ? this.t : Date.now() + this.shiftMs),
+    });
+    await this.openFrom(FROM.CHAT);
+  }
+
+  /** The panel is closed, and opened again from another place. The group that it may be opened from is one without the chosen Kin. */
+  async openFrom(from) {
+    Object.assign(this, { from, group: KINS.map(({ id }) => id).filter((id) => id !== this.model.kin) });
+    const before = this.panel;
+    this.panel = await this.openAnother();
+    await before?.close();
+    await this.pass(this.t + LIST_LATE);
+  }
+
+  /** A panel on another device, that shows the same. */
+  async openAnother() {
+    const panel = await openNetPanel(this.folder, this.platform, { t: this.t, onError: (message) => this.wrong(`an error in the page: ${message}`) });
+    await panel.settled();
+    return panel;
+  }
+
+  /** Time goes by for the panel. */
+  async pass(to) {
+    while (this.t < to) {
+      const ms = Math.min(LONGEST_JUMP, to - this.t);
+      await this.panel.jump(ms);
+      this.t += ms;
+    }
+  }
+
+  /** A run of the app at this moment, and the calls that it made. */
+  async run(event) {
+    const { platform } = this;
+    const name = `run-${this.runs += 1}`;
+    const before = platform.calls.length;
+    this.shiftMs = this.t - Date.now(); // the clock of this run, and of the platform while it lasts
+    const { said } = await this.home.run(this.folder, { event, env: { ...platform.envOf(name), TZ: 'UTC', STRESS_SHIFT_MS: this.shiftMs } });
+    this.shiftMs = null;
+    const calls = platform.calls.slice(before).filter(({ by }) => by === 'run');
+    const end = calls.findLast(({ call }) => call === 'end')?.body;
+    if ((said + JSON.stringify(end ?? '')).includes(PRIVATE)) this.wrong(`private text in a log or in kin end: ${said}`);
+    return { calls, end };
+  }
+
+  // The trouble
+
+  faultOf(call) {
+    if (call.by === 'panel') {
+      if (call.call === 'kins' && this.from === FROM.NO_LIST) return FAULTS[500];
+      if (call.call === 'write' && this.isRefusing) return FAULTS[503];
+    }
+    const fault = this.trouble.fault?.(call);
+    const until = call.by === 'run' ? this.onCall(call.call) : null;
+    return until ? { ...fault, until } : fault;
+  }
+
+  isAttached() { return this.platform.kins.some(({ id }) => id === this.model.kin); }
+
+  /** Whether the chosen Kin is attached, as far as the panel can know: null when it cannot. */
+  isAttachedOnPanel() {
+    const isAttached = this.isAttached();
+    const isListed = isAttached && this.group.includes(this.model.kin);
+    if (this.from === FROM.NO_LIST || (this.from === FROM.GROUP && !isListed)) return null;
+    return isAttached;
+  }
+
+  /** The trouble for the chosen Kin: another one than the detached has none. */
+  troubleNow() { return this.trouble.detaches && this.isAttached() ? TROUBLES.none : this.trouble; }
+
+  /** Another trouble, or none, for so many quarter hours. */
+  async begin(name, left) {
+    Object.assign(this, { name, left, trouble: TROUBLES[name] });
+    this.platform.kins = this.trouble.detaches ? KINS.filter(({ id }) => id !== this.model.kin) : KINS;
+    if (this.trouble.isDown) this.platform.down();
+    else await this.platform.up();
+  }
+
+  /** Returns whether the panel still knows all that it can: not when Kindroid or the list of Kins became another one now. */
+  async changeTrouble() {
+    this.left -= 1;
+    const before = this.trouble;
+    if (this.left <= 0) {
+      const name = this.random.is(0.25) ? this.random.pick(NAMES) : 'none';
+      await this.begin(name, 1 + this.random.below(name === 'none' ? 4 : LONGEST_TROUBLE));
+    }
+    return before === this.trouble || ![before, this.trouble].some(({ isPanelLost, detaches }) => isPanelLost || detaches);
+  }
+
+  // A start, and what the rules make of it
+
+  /** How many questions go out. `during()`: what the person did in the model while the try was out. */
+  follow(during) {
+    const { model } = this;
+    const trouble = this.troubleNow();
+    if (trouble.isDown || !model.isDue(this.t)) return 0;
+    this.totals.sends += 1;
+    model.began(this.t);
+    const asks = model.isLocked ? Math.min(1, trouble.asks) : trouble.asks;
+    during();
+    if (trouble.leaves) model.failed(model.last, trouble.leaves);
+    else model.replied();
+    this.last = { ok: !trouble.leaves, ms: 0, problem: trouble.result ?? null };
+    return asks;
+  }
+
+  /** A start. While its `call` of Kindroid is out, if one is named, the person does `act()`, which returns what it is in the model. */
+  async start({ call: wanted, act } = {}) {
+    let acting = null;
+    this.onCall = (call) => {
+      if (acting || call !== wanted) return null;
+      acting = act();
+      return acting.catch(() => {}); // it is thrown below
+    };
+    const { calls } = await this.run();
+    this.onCall = () => null;
+    const during = await acting;
+    const asked = calls.filter(isClockAsk).length;
+    this.totals.starts += 1;
+    this.totals.questions += asked;
+    this.totals['starts in trouble'] += this.name !== 'none';
+    this.same('questions', asked, this.follow(during ?? (() => {})));
+    if (calls.some(({ call, body }) => call === 'ask' && body.kin !== this.model.kin)) this.wrong('it asked another Kin');
+  }
+
+  /** What the platform does with the action of the panel. */
+  async testKin(event) {
+    const { end } = await this.run({ trigger: 'action', action: event.name, input: event.input });
+    return { ok: end?.outcome === 'done', summary: end?.summary };
+  }
+
+  // What must be the same
+
+  /** What the buttons and the slider of a panel show. */
+  async checkChoice(panel, name) {
+    const { model } = this;
+    const choice = await readChoice(panel);
+    if (!this.trouble.isPanelLost) this.isHeldOnPanel = model.lockHolds();
+    const run = model.run === 'running' && this.isHeldOnPanel ? NO_BUTTON : model.run;
+    this.same(`the buttons and the slider${name}`, [choice.run ?? NO_BUTTON, choice.every], [run, model.every]);
+  }
+
+  async check() {
+    const { app, model, platform, panel, trouble } = this;
+    await this.checkChoice(panel, '');
+    const texts = await readTexts(panel);
+    const settings = settingsIn(app, platform.files);
+    const state = app.readState(platform.files.get(FILES.STATE) ?? null);
+    this.same('the choices', [settings.run, settings.intervalMin, settings.kinId], [model.run, model.every, model.kin]);
+    this.same('last send in state.json', state.lastSlot, model.last && iso(model.last));
+    this.same('failures in state.json', state.failures, model.failures);
+    if (this.last) this.same('result in state.json', state.log[0].result, this.last.problem ?? 'ok');
+    const isNew = model.isNewCount();
+    if (!trouble.isPanelLost) {
+      this.same('next send on the panel', /\d\d:\d\d/.exec(texts.next)?.[0] ?? null, model.next() && clockOf(model.next()));
+      this.checkKins(texts);
+    }
+    this.checkLight(texts, {
+      panel: { ok: !trouble.isPanelLost, ms: 0 }, isRunning: model.run === 'running', isAttached: this.isAttachedOnPanel(), saveFailed: false,
+      isLocked: model.isLocked && !isNew, lastSend: isNew ? null : this.last,
+    });
+  }
+
+  /** What the panel says of the chosen Kin: that it is gone only when it knows it, and what it cannot know. */
+  checkKins(texts) {
+    const isAttached = this.isAttachedOnPanel();
+    if (isAttached !== false && Object.values(texts).some((text) => text.includes(GONE))) this.wrong('the Kin is said to be gone');
+    const right = isAttached === null ? UNKNOWN_KINS[this.from] : '';
+    const notice = texts['notice-text'];
+    if (right ? !notice.includes(right) : notice) this.wrong(`the notice is "${notice}", right is one with "${right}"`);
+  }
+
+  checkLight(texts, facts) {
+    const [light, reasons] = rightLight(facts);
+    const titles = reasons.flatMap((reason) => TITLES[reason] ?? []);
+    this.same('light', texts.light, light);
+    if (titles.length && !titles.includes(texts['light-title'])) this.wrong(`the light is called ${texts['light-title']}, right is ${titles.join(' or ')}`);
+  }
+
+  async close() {
+    await this.panel?.close();
+    this.platform?.close();
+  }
+}

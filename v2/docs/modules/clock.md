@@ -19,8 +19,18 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 
 ## Files of the app (one writer each)
 
-`settings.json`, written by the panel only:
-`{ v: 1, kinId, run: "running"|"paused"|"stopped", intervalMin: 15|30|45|60, since, changedAt }`. `since` is the ISO time of the last Play after a Stop, or of the choice of another Kin while running or paused (so the wait after a failure of the old Kin does not hold back the new one), `changedAt` of the last change of the interval or the last Play after a Pause. Defaults: null, stopped, 30, null, null. A file without `changedAt` is valid.
+What the person chooses is in three files, one for each kind of choice (the owner's decision, 24 Dec 2026), written by the panel only:
+
+| File | Contents | Defaults |
+|---|---|---|
+| `run.json` | `{ v: 1, run: "running"\|"paused"\|"stopped", since, changedAt }` | stopped, null, null |
+| `interval.json` | `{ v: 1, intervalMin: 15\|30\|45\|60, changedAt }` | 30, null |
+| `chosen-kin.json` | `{ v: 1, kinId, since }` | null, null |
+
+- `since` is an ISO time that starts a new count: the last Play after a Stop, or the choice of another Kin (so the wait after a failure of the old Kin does not hold back the new one).
+- `changedAt` is one that keeps the count: the last Play after a Pause, or the last change of the interval.
+- Each file holds the times of its own choice only. Together they are the settings: `{ run, intervalMin, kinId, since: [2 times], changedAt: [2 times] }`. Of two times the latest that can be believed counts, so one from a wrong clock never hides the good one.
+- One file for each, because Kindroid refuses two saves of one file within a second, and because a save replaces the whole file: a slider or a Kin can neither delay a Stop nor undo what another device chose.
 
 `state.json`, written by the run only:
 
@@ -36,7 +46,7 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 ## Core, `v2/src/core/clock/` (pure, no Node, used by the run and the panel)
 
 - `INTERVALS = [15, 30, 45, 60]`, `SLOT_MS`, `slotOf(date)`: the quarter hour a start belongs to. Kindroid delays a start by 0 to 2 minutes, so 10:16 belongs to 10:15.
-- `readSettings(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`.
+- `readRun(text)`, `readInterval(text)`, `readChosenKin(text)`, `readState(text)`: null text gives the defaults, a damaged file throws `DamagedFile`. `joined({ run, interval, chosenKin })` makes the settings of three contents.
 - `nextSlot(settings, state, now)`: ISO time or null. The only place that decides when; the run and the panel both use it, so the panel promises what the run does.
   - Not running: null.
   - No attempt since `since`: the first quarter hour after `since`.
@@ -63,7 +73,8 @@ Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`;
 | `config.js` | The values it decides with: states, slot, intervals, waits, length of the log |
 | `schedule.js` | When: `slotOf`, `nextSlot`, `isDue`, `missedSends` |
 | `failures.js` | What went wrong and how long to wait |
-| `records.js` | The shape of `settings.json` and `state.json`, and the changes of the state |
+| `settings.js` | The shape of the three files of the person's choices, and the settings they make together |
+| `records.js` | The shape of `state.json`, and its changes |
 
 The rules for every module are in [the guide on organization](../guides/organizacao.md).
 
@@ -78,9 +89,10 @@ Its notice and "Try again" stay until it is saved, or replaced by a choice of it
 ## Every choice at once, and no older one back (the owner's decision)
 
 - A button, the slider and the choice of a Kin are saved at the tap itself: the panel may be closed right after it.
-- Each changes only what was touched. Another device may have changed the rest since the last reading, so the panel reads the file at the same moment. When that shows another Kin, interval or state, it saves once more: what the file held, with this choice in it. The panel then shows what is saved.
-- Known limits: closing the panel within that second; a second choice within the second that Kindroid asks between two saves of a file; and a Kindroid that carries out the save before the reading.
-- Open: the reading at the tap can hold the save back. When the whole Kindroid page goes away right after a Stop, that Stop can be lost (measured in Chromium, with a stand-in for Kindroid; never when only the panel closes).
+- Each writes its own file and no other, without reading first: the Stop is on its way before anything else. What another device chose of another kind stays.
+- Play takes the Kin on the screen along when none was saved yet: both files are saved at the tap.
+- When one of the three files is damaged, nothing is sent and the panel shows Stopped, with the default of the damaged one. The next choice then saves all three files as the panel shows them, with that choice in it.
+- Known limits: a second choice of the same kind within the second that Kindroid asks between two saves of a file, with the panel closed before the second try; two devices that make the same kind of choice, where the later one holds, and a Play or Pause goes by what its own panel showed; and a Kin that is not saved yet when a Play is, where one send may still go to the Kin of before.
 
 ## Pause and Stop (the owner's decision)
 
@@ -119,11 +131,11 @@ What the panel says, with the real time, interval and count (approved by the own
 
 ## Run, `v2/run/program.js` and `v2/run/kin.js`
 
-1. Read both files at once. A failed read writes nothing and ends `--failed`. A damaged `state.json` is copied to `state.damaged.json` and starts over; damaged settings stop the sending and are not touched.
+1. Read the three files of the choices and `state.json` at once. A failed read writes nothing and ends `--failed`. A damaged `state.json` is copied to `state.damaged.json` and starts over; a damaged file of a choice stops the sending and is not touched.
 2. Not running or not due: end, without asking. Write only if something changed.
 3. Save `sending`, then check that the Kin is attached, then ask. A `sending` left by an earlier run means that it was cut off: log it as `interrupted` and count a failure.
 4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run, and nothing is while the lock holds.
-5. After the reply, read the settings again. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`. If they cannot be read, even at a second try, the reply is kept: losing it is worse than showing one more.
+5. After the reply, read `run.json` and `chosen-kin.json` again, at once. Paused, stopped or another Kin meanwhile: throw the reply away, log `discarded`. A file that cannot be read, even at a second try, says nothing, but the other one still counts. With neither the reply is kept: losing it is worse than showing one more.
 6. Success clears the failures and returns to the chosen rhythm. So does a new count: failures belong to the count that began at `since`, so another Kin, or Stop and Play, starts again at the first wait. A Pause and the slider keep them. Known limit: with a phone clock that is behind, `since` may fall before the last send, and the old failures stay.
 7. A 429 on a file write waits for its Retry-After (at most 5 s) and tries once more.
 8. The time zone comes from `TZ`. The Workshop does not always set it (seen in KiStates): then the saved one stays.
@@ -139,8 +151,8 @@ In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`):
 - "Waiting for the reply" while `sending` is set. More than 5 minutes after "Next send" without a sign of a start: "No sign of the 10:15 start."
 - Scrolling the page with a finger that starts on the slider does not change the interval.
 - The last tap always wins, also while an earlier save has no answer.
-- Play, Pause and Stop are sent at the tap itself: no reading first, no waiting for the pause between two saves or for an answer to an earlier save. Whoever taps Stop and closes the panel has stopped it. A refused one is tried again.
-- The slider and the choice of a Kin read `settings.json` first and change only that, so a panel left open elsewhere does not undo a Stop. If an older save lands late, over a newer choice, the newer one is saved again. If it lands without an answer, the panel shows what the file holds at its next reading.
+- Every choice is sent at the tap itself: no reading first, no waiting for an answer to an earlier save. A button does not wait for the pause between two saves of its file either; a slider or a Kin does. Whoever taps Stop and closes the panel has stopped it. A refused one is tried again.
+- If an older save of a file lands late, over a newer choice, the newer one is saved again. If it lands without an answer, the panel shows what the file holds at its next reading.
 - Asks for the list of Kins again at every reading.
 - "No sign of the 10:15 start" when nothing was noted: the panel cannot know whether Kindroid did not start the app or the app could not save.
 - Reads `state.json` when opened, when it becomes visible, every minute, and 30 s, 2 min and 5 min after a planned send.

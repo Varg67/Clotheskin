@@ -32,12 +32,14 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 23/12/2026 | A tela diz quando a pergunta da roupa não chegou, quando a resposta não pôde ser lida ou salva, e quando a pergunta em andamento era para outro Kin |
 | 23/12/2026 | Com a hora do celular errada, a tela usa a hora do Kindroid até onde a conhece |
 | 23/12/2026 | O semáforo só mostra a trava. Problema da tela, como celular sem internet, nunca trava |
+| 24/12/2026 | Cada escolha tem o seu arquivo: Play, Pause e Stop num, a régua em outro, o Kin em outro. Assim nenhuma apaga nem atrasa a outra |
 
 ## Limites conhecidos, deixados como estão
 
-- Duas escolhas seguidas em menos de 1 segundo, com a tela fechada logo depois: a segunda pode se perder.
+- Duas escolhas do mesmo tipo em menos de 1 segundo, como Play e Stop, com a tela fechada logo depois: a segunda pode se perder.
 - Se o Kin demorar muito a responder e `place.json` também falhar, não sobra tempo para ler o arquivo de novo: aquela resposta se perde, e o próximo envio corrige.
-- Dois aparelhos: se a tela for fechada no mesmo segundo do toque, a escolha feita no outro aparelho ainda pode ser desfeita.
+- Dois aparelhos que fazem o mesmo tipo de escolha: vale a última. Um Play ou Pause segue o que aquela tela mostrava, que pode ter até 1 minuto.
+- Se a troca de Kin ainda não foi salva e o Play já foi, um envio ainda pode ir para o Kin de antes.
 - Com a hora do celular errada, a tela só se corrige depois de ver um início do app.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
 - Depois de ligar o Kin de volta ao app, a próxima tentativa pode levar até 1 hora. Stop e Play adianta.

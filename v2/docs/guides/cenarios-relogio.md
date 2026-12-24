@@ -40,5 +40,5 @@ O que o relógio tem que fazer, escrito a partir das regras já aprovadas em [cl
 | 20 | Nenhum início das 10:45 às 13:30 | Um só envio às 13:45, e não vários para compensar. A lista diz quantos se perderam |
 | 21 | App interrompido no meio do envio das 10:45 | O início das 11:00 anota "Not finished" e tenta de novo |
 | 22 | A resposta demora | Até 75 segundos é guardada. Acima disso conta como "Slow reply", e a próxima tentativa é 15 minutos depois do envio |
-| 23 | `settings.json` estragado, ou `state.json` estragado | Escolhas: nada é enviado, o arquivo não é tocado e a tela pede para escolher de novo. Registro: o app guarda uma cópia e recomeça |
+| 23 | Um arquivo das escolhas estragado, ou `state.json` estragado | Escolhas: nada é enviado, o arquivo não é tocado e a tela pede para escolher de novo. Registro: o app guarda uma cópia e recomeça |
 | 24 | O Kindroid recusa salvar por excesso de pedidos | O app espera o tempo pedido, até 5 segundos, e tenta mais uma vez. O registro sai inteiro |

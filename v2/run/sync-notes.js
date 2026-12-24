@@ -2,8 +2,8 @@
 // src/core/communication/notes.js.
 import { RUN } from '../src/core/clock/config.js';
 import { PROBLEM, retryAfter } from '../src/core/clock/failures.js';
-import { readSettings } from '../src/core/clock/records.js';
 import { plus, slotOf } from '../src/core/clock/schedule.js';
+import { readChosenKin, readRun } from '../src/core/clock/settings.js';
 import { NOTE_STEP } from '../src/core/communication/config.js';
 import { isGoodNote, isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
 import { FILES } from '../src/core/saved.js';
@@ -36,10 +36,10 @@ function withNote(scene, { kinId, key }, note) {
   return { ...scene, told };
 }
 
-/** A note is told only when the settings, read right before it, still say so. */
+/** A note is told only when the buttons and the Kin, read right before it, both still say so. One that cannot be read throws. */
 async function isStillWanted(kinId, io) {
-  const settings = readSettings(await read(io, FILES.SETTINGS, NOTE.READ_MS));
-  return settings.run === RUN.RUNNING && settings.kinId === kinId;
+  const [run, chosenKin] = await Promise.all([FILES.RUN, FILES.CHOSEN_KIN].map((path) => read(io, path, NOTE.READ_MS)));
+  return readRun(run).run === RUN.RUNNING && readChosenKin(chosenKin).kinId === kinId;
 }
 
 /** Does one step. What may be in place is saved before the call, so a run that is cut off forgets nothing. */

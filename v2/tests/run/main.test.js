@@ -13,7 +13,14 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const fakeKin = fileURLToPath(new URL('../helpers/fake-kin.mjs', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'kin.json'), 'utf8'));
 const EVENT = '{"trigger":"schedule","cron":"*/15 * * * *"}';
-const PLAYING = JSON.stringify({ v: 1, kinId: 'k1', run: 'running', intervalMin: 15, since: '2026-01-01T00:00:00.000Z' });
+/** The three files of the choices, for a Kin that is asked every 15 minutes. */
+const choicesFor = (kinId, state = 'running') => ({
+  'run.json': JSON.stringify({ v: 1, run: state, since: '2026-01-01T00:00:00.000Z' }),
+  'interval.json': JSON.stringify({ v: 1, intervalMin: 15 }),
+  'chosen-kin.json': JSON.stringify({ v: 1, kinId }),
+});
+const PLAYING = choicesFor('k1');
+const writeAll = (files, pathOf) => { for (const [name, text] of Object.entries(files)) if (text) writeFileSync(pathOf(name), text); };
 
 /** A folder with a `kin` command in it that is the given script. */
 function folderWith(script) {
@@ -34,13 +41,11 @@ function runMain(dir, env = {}, input = EVENT) {
   });
 }
 
-function run({ settings = PLAYING, state, scene, fail = {}, env, input, script = fakeKin } = {}) {
+function run({ choices = PLAYING, state, scene, fail = {}, env, input, script = fakeKin } = {}) {
   const dir = folderWith(script);
   chmodSync(fakeKin, 0o755);
   writeFileSync(join(dir, 'fail.json'), JSON.stringify(fail));
-  if (settings) writeFileSync(join(dir, 'files', 'settings.json'), settings);
-  if (state) writeFileSync(join(dir, 'files', 'state.json'), state);
-  if (scene) writeFileSync(join(dir, 'files', 'scene.json'), scene);
+  writeAll({ ...choices, 'state.json': state, 'scene.json': scene }, (name) => join(dir, 'files', name));
   const result = runMain(dir, { FAKE_KIN: dir, ...env }, input);
   const callsPath = join(dir, 'calls.jsonl');
   const calls = existsSync(callsPath) ? readFileSync(callsPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
@@ -64,7 +69,7 @@ test('a send from the real entry: asks the Kin, keeps the reply letter for lette
 
 test('no settings yet, or a strange event: ends well and asks nothing', () => {
   for (const input of [EVENT, '', 'not json']) {
-    const r = run({ settings: null, input });
+    const r = run({ choices: {}, input });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(r.ends, [['end', 'Sending is off.']]);
     assert.equal(r.count('ask'), 0);
@@ -146,7 +151,7 @@ test('kin end failing, or no kin command at all: exit code 1 and one plain line'
 
 test('notes on the command line: what a stopped app left is taken back', () => {
   const note = { text: 'x', until: '2999-01-01T00:00:00.000Z', sure: true };
-  const r = run({ settings: null, scene: JSON.stringify({ v: 1, told: { k1: { 'clotheskin.sleep': note } } }) });
+  const r = run({ choices: {}, scene: JSON.stringify({ v: 1, told: { k1: { 'clotheskin.sleep': note } } }) });
   assert.deepEqual(r.calls.filter((c) => c[0] === 'tell'), [['tell', '--kin', 'k1', '--key', 'clotheskin.sleep', '--ttl', '0']]);
   assert.deepEqual(r.scene, { v: 1, told: {} });
   assert.deepEqual(r.ends, [['end', 'Sending is off.']]);
@@ -173,7 +178,7 @@ test('the official kin.mjs in mock mode', { skip: official ? false : 'set KIN_CL
   const ends = () => readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((call) => call.path.endsWith(':end')).map((call) => JSON.parse(call.body));
 
   assert.equal(runMain(dir, env).status, 0);
-  writeFileSync(file('settings.json'), PLAYING.replace('k1', 'kin-a'));
+  writeAll(choicesFor('kin-a'), file);
   const sent = runMain(dir, env);
   assert.equal(sent.status, 0, sent.stderr);
   assert.equal(JSON.parse(readFileSync(file('state.json'), 'utf8')).reply.text, 'Reading in the café.');
@@ -186,12 +191,12 @@ const TESTING = JSON.stringify({ trigger: 'action', action: 'test_kin', input: {
 test('the test with the Kin asks once, outside the chat, and touches no file: running, paused, stopped, damaged or never set', () => {
   const sent = run();
   const states = [undefined, JSON.stringify(sent.state), JSON.stringify({ ...sent.state, sending: { slot: '2026-01-01T00:00:00.000Z', at: '2026-01-01T00:01:00.000Z', kinId: 'k1' } }), '{"v":1,'];
-  const settings = [PLAYING, PLAYING.replace('running', 'paused'), PLAYING.replace('running', 'stopped'), '{"v":1,', null];
-  settings.forEach((saved, index) => {
+  const damaged = Object.fromEntries(Object.keys(PLAYING).map((name) => [name, '{"v":1,']));
+  [PLAYING, choicesFor('k1', 'paused'), choicesFor('k1', 'stopped'), damaged, {}].forEach((choices, index) => {
     const dir = folderWith(fakeKin);
-    const files = { 'settings.json': saved, 'state.json': states[index % states.length], 'scene.json': '{"v":1,"told":{"k1":{}}}' };
+    const files = { ...choices, 'state.json': states[index % states.length], 'scene.json': '{"v":1,"told":{"k1":{}}}' };
     writeFileSync(join(dir, 'fail.json'), '{}');
-    for (const [name, text] of Object.entries(files)) if (text) writeFileSync(join(dir, 'files', name), text);
+    writeAll(files, (name) => join(dir, 'files', name));
     const result = runMain(dir, { FAKE_KIN: dir, FAKE_ANSWER: '{"ready":"yes"}' }, TESTING);
     assert.equal(result.status, 0, result.stderr);
     for (const [name, text] of Object.entries(files)) {
@@ -232,7 +237,7 @@ test('whatever else starts a run is a normal start, also when stdin says nothing
   for (const written of ['', '{"trigger":', EVENT, TESTING]) {
     const dir = folderWith(fakeKin);
     writeFileSync(join(dir, 'fail.json'), '{}');
-    writeFileSync(join(dir, 'files', 'settings.json'), PLAYING);
+    writeAll(PLAYING, (name) => join(dir, 'files', name));
     const child = spawn(process.execPath, ['main.js'], {
       cwd: root, env: { PATH: `${join(dir, 'bin')}${delimiter}${process.env.PATH}`, TMPDIR: join(dir, 'tmp'), FAKE_KIN: dir }, stdio: ['pipe', 'ignore', 'ignore'],
     });
@@ -262,7 +267,7 @@ test('the outfit from the real entry: asked after the reply, with the chat, and 
   const log = join(dir, 'log.jsonl');
   mkdirSync(`${log}.files`);
   const file = (name) => join(`${log}.files`, encodeURIComponent(`/files/data/mock/${name}`));
-  writeFileSync(file('settings.json'), PLAYING.replace('k1', 'kin-a'));
+  writeAll(choicesFor('kin-a'), file);
   const r = runMain(dir, { KIN_MOCK: log, KIN_MOCK_ASK: '{"upper":"PRIVATE robe","lower":"one-piece","shoes":"none","accessories":"none"}' });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /PRIVATE/);

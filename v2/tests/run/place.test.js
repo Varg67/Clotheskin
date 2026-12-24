@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { ASK, CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
 import { runProgram } from '../../run/program.js';
 import { readPlaces } from '../../src/core/place/place.js';
-import { OFFLINE, createKindroid, status } from '../helpers/fake-kindroid.js';
+import { IDLE_READS, OFFLINE, createKindroid, status } from '../helpers/fake-kindroid.js';
 
 const at = (time) => `2026-12-22T${time}:00.000Z`;
 const KITCHEN = { place: 'PRIVATE kitchen', action: 'PRIVATE cooking' };
@@ -115,7 +115,7 @@ test('an idle start does not read place.json', async () => {
   await world.askedAt('10:00');
   world.reads.length = 0;
   assert.equal(await world.askedAt('10:05'), null);
-  assert.deepEqual(world.reads, ['settings.json', 'state.json', 'scene.json']);
+  assert.deepEqual(world.reads, IDLE_READS);
 });
 
 test('a damaged place.json: asked without a place, copied once, and it starts over, also when nothing was said', async () => {

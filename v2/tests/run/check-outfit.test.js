@@ -5,7 +5,7 @@ import { checkOutfit } from '../../run/check-outfit.js';
 import { WATCHDOG_MS } from '../../run/limits.js';
 import { LAST_QUESTION } from '../../src/core/outfit/config.js';
 import { readOutfits } from '../../src/core/outfit/outfit.js';
-import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
+import { IDLE_READS, OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const at = (time) => `2026-12-22T${time}:00.000Z`;
 const JEANS = { upper: 'PRIVATE shirt', lower: 'jeans', shoes: 'sneakers', accessories: 'none' };
@@ -179,7 +179,7 @@ test('nothing is asked or read when no send is due, the send failed, or its repl
   await world.asksAt('10:00');
   world.reads.length = 0;
   assert.deepEqual(await world.asksAt('10:05'), []);
-  assert.deepEqual(world.reads, ['settings.json', 'state.json', 'scene.json'], 'an idle start makes no extra call');
+  assert.deepEqual(world.reads, IDLE_READS, 'an idle start makes no extra call');
   world.says.clock = throws(status(403));
   assert.deepEqual(await world.asksAt('10:15'), ['clock']);
   world.says.clock = 'At home.';

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYS } from '../../src/core/communication/config.js';
-import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
+import { CHOICE_FILES, IDLE_READS, OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 
 const { SLEEP, DREAM } = KEYS;
 const at = (time) => `2026-12-22T${time}:00.000Z`;
@@ -33,12 +33,12 @@ function assertNoneForgotten(world, label) {
   }
 }
 
-test('an idle start with nothing told: three reads, no write, no tell', async () => {
+test('an idle start with nothing told: five reads, no write, no tell', async () => {
   const world = createKindroid(at('10:00'));
   await world.start();
   Object.assign(world, { reads: [], writes: [] });
   await world.start();
-  assert.deepEqual(world.reads, ['settings.json', 'state.json', 'scene.json']);
+  assert.deepEqual(world.reads, IDLE_READS);
   assert.deepEqual([world.writes, world.tells], [[], []]);
 });
 
@@ -62,7 +62,7 @@ test('Stop takes the note back, Pause leaves it until it ends', async () => {
   assert.deepEqual(stopped.scene().told, {});
   stopped.reads.length = 0;
   await stopped.start();
-  assert.equal(stopped.reads.length, 3);
+  assert.deepEqual(stopped.reads, IDLE_READS);
   assert.equal(stopped.tells.length, 1);
 
   const paused = await telling();
@@ -111,18 +111,20 @@ test('stopped, paused or another Kin just before a note: it is not told', async 
     await world.start();
     assert.deepEqual(world.tells, []);
   }
-  const unreadable = await telling();
-  unreadable.wantedNotes = () => AWAKE;
-  unreadable.broken = (call, path) => (path === 'settings.json' && unreadable.tells.length > 0 ? OFFLINE : null);
-  await unreadable.start();
-  assert.deepEqual(unreadable.seen(), {}, 'taken back, but without a yes nothing new is told');
+  for (const file of ['run.json', 'chosen-kin.json']) {
+    const unreadable = await telling();
+    unreadable.wantedNotes = () => AWAKE;
+    unreadable.broken = (call, path) => (path === file && unreadable.tells.length > 0 ? OFFLINE : null);
+    await unreadable.start();
+    assert.deepEqual(unreadable.seen(), {}, `${file}: taken back, but without a yes from both nothing new is told`);
+  }
 });
 
 test('every cut-off and every failure around a note: none is forgotten, and the next start puts it right', async () => {
   const goals = [[ASLEEP, AWAKE, {}], [ASLEEP, { [SLEEP]: { text: 'PRIVATE Other.', hours: 1 } }, {}], [{}, ASLEEP, {}],
     [ASLEEP, {}, {}], [ASLEEP, ASLEEP, { run: 'stopped' }], [ASLEEP, ASLEEP, { kinId: 'k2' }]];
   for (const error of [OFFLINE, status(500), status(403), failure({ timedOut: true })]) for (const lasting of [true, false]) {
-    for (const [before, after, change] of goals) for (let step = 1; step <= 14; step += 1) {
+    for (const [before, after, change] of goals) for (let step = 1; step <= 18; step += 1) {
       const world = await telling(before);
       world.wantedNotes = () => after;
       world.set(change);
@@ -207,7 +209,7 @@ test('a due send goes first and keeps all its time; notes wait when it is short'
     world.wantedNotes = () => goal;
     for (let n = 0; n < 3; n += 1) {
       let failures = 1;
-      world.broken = (call, path) => (n > 0 && call !== 'kinIds' && !['state.json', 'settings.json', 'place.json'].includes(path) && failures-- > 0 ? failure({ status: 429, retryAfterMs: 5000 }) : null);
+      world.broken = (call, path) => (n > 0 && call !== 'kinIds' && ![...CHOICE_FILES, 'state.json', 'place.json'].includes(path) && failures-- > 0 ? failure({ status: 429, retryAfterMs: 5000 }) : null);
       await world.start();
       await plain.start();
       world.jumpTo(new Date(Math.max(world.now(), plain.now()) + 15 * 60000).toISOString());
@@ -321,10 +323,12 @@ test('a Kin that the list of this start does not hold is not called', async () =
 });
 
 test('damaged settings leave the notes alone', async () => {
-  const world = await telling();
-  world.files.set('settings.json', '{');
-  await world.start();
-  assert.deepEqual(world.tells, []);
+  for (const file of CHOICE_FILES) {
+    const world = await telling();
+    world.files.set(file, '{');
+    await world.start();
+    assert.deepEqual(world.tells, [], file);
+  }
 });
 
 test('days of random failures, buttons and Kins: no note is ever forgotten, and it ends clean', async () => {

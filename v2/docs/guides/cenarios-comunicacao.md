@@ -4,7 +4,7 @@ O que o app tem que fazer com os avisos (`kin tell` com key), escrito a partir d
 
 **Aviso** é um fato contado ao Kin, que só ele vê. Só existem dois: o do sono e o do sonho. Enquanto esses módulos não existem, um módulo de mentira pede os avisos nos testes.
 
-**Ponto de partida, quando nada mais é dito:** Play às 10:02, régua em 1 hora, Kin A escolhido, tudo funcionando. O módulo quer o aviso do sono, por 8 horas, a partir das 22:00. O app começa a cada 15 minutos, e o Kindroid pode atrasar cada início em até 2 minutos. "Às 22:15" quer dizer: no início desse quarto de hora.
+**Ponto de partida, quando nada mais é dito:** Play às 10:02, régua em 1 hora, Kin A escolhido, tudo funcionando. Os envios saem aos 15 minutos de cada hora. O módulo quer o aviso do sono, por 8 horas, a partir das 22:00. O app começa a cada 15 minutos, e o Kindroid pode atrasar cada início em até 2 minutos. "Às 22:15" quer dizer: no início desse quarto de hora.
 
 ## Um dia normal
 
@@ -48,7 +48,7 @@ Todos partem do aviso contado às 22:00.
 | 24 | Sem conexão das 21:50 às 01:10 | Depois da volta, o aviso é contado em até 1 hora. Nenhum envio do relógio muda por causa dele |
 | 25 | `scene.json` estragado às 23:00 | Copiado para `scene.damaged.json`. O aviso que o módulo quer é contado de novo, e o da outra key é retirado. O relógio continua |
 | 26 | `scene.json` não pode ser lido às 22:00 | Nenhum aviso nesse início. Vai no próximo |
-| 27 | O Kin demora 70 segundos para responder ao envio das 22:00 | O envio vem primeiro. Sem tempo para o aviso, ele espera o próximo início |
+| 27 | O módulo quer o aviso só a partir das 22:15, e o Kin demora 70 segundos para responder ao envio das 22:15 | O envio vem primeiro. Sem tempo para o aviso, ele espera o início das 22:30 |
 | 28 | A primeira de duas chamadas falha: retirar o sonho e contar o sono | A outra é feita mesmo assim |
 | 29 | Um arquivo dos botões está estragado | Nenhum aviso é contado nem retirado até ele ser salvo de novo |
 

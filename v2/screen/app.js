@@ -1173,6 +1173,12 @@ class Choice {
     this.failed = { ...before, isRefused: before.isRefused && isRefused };
   }
 
+  /** The file holds what had failed after all, maybe by an earlier save of the same: then the person's choice is saved. */
+  mend() {
+    if (isSame(this.failed.content, this.chosen.content)) this.chosen.isSaved = true;
+    this.failed = null;
+  }
+
   /** The time until Kindroid takes the next save of this file, or null when it is over. A clock that jumped never makes it longer. */
   pauseBefore() {
     const left = SAVE_EVERY_MS - Math.max(0, this.now() - this.savedAt);
@@ -1480,7 +1486,8 @@ class Store {
     for (const choice of this.choices) {
       const { failed } = choice;
       const isMended = failed && choice.isMended && !(choice === this.run && this.isPlayMissing);
-      if (isMended || (failed && failed.isNeeded && !failed.isNeeded())) choice.failed = null;
+      if (isMended) choice.mend();
+      else if (failed && failed.isNeeded && !failed.isNeeded()) choice.failed = null;
     }
   }
 

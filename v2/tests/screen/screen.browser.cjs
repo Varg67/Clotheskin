@@ -773,6 +773,26 @@ const tests = {
       }
     }
   },
+  async 'a lost choice that an earlier one like it stands for counts as saved, until an older one takes it away'() {
+    const p = await open({ host: { save: 'never' } });
+    await slideTo(p, 'End');
+    await p.pass(0);
+    const [[, late]] = await p.writes();
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.pass(1.2);
+    await slideHome(p);
+    await p.pass(0.3);
+    await p.host(() => { window.host.save = 'never'; });
+    await slideTo(p, 'ArrowRight'); // it never goes out: the next one comes within the second between two saves
+    await p.pass(0.3);
+    await slideHome(p);
+    await p.steps(70);
+    assert.deepEqual([(await p.held('interval.json')).intervalMin, await p.$('notice').isVisible()], [15, false], 'the first 15 is there');
+    await p.file('interval.json', late);
+    await p.steps(62);
+    assert.match(await p.text('notice-text'), /^Every 15 minutes was not saved: Kindroid did not confirm it/);
+    await p.close();
+  },
   async 'nothing is said not to be saved while it is being put back'() {
     const p = await open({ host: { save: 4000 } });
     await p.$('pause').click();

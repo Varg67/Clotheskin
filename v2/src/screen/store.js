@@ -261,7 +261,8 @@ export class Store {
     for (const choice of this.choices) {
       const { failed } = choice;
       const isMended = failed && choice.isMended && !(choice === this.run && this.isPlayMissing);
-      if (isMended || (failed && failed.isNeeded && !failed.isNeeded())) choice.failed = null;
+      if (isMended) choice.mend();
+      else if (failed && failed.isNeeded && !failed.isNeeded()) choice.failed = null;
     }
   }
 

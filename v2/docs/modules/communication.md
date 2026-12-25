@@ -28,7 +28,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 ## Telling, `src/core/communication/notes.js` (pure)
 
 - `KEYS`: `clotheskin.sleep` and `clotheskin.dream`, nothing else (the owner's decision).
-- `planNotes(wanted, told, now)`: what to do now, takebacks first. `wanted` is `{ key: { text, hours } }`.
+- `planNotes(wanted, told, now, unknown)`: what to do now, takebacks first. `wanted` is `{ key: { text, hours } }`, `unknown` the keys of which nobody knows whether they are wanted.
   - The same text still in place: nothing. The guide wants tells to be rare, so there is no renewal before the end.
   - Another text, or one of which the outcome is not known: tell. The key makes that safe.
   - In place, or perhaps in place, but no longer wanted: take back. Ended: only forgotten.
@@ -46,7 +46,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 - It is called before what follows a send (`afterSend`), so what a module learns there reaches the Kin one start later.
 - The hours must cover the whole time that the fact should hold, with some to spare: nothing is renewed before its end, so a note that ends too early leaves a gap of up to one start. Taking it back is what ends it on time.
 
-## In the run, `run/ask-kin.js` and `run/sync-notes.js`
+## In the run, `run/ask-kin.js`, `run/wanted-notes.js`, `run/scene.js`, `run/take-back.js` and `run/sync-notes.js`
 
 - `ask(...)` for a closed prompt, with the clock's time limits, second try and problems. A reply without a usable JSON is not a failed send: all its fields are unknown.
 - **The order of a start with a send** (the owner's decision): take back, ask the clock's question, tell what is new, ask about the outfit. So the Kin does not answer by a note that is not wanted any more. Before the question only the chosen Kin's notes are taken back. A note whose text changed under the same key is not taken back: until the new text is told, after the question, the old one is there. A module that cannot have that uses another key, or leaves the note out.

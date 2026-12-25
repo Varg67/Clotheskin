@@ -6,6 +6,7 @@
 // Firefox find them in the folder ENGINES_PATH, where Playwright has put them.
 import { parseArgs } from 'node:util';
 import { ENGINES, hasEngine } from './browser.mjs';
+import { MINUTE } from './model.mjs';
 import { inParallel, runPart } from './parallel.mjs';
 
 const { values } = parseArgs({ options: { against: { type: 'string' }, explain: { type: 'string' }, seed: { type: 'string', default: '1' } } });
@@ -14,6 +15,7 @@ const seed = Number(values.seed);
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
 /** The groups of mutants.mjs. All in one would last too long, and `panel` needs the official `kin`. */
 const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'regress'];
+const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
 const mutantsOf = (group) => ['mutants.mjs', '--group', group];
 const PARTS = [
   ...BROKEN.map(mutantsOf),
@@ -79,7 +81,7 @@ const failed = [];
 const startedAt = Date.now();
 async function run([script, ...args]) {
   const isSeeded = WITHOUT_CHANCE.includes(script) || args.includes('--seed');
-  const { ok, said } = await runPart(script, isSeeded ? args : [...args, '--seed', seed]);
+  const { ok, said } = await runPart(script, isSeeded ? args : [...args, '--seed', seed], script === 'mutants.mjs' ? LONGEST_MUTANTS_MS : undefined);
   if (!ok) failed.push(nameOf([script, ...args]));
   console.log(`${ok ? 'ok    ' : 'FAILED'} ${nameOf([script, ...args])}\n${said.trimEnd()}`);
 }

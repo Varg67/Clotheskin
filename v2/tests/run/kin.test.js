@@ -83,6 +83,15 @@ test('a fact is told under its key, and taken back', async () => {
   assert.deepEqual(callsOf(dir), [[...start, '24', 'PRIVATE fact'], [...start, '0']]);
 });
 
+test('a save and a take-back get only the time they are given', async () => {
+  const dir = standIn({ put: { hang: true }, tell: { hang: true } });
+  const startedAt = Date.now();
+  await assert.rejects(kin.write('scene.json', '{}', 300), { timedOut: true });
+  await assert.rejects(kin.takeBack('k1', 'clotheskin.outfit', 300), { timedOut: true });
+  assert.ok(Date.now() - startedAt < 4000);
+  assert.deepEqual(readdirSync(join(dir, 'tmp')), []);
+});
+
 test('temporary files that cannot be removed do not cost the answer', async (t) => {
   standIn();
   const refused = t.mock.method(fsPromises, 'rm', () => Promise.reject(new Error('PRIVATE path')));

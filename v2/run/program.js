@@ -1,5 +1,6 @@
-// One start of the app, every 15 minutes: read the files of the choices and the record, send when it is time (send.js),
-// then the notes (sync-notes.js) and, after a send with a reply, what follows it (check-outfit.js, given by main.js).
+// One start of the app, every 15 minutes: read the files of the choices and the record, take back what the Kin should not know
+// any more (take-back.js) and send when it is time (send.js), then the notes (sync-notes.js) and, after a send with a reply,
+// what follows it (check-outfit.js, given by main.js).
 // When to send is decided in src/core/clock/schedule.js.
 import { RUN } from '../src/core/clock/config.js';
 import { RESULT, closeCutOff, readState, withEntry, withoutFailures } from '../src/core/clock/records.js';
@@ -8,8 +9,10 @@ import { joined, readChosenKin, readInterval, readRun } from '../src/core/clock/
 import { FILES } from '../src/core/saved.js';
 import { VERSION } from '../src/core/version.js';
 import { openFile, read, write } from './files.js';
+import { openScene } from './scene.js';
 import { send } from './send.js';
 import { syncNotes } from './sync-notes.js';
+import { takeBackFirst } from './take-back.js';
 import { NOTHING_WANTED, readWanted } from './wanted-notes.js';
 
 function isTimeZone(tz) {
@@ -35,7 +38,7 @@ async function openState(io, text) {
 }
 
 /** The clock's part of a start: sends when it is time, and saves what changed. */
-async function tick({ settings, stateText, now, io }) {
+async function tick({ settings, stateText, wanted, scene, now, io }) {
   const at = now.toISOString();
   const { state, isNew, hasChanged } = await openState(io, stateText);
   const save = (changed) => write(io, FILES.STATE, JSON.stringify({ ...changed, lastStartAt: at }));
@@ -48,20 +51,24 @@ async function tick({ settings, stateText, now, io }) {
   const count = isNew ? 0 : missedSends(settings, state, now); // a state that starts over cannot know
   const missed = { slot: nextSlot(settings, state, now), at, ms: null, result: RESULT.MISSED, count };
   const counted = isNewCount(settings, state, now) ? withoutFailures(state) : state;
-  return send({ settings, state: count > 0 ? withEntry(counted, missed) : counted, save, slot: slotOf(now), at, io });
+  const notes = takeBackFirst({ kinId: settings.kinId, wanted, scene }, io);
+  const sent = { settings, state: count > 0 ? withEntry(counted, missed) : counted, save, notes, slot: slotOf(now), at, io };
+  try { return await send(sent); } finally { await notes.over(); }
 }
 
 async function start(io, wantedNotes, afterSend) {
   const now = io.now();
   const paths = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN, FILES.STATE];
-  const [runText, intervalText, chosenKinText, stateText] = await Promise.all(paths.map((path) => read(io, path)));
+  const reads = paths.map((path) => read(io, path));
+  const scene = openScene(io); // beside them, and nothing waits for it
+  const [runText, intervalText, chosenKinText, stateText] = await Promise.all(reads);
   const settings = openSettings({ runText, intervalText, chosenKinText });
   const wanted = settings?.run === RUN.RUNNING ? readWanted(wantedNotes, io.log) : NOTHING_WANTED;
   let attached = /** @type {{ id: string, name?: string }[]|null} */ (null);
   const kin = { ...io.kin, kins: async () => { attached ??= await io.kin.kins(); return attached; } };
-  const { answered, ...result } = await tick({ settings, stateText, now, io: { ...io, kin } });
+  const { answered, ...result } = await tick({ settings, stateText, wanted, scene, now, io: { ...io, kin } });
   const kinIds = attached?.map(({ id }) => id) ?? null;
-  if (settings) await syncNotes({ settings, wanted, attached: kinIds }, io); // after the send, so it never costs one its time
+  if (settings) await syncNotes({ settings, wanted, scene, attached: kinIds }, io); // after the send, so it never costs one its time
   if (answered) await afterSend(answered, { ...io, kin });
   return result;
 }

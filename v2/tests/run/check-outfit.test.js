@@ -297,7 +297,7 @@ test('no time for the question: it is not asked, and what is known stays', async
   world.replyMs = 72000;
   assert.deepEqual(await world.asksAt('10:15'), ['clock']);
   world.replyMs = 60000;
-  world.broken = (call, path) => { if (call === 'read' && path === 'outfit.json') world.pass(7500); return null; };
+  world.broken = (call, path) => { if (call === 'read' && path === 'outfit.json') world.pass(7900); return null; };
   assert.deepEqual(await world.asksAt('10:30'), ['clock'], 'the time ran out while the file was read');
   assert.equal(world.files.get('outfit.json'), saved, 'not asked is not the same as no clear answer');
 });

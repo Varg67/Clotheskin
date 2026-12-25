@@ -1,4 +1,5 @@
 // A Kindroid in memory with a clock of its own: files, one Kin, and starts every quarter hour. Days pass in milliseconds.
+import { CALL_MAX_MS } from '../../run/limits.js';
 import { runProgram } from '../../run/program.js';
 import { readState } from '../../src/core/clock/records.js';
 import { joined, readChosenKin, readInterval, readRun } from '../../src/core/clock/settings.js';
@@ -38,8 +39,10 @@ function choose(files, { run, intervalMin, kinId, since, changedAt }) {
 }
 
 function fakeKin(world, takes) {
-  const check = async (call, path) => {
-    await takes(world.callMs);
+  const check = async (call, path, timeoutMs = CALL_MAX_MS) => {
+    const ms = world.hangs(call, path) ? Infinity : world.callMs;
+    await takes(Math.min(ms, timeoutMs));
+    if (ms > timeoutMs) throw failure({ timedOut: true });
     fail(call, path);
   };
   const fail = (call, path) => {
@@ -52,7 +55,7 @@ function fakeKin(world, takes) {
       await check('read', path);
       return world.files.get(path) ?? null;
     },
-    async write(path, text) { await check('write', path); world.files.set(path, text); world.writes.push(path); },
+    async write(path, text, timeoutMs) { await check('write', path, timeoutMs); world.files.set(path, text); world.writes.push(path); },
     async kins() { await check('kinIds'); return world.kinIds.map((id) => ({ id, name: world.names[id] })); },
     async ask(kinId, question, timeoutMs) {
       world.asks.push({ kinId, question, timeoutMs, at: new Date(world.now()).toISOString() });
@@ -67,8 +70,8 @@ function fakeKin(world, takes) {
       world.drawers.set(`${kinId} ${key}`, { text, until: world.now() + hours * 60 * MINUTE });
       fail('told', key);
     },
-    async takeBack(kinId, key) {
-      await check('takeBack', key);
+    async takeBack(kinId, key, timeoutMs) {
+      await check('takeBack', key, timeoutMs);
       world.tells.push({ kinId, key, text: null });
       world.drawers.delete(`${kinId} ${key}`);
       fail('takenBack', key);
@@ -88,6 +91,7 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
     replyMs: 4000,
     callMs: 300, // every other call
     during: () => {}, // what the person does while the Kin is replying
+    hangs: () => false, // (call, path) => whether it never answers
     broken: () => null, // (call, path) => a failure, for every other call; `told` and `takenBack` fail after they worked
     afterSend: undefined, // what follows a send that had a reply: checkOutfit, or nothing
     wantedNotes: () => ({}), // what a module wants the Kin to know

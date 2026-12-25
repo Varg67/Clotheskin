@@ -19,10 +19,11 @@ const askTwice = (attempt, io, limits) => twice(attempt, io, {
  * Asks the Kin. Returns { result, ms, text }; `ms` is the time of the last call made. With the `fields` of a closed
  * question it returns them too; a reply that is not the JSON is no failure, only all of them unknown.
  * @param {{ kinId: string|null, question: string|((kin: { id: string, name?: string }) => string),
- *   fields?: Record<string, string[]|'text'>, noChat?: boolean, once?: boolean, limits?: typeof ASK }} what
- *   `question`: the text, or what makes it once the Kin is known. `noChat`: the Kin answers without the recent chat. `once`: no second try
+ *   fields?: Record<string, string[]|'text'>, noChat?: boolean, once?: boolean, ready?: () => Promise<void>, limits?: typeof ASK }} what
+ *   `question`: the text, or what makes it once the Kin is known. `noChat`: the Kin answers without the recent chat. `once`: no second try.
+ *   `ready`: what the question waits for once the Kin is known
  */
-export async function ask({ kinId, question, fields, noChat = false, once = false, limits = ASK }, io) {
+export async function ask({ kinId, question, fields, noChat = false, once = false, ready = async () => {}, limits = ASK }, io) {
   const attempts = once ? (attempt) => attempt() : (attempt) => askTwice(attempt, io, limits);
   let startedAt = io.elapsed();
   const took = () => Math.round(io.elapsed() - startedAt);
@@ -30,6 +31,7 @@ export async function ask({ kinId, question, fields, noChat = false, once = fals
     const kins = await attempts(() => { startedAt = io.elapsed(); return io.kin.kins(); });
     const kin = kins.find(({ id }) => id === kinId);
     if (!kin) throw failureOf({ noKin: true });
+    await ready();
     const prompt = typeof question === 'function' ? question(kin) : question;
     const text = await attempts(() => {
       startedAt = io.elapsed();

@@ -1,15 +1,14 @@
 // Brings the notes at Kindroid in line with what the Kin should know now. What to do for each is decided in
 // src/core/communication/notes.js.
 import { RUN } from '../src/core/clock/config.js';
-import { PROBLEM, retryAfter } from '../src/core/clock/failures.js';
-import { plus, slotOf } from '../src/core/clock/schedule.js';
 import { readChosenKin, readRun } from '../src/core/clock/settings.js';
 import { NOTE_STEP } from '../src/core/communication/config.js';
-import { isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
+import { planNotes } from '../src/core/communication/notes.js';
 import { FILES } from '../src/core/saved.js';
 import { HOUR_MS } from '../src/core/time.js';
-import { openFile, read, write } from './files.js';
+import { read } from './files.js';
 import { NOTE, NOTE_MARGIN_MS } from './limits.js';
+import { withRefusal } from './scene.js';
 import { twice } from './twice.js';
 import { NOTHING_WANTED } from './wanted-notes.js';
 
@@ -19,15 +18,6 @@ function planFor(kinId, { settings, wanted, told, now }) {
   const { notes, unknown } = isSelected ? wanted : NOTHING_WANTED;
   const steps = planNotes(notes, told[kinId] ?? {}, now, unknown);
   return isSelected && settings.run === RUN.PAUSED ? steps.filter((step) => step.do === NOTE_STEP.FORGET) : steps;
-}
-
-/** The scene with one note changed, or without it when `note` is null. */
-function withNote(scene, { kinId, key }, note) {
-  const told = { ...scene.told, [kinId]: { ...scene.told[kinId] } };
-  if (note) told[kinId][key] = note;
-  else delete told[kinId][key];
-  if (!Object.keys(told[kinId]).length) delete told[kinId];
-  return { ...scene, told };
 }
 
 /** A note is told only when the buttons and the Kin, read right before it, both still say so. One that cannot be read throws. */
@@ -45,9 +35,7 @@ async function doStep(step, last, { save, io }) {
     try {
       await twice(what, io, { until: NOTE.TELL_MS });
     } catch (failure) {
-      const times = isSameCall(last, step) ? last.failed.times + 1 : 1;
-      const next = plus(slotOf(io.now()), retryAfter(PROBLEM.FAILED, times));
-      await save({ ...note, failed: { do: step.do, times, at: next } });
+      await save(withRefusal(note, step, last, io.now()));
       throw failure;
     }
   };
@@ -64,27 +52,17 @@ async function doStep(step, last, { save, io }) {
   }
 }
 
-async function openScene(kinId, io) {
-  const text = await read(io, FILES.SCENE, NOTE.READ_MS);
-  const scene = openFile(readScene, text);
-  if (scene) return scene;
-  await write(io, FILES.SCENE_DAMAGED, text, NOTE.SAVE_MS);
-  const restarted = restartScene(kinId, io.now());
-  await write(io, FILES.SCENE, JSON.stringify(restarted));
-  return restarted;
-}
-
 /**
  * Tells the Kin what it should know, and takes back what no longer holds. It never throws: a note that fails, or that
- * there is no time for, waits for a later start. `wanted` is what readWanted() gave for the selected Kin, and `attached` are the
- * ids of the attached Kins, or null when this start did not ask for them.
+ * there is no time for, waits for a later start. `scene` is scene.json, with what was done before the question. `wanted` is
+ * what readWanted() gave for the selected Kin, and `attached` are the ids of the attached Kins, or null when this start did
+ * not ask for them.
  */
-export async function syncNotes({ settings, wanted, attached }, io) {
+export async function syncNotes({ settings, wanted, scene, attached }, io) {
   const hasTime = () => io.elapsed() <= NOTE.START_MS;
   const wait = () => io.log('a note waits for a later start');
   if (!hasTime()) return;
-  let scene;
-  try { scene = await openScene(settings.kinId, io); } catch { wait(); return; }
+  try { await scene.load(settings.kinId); } catch { wait(); return; }
 
   const now = io.now();
   const others = Object.keys(scene.told).filter((kinId) => kinId !== settings.kinId);
@@ -92,8 +70,8 @@ export async function syncNotes({ settings, wanted, attached }, io) {
     for (const step of planFor(kinId, { settings, wanted, told: scene.told, now })) {
       if (attached && !attached.includes(kinId) && step.do !== NOTE_STEP.FORGET) continue;
       const save = (note, until) => {
-        scene = withNote(scene, { ...step, kinId }, note);
-        return write(io, FILES.SCENE, JSON.stringify(scene), until);
+        scene.change({ kinId, key: step.key }, note);
+        return scene.save(until);
       };
       if (hasTime()) await doStep({ ...step, kinId }, scene.told[kinId]?.[step.key], { save, io }).catch(wait);
       else wait();

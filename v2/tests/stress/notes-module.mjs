@@ -12,12 +12,17 @@ const MISTAKES = {
   'no hours': { text: `${PRIVATE} asleep`, hours: 0 }, 'too many hours': { text: `${PRIVATE} asleep`, hours: LONGEST_HOURS + 1 },
   'hours that are no number': { text: `${PRIVATE} asleep`, hours: NaN }, 'no note': null,
 };
+/** What a module does that is no answer. Whoever expects notes by key gets an error, or something else than that. */
+export const BREAKS = [
+  () => { throw new Error(`${PRIVATE} raw error`); }, () => null, () => undefined, () => [`${PRIVATE} asleep`], () => `${PRIVATE} asleep`,
+  () => Promise.resolve({ [SLEEP]: { text: `${PRIVATE} asleep`, hours: 8 } }), () => Promise.reject(new Error(`${PRIVATE} raw error`)),
+];
 const LONGEST_GOOD = `${PRIVATE} `.padEnd(LONGEST_TEXT, 'x');
 
 export class PretendModule {
   constructor(random) {
     // `done`: how often it did each thing
-    Object.assign(this, { random, wanted: {}, isBroken: false, texts: 0, mistakes: Object.values(MISTAKES), done: {} });
+    Object.assign(this, { random, wanted: {}, isBroken: false, texts: 0, mistakes: Object.values(MISTAKES), breaks: [...BREAKS], done: {} });
   }
 
   newNote() {
@@ -43,7 +48,7 @@ export class PretendModule {
         this.wanted[this.random.pick(KEYS)] = mistake;
       },
       'used a key that does not exist': () => { this.wanted[UNKNOWN_KEY] = this.newNote(); },
-      broke: () => { this.isBroken = true; },
+      broke: () => { this.isBroken = true; this.breaks.push(this.breaks.shift()); }, // each way in its turn
     };
   }
 
@@ -59,9 +64,12 @@ export class PretendModule {
 
   /** What the app is given. */
   give() {
-    if (this.isBroken) throw new Error(`${PRIVATE} raw error`);
+    if (this.isBroken) return this.breaks.at(-1)();
     return { ...this.wanted };
   }
+
+  /** What it wants, mistakes too, for the rules: null when it breaks. */
+  wishes() { return this.isBroken ? null : this.wanted; }
 
   /** The keys that the app must refuse now. */
   refused() { return this.isBroken ? [] : Object.keys(this.wanted).filter((key) => !isGoodNote(key, this.wanted[key])); }

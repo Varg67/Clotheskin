@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SAVE_EVERY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
+import { CALL_MAX_MS } from '../../run/limits.js';
 import { virtualTime } from '../helpers/virtual-time.js';
 import { Drawers } from './drawers.mjs';
 
@@ -41,16 +42,19 @@ function kinOf(world, life, takes) {
   const never = () => new Promise(() => {});
   const die = () => { life.end(); return never(); };
 
-  async function step(call, path, effect) {
+  async function step(call, path, effect, timeoutMs = CALL_MAX_MS) {
     if (life.isOver) return never();
     const key = `${call} ${path}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const { kill, ms = world.callMs, fails, lands } = world.plan(call, path, counts.get(key)) ?? {};
     if (kill === 'before') return die();
-    await takes(ms);
+    const isTooSlow = ms > timeoutMs;
+    await takes(Math.min(ms, timeoutMs));
+    if (isTooSlow && !lands) throw failure({ timedOut: true });
     if (fails && !lands) throw fails;
     const result = effect();
     if (kill === 'after') return die();
+    if (isTooSlow) throw failure({ timedOut: true });
     if (fails) throw fails; // it did land
     return result;
   }
@@ -73,7 +77,7 @@ function kinOf(world, life, takes) {
    * A call about a note, that is in `world.notes` from its beginning. `end`: `ok`, `failed` with
    * its `failure`, or `cut` when the run ended in it.
    */
-  async function note(fields) {
+  async function note(fields, timeoutMs) {
     if (life.isOver) return never();
     const one = { ...fields, at: world.t, startedAt: life.startedAt, end: 'cut' };
     world.notes.push(one);
@@ -82,7 +86,7 @@ function kinOf(world, life, takes) {
       if (status >= 400) throw failure({ status });
     };
     try {
-      await step(one.hours ? 'tell' : 'takeBack', one.key, receive);
+      await step(one.hours ? 'tell' : 'takeBack', one.key, receive, timeoutMs);
       one.end = 'ok';
     } catch (error) {
       Object.assign(one, { end: 'failed', failure: error });
@@ -96,15 +100,16 @@ function kinOf(world, life, takes) {
     ask, kins,
     kinIds: async () => (await kins()).map(({ id }) => id), // older versions
     read: (path) => step('read', path, () => world.files.get(path) ?? null),
-    write: (path, text) => step('write', path, () => { world.files.set(path, text); world.writes.push({ path, text }); }),
+    write: (path, text, timeoutMs) => step('write', path, () => { world.files.set(path, text); world.writes.push({ path, text }); }, timeoutMs),
     tell: (kinId, key, text, hours) => note({ kinId, key, text, hours }),
-    takeBack: (kinId, key) => note({ kinId, key, hours: 0 }),
+    takeBack: (kinId, key, timeoutMs) => note({ kinId, key, hours: 0 }, timeoutMs),
   };
 }
 
 /**
  * A world at the moment `t`. What a part changes to make trouble:
- * `plan(call, path, n)` for the nth such call of a start: { fails, lands (fails after it worked), kill: 'before'|'after', ms }
+ * `plan(call, path, n)` for the nth such call of a start: { fails, lands (fails after it worked), kill: 'before'|'after', ms }.
+ *   With more `ms` than the call may take it fails too, as one that got no answer
  * `onAsk(n, question)` for the nth question of a start: { text, ms, fails, kill }
  * `during(question)` is what the person does while the Kin replies.
  * `beforeWait()` comes before a second try. What it throws takes the place of that try.

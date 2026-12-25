@@ -3,7 +3,8 @@
 // story holds in all of them.
 import { FILES } from '../../src/core/saved.js';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
-import { DREAM, LONGEST_HOURS, LONGEST_TEXT, SLEEP } from './notes-model.mjs';
+import { DREAM, HOUR, LATER_MAX, LONGEST_HOURS, LONGEST_TEXT, SLEEP } from './notes-model.mjs';
+import { BREAKS } from './notes-module.mjs';
 import { iso } from './part.mjs';
 import { KINS, PRIVATE, failure } from './world.mjs';
 
@@ -46,6 +47,8 @@ function nightOf(story, wishes = { '22:00': ASLEEP }, begin = {}) {
     nothingWritten: () => story.same('scene.json', JSON.stringify(night.told()), '{}'),
     /** From now on every call that is `isOne` fails, or none any more. */
     fail(isOne, fails = REFUSED, more = {}) { world.plan = (...call) => (isOne(...call) ? { fails, ...more } : {}); },
+    /** While the Kin has the clock's question, from now on. */
+    whileAsked(look) { world.onAsk = () => { look(); return {}; }; },
     heal() { Object.assign(world, { plan: () => ({}), onAsk: () => ({}) }); },
   };
   return night;
@@ -59,6 +62,10 @@ function allSent(story, hour) {
   story.same('sends', story.asks().map(({ startedAt }) => iso(startedAt).slice(14, 16) >= '15').filter(Boolean).length, sendsUntil(hour));
   story.same('failed sends', story.record().log.filter(({ result }) => result !== 'ok').length, 0);
 }
+
+const withoutTime = ({ question }) => question.replace(/, \d\d:\d\d\./, '');
+/** How long after its start the last question went out. */
+const askedAfter = (story) => { const { at, startedAt } = story.asks().at(-1); return at - startedAt; };
 
 /** One life with the note told at 22:00, and then what the person does. */
 async function toldAt22(story, wishes) {
@@ -336,14 +343,35 @@ export const NOTES_STORIES = {
       night.calls('22:00 A dreamt');
       story.same('the log names the key', story.world.lines.some((line) => line.includes(key)), true);
       story.same('a text in the log', story.world.lines.join().includes(PRIVATE), false);
+      if (key !== SLEEP) continue;
+      const later = await toldAt22(story, { '22:00': ASLEEP, '23:00': { [key]: mistake, ...DREAMT } });
+      await story.until('29:45');
+      later.calls('22:00 A asleep, 23:00 A dreamt');
+      later.known('A asleep,A dreamt');
+      await story.until('30:15');
+      later.known('A dreamt');
+      story.same('the note in scene.json after its end', later.told()[A][key], undefined);
     }
   },
   31: async (story) => {
-    const night = nightOf(story, { '22:00': ASLEEP, '23:00': () => { throw new Error(`${PRIVATE} raw error`); } });
-    await story.until('24:15');
-    night.calls('22:00 A asleep, 23:00 A -sleep');
-    allSent(story, 24);
-    story.same('a text in the log', story.world.lines.join().includes(PRIVATE), false);
+    for (const breaks of BREAKS) {
+      const wishes = { '22:00': ASLEEP, '23:00': breaks, '24:00': ASLEEP };
+      const night = await toldAt22(story, wishes);
+      story.same('the log says it', story.world.lines.length, story.asks().length + 1); // one line for each send, and this one
+      for (const time of ['23:15', '23:30', '23:45', '24:00', '24:15']) {
+        await story.until(time);
+        night.known('A asleep');
+      }
+      night.calls('22:00 A asleep');
+      allSent(story, 24);
+      const stopped = await toldAt22(story, wishes);
+      await story.until('23:15');
+      story.press('23:20', 'stop');
+      await story.until('23:45');
+      stopped.calls('22:00 A asleep, 23:30 A -sleep');
+      stopped.known('');
+      story.same('a text in the log', story.world.lines.join().includes(PRIVATE), false);
+    }
   },
   32: async (story) => {
     const night = nightOf(story);
@@ -356,5 +384,51 @@ export const NOTES_STORIES = {
     await story.until('25:15');
     night.calls('25:15 A asleep');
     night.known('A asleep');
+  },
+  33: async (story) => {
+    const night = nightOf(story, { '22:00': ASLEEP, '23:15': {} });
+    await story.until('23:00');
+    night.whileAsked(() => night.known(''));
+    await story.until('23:15');
+    night.calls('22:00 A asleep, 23:15 A -sleep');
+    night.nothingWritten();
+    allSent(story, 23);
+  },
+  34: async (story) => {
+    for (const trouble of [{ fails: REFUSED }, { fails: OFFLINE }, { ms: Infinity }]) for (const ms of [300, 1000, 3000]) {
+      story.begin({ every: 60 });
+      await story.until('23:15', { callMs: ms });
+      const [plain, plainTime] = [story.asks().at(-1), askedAfter(story)];
+      const night = nightOf(story, { '22:00': ASLEEP, '23:15': {} });
+      await story.until('23:00', { callMs: ms });
+      story.world.plan = (call) => (call === 'takeBack' ? trouble : {});
+      await story.until('23:15');
+      night.known('A asleep');
+      night.calls('22:00 A asleep, 23:15 A -sleep');
+      story.same('the question', withoutTime(story.asks().at(-1)), withoutTime(plain));
+      const later = askedAfter(story) - plainTime;
+      story.same(`${later} ms later is at most 8 seconds`, later >= 0 && later <= LATER_MAX, true);
+      night.heal();
+      await story.until('23:30');
+      night.calls('22:00 A asleep, 23:15 A -sleep, 23:30 A -sleep');
+      night.known('');
+      night.nothingWritten();
+      allSent(story, 23);
+    }
+  },
+  35: async (story) => {
+    const night = nightOf(story);
+    await story.until('21:45');
+    story.world.skew = 3 * 24 * HOUR;
+    await story.startAt('94:00'); // 22:00, three days ahead
+    story.same('notes told by the wrong clock', story.world.notes.length, 1);
+    Object.assign(story.world, { skew: 0, notes: [] });
+    story.missesUntil('22:00');
+    await story.until('29:45');
+    night.calls('22:15 A asleep');
+    const [{ until }] = story.world.drawers.at(story.world.t);
+    const written = Date.parse(night.told()[A][SLEEP].until);
+    story.same('it lasts until about 06:15', until >= story.at('30:15') && until < story.at('30:20'), true);
+    story.same('the end in scene.json', written >= until && written < until + 5 * MINUTE, true);
   },
 };

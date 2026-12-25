@@ -1,9 +1,8 @@
 // The battery itself: one rule of the clock is broken at a time, in a copy of the app, and a part must notice. The light
 // and the test with the Kin have rules too: those the app's own tests must notice. What the panel does with a choice, and
 // what a real run asks, e2e.mjs must notice: it needs the official `kin`, so without KIN_CLI that group is left out.
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { copyOf } from './app-copy.mjs';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
@@ -216,19 +215,13 @@ const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel'
 const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]]));
 
 /** The judge that notices, or null. */
-async function noticedBy([file, right, broken], judges) {
-  const folder = mkdtempSync(join(tmpdir(), 'clotheskin-mutant-'));
+async function noticedBy(mutant, judges) {
+  const { folder, remove } = await copyOf(part.app, [mutant]);
   try {
-    cpSync(part.app, folder, { recursive: true });
-    const path = join(folder, file);
-    const source = readFileSync(path, 'utf8');
-    if (source.split(right).length !== 2) throw new Error(`${file} does not hold this once any more: ${right}`);
-    writeFileSync(path, source.replace(right, () => broken));
-    if (file.startsWith('src/')) await runNode([join(folder, 'scripts/build-screen.mjs')]);
     for (const { name, notices } of judges) if (await notices(folder)) return name;
     return null;
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    remove();
   }
 }
 

@@ -36,7 +36,8 @@ function isWaiting(step, note, t) {
 }
 
 const isOver = (note, t) => Date.parse(note.until) <= t;
-const isBelieved = (note, { hours }, t) => Date.parse(note.until) <= t + hours * HOUR + END_BELIEVED;
+/** Whether the end that is written down can be right, for a note that is wanted for so many `hours` at `t`. */
+export const isBelieved = (note, { hours }, t) => Date.parse(note.until) <= t + hours * HOUR + END_BELIEVED;
 /** The same text is in place, and that is known. */
 const isTold = (note, step, t) => Boolean(note?.sure) && note.text === step.text && !isOver(note, t) && isBelieved(note, step, t);
 

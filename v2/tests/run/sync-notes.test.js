@@ -163,6 +163,27 @@ test('a save that takes all the time there is: no take-back begins after it, and
   assert.deepEqual([world.takeBacks, world.seen(), world.scene().told], [1, {}, {}]);
 });
 
+test('a second try when the time is over never begins: not of the save before a take-back, and not of the take-back', async () => {
+  const OVER = 8800; // ms since the process started: 500 for its start, 300 for its files, and the 8 seconds
+  for (const [slow, name] of [['write', 'scene.json'], ['takeBack', SLEEP]]) {
+    const world = await dueAndUnwanted();
+    const [startedAt, given] = [world.now() - 500, []]; // the ms that each call may take
+    world.hangs = (call, path, timeoutMs) => {
+      if (call === slow && path === name) given.push(timeoutMs);
+      return false;
+    };
+    world.broken = (call, path) => {
+      if (call !== slow || path !== name || world.asks.length) return null;
+      world.pass(Math.max(0, startedAt + OVER - 1100 - world.now())); // the wait before the next try ends when the time does
+      return status(429);
+    };
+    await world.start();
+    assert.ok(given.length && given.every((ms) => ms > 0), `${slow}: ${given}`);
+    assert.equal(Date.parse(world.asks[0].at) - startedAt, OVER, slow);
+    assertNoneForgotten(world, slow);
+  }
+});
+
 test('with nothing to take back the question goes out when it would without notes, also when scene.json never comes', async () => {
   const world = await dueAndUnwanted();
   world.wantedNotes = () => ASLEEP;
@@ -312,16 +333,22 @@ test('taken back, but the run was cut off before it noted that: wanted again, it
 
 test('a note started at the last moment, with one brief failure anywhere, still ends before the watchdog', async () => {
   const note = { text: 'x', until: at('20:00'), sure: true };
+  const goals = [['k1', ASLEEP], ['k2', {}]]; // a note to tell, and one of another Kin to take back: both come after the reply
   let worst = 0;
-  for (let replyMs = 20000; replyMs < 66000; replyMs += 500) for (let step = 1; step <= 7; step += 1) for (const goal of [ASLEEP, {}]) {
+  for (let replyMs = 20000; replyMs < 66000; replyMs += 500) for (let step = 1; step <= 7; step += 1) for (const [kinId, goal] of goals) {
     const world = createKindroid(at('09:50'));
     world.play({ intervalMin: 60 });
     world.jumpTo(at('10:01'));
     Object.assign(world, { replyMs, wantedNotes: () => goal });
-    world.files.set('scene.json', JSON.stringify({ v: 1, told: { k1: { [SLEEP]: note } } }));
+    world.files.set('scene.json', JSON.stringify({ v: 1, told: { [kinId]: { [SLEEP]: note } } }));
     let calls = -1;
-    world.broken = (call, path) => {
-      if (path === 'scene.json' && calls < 0) { calls = 0; world.callMs = 7900; }
+    const isOfNotes = (call, path) => (call === 'write' && path === 'scene.json')
+      || (call === 'read' && path === 'run.json' && world.reads.filter((read) => read === path).length === 3); // after the start and the reply
+    world.hangs = (call, path) => {
+      if (world.asks.length && calls < 0 && isOfNotes(call, path)) { calls = 0; world.callMs = 7900; }
+      return false;
+    };
+    world.broken = (call) => {
       if (calls < 0 || call.startsWith('t') && call.endsWith('n')) return null;
       calls += 1;
       return calls === step ? failure({ status: 429, retryAfterMs: 1100 }) : null;

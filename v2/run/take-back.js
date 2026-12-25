@@ -11,7 +11,12 @@ import { twice } from './twice.js';
  * must wait a second, so what came of it is noted in `scene`, for a later save. It never throws.
  */
 async function takeBack(steps, { kinId, scene, endsAt, isAllowed }, io) {
-  const msLeft = () => endsAt - io.elapsed();
+  /** How long a call may take. Without time left it throws, so that none begins, not even a second try: this is no brief failure. */
+  const msLeft = () => {
+    const ms = endsAt - io.elapsed();
+    if (ms <= 0) throw new Error('no time is left before the question');
+    return ms;
+  };
   const last = scene.told[kinId];
   const unsure = ({ key }) => ({ ...last[key], sure: false });
   const change = (step, note) => scene.change({ kinId, key: step.key }, note);
@@ -22,7 +27,7 @@ async function takeBack(steps, { kinId, scene, endsAt, isAllowed }, io) {
   for (const step of steps) change(step, unsure(step));
   const isSaved = await scene.save(endsAt, msLeft).then(() => true, () => false);
   if (!await isAllowed) return;
-  if (!isSaved || msLeft() <= 0) { steps.forEach(refuse); return; }
+  if (!isSaved) { steps.forEach(refuse); return; }
   await Promise.all(steps.map((step) => twice(() => io.kin.takeBack(kinId, step.key, msLeft()), io, { until: endsAt })
     .then(() => change(step, null), () => refuse(step))));
 }

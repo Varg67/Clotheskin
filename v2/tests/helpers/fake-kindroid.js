@@ -40,7 +40,7 @@ function choose(files, { run, intervalMin, kinId, since, changedAt }) {
 
 function fakeKin(world, takes) {
   const check = async (call, path, timeoutMs = CALL_MAX_MS) => {
-    const ms = world.hangs(call, path) ? Infinity : world.callMs;
+    const ms = world.hangs(call, path, timeoutMs) ? Infinity : world.callMs;
     await takes(Math.min(ms, timeoutMs));
     if (ms > timeoutMs) throw failure({ timedOut: true });
     fail(call, path);
@@ -91,7 +91,7 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
     replyMs: 4000,
     callMs: 300, // every other call
     during: () => {}, // what the person does while the Kin is replying
-    hangs: () => false, // (call, path) => whether it never answers
+    hangs: () => false, // (call, path, timeoutMs) => whether it never answers
     broken: () => null, // (call, path) => a failure, for every other call; `told` and `takenBack` fail after they worked
     afterSend: undefined, // what follows a send that had a reply: checkOutfit, or nothing
     wantedNotes: () => ({}), // what a module wants the Kin to know

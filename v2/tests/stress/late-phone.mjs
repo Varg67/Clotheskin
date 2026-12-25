@@ -27,14 +27,23 @@ const TWO_CHOICES = {
   kinId: [FILES.CHOSEN_KIN, 'since', [KINS[1], KINS[0]].map(({ id }) => [id, (panel) => panel.frame.selectOption('#kin', id)])],
 };
 
+/** What must not be left to chance: the older save is answered in time, and the newer one cannot be put back over it. */
+export const CERTAIN = [{ fails: true }, { silent: true }].map((again) => ({
+  lands: 6 * SECOND, answered: 0, between: 300, elsewhere: null, again,
+}));
+
 export const totals = { 'older saves that land late': 0, 'newer choices taken away': 0, 'not put back': 0, 'chosen elsewhere since': 0 };
 
 export class LatePhone {
-  /** `note(what)` hears of everything that is not as it should be. */
-  constructor(random, { app, note }) {
+  /** `note(what)` hears of everything that is not as it should be. `certain`: one of CERTAIN, in place of chance. */
+  constructor(random, { app, note, certain }) {
     const [key, [path, time, both]] = random.pick(Object.entries(TWO_CHOICES));
     const [older, newer] = key === 'kinId' || random.is(0.5) ? both : [...both].reverse(); // the first Kin is chosen already
-    const [lands, answered, between, elsewhere, again] = [LANDS, ANSWERED, BETWEEN, ELSEWHERE, AGAIN].map((some) => random.pick(some));
+    const picked = () => {
+      const [lands, answered, between, elsewhere, again] = [LANDS, ANSWERED, BETWEEN, ELSEWHERE, AGAIN].map((some) => random.pick(some));
+      return { lands, answered, between, elsewhere, again };
+    };
+    const { lands, answered, between, elsewhere, again } = certain ?? picked();
     Object.assign(this, { app, key, path, time, older, newer, lands, answered, between, elsewhere, again });
     const what = `${older[0]} lands after ${lands} ms, answered ${answered} ms later, ${newer[0]} ${between} ms after it, `
       + `then saves ${JSON.stringify(again)}, elsewhere at step ${elsewhere}`;

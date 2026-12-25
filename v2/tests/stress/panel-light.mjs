@@ -33,6 +33,12 @@ const DAMAGED = ['', '{', '[]', '{"v":2}', '{"v":1,"failures":-1}', '{"v":1,"log
 const FROM_GROUP = { group: { id: 'g1', name: 'Friends' } };
 const GROUPS = [[KINS[1]], [KINS[1]], KINS, []]; // which of the Kins are in it
 
+/** What must not be left to chance: what is counted, and the trouble for it. */
+const CERTAIN = [
+  ['gone in a group', { kins: [KINS[1]] }], ['past sends nobody can tell of', { reads: LOST[0] }], ['missing starts', { isAway: true }],
+];
+const CERTAIN_WITHIN = 8; // quarter hours: longer than the lock waits
+
 const total = { readings: 0, 'outside the group': 0, 'gone in a group': 0, 'without a list': 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0,
   'past sends nobody can tell of': 0, 'green again': 0,
 };
@@ -245,6 +251,23 @@ class Life {
     return light;
   }
 
+  /** A world beside the others with what must be seen in every run, opened from a group that has only the other Kin. */
+  async liveCertain() {
+    Object.assign(this, { group: GROUPS[0], hasList: true, hasToldChat: true });
+    await this.open();
+    for (const [counted, trouble] of CERTAIN) {
+      Object.assign(this, { reads: {}, isAway: false, ...trouble });
+      await this.attach();
+      await this.setTrouble();
+      for (let n = 0; n < CERTAIN_WITHIN && total[counted] === 0; n += 1) {
+        await this.day.until(quarterOf(this.day.t) + QUARTER + RUN_OVER);
+        await this.check();
+      }
+    }
+    await this.recover();
+    await this.day.panel.close();
+  }
+
   /** Nothing fails any more. */
   async recover() {
     Object.assign(this, { reads: {}, kin: 'good', kins: KINS, isAway: false, hasList: true });
@@ -277,5 +300,6 @@ class Life {
   }
 }
 
-await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), (seed) => new Life(seed).live(), TOGETHER);
+const seeds = Array.from({ length: part.worlds }, (_, i) => part.seed + i);
+await Promise.all([new Life(part.seed).liveCertain(), inParallel(seeds, (seed) => new Life(seed).live(), TOGETHER)]);
 part.finish({ worlds: part.worlds, ...total }, more);

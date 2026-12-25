@@ -7,7 +7,7 @@
 // kinds the later choice holds.
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readChoice, readTexts, savedIn } from './browser.mjs';
-import { LatePhone, totals } from './late-phone.mjs';
+import { CERTAIN, LatePhone, totals } from './late-phone.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
@@ -65,8 +65,9 @@ for (round = 1; round <= part.rounds; round += 1) {
 }
 await panel.close();
 
-await inParallel(Array.from({ length: part.rounds }, (_, i) => part.seed + i), (seed) => {
-  const how = { app: part.app, note: (what) => part.note(seed, `an older save that lands late: ${what}`) };
+const byChance = Array.from({ length: part.rounds }, (_, i) => ({ seed: part.seed + i }));
+await inParallel([...CERTAIN.map((certain) => ({ seed: part.seed, certain })), ...byChance], ({ seed, certain }) => {
+  const how = { app: part.app, certain, note: (what) => part.note(seed, `an older save that lands late: ${what}`) };
   return new LatePhone(chance(seed), how).live();
 }, PHONES);
 

@@ -28,10 +28,10 @@ const COPIED = right([SLEEP], { copied: true });
 const LOST_FILE = right([DREAM, SLEEP], { isLost: true }); // the known limit: nobody knows of the dream any more
 
 /**
- * The steps of the notes, given what a run in all is by `GOOD`, by its ending `cutOff` and `cutInQuestion`, and the names of the
- * faults. `OPEN` is how the send goes when the platform closes beside it. The steps `beside` them, of the send, come with their table.
+ * The steps of the notes, given what a run in all is by `GOOD`, by its ending `cutOff`, and the names of the faults.
+ * `OPEN` is how the send goes when the platform closes beside it. The steps `beside` them, of the send, come with their table.
  */
-export function rightNotes({ GOOD, OPEN, cutOff, cutInQuestion, beside, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }) {
+export function rightNotes({ GOOD, OPEN, cutOff, beside, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }) {
   const all = (names, notes) => each(names, { ...GOOD, notes });
   const closes = (notes, how = cutOff) => ({ closes: { ...how, notes } });
   const isOpen = { send: OPEN };
@@ -56,8 +56,8 @@ export function rightNotes({ GOOD, OPEN, cutOff, cutInQuestion, beside, each, RE
     'take-back': called(takeBack, { refused: [DREAM, SLEEP], lost: [SLEEP] }, closes(right(null), isOpen)),
     'state before': withNotes(beside['state before'], (name) => (ANSWERED.includes(name) ? DONE : UNTOUCHED)),
     kins: withNotes(beside.kins, (name) => (name === 'closes' ? right(null) : DONE)),
-    // while the Kin replies
-    'after the take-back': { ...saved(DONE, NOT_TOLD, cutInQuestion) },
+    // beside the question, so nobody can say whether that still went out when the platform closes
+    'after the take-back': saved(DONE, NOT_TOLD, isOpen),
     // after the question
     'copy of a damaged scene': { ...all(REFUSED, UNTOUCHED), ...all(ANSWERED, COPIED), ...all(['lost'], { ...UNTOUCHED, copied: true }), ...closes({ ...UNTOUCHED, copied: true }) },
     'scene started over': { ...all([...REFUSED, 'lost'], { ...UNTOUCHED, copied: true }), ...all(ANSWERED, COPIED), ...closes({ ...UNTOUCHED, copied: true }) },

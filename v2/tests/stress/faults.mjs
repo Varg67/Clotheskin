@@ -115,7 +115,7 @@ const RIGHT = {
     'place saved': { ...savedOr({ ...GOOD, place: 'kept' }, GOOD), closes: { ...NOT_ENDED, outfit: 'kept' } },
   },
   notes: rightNotes({
-    GOOD, OPEN, cutOff: { ...NOT_ENDED, outfit: 'kept' }, cutInQuestion: { ...CUT_BEFORE, questions: 1 }, beside: { 'state before': STATE_BEFORE, kins: KINS_LISTED }, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE,
+    GOOD, OPEN, cutOff: { ...NOT_ENDED, outfit: 'kept' }, beside: { 'state before': STATE_BEFORE, kins: KINS_LISTED }, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE,
   }),
   outfit: {
     outfit: {

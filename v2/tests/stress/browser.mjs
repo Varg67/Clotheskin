@@ -22,11 +22,12 @@ const SETTLE_MS = 12; // messages between the page and the panel go by the real 
 const PHONE = { width: 390, height: 844 };
 
 // The page around the panels. `host.take(message, panel)` is what Kindroid does with a message: what it answers, or nothing
-// for no answer. `host.heard` holds every message that came.
+// for no answer. `host.heard` holds every message that came, `host.count` how many there were.
 const HOST = `
-  const host = window.host = { heard: [] };
+  const host = window.host = { heard: [], count: 0 };
   addEventListener('message', async ({ source, data }) => {
     host.heard.push({ ...data, at: Date.now() });
+    host.count += 1;
     const said = await host.take(data, source);
     if (said) source?.postMessage({ kin: data.kin, path: data.path, name: data.name, id: data.id, ...said }, '*');
   });`;
@@ -224,10 +225,18 @@ export async function openNetPanel(app, platform, { t, onError, ...how }) {
   if (t) await stopClock(page, t);
   await page.goto(`${platform.address}/`);
   await page.frames().at(-1).waitForSelector('#play');
-  /** Waits until every call has its answer. */
+  /**
+   * Waits until every call has its answer and the panel asks nothing more: two quiet looks in a row. One is not enough, because
+   * the panel reads the place and the outfit only after the answers of its other files, and between them no call is open.
+   */
   const settled = async () => {
-    do await page.waitForTimeout(SETTLE_MS); while (await page.evaluate(() => window.host.open > 0));
-    await page.waitForTimeout(SETTLE_MS);
+    let [quiet, before] = [0, null];
+    while (quiet < 2) {
+      await page.waitForTimeout(SETTLE_MS);
+      const { open, count } = await page.evaluate(() => ({ open: window.host.open, count: window.host.count }));
+      quiet = open === 0 && count === before ? quiet + 1 : 0;
+      before = count;
+    }
   };
   return {
     ...handlesOf(page), close, settled,

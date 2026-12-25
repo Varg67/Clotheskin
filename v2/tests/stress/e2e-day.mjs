@@ -296,8 +296,9 @@ export class Day {
     const { place, outfit } = this.answers;
     const [is, wears] = [place, outfit].map(({ byKin }) => byKin[this.model.kin]);
     const titleOf = (record, name) => (record ? `${name} ${CARDS[record.status]}` : `No ${name.toLowerCase()} yet`);
-    this.same('the card of the place', [texts['place-title'], texts.place], [is && !is.place ? 'Place not known' : titleOf(is, 'Place'), is ? is.place?.text ?? 'Not known' : '']);
-    this.same('the card of the outfit', [texts['outfit-title'], texts.upper], [titleOf(wears, 'Outfit'), wears ? wears.upper?.text ?? 'Not known' : '']);
+    const cardOf = (id) => `the card of the ${id}, which says "${texts[`${id}-sentence`]}"`; // whether a read failed, or it is only old
+    this.same(cardOf('place'), [texts['place-title'], texts.place], [is && !is.place ? 'Place not known' : titleOf(is, 'Place'), is ? is.place?.text ?? 'Not known' : '']);
+    this.same(cardOf('outfit'), [texts['outfit-title'], texts.upper], [titleOf(wears, 'Outfit'), wears ? wears.upper?.text ?? 'Not known' : '']);
   }
 
   /** What the panel says of the chosen Kin: that it is gone only when it or the record knows it, and what it cannot know. */

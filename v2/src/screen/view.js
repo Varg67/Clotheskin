@@ -4,8 +4,8 @@ import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT, closeCutOff, isLocked } from '../core/clock/records.js';
 import { countedSince, isNewCount, nextSlot, slotOf } from '../core/clock/schedule.js';
 import { TEST_GAP_MS, TEST_MARGIN_MS } from '../core/connection/config.js';
-import { readAnswer } from '../core/communication/ask.js';
-import { YES_OR_NO } from '../core/field.js';
+import { readCheck } from '../core/communication/ask.js';
+import { LEFT_OUT, YES_OR_NO } from '../core/field.js';
 import { START_DELAY_MS } from '../core/kindroid.js';
 import { placeAfter } from '../core/place/place.js';
 import { placeQuestion } from '../core/place/question.js';
@@ -65,8 +65,8 @@ const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_
 function lastReply({ state, kinId }) {
   const reply = state && state.reply;
   if (!reply || reply.kinId !== kinId) return null;
-  const { same_place, place, action } = readAnswer(reply.text, ASKED);
-  const isEmpty = [same_place, place, action].every((value) => value === null);
+  const { same_place, place, action } = readCheck(reply.text, ASKED);
+  const isEmpty = [same_place, place, action].every((value) => value === null || value === LEFT_OUT);
   return { reply, said: isEmpty ? null : { same_place, place, action } };
 }
 

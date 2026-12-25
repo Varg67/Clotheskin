@@ -1,5 +1,5 @@
 // Closed questions: the Kin completes one line of JSON, and only what it clearly filled in counts.
-import { TEXT } from '../field.js';
+import { LEFT_OUT, TEXT } from '../field.js';
 import { ASK_LENGTH } from '../kindroid.js';
 import { ANSWER_LENGTH, REPLY_LENGTH } from './config.js';
 
@@ -107,6 +107,15 @@ function saidIn(reply, fields) {
  */
 export function readAnswer(reply, fields) {
   return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
+}
+
+/**
+ * readAnswer for a question about something saved: a field with options that the reply names nowhere, also not in a part
+ * that is broken, is LEFT_OUT. That is not the same as unknown.
+ */
+export function readCheck(reply, fields) {
+  const isLeftOut = (name) => fields[name] !== TEXT && !new RegExp(name, 'i').test(reply);
+  return Object.fromEntries(Object.entries(readAnswer(reply, fields)).map(([name, value]) => [name, isLeftOut(name) ? LEFT_OUT : value]));
 }
 
 /** Whether a reply has the form of an answer: at least one field is clearly filled in, if only with unknown. */

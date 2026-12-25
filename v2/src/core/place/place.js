@@ -1,5 +1,5 @@
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
-import { ANSWER_STATUS, NO, checkedAgain, confirmedNow, isCurrent } from '../field.js';
+import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, confirmedNow, isCurrent, isSameText } from '../field.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
 
 const NO_PLACE = { place: null, since: null, checkedAt: null, status: ANSWER_STATUS.UNCONFIRMED };
@@ -16,14 +16,22 @@ const isPlace = hasShape({
 /** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
 export const readPlaces = (text) => readByKin(text, { places: isPlace });
 
+/** Whether the Kin is still in the saved place: its own yes or no or, when it left that out, by the place that it wrote. */
+function samePlace(saved, same, place) {
+  if (same !== LEFT_OUT || place === null) return same;
+  return isSameText(saved, place) ? YES : NO;
+}
+
 /**
  * What is known after an answer (`last` null: nothing before it), or null when nothing is. An old action never stays.
- * Without `same_place` in what was said, the question went without the saved place, so nothing says that it still holds.
+ * Without `same_place` in what was said (undefined) the question went without the saved place, so nothing says that it
+ * still holds. LEFT_OUT is another thing: it was asked, and the Kin did not name it.
  */
-export function placeAfter(last, { same_place: same, place, action }, at) {
+export function placeAfter(last, { same_place: said, place, action }, at) {
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
-  const hasPlace = isCurrent(last) && last.place !== null;
-  if (place !== null && (!hasPlace || same === NO || same === undefined)) return { place, ...confirmedNow(at), ...now };
-  return { ...(last ?? NO_PLACE), ...(hasPlace && checkedAgain(last, same, at)), ...now };
+  const saved = isCurrent(last) ? last.place : null;
+  const same = samePlace(saved, said, place);
+  if (place !== null && (saved === null || same === NO || same === undefined)) return { place, ...confirmedNow(at), ...now };
+  return { ...(last ?? NO_PLACE), ...(saved !== null && checkedAgain(last, same, at)), ...now };
 }

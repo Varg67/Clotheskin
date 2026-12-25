@@ -4,6 +4,7 @@
 // The clock of the panel stands still while the app runs. The clock of the app is moved to the same day (preload.mjs), but
 // runs at its real pace: only the time between two starts is left out.
 import { FILES } from '../../src/core/saved.js';
+import { answersOf } from './answers.mjs';
 import { openNetPanel, readChoice, readTexts } from './browser.mjs';
 import { clockOf } from './day.mjs';
 import { TITLES, isKnownGone, rightLight } from './light-model.mjs';
@@ -40,13 +41,12 @@ const GROUP = { group: { id: 'g1', name: `${PRIVATE} friends` } };
 const UNKNOWN_KINS = { [FROM.GROUP]: 'only sees the Kins of that group that use this app', [FROM.NO_LIST]: 'did not give the list of Kins' };
 const GONE = 'The chosen Kin was detached';
 
-const ANSWERS = {
-  '"ready"': '{"ready":"yes"}',
-  '"upper"': `{"same_outfit":"no","upper":"${PRIVATE} robe","lower":"one piece","shoes":"none","accessories":"none"}`,
-};
-const PLACE = `{"same_place":"no","place":"${PRIVATE} garden","action":"reading"}`;
-const topicOf = ({ body }) => Object.keys(ANSWERS).find((word) => body.question.includes(word));
-const isClockAsk = (call) => call.call === 'ask' && !topicOf(call);
+const READY = '{"ready":"yes"}';
+const topicOf = (question) => (question.includes('"ready"') ? 'test' : question.includes('"upper"') ? 'outfit' : 'place');
+const isClockAsk = ({ call, body }) => call === 'ask' && topicOf(body.question) === 'place';
+/** How the panel calls what is saved of the place or the outfit, by its `status`. */
+const CARDS = { confirmed: 'confirmed', unconfirmed: 'not confirmed', changed: 'changed' };
+const LONGEST_RUN = 2 * MINUTE;
 const NO_BUTTON = 'no button'; // while the lock holds, none looks pressed
 
 export class Day {
@@ -56,6 +56,8 @@ export class Day {
     const t = FIRST + random.below(2 * 96) * QUARTER;
     Object.assign(this, { app, folder, home, note, totals, random, t, model: new Model({ every: 30 }), told: new Set() });
     Object.assign(this, { trouble: TROUBLES.none, name: 'none', left: 0, runs: 0, shiftMs: null, from: FROM.CHAT, group: [] });
+    // `answers`: what the Kin says and what is saved of it. `said`: its answers in this start.
+    Object.assign(this, { answers: answersOf(seed), said: {} });
     // `last`: the last send. `isHeldOnPanel`: whether the lock held when the panel last read its files. `isRefusing`: whether
     // no save of a panel is taken. `onCall(call)`: a promise that this call of the run waits for, or null.
     Object.assign(this, { last: null, isHeldOnPanel: false, isRefusing: false, onCall: () => null });
@@ -72,7 +74,7 @@ export class Day {
   async open() {
     this.platform = await openPlatform({ kins: KINS, files: this.model.files() }); // the Kin is chosen already
     Object.assign(this.platform, {
-      reply: (body) => ANSWERS[topicOf({ body })] ?? PLACE,
+      reply: (body) => this.answer(body),
       fault: (call) => this.faultOf(call),
       given: (kins) => (this.from === FROM.GROUP ? { kins: kins.filter(({ id }) => this.group.includes(id)), current: GROUP } : { kins }),
       onAction: (event) => this.testKin(event),
@@ -166,6 +168,25 @@ export class Day {
 
   // A start, and what the rules make of it
 
+  answer({ question, kin }) {
+    const topic = topicOf(question);
+    if (topic === 'test') return READY;
+    const what = this.answers[topic].wrongWith(question, kin);
+    if (what) this.wrong(what);
+    this.said[topic] = this.answers[topic].answer(kin);
+    return this.said[topic].text;
+  }
+
+  /** What the answers of a send that worked leave in the files. */
+  checkSaved() {
+    for (const [topic, answers] of Object.entries(this.answers)) {
+      if (this.said[topic]) answers.after(this.model.kin, this.said[topic]);
+      const what = answers.wrongIn(this.platform.files, { from: this.t, to: this.t + LONGEST_RUN });
+      if (what) this.wrong(what);
+    }
+    this.said = {};
+  }
+
   /** How many questions go out. `during()`: what the person did in the model while the try was out. */
   follow(during) {
     const { model } = this;
@@ -197,6 +218,7 @@ export class Day {
     this.totals.questions += asked;
     this.totals['starts in trouble'] += this.name !== 'none';
     this.same('questions', asked, this.follow(during ?? (() => {})));
+    this.checkSaved();
     if (calls.some(({ call, body }) => call === 'ask' && body.kin !== this.model.kin)) this.wrong('it asked another Kin');
   }
 
@@ -231,11 +253,21 @@ export class Day {
     if (!trouble.isPanelLost) {
       this.same('next send on the panel', /\d\d:\d\d/.exec(texts.next)?.[0] ?? null, model.next() && clockOf(model.next()));
       this.checkKins(texts, state);
+      this.checkCards(texts);
     }
     this.checkLight(texts, {
       panel: { ok: !trouble.isPanelLost, ms: 0 }, isRunning: model.run === 'running', isAttached: this.isAttachedOnPanel(), saveFailed: false,
       isLocked: model.isLocked && !isNew, lastSend: isNew ? null : this.last,
     });
+  }
+
+  /** The cards of the place and the outfit tell what is saved. A run that saved it is never said to have failed at that. */
+  checkCards(texts) {
+    const { place, outfit } = this.answers;
+    const [is, wears] = [place, outfit].map(({ byKin }) => byKin[this.model.kin]);
+    const titleOf = (record, name) => (record ? `${name} ${CARDS[record.status]}` : `No ${name.toLowerCase()} yet`);
+    this.same('the card of the place', [texts['place-title'], texts.place], [is && !is.place ? 'Place not known' : titleOf(is, 'Place'), is ? is.place?.text ?? 'Not known' : '']);
+    this.same('the card of the outfit', [texts['outfit-title'], texts.upper], [titleOf(wears, 'Outfit'), wears ? wears.upper?.text ?? 'Not known' : '']);
   }
 
   /** What the panel says of the chosen Kin: that it is gone only when it or the record knows it, and what it cannot know. */
@@ -254,6 +286,9 @@ export class Day {
     this.same('light', texts.light, light);
     if (titles.length && !titles.includes(texts['light-title'])) this.wrong(`the light is called ${texts['light-title']}, right is ${titles.join(' or ')}`);
   }
+
+  /** How many answers counted by what the Kin wrote, because they left out whether it was the same. */
+  get judged() { return this.answers.place.judged + this.answers.outfit.judged; }
 
   async close() {
     await this.panel?.close();

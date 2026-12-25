@@ -297,11 +297,13 @@ class Life extends Day {
 
 const app = await loadApp(part.app);
 const home = openHome(officialKin());
+let judged = 0;
 await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), async (seed) => {
   const life = new Life(seed, { app, folder: part.app, home, totals, note: (what) => part.note(seed, what) });
   await life.live().catch((error) => life.wrong(`it threw ${error.stack}`));
   await life.close();
+  judged += life.judged;
 });
 home.remove();
 const ended = Object.values(plays).reduce((a, b) => a + b);
-part.finish({ ...totals, 'Plays that ended a lock': ended }, plays);
+part.finish({ ...totals, 'Plays that ended a lock': ended }, { ...plays, 'answers judged without a yes or no': judged });

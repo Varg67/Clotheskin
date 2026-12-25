@@ -18,6 +18,7 @@ const SEND = 'run/send.js';
 const ASK = 'run/ask-kin.js';
 const OUTFIT = 'run/check-outfit.js';
 const SAVED_ANSWER = 'run/saved-answer.js';
+const READING = 'src/core/communication/ask.js';
 const CHANGED_MIND = 'run/changed-mind.js';
 const SYNC_NOTES = 'run/sync-notes.js';
 const LIMITS = 'run/limits.js';
@@ -97,8 +98,8 @@ const OF_THE_CLOCK = [
   ['run/program.js', 'isNewCount(settings, state, now) ? withoutFailures(state)', 'isNewCount(settings, state, now) && state.failures < 3 ? withoutFailures(state)'],
   [SCHEDULE, 'state.lastSlot <= since', 'slotAfter(state.lastSlot) <= since'],
 ];
-/** What outfit.json notes of the last question. */
-const OF_THE_OUTFIT = [
+/** What the answers about the place and the outfit do, and what outfit.json notes of the last question. */
+const OF_THE_ANSWERS = [
   [OUTFIT, 'if (reply === null) return LAST_QUESTION.FAILED;', ''],
   [OUTFIT, 'LAST_QUESTION.READ : LAST_QUESTION.UNREADABLE', 'LAST_QUESTION.READ : LAST_QUESTION.READ'],
   [OUTFIT, "result === PROBLEM.EMPTY ? '' : said", 'said'],
@@ -106,8 +107,16 @@ const OF_THE_OUTFIT = [
   [OUTFIT, '  howItWent,\n', ''],
   [SAVED_ANSWER, '...before.lastQuestion, [kinId]', '[kinId]'],
   [SAVED_ANSWER, '...(howItWent && {', '...(howItWent && now && {'],
-  ['src/core/communication/ask.js', '.some((values) => values.length === 1)', '.some((values) => values.length === 1 && values[0] !== null)'],
-  ['src/core/communication/ask.js', '.some((values) => values.length === 1)', '.every((values) => values.length === 1)'],
+  [READING, '.some((values) => values.length === 1)', '.some((values) => values.length === 1 && values[0] !== null)'],
+  [READING, '.some((values) => values.length === 1)', '.every((values) => values.length === 1)'],
+  // an answer that leaves out whether it is the same
+  [READING, "!new RegExp(name, 'i').test(reply)", 'false'],
+  [READING, "!new RegExp(name, 'i').test(reply)", 'readAnswer(reply, fields)[name] === null'],
+  ['src/core/field.js', "text.toLowerCase().replace(/[\\s.]+/g, ' ').trim()", 'text'],
+  ['src/core/place/place.js', 'return isSameText(saved, place) ? YES : NO;', 'return NO;'],
+  ['src/core/place/place.js', ' || same === undefined', ' || same === undefined || same === null'],
+  ['src/core/outfit/outfit.js', 'text === null || isSameText(saved[part], text)', 'isSameText(saved[part], text)'],
+  ['src/core/outfit/outfit.js', 'Object.entries(worn).every(', 'Object.entries(worn).some('],
 ];
 const OF_THE_CONNECTION = [
   [LIGHT, 'if (!ok) return show(RED', 'if (!ok) return show(YELLOW'],
@@ -186,7 +195,7 @@ const JUDGES = {
   regress: [judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100)],
 };
 const BROKEN = {
-  clock: OF_THE_CLOCK, outfit: OF_THE_OUTFIT, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, regress: OF_THE_COMPARISON,
+  clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, regress: OF_THE_COMPARISON,
   panel: OF_THE_PANEL,
 };
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];

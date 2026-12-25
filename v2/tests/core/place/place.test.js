@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ANSWER_STATUS } from '../../../src/core/field.js';
+import { ANSWER_STATUS, LEFT_OUT } from '../../../src/core/field.js';
 import { placeAfter, readPlaces } from '../../../src/core/place/place.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 
@@ -59,4 +59,27 @@ test('place.json: missing is none, damaged is said to be damaged', () => {
 test('the question went without the saved place: a place in the answer replaces it, without one it is not confirmed', () => {
   assert.deepEqual(placeAfter(HOME, answer(undefined, 'garden'), NOW), { place: 'garden', since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
   assert.deepEqual(placeAfter(HOME, answer(undefined, null), NOW), { ...HOME, status: UNCONFIRMED, ...READS });
+});
+
+test('the Kin left out whether it is the same place: the place that it wrote says so', () => {
+  for (const status of [CONFIRMED, UNCONFIRMED]) {
+    const last = { ...HOME, status };
+    for (const same of [HOME.place, 'Cozinha  “AZUL”.', ' cozinha\n“azul” ']) {
+      assert.deepEqual(placeAfter(last, answer(LEFT_OUT, same), NOW), { ...HOME, checkedAt: NOW, ...READS }, same);
+    }
+    for (const other of ['office', 'cozinha', 'cozinha “azul” e sala', 'cozinha, “azul”']) {
+      const moved = { place: other, since: NOW, checkedAt: NOW, status: CONFIRMED };
+      assert.deepEqual(placeAfter(last, answer(LEFT_OUT, other), NOW), { ...moved, ...READS });
+    }
+    assert.deepEqual(placeAfter(last, answer(LEFT_OUT, null), NOW), { ...HOME, status: UNCONFIRMED, ...READS }, 'without a place it is no answer');
+  }
+});
+
+test('left out with nothing to compare with: as when it was not asked', () => {
+  const none = { place: null, since: null, checkedAt: null, status: UNCONFIRMED, ...READS };
+  for (const last of [null, none, { ...HOME, status: CHANGED }]) {
+    for (const said of [['garden', 'reading'], [HOME.place, 'reading'], ['garden', null], [null, 'reading'], [null, null]]) {
+      assert.deepEqual(placeAfter(last, answer(LEFT_OUT, ...said), NOW), placeAfter(last, answer(undefined, ...said), NOW));
+    }
+  }
 });

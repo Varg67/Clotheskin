@@ -1,7 +1,9 @@
 // People who press anything, and a Kindroid that fails in every known way: each start must do what the rules say, and the
-// panel must promise it. With --quiet nobody presses and nothing fails: a year in which every gap is the interval.
+// panel must promise it. With --outfit the Kin is asked about its outfit too, and place.json and outfit.json must hold what its
+// answers say. With --quiet nobody presses and nothing fails: a year in which every gap is the interval.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
+import { answersOf } from './answers.mjs';
 import { EVERY, LOG_LENGTH, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, createWorld, failure, loadApp, settingsIn } from './world.mjs';
@@ -24,6 +26,7 @@ const once = (answer) => (n) => (n === 1 ? answer : {});
  * open until the next start) or `nothing` (nothing could be saved). `asks`: the most questions it may ask. While the
  * safety lock holds there is no second try: then `alone` is what the first one
  * leaves, with `asksAlone` questions.
+ * `endsThere`: the start fails after the send was saved, so what the Kin said about its place is lost.
  * `unread`: the file of the choices that cannot be read again after the question, so a change in it is not seen.
  * `plan` also gets whether a send is due and how many questions went out.
  */
@@ -59,13 +62,17 @@ const OUTCOMES = {
   cutAfter: { onAsk: always({ kill: 'after' }), leaves: 'cut' },
   cutAtTheSave: { plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { kill: 'before' }, leaves: 'cut' },
   noSaveAfter: { plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { fails: status(500) }, leaves: 'cut' },
-  savedButFailed: { plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { fails: status(500), lands: true } },
+  savedButFailed: {
+    plan: (call, path, n, { asked }) => isState(call, path) && asked > 0 && { fails: status(500), lands: true }, endsThere: true,
+  },
 };
-/** What the Kin or Kindroid may do with the question about the outfit, and what of it outfit.json must note. */
+/**
+ * What the Kin or Kindroid may do with the question about the outfit, and what of it outfit.json must note. With nothing
+ * beside that it is an answer from answers.mjs, and the others say nothing clear about the outfit.
+ */
 const UNKNOWN = JSON.stringify({ same_outfit: 'unknown', upper: 'unknown', lower: 'unknown', shoes: 'unknown', accessories: 'unknown' });
 const OUTFIT_ANSWERS = [
-  ['read', { text: `{"same_outfit":"no","upper":"${PRIVATE} robe","lower":"none","shoes":"none","accessories":"none"}` }],
-  ['read', { text: 'Yes. {"same_outfit":"yes","upper":"unknown"}' }], ['read', { text: UNKNOWN }],
+  ['read'], ['read'], ['read'], ['read'], ['read'], ['read', { text: UNKNOWN }],
   ['unreadable', {}], ['unreadable', { text: '' }], ['unreadable', { text: `{"upper":"${PRIVATE} ro` }],
   ['unreadable', { text: '{"same_outfit":"[yes|no|unknown]","upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}' }],
   ['failed', { ms: 1000, fails: OFFLINE }], ['failed', { fails: status(403) }], ['failed', { fails: status(404) }], ['failed', { ms: ENDLESS }],
@@ -142,9 +149,15 @@ function compareOutfit(world, model, wrong) {
   if (inOrder(lastQuestion) !== inOrder(model.lastQuestion)) wrong(`the last questions about the outfit went ${inOrder(lastQuestion)}, the rules say ${inOrder(model.lastQuestion)}`);
 }
 
-function compareFiles(world, model, state, wrong) {
+/** The files after a start that began at `from`. */
+function compareFiles(world, model, { state, from }, wrong) {
   if (world.files.has(FILES.STATE)) compareRecord(world, model, state, wrong);
-  if (part.outfit) compareOutfit(world, model, wrong);
+  if (!part.outfit) return;
+  compareOutfit(world, model, wrong);
+  for (const answers of Object.values(world.answers)) {
+    const what = answers.wrongIn(world.files, { from, to: world.t });
+    if (what) wrong(what);
+  }
 }
 
 /** What went out in a start: `most` questions at the most, to the chosen Kin, and an end that tells nothing private. */
@@ -161,21 +174,44 @@ function compareReply(isKept, { isReply, hasChanged }, wrong) {
 }
 
 const isOutfit = (question) => question.includes('What are you wearing');
-const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0 }) };
+const JUDGED = 'answers judged without a yes or no';
+const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0, [JUDGED]: 0 }) };
+
+/** Every question that holds what is saved asks whether that is still the same, and no other. */
+function compareQuestions(world, asks, kin, wrong) {
+  for (const { question } of part.outfit ? asks : []) {
+    const what = world.answers[isOutfit(question) ? 'outfit' : 'place'].wrongWith(question, kin);
+    if (what) wrong(what);
+  }
+}
 
 let triesOfTheLock = 0;
 const presses = { ended: 0, endedInATry: 0, late: 0 }; // Plays that ended the lock, also while a try was out; older run.json saved late
 
-/** Answers the questions of a start: the clock's as its outcome says, and the one about the outfit in any way. `how` tells that one. */
-function answerOutfit(world, { onAsk }, random) {
-  const about = { how: null };
+/**
+ * Answers the questions of a start: the clock's as its outcome says, and the one about the outfit in any way. Returns what the
+ * Kin said in the last one about its `place` and its `outfit`, where that can be read, and `how` the one about the outfit went.
+ */
+function answerAll(world, { onAsk }, { random, kin }) {
+  const said = { how: null, place: undefined, outfit: undefined };
   world.onAsk = (n, question) => {
-    if (!isOutfit(question)) return onAsk(n);
+    if (!isOutfit(question)) {
+      said.place = part.outfit ? world.answers.place.answer(kin) : undefined;
+      return { text: said.place?.text, ...onAsk(n) };
+    }
     const [how, answer] = random.pick(OUTFIT_ANSWERS);
-    about.how = how;
-    return answer;
+    Object.assign(said, { how, outfit: answer ? undefined : world.answers.outfit.answer(kin) });
+    return answer ?? { text: said.outfit.text };
   };
-  return about;
+  return said;
+}
+
+/** What the answers of a start change, when they still count: the one about the place comes with the reply. */
+function settleAnswers(world, model, said, { kin, isKept, unread }) {
+  model.noted(kin, said.how, unread);
+  if (!part.outfit) return;
+  if (isKept) world.answers.place.after(kin, said.place);
+  if (said.how && !model.differs({ run: 'running', kin }, unread)) world.answers.outfit.after(kin, said.outfit);
 }
 
 /** One start with one outcome, compared with the rules. */
@@ -187,7 +223,7 @@ async function startOnce(world, model, name, { random, seed }) {
   const { isDue, isLocked, settle, isReply } = follow(model, outcome, t);
   let hasChanged = false; // to another choice, while the clock's own question was out
   world.kins = outcome.kins;
-  const ofTheOutfit = answerOutfit(world, outcome, random);
+  const said = answerAll(world, outcome, { random, kin });
   world.plan = (call, path, n) => outcome.plan(call, path, n, { isDue, asked: world.asked }) || {};
   world.during = (question) => {
     if (part.quiet || !random.is(isLocked ? 0.2 : 0.08)) return;
@@ -198,13 +234,14 @@ async function startOnce(world, model, name, { random, seed }) {
   };
   const before = world.asks.length;
   const end = await world.start();
+  const all = world.asks.slice(before);
+  compareQuestions(world, all, kin, wrong);
   settle();
-  model.noted(kin, ofTheOutfit.how, outcome.unread);
+  settleAnswers(world, model, said, { kin, isKept: isReply && !hasChanged && !outcome.endsThere, unread: outcome.unread });
 
   totals.starts += 1;
   totals.sends += isDue;
   triesOfTheLock += isLocked;
-  const all = world.asks.slice(before);
   const asks = all.filter(({ question }) => !isOutfit(question));
   if (part.outfit) totals['questions about the outfit'] += all.length - asks.length;
   if (isLocked && world.tries > 1) wrong(`${world.tries} tries in one start while it was locked`);
@@ -212,7 +249,7 @@ async function startOnce(world, model, name, { random, seed }) {
   compareAsks(asks, end, { most: isDue ? mostNow : 0, kin }, wrong);
   const state = app.readState(world.files.get(FILES.STATE) ?? null); // throws when the app wrote a damaged one
   compareReply(state.reply?.at >= iso(t), { isReply, hasChanged }, wrong);
-  compareFiles(world, model, state, wrong);
+  compareFiles(world, model, { state, from: t }, wrong);
 }
 
 /** The person presses `n` buttons at moments before `until`. */
@@ -260,6 +297,7 @@ async function live(seed) {
   const random = chance(seed);
   const from = YEAR + random.below(365 * DAY) * QUARTER + random.below(QUARTER);
   const world = createWorld(app, { t: from, withOutfit: part.outfit });
+  world.answers = answersOf(seed);
   const model = new Model({ every: EVERY[seed % EVERY.length] });
   const beforeStart = firstPlay(world, model, random);
   const isCalm = part.quiet || random.is(0.3);
@@ -274,6 +312,7 @@ async function live(seed) {
       await startOnce(world, model, isCalm ? 'ok' : random.pick(NAMES), { random, seed });
     }
   }
+  if (part.outfit) totals[JUDGED] += world.answers.place.judged + world.answers.outfit.judged;
   if (world.lines.join().includes(PRIVATE)) part.note(seed, 'private text in the log lines');
   if (part.quiet) checkGaps(world, model, seed);
 }

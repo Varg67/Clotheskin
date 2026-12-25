@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ANSWER_STATUS } from '../../../src/core/field.js';
+import { ANSWER_STATUS, LEFT_OUT } from '../../../src/core/field.js';
 import { LAST_QUESTION, ONE_PIECE } from '../../../src/core/outfit/config.js';
 import { outfitAfter, readOutfits } from '../../../src/core/outfit/outfit.js';
 import { DamagedFile } from '../../../src/core/saved.js';
@@ -95,4 +95,36 @@ test('outfit.json also holds how the last question went, by Kin, without an outf
   const file = (lastQuestion) => JSON.stringify({ v: 1, outfits: {}, lastQuestion });
   for (const how of Object.values(LAST_QUESTION)) assert.deepEqual(readOutfits(file({ k1: how })).lastQuestion, { k1: how });
   for (const damaged of [{ k1: 'odd' }, { k1: null }, [], 'read']) assert.throws(() => readOutfits(file(damaged)), DamagedFile);
+});
+
+test('the Kin left out whether it is the same outfit: a yes when every part that it names is the saved one', () => {
+  const all = [WORN.upper, 'jeans', 'boots', 'none'];
+  for (const status of [CONFIRMED, UNCONFIRMED]) {
+    const last = { ...WORN, status };
+    for (const said of [all, ['CAMISA  “branca”.', ' Jeans', 'boots.', 'None.'], [WORN.upper, null], [null, 'jeans', null, 'none']]) {
+      assert.deepEqual(outfitAfter(last, answer(LEFT_OUT, ...said), NOW), { ...WORN, checkedAt: NOW }, said.join());
+    }
+    for (const said of [['dress', ONE_PIECE], ['dress', 'jeans', 'boots', 'none'], [...all.slice(0, 2), 'heels', 'none'], [WORN.upper, null, null, 'ring'], [WORN.upper, 'none']]) {
+      assert.deepEqual(outfitAfter(last, answer(LEFT_OUT, ...said), NOW), { ...parts(...said), ...NEW }, 'the whole outfit is a new one, never a part');
+    }
+    for (const said of [[null, null], [null, null, 'heels', 'ring'], [null, null, 'boots']]) {
+      assert.deepEqual(outfitAfter(last, answer(LEFT_OUT, ...said), NOW), { ...WORN, status: UNCONFIRMED }, 'without an outfit it is no answer');
+    }
+  }
+});
+
+test('left out: a part that was unknown is not the saved one, and one piece counts however it is written', () => {
+  assert.deepEqual(outfitAfter({ ...WORN, shoes: null }, answer(LEFT_OUT, WORN.upper, 'jeans', 'heels'), NOW), { ...parts(WORN.upper, 'jeans', 'heels'), ...NEW });
+  assert.deepEqual(outfitAfter({ ...WORN, shoes: null }, answer(LEFT_OUT, WORN.upper, 'jeans'), NOW), { ...WORN, shoes: null, checkedAt: NOW });
+  const dress = { ...WORN, upper: 'Red dress', lower: ONE_PIECE };
+  for (const said of [['red dress', 'One-Piece'], ['one piece', 'red dress'], ['red dress', 'red  dress.'], ['red dress', null]]) {
+    assert.deepEqual(outfitAfter(dress, answer(LEFT_OUT, ...said), NOW), { ...dress, checkedAt: NOW }, said.join());
+  }
+  assert.deepEqual(outfitAfter(dress, answer(LEFT_OUT, 'red dress', 'tights'), NOW), { ...parts('red dress', 'tights'), ...NEW });
+});
+
+test('left out with nothing to compare with: as when it was not asked', () => {
+  for (const last of [null, { ...WORN, status: CHANGED }]) for (const said of [[WORN.upper, 'jeans', 'boots', 'none'], ['top', null], [null, null, 'heels']]) {
+    assert.deepEqual(outfitAfter(last, answer(LEFT_OUT, ...said), NOW), outfitAfter(last, parts(...said), NOW));
+  }
 });

@@ -34,7 +34,7 @@ Replace each [...] with one of its options or a short text. Answer only with the
 | `same_place` left out altogether, with a place (the owner's decision, 24 Dec 2026) | what the Kin wrote counts: the saved place, apart from capitals, spaces and full stops, is a yes, and another one a no |
 | unknown, or no clear answer | the saved one stays, marked as not confirmed |
 
-- Left out means that the reply does not name the field anywhere, also not in a part that is broken. A `same_place` that says unknown, was not filled in or says something else is no clear answer, whatever stands in `place`.
+- Left out means that the reply does not name the field anywhere, also not in a part that is broken or in another spelling: `same place`, `same-place`, `samePlace`. A `same_place` that says unknown, was not filled in or says something else is no clear answer, whatever stands in `place`.
 
 - The action changes nearly every time, so it has no "same". An action that is unknown replaces the last one as unknown: an old action is not what the Kin does now.
 - Place and action belong to a Kin, as the outfit does. Pause and Stop keep them. Nothing is told to the Kin.

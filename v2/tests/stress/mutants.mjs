@@ -114,8 +114,10 @@ const OF_THE_ANSWERS = [
   [PLACE, 'isCurrent(last) ? last.place : null', 'null'],
   [PLACE, 'text = found;', 'void found;'],
   // an answer that leaves out whether it is the same
-  [READING, "!new RegExp(name, 'i').test(reply)", 'false'],
-  [READING, "!new RegExp(name, 'i').test(reply)", 'readAnswer(reply, fields)[name] === null'],
+  [READING, '!isNamed(name, reply)', 'false'],
+  [READING, '!isNamed(name, reply)', 'readAnswer(reply, fields)[name] === null'],
+  [READING, "name.replaceAll('_', '[\\\\s_\\\\p{Pd}]*')", 'name'],
+  [READING, '[\\\\s_\\\\p{Pd}]*', '[_\\\\p{Pd}]*'],
   ['src/core/field.js', "text.toLowerCase().replace(/[\\s.]+/g, ' ').trim()", 'text'],
   ['src/core/place/place.js', 'return isSameText(saved, place) ? YES : NO;', 'return NO;'],
   ['src/core/place/place.js', ' || same === undefined', ' || same === undefined || same === null'],

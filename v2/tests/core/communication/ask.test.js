@@ -131,13 +131,17 @@ test('of a question about something saved: a field with options that the reply n
   const fields = { same_thing: YES_OR_NO, thing: TEXT };
   const left = (reply) => readCheck(reply, fields).same_thing;
   const [thing, more] = ['{"thing":"office"}', '{"thing":"office","mood":"good"}'];
-  for (const reply of [thing, more, `Sure! ${thing} The same thing.`, '{"thing":"off', '{"thing":"[...]"}', '', 'The same thing.']) assert.equal(left(reply), LEFT_OUT, reply);
+  for (const reply of [thing, more, `Sure! ${thing} The same.`, '{"thing":"off', '{"thing":"[...]"}', '', 'It is the same sort of thing.']) assert.equal(left(reply), LEFT_OUT, reply);
   for (const reply of [
     '{"same_thing":"unknown","thing":"office"}', '{"same_thing":"[yes|no|unknown]","thing":"office"}', '{"same_thing":"mostly","thing":"office"}',
     '{"same_thing":"","thing":"office"}', '{"same_thing":null,"thing":"office"}', '{"Same_Thing":"yes","thing":"office"}', '{“same_thing”:“sim”,“thing”:“office”}',
     `${thing} {"same_thing":"no`, `{"same_thing":"yes",,} ${thing}`, `{same_thing: yes} ${thing}`, `{'same_thing': 'yes'} ${thing}`, `same_thing: yes ${thing}`,
     '{"before":{"same_thing":"no"},"thing":"office"}', `{"same_thing":"yes"} {"same_thing":"no"} ${thing}`, `${thing}${' '.repeat(5000)}{"same_thing":"no"}`,
   ]) assert.equal(left(reply), null, reply);
+  for (const name of ['same thing', 'same-thing', 'samething', 'sameThing', 'Same  Thing', 'same - thing', 'SAME__THING', 'same\u2011thing']) for (const said of ['yes', 'no', 'maybe']) {
+    assert.deepEqual(readCheck(`{"${name}":"${said}","thing":"office"}`, fields), { same_thing: null, thing: 'office' }, `${name} is the name, but no answer`);
+  }
+  assert.equal(left(`Still the same thing. ${thing}`), null, 'also in a sentence');
   assert.deepEqual(readCheck('{"same_thing":"no","thing":"office"}', fields), { same_thing: 'no', thing: 'office' });
   assert.deepEqual(readCheck('{"same_thing":"yes"}', fields), { same_thing: 'yes', thing: null }, 'a text that is missing is unknown');
   assert.deepEqual(readCheck(thing, { thing: TEXT }), { thing: 'office' }, 'only what was asked');

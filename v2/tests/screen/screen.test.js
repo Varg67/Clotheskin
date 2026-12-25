@@ -235,6 +235,7 @@ test('whether the last reply was saved: the panel comes to the same place as the
   const replies = [
     '{"place":"office"}', '{"place":"Kitchen."}', '{"place":"office","action":"reading"}', '{"action":"reading"}', '{"same_place":"yes"}', '{"same_place":"no"}',
     '{"same_place":"no","place":"office"}', '{"same_place":"unknown","place":"office"}', '{"same_place":"[yes|no|unknown]","place":"office"}',
+    '{"same place":"yes","place":"office"}', '{"samePlace":"no","place":"office","action":"reading"}',
   ];
   for (const [name, before] of Object.entries(befores)) for (const reply of replies) {
     const world = createKindroid(at('09:20'));

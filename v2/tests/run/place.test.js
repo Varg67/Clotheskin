@@ -89,6 +89,8 @@ test('a reply that leaves out same_place counts by the place that it names; one 
     [{ place: 'unknown', action: 'answering' }, saved, 'unconfirmed', false],
     [{ same_place: 'unknown', place: 'PRIVATE office', action: 'answering' }, saved, 'unconfirmed', false],
     [{ same_place: '[yes|no|unknown]', place: 'PRIVATE office', action: 'answering' }, saved, 'unconfirmed', false],
+    ['{"same place":"yes","place":"PRIVATE office","action":"answering"}', saved, 'unconfirmed', false],
+    ['{"samePlace":"no","place":"PRIVATE office","action":"answering"}', saved, 'unconfirmed', false],
     ['{"same_place":"n, {"place":"PRIVATE office","action":"answering"}', saved, 'unconfirmed', false],
   ];
   for (const [says, place, known, isNew] of cases) {

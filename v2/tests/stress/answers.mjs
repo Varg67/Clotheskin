@@ -11,6 +11,8 @@ const SAME = {
   yes: ['yes', 'Yes', true], no: ['no', 'NO', false], [LEFT_OUT]: [undefined],
   unclear: ['unknown', '[yes|no|unknown]', 'mostly', '', null, ['yes']],
 };
+/** The field "same" in another spelling: it was not left out, and it is no clear answer. */
+const MISSPELT = [(topic) => `same ${topic}`, (topic) => `same-${topic}`, (topic) => `same${topic}`, (topic) => `Same  ${topic.toUpperCase()}`];
 const MEANINGS = ['yes', 'no', 'unclear', LEFT_OUT, LEFT_OUT];
 const NOT_TOLD = ['unknown', 'Unknown.', '[...]', '', undefined];
 /** One and the same thing: only capitals, spaces and full stops differ. */
@@ -60,6 +62,19 @@ class Answers {
     return [written, { thing, text: written.trim() }];
   }
 
+  /**
+   * The answer as the Kin writes it, and whether what it says in the field "same" is clear. Now and then that has another
+   * spelling, or is named once more in a part that is cut off.
+   */
+  write(means, written) {
+    const { random, topic } = this;
+    const name = `same_${topic}`;
+    const isTwice = random.is(0.1);
+    const field = means !== LEFT_OUT && random.is(0.2) ? random.pick(MISSPELT)(topic) : name;
+    const text = `${JSON.stringify({ [field]: random.pick(SAME[means]), ...written })}${isTwice ? ` {"${name}": "no` : ''}`;
+    return { text, isClear: !isTwice && field === name };
+  }
+
   /** An answer: its text, what it `means`, and what is `said` in each part. Half of them name what is saved. */
   answer(kin) {
     const { random, topic, parts } = this;
@@ -72,10 +87,9 @@ class Answers {
     if (topic === 'place') [written.action, said.action] = this.tell(random.is(0.2) ? null : random.pick(ACTIONS));
     else this.dress(old, { written, said });
     if (Object.values(said).every((part) => part === null)) written[Object.keys(said).at(-1)] = 'unknown'; // so that it can be read
-    const isTwice = random.is(0.1); // then the field is named once more, in a part that is cut off
     const means = random.pick(MEANINGS);
-    const text = JSON.stringify({ [`same_${topic}`]: random.pick(SAME[means]), ...written });
-    return { means: isTwice ? 'unclear' : means, said, text: `${random.pick(['', 'Sure! '])}${text}${isTwice ? ` {"same_${topic}": "no` : ''}` };
+    const { text, isClear } = this.write(means, written);
+    return { means: isClear ? means : 'unclear', said, text: `${random.pick(['', 'Sure! '])}${text}` };
   }
 
   /** Now and then the Kin wears one piece, and always when it names what is saved and that is one. */

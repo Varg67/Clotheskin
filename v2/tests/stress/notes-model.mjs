@@ -100,9 +100,8 @@ export function wrongBelief(drawers, told, t) {
     const ends = new Date(until).toISOString();
     if (note.until < ends) return `${kinId} knows ${key} until ${ends}, and ${note.until} is written`;
   }
-  for (const [kinId, notes] of Object.entries(drawers.isKept ? told : {})) for (const [key, { text, until, sure }] of Object.entries(notes)) {
-    const isThere = facts.some((fact) => fact.kinId === kinId && fact.key === key && fact.text === text);
-    if (sure && !isThere && Date.parse(until) > t + END_LATER) return `${kinId} does not know ${key}, and it is called sure`;
-  }
-  return null;
+  const written = Object.entries(told).flatMap(([kinId, notes]) => Object.entries(notes).map(([key, note]) => ({ kinId, key, ...note })));
+  const isThere = ({ kinId, key, text }) => facts.some((fact) => fact.kinId === kinId && fact.key === key && fact.text === text);
+  const missing = written.find((note) => note.sure && !isThere(note) && Date.parse(note.until) > t + END_LATER);
+  return drawers.isKept && missing ? `${missing.kinId} does not know ${missing.key}, and it is called sure` : null;
 }

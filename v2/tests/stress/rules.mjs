@@ -175,12 +175,16 @@ function compareReply(isKept, { isReply, hasChanged }, wrong) {
 
 const isOutfit = (question) => question.includes('What are you wearing');
 const JUDGED = 'answers judged without a yes or no';
-const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0, [JUDGED]: 0 }) };
+const UNREAD = 'questions without the saved place, because place.json could not be read';
+const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0, [JUDGED]: 0, [UNREAD]: 0 }) };
 
 /** Every question that holds what is saved asks whether that is still the same, and no other. */
-function compareQuestions(world, asks, kin, wrong) {
+function compareQuestions(world, asks, { kin, isUnread }, wrong) {
   for (const { question } of part.outfit ? asks : []) {
-    const what = world.answers[isOutfit(question) ? 'outfit' : 'place'].wrongWith(question, kin);
+    const isPlace = !isOutfit(question);
+    const answers = world.answers[isPlace ? 'place' : 'outfit'];
+    const what = answers.wrongWith(question, kin, isPlace && isUnread);
+    if (isPlace && isUnread && answers.isAsked(kin)) totals[UNREAD] += 1;
     if (what) wrong(what);
   }
 }
@@ -191,9 +195,10 @@ const presses = { ended: 0, endedInATry: 0, late: 0 }; // Plays that ended the l
 /**
  * Answers the questions of a start: the clock's as its outcome says, and the one about the outfit in any way. Returns what the
  * Kin said in the last one about its `place` and its `outfit`, where that can be read, and `how` the one about the outfit went.
+ * `isUnread`: place.json cannot be read before the question, and it can afterwards.
  */
 function answerAll(world, { onAsk }, { random, kin }) {
-  const said = { how: null, place: undefined, outfit: undefined };
+  const said = { how: null, place: undefined, outfit: undefined, isUnread: part.outfit && world.answers.place.random.is(0.1) };
   world.onAsk = (n, question) => {
     if (!isOutfit(question)) {
       said.place = part.outfit ? world.answers.place.answer(kin) : undefined;
@@ -210,7 +215,7 @@ function answerAll(world, { onAsk }, { random, kin }) {
 function settleAnswers(world, model, said, { kin, isKept, unread }) {
   model.noted(kin, said.how, unread);
   if (!part.outfit) return;
-  if (isKept) world.answers.place.after(kin, said.place);
+  if (isKept) world.answers.place.after(kin, said.place, said.isUnread);
   if (said.how && !model.differs({ run: 'running', kin }, unread)) world.answers.outfit.after(kin, said.outfit);
 }
 
@@ -224,7 +229,10 @@ async function startOnce(world, model, name, { random, seed }) {
   let hasChanged = false; // to another choice, while the clock's own question was out
   world.kins = outcome.kins;
   const said = answerAll(world, outcome, { random, kin });
-  world.plan = (call, path, n) => outcome.plan(call, path, n, { isDue, asked: world.asked }) || {};
+  world.plan = (call, path, n) => {
+    if (said.isUnread && call === 'read' && path === FILES.PLACE && n === 1) return { fails: OFFLINE };
+    return outcome.plan(call, path, n, { isDue, asked: world.asked }) || {};
+  };
   world.during = (question) => {
     if (part.quiet || !random.is(isLocked ? 0.2 : 0.08)) return;
     world.isAsking = true;
@@ -235,7 +243,7 @@ async function startOnce(world, model, name, { random, seed }) {
   const before = world.asks.length;
   const end = await world.start();
   const all = world.asks.slice(before);
-  compareQuestions(world, all, kin, wrong);
+  compareQuestions(world, all, { kin, isUnread: said.isUnread }, wrong);
   settle();
   settleAnswers(world, model, said, { kin, isKept: isReply && !hasChanged && !outcome.endsThere, unread: outcome.unread });
 

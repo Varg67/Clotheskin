@@ -10,6 +10,7 @@ import { clockOf } from './day.mjs';
 import { TITLES, isKnownGone, rightLight } from './light-model.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
 import { chance, iso } from './part.mjs';
+import { PlaceRead } from './place-read.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
 import { KINS, PRIVATE, settingsIn } from './world.mjs';
 
@@ -50,14 +51,18 @@ const LONGEST_RUN = 2 * MINUTE;
 const NO_BUTTON = 'no button'; // while the lock holds, none looks pressed
 
 export class Day {
-  /** `app`: the parts of the app (loadApp) in `folder`. `home`: where it runs. `note(what)` tells of a failure, `totals` counts. */
+  /**
+   * `app`: the parts of the app (loadApp) in `folder`. `home`: where it runs, and nothing else does. `note(what)` tells of a
+   * failure, `totals` counts.
+   */
   constructor(seed, { app, folder, home, note, totals }) {
     const random = chance(seed);
     const t = FIRST + random.below(2 * 96) * QUARTER;
     Object.assign(this, { app, folder, home, note, totals, random, t, model: new Model({ every: 30 }), told: new Set() });
     Object.assign(this, { trouble: TROUBLES.none, name: 'none', left: 0, runs: 0, shiftMs: null, from: FROM.CHAT, group: [] });
-    // `answers`: what the Kin says and what is saved of it. `said`: its answers in this start.
-    Object.assign(this, { answers: answersOf(seed), said: {} });
+    // `answers`: what the Kin says and what is saved of it. `said`: its answers in this start. `placeRead`: how place.json is
+    // read in this start, null in a test with the Kin. `places`: the questions about a saved place, with it and without it.
+    Object.assign(this, { answers: answersOf(seed), said: {}, placeRead: null, places: { known: 0, late: 0 } });
     // `last`: the last send. `isHeldOnPanel`: whether the lock held when the panel last read its files. `isRefusing`: whether
     // no save of a panel is taken. `onCall(call)`: a promise that this call of the run waits for, or null.
     Object.assign(this, { last: null, isHeldOnPanel: false, isRefusing: false, onCall: () => null });
@@ -130,8 +135,8 @@ export class Day {
       if (call.call === 'write' && this.isRefusing) return FAULTS[503];
     }
     const fault = this.trouble.fault?.(call);
-    const until = call.by === 'run' ? this.onCall(call.call) : null;
-    return until ? { ...fault, until } : fault;
+    const waits = call.by === 'run' ? [this.onCall(call.call), this.placeRead?.until(call)].filter(Boolean) : [];
+    return waits.length ? { ...fault, until: Promise.all(waits) } : fault;
   }
 
   isAttached() { return this.platform.kins.some(({ id }) => id === this.model.kin); }
@@ -171,16 +176,34 @@ export class Day {
   answer({ question, kin }) {
     const topic = topicOf(question);
     if (topic === 'test') return READY;
-    const what = this.answers[topic].wrongWith(question, kin);
+    if (topic === 'place') this.checkPlaceRead(kin);
+    const what = this.answers[topic].wrongWith(question, kin, topic === 'place' && this.placeRead.isLate);
     if (what) this.wrong(what);
     this.said[topic] = this.answers[topic].answer(kin);
     return this.said[topic].text;
   }
 
+  checkPlaceRead(kin) {
+    const what = this.placeRead.question();
+    if (what) this.wrong(what);
+    if (this.answers.place.isAsked(kin)) this.places[this.placeRead.isLate ? 'late' : 'known'] += 1;
+  }
+
+  /**
+   * Whether place.json comes too late in the start that begins now: every other time that there is a saved place to ask about,
+   * and a send that works. When the person does something during the start, it comes in time.
+   */
+  isPlaceLate(isAlone) {
+    const { isDown, detaches, leaves } = this.troubleNow();
+    const { known, late } = this.places;
+    const isAsked = this.model.isDue(this.t) && this.answers.place.isAsked(this.model.kin);
+    return isAlone && isAsked && !isDown && !detaches && !leaves && known > late;
+  }
+
   /** What the answers of a send that worked leave in the files. */
   checkSaved() {
     for (const [topic, answers] of Object.entries(this.answers)) {
-      if (this.said[topic]) answers.after(this.model.kin, this.said[topic]);
+      if (this.said[topic]) answers.after(this.model.kin, this.said[topic], topic === 'place' && this.placeRead.isLate);
       const what = answers.wrongIn(this.platform.files, { from: this.t, to: this.t + LONGEST_RUN });
       if (what) this.wrong(what);
     }
@@ -210,7 +233,9 @@ export class Day {
       acting = act();
       return acting.catch(() => {}); // it is thrown below
     };
+    this.placeRead = new PlaceRead(this.home, this.isPlaceLate(!act));
     const { calls } = await this.run();
+    this.placeRead.end();
     this.onCall = () => null;
     const during = await acting;
     const asked = calls.filter(isClockAsk).length;
@@ -219,6 +244,7 @@ export class Day {
     this.totals['starts in trouble'] += this.name !== 'none';
     this.same('questions', asked, this.follow(during ?? (() => {})));
     this.checkSaved();
+    this.placeRead = null;
     if (calls.some(({ call, body }) => call === 'ask' && body.kin !== this.model.kin)) this.wrong('it asked another Kin');
   }
 

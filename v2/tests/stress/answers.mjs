@@ -47,10 +47,10 @@ class Answers {
   /** Whether the question holds what is saved of this Kin, and asks whether it is still the same. */
   isAsked(kin) { return this.names(this.byKin[kin]) && this.byKin[kin].status !== 'changed'; }
 
-  /** What is wrong with a question to this Kin, or null. */
-  wrongWith(question, kin) {
+  /** What is wrong with a question to this Kin, or null. `isUnread`: the file did not come in time, so it goes without what is saved. */
+  wrongWith(question, kin, isUnread = false) {
     const isAsked = question.includes(`"same_${this.topic}"`);
-    return isAsked === this.isAsked(kin) ? null : `the question ${isAsked ? 'asks' : 'does not ask'} whether the ${this.topic} is the same`;
+    return isAsked === (this.isAsked(kin) && !isUnread) ? null : `the question ${isAsked ? 'asks' : 'does not ask'} whether the ${this.topic} is the same`;
   }
 
   /** A part as the Kin writes it, and as it is read: { thing, text }, or null when the Kin does not tell. */
@@ -95,12 +95,15 @@ class Answers {
     return Object.keys(this.parts).every((part) => said[part] === null || said[part].thing === old[part]?.thing) ? 'yes' : 'no';
   }
 
-  /** An answer came and counts, or none that can be read. */
-  after(kin, { means, said } = { means: 'unclear', said: {} }) {
-    const isAsked = this.isAsked(kin);
-    const right = isAsked ? this.judge(this.byKin[kin], { means, said }) : 'no';
+  /**
+   * An answer came and counts, or none that can be read. With `isUnread` the question went without what is saved: then a new
+   * one replaces it, and without a new one it is not confirmed.
+   */
+  after(kin, { means, said } = { means: 'unclear', said: {} }, isUnread = false) {
+    const isCurrent = this.isAsked(kin);
+    const right = isCurrent && !isUnread ? this.judge(this.byKin[kin], { means, said }) : this.names(said) ? 'no' : 'unclear';
     if (this.names(said) && right === 'no') this.byKin[kin] = { ...said, ...SURE };
-    else if (isAsked) this.byKin[kin] = this.checked(this.byKin[kin], { right, said });
+    else if (isCurrent) this.byKin[kin] = this.checked(this.byKin[kin], { right, said });
     if (this.topic === 'place') this.noteAction(kin, said.action ?? null);
   }
 

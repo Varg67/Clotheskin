@@ -12,7 +12,7 @@ const ALL_CHOICES = 'settings.json';
 export const isOutfit = (question) => question.includes('What are you wearing');
 
 /** Chance that belongs to one call. */
-function chanceOf(...names) {
+export function chanceOf(...names) {
   let hash = 2166136261;
   for (const char of names.join('|')) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   return chance(hash);

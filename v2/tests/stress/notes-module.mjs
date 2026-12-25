@@ -12,7 +12,7 @@ const MISTAKES = {
   'no hours': { text: `${PRIVATE} asleep`, hours: 0 }, 'too many hours': { text: `${PRIVATE} asleep`, hours: LONGEST_HOURS + 1 },
   'hours that are no number': { text: `${PRIVATE} asleep`, hours: NaN }, 'no note': null,
 };
-/** What a module does that is no answer. Whoever expects notes by key gets an error, or something else than that. */
+/** What a module does that is no answer: it throws, or gives anything else than notes by key. */
 export const BREAKS = [
   () => { throw new Error(`${PRIVATE} raw error`); }, () => null, () => undefined, () => [`${PRIVATE} asleep`], () => `${PRIVATE} asleep`,
   () => Promise.resolve({ [SLEEP]: { text: `${PRIVATE} asleep`, hours: 8 } }), () => Promise.reject(new Error(`${PRIVATE} raw error`)),
@@ -22,7 +22,8 @@ const LONGEST_GOOD = `${PRIVATE} `.padEnd(LONGEST_TEXT, 'x');
 export class PretendModule {
   constructor(random) {
     // `done`: how often it did each thing
-    Object.assign(this, { random, wanted: {}, isBroken: false, texts: 0, mistakes: Object.values(MISTAKES), breaks: [...BREAKS], done: {} });
+    const mistakes = Object.values(MISTAKES);
+    Object.assign(this, { random, wanted: {}, isBroken: false, texts: 0, mistakes, breaks: [...BREAKS], done: {} });
   }
 
   newNote() {

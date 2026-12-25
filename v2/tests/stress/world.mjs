@@ -48,14 +48,12 @@ function kinOf(world, life, takes) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const { kill, ms = world.callMs, fails, lands } = world.plan(call, path, counts.get(key)) ?? {};
     if (kill === 'before') return die();
-    const isTooSlow = ms > timeoutMs;
+    const wrong = ms > timeoutMs ? failure({ timedOut: true }) : fails;
     await takes(Math.min(ms, timeoutMs));
-    if (isTooSlow && !lands) throw failure({ timedOut: true });
-    if (fails && !lands) throw fails;
+    if (wrong && !lands) throw wrong;
     const result = effect();
     if (kill === 'after') return die();
-    if (isTooSlow) throw failure({ timedOut: true });
-    if (fails) throw fails; // it did land
+    if (wrong) throw wrong; // it did land
     return result;
   }
 

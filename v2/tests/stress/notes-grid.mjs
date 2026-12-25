@@ -1,4 +1,5 @@
-// Every combination of what is wanted, or not known, and what was told, by the plan of the app and by the rules in notes-model.mjs, for one Kin.
+// Every combination of what is wanted, or not known, and what was told, for one Kin: by the plan of the app, and by the rules in
+// notes-model.mjs.
 // And every note at the limits, good or not.
 import { MINUTE } from './model.mjs';
 import { DREAM, KEYS, LONGEST_HOURS, LONGEST_TEXT, LONGEST_WAIT, SLEEP, TAKE_BACK, TELL, isGoodNote, stepsFor } from './notes-model.mjs';

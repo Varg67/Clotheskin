@@ -99,7 +99,10 @@ const CALLS_BEFORE = 3;
 
 const sameNote = (a, b) => ['kinId', 'key', 'text', 'hours'].every((name) => a[name] === b[name]);
 
-/** The calls of a start, a second try with its first, for some are made side by side: { kinId, key, text, hours, end, at, tries }, and how many `rightTries`. */
+/**
+ * The calls of a start, a second try with its first, for some are made side by side: { kinId, key, text, hours, end, at, tries },
+ * when the first `startsAt`, and how many `rightTries`.
+ */
 function callsOf(notes) {
   const calls = [];
   for (const note of notes) {
@@ -171,7 +174,8 @@ function planOf(world, { model, module: pretend, random, had }) {
   const stepsAt = (t) => stepsOf({ run, kin, wanted: pretend.wishes(), told, t });
   const steps = stepsAt(world.t);
   // whether a question goes out is the matter of rules.mjs: here the app says it
-  const isDue = app.isDue(settingsIn(app, world.files), app.closeCutOff(app.readState(world.files.get(FILES.STATE) ?? null)), new Date(world.t));
+  const state = app.closeCutOff(app.readState(world.files.get(FILES.STATE) ?? null));
+  const isDue = app.isDue(settingsIn(app, world.files), state, new Date(world.t));
   const name = nextOutcome({ random, had, steps, isDue: isDue && world.kins.some(({ id }) => id === kin) });
   const first = isDue ? stepsAt(world.t + world.callMs).filter((step) => isBeforeQuestion(step, kin)) : [];
   return { run, kin, first, stepsAt, isDue, name, outcome: OUTCOMES[name], isStillWanted: true };
@@ -205,7 +209,8 @@ async function startOnce(world, life, seed) {
   const wrong = (what) => part.note(seed, `${iso(t)} ${name}, ${plan.run} with ${plan.kin}: ${what}`);
   const { calls, asks, end, steps, given } = await runWith(world, plan, life);
   const isAttached = (kinId) => world.kins.some(({ id }) => id === kinId);
-  const skips = (step) => outcome.skipsAll || (outcome.skipsAfter && !plan.first.includes(step)) || outcome.skips?.(step) || (step.do === TELL && !plan.isStillWanted);
+  const isLeft = (step) => outcome.skipsAll || (outcome.skipsAfter && !plan.first.includes(step)) || outcome.skips?.(step);
+  const skips = (step) => isLeft(step) || (step.do === TELL && !plan.isStillWanted);
   const isGone = ({ kinId, key }) => !toldIn(world)[kinId]?.[key];
   const done = compareCalls(calls, { steps, skips, isAttached, isGone }, wrong);
   compareScene(told, toldIn(world), { done: done.filter(([step]) => !skips(step)), first: plan.first, isCut: end === null }, wrong);

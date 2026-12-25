@@ -1,4 +1,4 @@
-// The stress battery of the clock and of its connection: some fifty minutes, and exit code 1 when any part finds
+// The stress battery of the clock, its connection and the notes to the Kin: about an hour, and exit code 1 when any part finds
 // something wrong.
 //   node v2/tests/stress/run.mjs [--against <git revision> [--explain files|lock]] [--seed <number>]
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives
@@ -13,7 +13,7 @@ const seed = Number(values.seed);
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
 /** The groups of mutants.mjs. All in one would last too long, and `panel` needs the official `kin`. */
-const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'regress'];
+const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'regress'];
 const mutantsOf = (group) => ['mutants.mjs', '--group', group];
 const PARTS = [
   ...BROKEN.map(mutantsOf),
@@ -22,7 +22,13 @@ const PARTS = [
   ['rules.mjs', '--quiet', '--worlds', 4, '--days', 200],
   ...Array.from({ length: CHAOS.parts }, (_, i) => ['chaos.mjs', '--worlds', CHAOS.worlds, '--seed', seed + i * CHAOS.worlds]),
   ['stories.mjs'],
-  ['kill.mjs', '--worlds', 60],
+  ['notes.mjs', '--worlds', 200],
+  ['notes-chaos.mjs', '--worlds', 1000],
+  ['notes-quiet.mjs', '--worlds', 6],
+  ['notes-cost.mjs', '--worlds', 500],
+  ['notes-grid.mjs'],
+  ['prompts.mjs'],
+  ['kill.mjs', '--worlds', 100],
   ['panel-day.mjs', '--day', 'newYear'],
   ['panel-day.mjs', '--day', 'autumn'],
   ['panel-day.mjs', '--day', 'spring'],
@@ -52,8 +58,8 @@ PARTS.push(...IN_OTHERS.filter(canRun));
 /** These go by the real clock and start many processes, so they come last, and only two at a time. */
 const REAL_TIME = [['network.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-row.mjs', '--engine', engine])];
 const WITH_KIN = [
-  ...['question', 'before', 'after', 'outfit', 'test'].map((calls) => ['faults.mjs', '--calls', calls]),
-  ['app-load.mjs'], ['e2e.mjs'], mutantsOf('panel'),
+  ...['question', 'before', 'after', 'notes', 'outfit', 'test'].map((calls) => ['faults.mjs', '--calls', calls]),
+  ['app-load.mjs'], ['notes-load.mjs'], ['e2e.mjs'], ['e2e.mjs', '--notes', '--worlds', 2], mutantsOf('panel'),
 ];
 if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
 
@@ -62,7 +68,7 @@ const ALONE = [['load.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['pane
 
 // These take no seed.
 const WITHOUT_CHANCE = [
-  'mutants.mjs', 'grid.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
+  'mutants.mjs', 'grid.mjs', 'notes-grid.mjs', 'notes-load.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
   'unused.mjs', 'load.mjs',
 ];
 const nameOf = (words) => words.join(' ');

@@ -6,7 +6,7 @@ import { copyOf } from './app-copy.mjs';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'regress', 'panel'];
+const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'regress', 'panel'];
 const part = openPart({ app: APP, group: ['all', ...GROUPS] });
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
@@ -20,7 +20,9 @@ const SAVED_ANSWER = 'run/saved-answer.js';
 const PLACE = 'run/place.js';
 const READING = 'src/core/communication/ask.js';
 const CHANGED_MIND = 'run/changed-mind.js';
+const NOTES = 'src/core/communication/notes.js';
 const SYNC_NOTES = 'run/sync-notes.js';
+const KIN = 'run/kin.js';
 const LIMITS = 'run/limits.js';
 const LIGHT = 'src/core/connection/light.js';
 const LIGHT_CONFIG = 'src/core/connection/config.js';
@@ -149,14 +151,53 @@ const OF_THE_CONNECTION = [
   [KIN_TEST, '({ ok: true, message', "({ ok: result === 'ok', message"],
   [KIN_TEST, 'message: JSON.stringify({ result, ms, ready }) });', 'message: JSON.stringify({ result, ms, ready, text: result }) });'],
   [LIMITS, 'WATCHDOG_TEST_MS = LAST_END_TEST_MS - 2000', 'WATCHDOG_TEST_MS = LAST_END_TEST_MS + 2000'],
-  ['run/kin.js', ' || CUT_ANSWER.test(stderr)', ''],
-  ['run/kin.js', 'CUT_ANSWER.test(stderr)', 'exitCode === 1'],
+  [KIN, ' || CUT_ANSWER.test(stderr)', ''],
+  [KIN, 'CUT_ANSWER.test(stderr)', 'exitCode === 1'],
   ['src/core/connection/question.js', "ready: ['yes', 'no']", "ready: ['yes']"],
 ];
-/** The yes that is read again before a note. */
+/** What to tell and when, what is written of it, and the call itself. */
 const OF_THE_NOTES = [
+  [NOTES, 'text.length <= TELL_LENGTH', 'text.length < TELL_LENGTH'],
+  [NOTES, 'hours > 0 && hours <= TELL_HOURS', 'hours >= 0 && hours <= TELL_HOURS'],
+  [NOTES, 'hours <= TELL_HOURS', 'hours < TELL_HOURS'],
+  [NOTES, 'last && last.sure && last.text', 'last && last.text'],
+  [NOTES, 'last.text === step.text && !hasEnded(last)', 'last.text === step.text'],
+  [NOTES, 'last.sure && last.text === step.text', 'last.sure'],
+  [NOTES, 'hasEnded(told[key]) ? NOTE_STEP.FORGET : NOTE_STEP.TAKE_BACK', 'NOTE_STEP.TAKE_BACK'],
+  [NOTES, 'hasEnded(told[key]) ? NOTE_STEP.FORGET : NOTE_STEP.TAKE_BACK', 'NOTE_STEP.FORGET'],
+  [NOTES, '(step.do === NOTE_STEP.TAKE_BACK || step.text === last.text)', 'true'],
+  [NOTES, ' && last.failed.at <= latest', ''],
+  [NOTES, '[...over, ...tells]', '[...tells, ...over]'],
+  [NOTES, 'Object.values(KEYS).map(', 'Object.values(KEYS).slice(1).map('],
+  // the yes that is read again before a note
   [SYNC_NOTES, 'readRun(run).run === RUN.RUNNING && ', ''],
   [SYNC_NOTES, ' && readChosenKin(chosenKin).kinId === kinId', ''],
+  [SYNC_NOTES, 'isSelected && settings.run === RUN.PAUSED ?', 'false ?'],
+  [SYNC_NOTES, 'isSelected && settings.run === RUN.RUNNING ?', 'isSelected ?'],
+  [SYNC_NOTES, 'last.failed.times + 1', '1'],
+  [SYNC_NOTES, '    await save(note, NOTE.SAVE_MS);\n', ''],
+  [SYNC_NOTES, "[endOf(NOTE_MARGIN_MS), last?.until ?? ''].sort().at(-1)", 'endOf(NOTE_MARGIN_MS)'],
+  [SYNC_NOTES, "step.key));\n    await save(null);", 'step.key));'],
+  [SYNC_NOTES, 'until: endOf(0), sure: true', 'until: endOf(0), sure: false'],
+  [SYNC_NOTES, 'outside the limits: ${key}`', 'outside the limits: ${key} ${JSON.stringify(entries)}`'],
+  [SYNC_NOTES, "  await write(io, FILES.SCENE_DAMAGED, text, NOTE.SAVE_MS);\n", ''],
+  [SYNC_NOTES, '[...others, settings.kinId]', '[settings.kinId]'],
+  [LIMITS, 'START_MS: LAST_READ_BEFORE_MS - 2000', 'START_MS: LAST_READ_BEFORE_MS + 30000'],
+  [LIMITS, 'NOTE_MARGIN_MS = MINUTE_MS', 'NOTE_MARGIN_MS = 0'],
+  [KIN, "'--ttl', String(hours), text]", 'text]'],
+  [KIN, "'--key', key, '--ttl', String(hours)", "'--ttl', String(hours)"],
+  [KIN, "'--key', key, '--ttl', '0']", "'--key', key, '--ttl', '1', '-']"],
+  [KIN, "['tell', '--kin', kinId, '--key', key, '--ttl', '0']", "['tell', '--key', key, '--ttl', '0']"],
+];
+/** How a reply to a closed question is read. */
+const OF_THE_REPLIES = [
+  [READING, 'values.length === 1 ? values[0] : null', 'values[0] ?? null'],
+  [READING, 'mentions(text) === mentions(JSON.stringify(objects))', 'true'],
+  [READING, "if (inString && char === '\\\\') i += 1;\n    else if", 'if'],
+  [READING, "field.find((option) => option.toLowerCase() === wanted) ?? null", "field.find((option) => option.toLowerCase().startsWith(wanted[0] ?? ' ')) ?? null"],
+  [READING, 'candidate of [text, mended(text), mended(', 'candidate of [text, mended('],
+  [READING, '!isUnfilled(value, field)', 'true'],
+  [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 5 * REPLY_LENGTH)'],
 ];
 /** What goes wrong only in a start that differs from an older version on purpose: the comparison must not take it for that. */
 const OF_THE_COMPARISON = [
@@ -203,13 +244,18 @@ const JUDGES = {
   ],
   outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
-  notes: [ownTests('run/sync-notes')],
+  notes: [
+    judge('notes-grid.mjs'), judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16),
+    judge('notes-chaos.mjs', '--worlds', 40),
+    judge('kill.mjs', '--worlds', 10),
+  ],
+  prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100)],
 };
 const BROKEN = {
-  clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, regress: OF_THE_COMPARISON,
-  panel: OF_THE_PANEL,
+  clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,
+  regress: OF_THE_COMPARISON, panel: OF_THE_PANEL,
 };
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
 const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]]));

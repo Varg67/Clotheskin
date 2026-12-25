@@ -1,6 +1,7 @@
 // Replies to closed questions: whole, in other words and signs, said twice, cut and mangled. What each field says is known
 // before the reply is written. From a whole one the app must read exactly that; from a broken one that or nothing, never
 // anything that the Kin did not write. And no reply, however odd or long, may take long to read.
+import { LEFT_OUT } from '../../src/core/field.js';
 import { APP, chance, openPart } from './part.mjs';
 import { loadApp } from './world.mjs';
 
@@ -91,7 +92,8 @@ const BROKEN = {
 };
 
 const DOUBLED = 'twice, with another answer';
-const totals = Object.fromEntries([...Object.keys(WHOLE), ...Object.keys(BROKEN), DOUBLED].map((name) => [name, 0]));
+const CUT_DOUBLE = 'twice, and the other answer cut off';
+const totals = Object.fromEntries([...Object.keys(WHOLE), ...Object.keys(BROKEN), DOUBLED, CUT_DOUBLE].map((name) => [name, 0]));
 let read = 0;
 let slowest = 0;
 const wrong = (name, what, text) => part.note(part.seed, `${name}: ${what}, in ${JSON.stringify(text).slice(0, 500)}`);
@@ -100,8 +102,12 @@ const wrong = (name, what, text) => part.note(part.seed, `${name}: ${what}, in $
 function readIn(name, text, fields) {
   const from = performance.now();
   const answer = readAnswer(text, fields);
-  readCheck(text, fields);
+  const check = readCheck(text, fields);
   const ms = performance.now() - from;
+  // a field that the reply names is never taken for one that was left out
+  const isOdd = (field) => check[field] !== answer[field] && (check[field] !== LEFT_OUT || text.includes(`"${field}"`));
+  const odd = Object.keys(fields).find(isOdd);
+  if (odd) wrong(name, `${odd} is read as ${JSON.stringify(answer[odd])}, and as ${JSON.stringify(check[odd])} beside a saved one`, text);
   slowest = Math.max(slowest, ms);
   if (ms > SLOW_MS) wrong(name, `it took ${Math.round(ms)} ms`, text);
   return answer;
@@ -116,12 +122,13 @@ function saysOption(text, field, option) {
   return new RegExp(`${field}["”]\\s*:\\s*["“]?\\s*(?:${words})\\s*["”,}\\n]`, 'i').test(text);
 }
 
-function newReply() {
-  const fields = newFields();
+/** Every field filled in once: what is written, and what it says. */
+function fillAll(fields) {
   const filled = Object.entries(fields).map(([name, field]) => [name, fill(field)]);
   const [all, says] = ['written', 'says'].map((what) => Object.fromEntries(filled.map(([name, one]) => [name, one[what]])));
   return { fields, all, says };
 }
+const newReply = () => fillAll(newFields());
 
 function checkWhole(name, reply) {
   const { text, says } = WHOLE[name](reply);
@@ -145,16 +152,20 @@ function checkBroken(name, reply) {
   }
 }
 
-/** Two answers in one reply: choosing one of them would be a guess. */
-function checkDoubled(reply) {
-  const other = newReply();
-  const second = Object.fromEntries(Object.entries(reply.fields).map(([name, field]) => [name, fill(field)]));
-  const text = `${spaced(reply.all)} ${random.pick(['No, wait: ', '', other.all.x ?? 'or '])}${spaced(Object.fromEntries(Object.entries(second).map(([name, { written }]) => [name, written])))}`;
-  const answer = readIn(DOUBLED, text, reply.fields);
+/** Two answers in one reply, the second whole or cut off: choosing one of them would be a guess. */
+function checkDoubled(name, reply) {
+  const second = fillAll(reply.fields);
+  const whole = spaced(second.all);
+  const isCut = name === CUT_DOUBLE;
+  const last = isCut ? whole.slice(0, at(whole)) : whole;
+  const text = `${spaced(reply.all)} ${random.pick(['No, wait: ', '', 'or '])}${last}`;
+  const answer = readIn(name, text, reply.fields);
   for (const field of Object.keys(reply.fields)) {
-    const [one, two] = [reply.says[field], second[field].says].map((value) => value?.trim() ?? null);
-    const right = one === two ? one : null;
-    if (answer[field] !== right) wrong(DOUBLED, `${field} is read as ${JSON.stringify(answer[field])}, right is ${JSON.stringify(right)}`, text);
+    const [one, two] = [reply.says[field], second.says[field]].map((value) => value?.trim() ?? null);
+    const isSaidAgain = new RegExp(`"${field}"\\s*:`).test(last);
+    const right = isSaidAgain && one !== two ? null : one;
+    const isRight = answer[field] === right || (isCut && answer[field] === null); // what is broken may cost the rest
+    if (!isRight) wrong(name, `${field} is read as ${JSON.stringify(answer[field])}, right is ${JSON.stringify(right)}`, text);
   }
 }
 
@@ -162,7 +173,7 @@ const KINDS = Object.keys(totals);
 for (let n = 0; n < part.replies; n += 1) {
   const name = KINDS[n % KINDS.length];
   const reply = newReply();
-  if (name === DOUBLED) checkDoubled(reply);
+  if ([DOUBLED, CUT_DOUBLE].includes(name)) checkDoubled(name, reply);
   else if (name in WHOLE) checkWhole(name, reply);
   else checkBroken(name, reply);
   totals[name] += 1;
@@ -173,10 +184,10 @@ const PIECES = [
   '{', '}', '{}', '"', '\\', ',', ', ', '{"', '{"place":', '{"place":"', '“', '{“place”:', '[', '{"a":{', '{a:', 'same ', 'same_', 'same -', '\n', '{"place":"x"}', '"place":', '{ {', '",', ',}', '\\"', '{"\\',
 ];
 const FIELDS = { same_place: OPTIONS[0], place: 'text' };
-let odd = 0;
+let slowOnes = 0;
 for (const piece of PIECES) for (const end of ['', '}', '"}', '}'.repeat(2000), '{"place":"x"}']) for (const length of [2000, 4000, HUGE]) {
   readIn('made to be slow', piece.repeat(Math.ceil(length / piece.length)) + end, FIELDS);
   readIn('made to be slow', piece.repeat(Math.ceil(length / 2 / piece.length)) + '}'.repeat(length / 2) + end, FIELDS);
-  odd += 2;
+  slowOnes += 2;
 }
-part.finish({ replies: part.replies, 'fields that were read': read, ...totals, 'replies made to be slow': odd }, { 'ms for the slowest': Math.round(slowest) });
+part.finish({ replies: part.replies, 'fields that were read': read, ...totals, 'replies made to be slow': slowOnes }, { 'ms for the slowest': Math.round(slowest) });

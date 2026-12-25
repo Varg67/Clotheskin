@@ -5,25 +5,19 @@ import { PROBLEM, retryAfter } from '../src/core/clock/failures.js';
 import { plus, slotOf } from '../src/core/clock/schedule.js';
 import { readChosenKin, readRun } from '../src/core/clock/settings.js';
 import { NOTE_STEP } from '../src/core/communication/config.js';
-import { isGoodNote, isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
+import { isSameCall, planNotes, readScene, restartScene } from '../src/core/communication/notes.js';
 import { FILES } from '../src/core/saved.js';
 import { HOUR_MS } from '../src/core/time.js';
 import { openFile, read, write } from './files.js';
 import { NOTE, NOTE_MARGIN_MS } from './limits.js';
 import { twice } from './twice.js';
-
-/** The notes a module wants, without those outside the limits: one mistake stops no other note and no takeback. */
-function goodNotes(wantedNotes, io) {
-  let entries = [];
-  try { entries = Object.entries(wantedNotes()); } catch { io.log('refused: the notes could not be made'); }
-  for (const [key] of entries.filter((entry) => !isGoodNote(entry))) io.log(`refused a note outside the limits: ${key}`);
-  return Object.fromEntries(entries.filter(isGoodNote));
-}
+import { NOTHING_WANTED } from './wanted-notes.js';
 
 /** The steps for one Kin: one that is no longer selected keeps nothing, and a Pause leaves the notes be. */
-function planFor(kinId, { settings, wantedNotes, told, now, io }) {
+function planFor(kinId, { settings, wanted, told, now }) {
   const isSelected = kinId === settings.kinId;
-  const steps = planNotes(isSelected && settings.run === RUN.RUNNING ? goodNotes(wantedNotes, io) : {}, told[kinId] ?? {}, now);
+  const { notes, unknown } = isSelected ? wanted : NOTHING_WANTED;
+  const steps = planNotes(notes, told[kinId] ?? {}, now, unknown);
   return isSelected && settings.run === RUN.PAUSED ? steps.filter((step) => step.do === NOTE_STEP.FORGET) : steps;
 }
 
@@ -82,10 +76,10 @@ async function openScene(kinId, io) {
 
 /**
  * Tells the Kin what it should know, and takes back what no longer holds. It never throws: a note that fails, or that
- * there is no time for, waits for a later start. `attached` are the ids of the attached Kins, or null when this start
- * did not ask for them.
+ * there is no time for, waits for a later start. `wanted` is what readWanted() gave for the selected Kin, and `attached` are the
+ * ids of the attached Kins, or null when this start did not ask for them.
  */
-export async function syncNotes({ settings, wantedNotes, attached }, io) {
+export async function syncNotes({ settings, wanted, attached }, io) {
   const hasTime = () => io.elapsed() <= NOTE.START_MS;
   const wait = () => io.log('a note waits for a later start');
   if (!hasTime()) return;
@@ -95,7 +89,7 @@ export async function syncNotes({ settings, wantedNotes, attached }, io) {
   const now = io.now();
   const others = Object.keys(scene.told).filter((kinId) => kinId !== settings.kinId);
   for (const kinId of settings.kinId === null ? others : [...others, settings.kinId]) {
-    for (const step of planFor(kinId, { settings, wantedNotes, told: scene.told, now, io })) {
+    for (const step of planFor(kinId, { settings, wanted, told: scene.told, now })) {
       if (attached && !attached.includes(kinId) && step.do !== NOTE_STEP.FORGET) continue;
       const save = (note, until) => {
         scene = withNote(scene, { ...step, kinId }, note);

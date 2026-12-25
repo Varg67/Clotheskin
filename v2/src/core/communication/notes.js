@@ -47,11 +47,12 @@ export const isSameCall = (last, step) => last?.failed?.do === step.do && (step.
  * @param {Record<string, { text: string, hours: number }>} wanted by key
  * @param {Record<string, { text: string, until: string, sure: boolean, failed?: { do: string, times: number, at: string } }>} told by key
  * @param {Date} now
+ * @param {string[]} [unknown] the keys of which nobody knows whether they are wanted: what was told stays until it ends
  */
-export function planNotes(wanted, told, now) {
+export function planNotes(wanted, told, now, unknown = []) {
   for (const [key, note] of Object.entries(wanted)) checkNote(key, note);
   const hasEnded = (note) => note.until <= now.toISOString();
-  const over = Object.keys(told).filter((key) => !wanted[key])
+  const over = Object.keys(told).filter((key) => !wanted[key] && (hasEnded(told[key]) || !unknown.includes(key)))
     .map((key) => ({ do: hasEnded(told[key]) ? NOTE_STEP.FORGET : NOTE_STEP.TAKE_BACK, key }));
   const asSteps = Object.entries(wanted).map(([key, { text, hours }]) => ({ do: NOTE_STEP.TELL, key, text: plainLine(text), hours }));
   const tells = asSteps.filter((step) => {

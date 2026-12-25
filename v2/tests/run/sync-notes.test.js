@@ -258,21 +258,78 @@ test('a damaged scene.json forgets no note: Stop still takes it back, and a new 
   assert.deepEqual(missing.tells, [], 'a missing file is a new start');
 });
 
-test('one bad note, or a module that breaks, stops no other note and no takeback', async () => {
+/** Everything that is no answer: the module breaks, or gives something that holds no notes by key. */
+const NO_ANSWER = [
+  () => { throw new Error('PRIVATE'); }, () => null, () => undefined, () => [], () => Object.values(AWAKE), () => 'PRIVATE', () => 7, () => () => AWAKE,
+  () => new Map(Object.entries(AWAKE)), async () => AWAKE, async () => { throw new Error('PRIVATE'); },
+];
+
+test('a module that fails takes nothing back and tells nothing: what the Kin was told stays until its end', async () => {
+  for (const wantedNotes of NO_ANSWER) {
+    const label = String(wantedNotes);
+    const world = await telling();
+    world.wantedNotes = wantedNotes;
+    await world.start();
+    assert.equal(world.lines.length, 2, `${label}: one line for the send before, and one for the module`);
+    await world.runUntil(at('17:50'));
+    assert.deepEqual(world.seen(), seen(ASLEEP), label);
+    assert.ok(world.ends.every(({ ok }) => ok), label);
+    await world.runUntil(at('18:20'));
+    assert.deepEqual([world.tells, world.scene().told], [[], {}], `${label}: and then it is forgotten`);
+    assert.doesNotMatch(JSON.stringify([world.lines, world.ends]), /PRIVATE/);
+  }
+});
+
+test('a module that fails and comes back: nothing is told again; Stop and another Kin take back all the same', async () => {
+  for (const wantedNotes of NO_ANSWER) {
+    const label = String(wantedNotes);
+    const world = await telling();
+    world.wantedNotes = wantedNotes;
+    await world.start();
+    world.wantedNotes = () => ASLEEP;
+    await world.start();
+    assert.deepEqual(world.tells, [], label);
+    for (const change of [{ run: 'stopped' }, { kinId: 'k2' }]) {
+      const other = await telling();
+      other.wantedNotes = wantedNotes;
+      other.set(change);
+      await other.start();
+      assert.deepEqual(other.seen(), {}, `${label} ${JSON.stringify(change)}`);
+    }
+  }
+});
+
+test('the module is asked once in a start, before the question, and only while the app is running', async () => {
+  for (const [change, times] of [[{}, 1], [{ run: 'paused' }, 0], [{ run: 'stopped' }, 0]]) for (const time of ['10:20', '11:01']) {
+    const world = await telling();
+    world.set(change);
+    world.jumpTo(at(time));
+    const { length } = world.asks;
+    let asked = 0;
+    world.wantedNotes = (...words) => {
+      asked += 1;
+      assert.deepEqual([words, world.asks.length], [[], length]);
+      return ASLEEP;
+    };
+    await world.start();
+    assert.equal(asked, times, `${JSON.stringify(change)} at ${time}`);
+  }
+});
+
+test('one bad note stops no other note and no takeback, and what was told under its key stays until its end', async () => {
   const BAD = { [SLEEP]: { text: 'PRIVATE two\nlines', hours: 8 } };
   const world = await telling();
   world.wantedNotes = () => ({ ...BAD, ...AWAKE });
   await world.start();
-  assert.deepEqual(world.seen(), seen(AWAKE));
+  assert.deepEqual(world.seen(), { ...seen(ASLEEP), ...seen(AWAKE) });
+  assert.deepEqual(world.tells.map(({ key }) => key), [DREAM]);
   assert.ok(world.lines.some((line) => /refused.*clotheskin\.sleep/.test(line)));
   assert.doesNotMatch(world.lines.join(), /PRIVATE/);
-  for (const wantedNotes of [() => BAD, () => { throw new Error('PRIVATE'); }]) {
-    const other = await telling();
-    other.wantedNotes = wantedNotes;
-    other.set({ kinId: 'k2' });
-    await other.start();
-    assert.deepEqual(other.seen(), {});
-  }
+  const other = await telling();
+  other.wantedNotes = () => BAD;
+  other.set({ kinId: 'k2' });
+  await other.start();
+  assert.deepEqual(other.seen(), {});
 });
 
 test('a call that keeps being refused is spaced: 15, 30, then 60 minutes', async () => {

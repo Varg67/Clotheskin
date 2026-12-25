@@ -36,6 +36,12 @@ test('no longer wanted: taken back while it may be in place, forgotten when it e
   assert.deepEqual(planNotes({}, { [SLEEP]: note(ENDED) }, now), [{ do: 'forget', key: SLEEP }]);
 });
 
+test('nobody knows whether it is wanted: it stays, and is forgotten when it ended', () => {
+  assert.deepEqual(planNotes({}, { [SLEEP]: note(), [DREAM]: note() }, now, [SLEEP]), [{ do: 'takeBack', key: DREAM }]);
+  assert.deepEqual(planNotes({}, { [SLEEP]: note({ sure: false }) }, now, [SLEEP]), []);
+  assert.deepEqual(planNotes({}, { [SLEEP]: note(ENDED) }, now, [SLEEP]), [{ do: 'forget', key: SLEEP }]);
+});
+
 test('takebacks come before tells', () => {
   const steps = planNotes(want(), { [DREAM]: note() }, now);
   assert.deepEqual(steps.map((step) => step.do), ['takeBack', 'tell']);

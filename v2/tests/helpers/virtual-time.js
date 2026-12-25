@@ -1,5 +1,6 @@
 // A clock for a Kindroid in memory. What takes time side by side takes the time of the longest, as with real calls, and a day
 // passes in milliseconds.
+import { setImmediate } from 'node:timers';
 
 /**
  * `holder.t` is the time in ms, and may also be set from outside between two waits. `takes(ms)` is over that much later, and

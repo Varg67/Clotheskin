@@ -10,6 +10,7 @@ import { VERSION } from '../src/core/version.js';
 import { openFile, read, write } from './files.js';
 import { send } from './send.js';
 import { syncNotes } from './sync-notes.js';
+import { NOTHING_WANTED, readWanted } from './wanted-notes.js';
 
 function isTimeZone(tz) {
   try { return Boolean(tz && new Intl.DateTimeFormat('en', { timeZone: tz })); } catch { return false; }
@@ -55,11 +56,12 @@ async function start(io, wantedNotes, afterSend) {
   const paths = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN, FILES.STATE];
   const [runText, intervalText, chosenKinText, stateText] = await Promise.all(paths.map((path) => read(io, path)));
   const settings = openSettings({ runText, intervalText, chosenKinText });
+  const wanted = settings?.run === RUN.RUNNING ? readWanted(wantedNotes, io.log) : NOTHING_WANTED;
   let attached = /** @type {{ id: string, name?: string }[]|null} */ (null);
   const kin = { ...io.kin, kins: async () => { attached ??= await io.kin.kins(); return attached; } };
   const { answered, ...result } = await tick({ settings, stateText, now, io: { ...io, kin } });
   const kinIds = attached?.map(({ id }) => id) ?? null;
-  if (settings) await syncNotes({ settings, wantedNotes, attached: kinIds }, io); // after the send, so it never costs one its time
+  if (settings) await syncNotes({ settings, wanted, attached: kinIds }, io); // after the send, so it never costs one its time
   if (answered) await afterSend(answered, { ...io, kin });
   return result;
 }

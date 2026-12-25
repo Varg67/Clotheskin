@@ -65,7 +65,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Se o Kin diz que o lugar é o mesmo e escreve outro, vale o que ele disse: o mesmo.
 - A lista de envios não diz a qual Kin cada um foi.
 - Um Kin que sempre leva mais de 65 segundos para responder, com a régua em 15 minutos, não recebe avisos novos. A retirada funciona.
-- Se a hora do servidor do Kindroid estiver errada, um aviso antigo pode ficar com o Kin até o fim do prazo dele.
+- Se a hora do servidor do Kindroid estiver errada, um aviso antigo pode ficar com o Kin até o fim do prazo dele. Se ela esteve até 1 hora adiantada, um aviso pode faltar por esse tempo. Mais do que isso, só se o módulo também passar a pedir o mesmo aviso por muito mais horas.
+- Uma retirada lenta tira até 8 segundos do tempo de resposta do Kin. Um Kin que já demoraria mais de 1 minuto pode passar do tempo naquele envio.
+- Um aviso que só muda de texto é trocado depois da pergunta do lugar: nessa pergunta o Kin ainda conhece o texto antigo.
 - Com um arquivo dos botões ou o registro estragado, os avisos não mudam até ele voltar ao normal.
 - Com o Kindroid muito lento, os avisos podem tomar o tempo da pergunta da roupa. A roupa de antes continua salva, e o próximo envio pergunta.
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.

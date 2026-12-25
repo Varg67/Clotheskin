@@ -66,5 +66,5 @@ Todos partem do aviso contado às 22:00.
 ## Sempre
 
 - O que ainda está com algum Kin está anotado em `scene.json`, com um fim que não é cedo demais.
-- Um aviso nunca impede nem muda um envio. Só uma retirada pode atrasar a pergunta, no máximo 8 segundos.
+- Um aviso nunca impede nem muda um envio. Só uma retirada pode atrasar a pergunta, no máximo 8 segundos. Se o Kin já demoraria mais de 1 minuto para responder, esses segundos podem faltar, e o envio conta como lento.
 - O texto de um aviso nunca aparece no log nem no fim do envio.

@@ -33,7 +33,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
   - Another text, or one of which the outcome is not known: tell. The key makes that safe.
   - In place, or perhaps in place, but no longer wanted: take back. Ended: only forgotten.
   - Nobody knows whether it is wanted, because the module failed: it stays until its end, and is only forgotten then.
-  - An end that is more than 1 hour later than the wanted hours allow from now was written by a clock that was ahead. It is not believed: a wanted note is told again.
+  - An end that is more than 1 hour later than the wanted hours allow from now was written by a clock that was ahead. It is not believed: a wanted note is told again. What counts are the hours wanted now, for those of the call are not saved. An end that is wrong by less stays believed, and the Kin goes without the note for so long.
 - Text at most 1,000 characters on one line, hours above 0 up to 168. Outside that it is a mistake of the calling module: `planNotes` throws, and a run refuses that note alone and says so in the log. What was told under that key before stays until its end. The characters `"`, `<`, `>`, `[`, `]`, `{` and `}` in a text are replaced, as in a question.
 - A module changes its text rarely. Nothing here limits how often: a text that differs at every start would be 96 tells a day.
 
@@ -49,8 +49,8 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 ## In the run, `run/ask-kin.js` and `run/sync-notes.js`
 
 - `ask(...)` for a closed prompt, with the clock's time limits, second try and problems. A reply without a usable JSON is not a failed send: all its fields are unknown.
-- **The order of a start with a send** (the owner's decision): take back, ask the clock's question, tell what is new, ask about the outfit. So the Kin does not answer by a note that no longer holds. Before the question only the chosen Kin's notes are taken back.
-- **A note delays a send only when there is something to take back, and by at most 8 seconds in all**, with every read, save and call for it. After that, or when the take-back fails, the question goes out all the same. A take-back that failed is tried again after the usual waits, not in the same start. A damaged `scene.json` is dealt with after the question.
+- **The order of a start with a send** (the owner's decision): take back, ask the clock's question, tell what is new, ask about the outfit. So the Kin does not answer by a note that is not wanted any more. Before the question only the chosen Kin's notes are taken back. A note whose text changed under the same key is not taken back: until the new text is told, after the question, the old one is there. A module that cannot have that uses another key, or leaves the note out.
+- **A note delays a send only when there is something to take back, and by at most 8 seconds in all**, with every read, save and call for it. After that, or when the take-back fails, the question goes out all the same. The Kin then has up to so much less time for its reply. No call for a note begins with no time left. A take-back that failed is tried again after the usual waits, not in the same start. A damaged `scene.json` is dealt with after the question.
 - With nothing to take back, the question goes out when it would without notes.
 - Notes are saved in `scene.json` as `told: { kinId: { key: { text, until, sure } } }`, per Kin so that another Kin's note is never forgotten, with `sure: false` before the call and `true` after Kindroid accepted it. `until` counts from after the call at the latest, so a note is never forgotten too early.
 - Every start takes back what a Stop or a change of Kin left behind, for the Kin that was told, also when nothing is due. After a Pause the notes stay until they end.

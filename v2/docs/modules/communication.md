@@ -1,11 +1,11 @@
 # Communication
 
-The contract of the module. Sources: Kindroid's Workshop guide (lines 122-141), the official `kin.mjs`, and KiStates (`src/core/communication/`, `needsTells.js`, `needsCommunication.js`).
+The contract of the module. Sources: Kindroid's Workshop guide (tell: lines 136-147, ask: 148-155), the official `kin.mjs`, and KiStates (`src/core/communication/`, `needsTells.js`, `needsCommunication.js`).
 
 ## Two directions
 
 - **Ask** (`kin ask`): the app asks, the Kin answers, only the app sees the answer. Up to 8,000 characters. This is where the closed JSON prompts go. An ask has no key.
-- **Tell** (`kin tell`): the app gives the Kin a fact. Up to 1,000 characters, "rarely, never every run". Nothing comes back but that it was accepted. A tell can have a key.
+- **Tell** (`kin tell`): the app gives the Kin a fact. Up to 1,000 characters, "rarely, never every run". Nothing comes back but that it was accepted. A tell can have a key. The Kin hears it in group chats and calls too, and may speak of it. What the Kin is shown costs credits, so a note that is in place may cost too; the guide does not say how much.
 
 ## What a key does
 
@@ -21,7 +21,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 
 ## Asking, `src/core/communication/ask.js` (pure)
 
-- `closedPrompt({ title, lines, fields })`: the English text of a question. `fields` maps a name to its options (`['yes', 'no', 'unknown']`) or to `TEXT`. It ends with the rule ("Replace each [...] ... Answer only with the JSON on one line.") and the template, one line of JSON. No angle brackets anywhere: Kindroid removes what is between them. A saved text that goes into a question is put on one line, without brackets and without quotes that would break the template.
+- `closedPrompt({ title, lines, fields })`: the English text of a question. `fields` maps a name to its options (`['yes', 'no', 'unknown']`) or to `TEXT`. It ends with the rule ("Replace each [...] ... Answer only with the JSON on one line.") and the template, one line of JSON. No angle brackets anywhere: Kindroid removes what is between them (seen in practice, not in the guide). A saved text that goes into a question is put on one line, without brackets and without quotes that would break the template.
 - `readAnswer(reply, fields)`: one value per field, `null` when it is unknown. It finds the JSON in a reply with words or a code block around it, and passes over a repeated template. Options are matched without case and surrounding spaces, and `true`, `false` as yes and no; nothing else is guessed. A text is kept as the Kin wrote it, trimmed and at most 300 characters. A missing, extra, nested or unfilled field never makes another field wrong.
 - No word lists and no reading of free sentences.
 
@@ -33,6 +33,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
   - Another text, or one of which the outcome is not known: tell. The key makes that safe.
   - In place, or perhaps in place, but no longer wanted: take back. Ended: only forgotten.
 - Text at most 1,000 characters on one line, hours above 0 up to 168. Outside that it is a mistake of the calling module and throws.
+- A module changes its text rarely. Nothing here limits how often: a text that differs at every start would be 96 tells a day.
 
 ## In the run, `run/ask-kin.js` and `run/sync-notes.js`
 
@@ -47,8 +48,8 @@ Nothing is told until sleep and dream exist. Their part is proven with tests tha
 
 ## What must not happen
 
-A tell is seen by the Kin in the next ask, with `--no-chat` too. If the app tells "you wear a white shirt" and then asks "still the same outfit?", the Kin can answer yes because of the app and not because of the chat. So what is asked with yes or no should not also be told.
+A tell is seen by the Kin in the next ask, with `--no-chat` too. If the app tells "you wear a white shirt" and then asks "still the same outfit?", the Kin can answer yes because of the app and not because of the chat. So what is asked with yes or no should not also be told. The same goes for the clock's question while a sleep note is in place: the answer may only repeat the note.
 
 ## Only the real Kindroid can prove
 
-How strongly the Kin follows a fact, and whether two apps with the same key disturb each other (the names start with `clotheskin.` for that reason).
+How strongly the Kin follows a fact, and whether two apps with the same key disturb each other (the names start with `clotheskin.` for that reason). The guide does not say either: whether a key is separate for each Kin, whether telling again starts the time again, and what answers a take-back of a key that is not there or a note to a Kin that is not attached. If Kindroid refuses such a take-back, the app tries it again, spaced, until the note would have ended.

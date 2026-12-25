@@ -109,12 +109,15 @@ export function readAnswer(reply, fields) {
   return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
 }
 
+/** Whether a reply names a field anywhere, also with a space, a hyphen or nothing between its words. */
+const isNamed = (name, reply) => new RegExp(name.replaceAll('_', '[\\s_\\p{Pd}]*'), 'iu').test(reply);
+
 /**
  * readAnswer for a question about something saved: a field with options that the reply names nowhere, also not in a part
- * that is broken, is LEFT_OUT. That is not the same as unknown.
+ * that is broken or in another spelling, is LEFT_OUT. That is not the same as unknown.
  */
 export function readCheck(reply, fields) {
-  const isLeftOut = (name) => fields[name] !== TEXT && !new RegExp(name, 'i').test(reply);
+  const isLeftOut = (name) => fields[name] !== TEXT && !isNamed(name, reply);
   return Object.fromEntries(Object.entries(readAnswer(reply, fields)).map(([name, value]) => [name, isLeftOut(name) ? LEFT_OUT : value]));
 }
 

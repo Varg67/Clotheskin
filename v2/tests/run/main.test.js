@@ -305,7 +305,9 @@ test('the official kin.mjs: a reply without same_place and same_outfit counts by
   };
   const after = (reply) => {
     const dir = folderWith(null);
-    writeFileSync(join(dir, 'bin', 'kin'), `#!/bin/sh\nexec "${process.execPath}" "${official}" "$@"\n`, { mode: 0o755 });
+    // The question does not wait for place.json. So the list of Kins, which it needs, comes when no other call is open: each has a folder.
+    const last = '[ "$1" = kins ] && while [ "$(ls "$TMPDIR" | wc -l)" -gt 1 ]; do sleep 0.02; done';
+    writeFileSync(join(dir, 'bin', 'kin'), `#!/bin/sh\n${last}\nexec "${process.execPath}" "${official}" "$@"\n`, { mode: 0o755 });
     const log = join(dir, 'log.jsonl');
     mkdirSync(`${log}.files`);
     const file = (name) => join(`${log}.files`, encodeURIComponent(`/files/data/mock/${name}`));

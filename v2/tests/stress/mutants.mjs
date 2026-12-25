@@ -1,6 +1,6 @@
 // The battery itself: one rule of the clock is broken at a time, in a copy of the app, and a part must notice. The light
-// and the test with the Kin have rules too: those the app's own tests must notice. What the panel does with a choice e2e.mjs
-// must notice: it needs the official `kin`, so without KIN_CLI that group is left out.
+// and the test with the Kin have rules too: those the app's own tests must notice. What the panel does with a choice, and
+// what a real run asks, e2e.mjs must notice: it needs the official `kin`, so without KIN_CLI that group is left out.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ const SEND = 'run/send.js';
 const ASK = 'run/ask-kin.js';
 const OUTFIT = 'run/check-outfit.js';
 const SAVED_ANSWER = 'run/saved-answer.js';
+const PLACE = 'run/place.js';
 const READING = 'src/core/communication/ask.js';
 const CHANGED_MIND = 'run/changed-mind.js';
 const SYNC_NOTES = 'run/sync-notes.js';
@@ -109,9 +110,14 @@ const OF_THE_ANSWERS = [
   [SAVED_ANSWER, '...(howItWent && {', '...(howItWent && now && {'],
   [READING, '.some((values) => values.length === 1)', '.some((values) => values.length === 1 && values[0] !== null)'],
   [READING, '.some((values) => values.length === 1)', '.every((values) => values.length === 1)'],
+  // the saved place in the question
+  [PLACE, 'isCurrent(last) ? last.place : null', 'null'],
+  [PLACE, 'text = found;', 'void found;'],
   // an answer that leaves out whether it is the same
-  [READING, "!new RegExp(name, 'i').test(reply)", 'false'],
-  [READING, "!new RegExp(name, 'i').test(reply)", 'readAnswer(reply, fields)[name] === null'],
+  [READING, '!isNamed(name, reply)', 'false'],
+  [READING, '!isNamed(name, reply)', 'readAnswer(reply, fields)[name] === null'],
+  [READING, "name.replaceAll('_', '[\\\\s_\\\\p{Pd}]*')", 'name'],
+  [READING, '[\\\\s_\\\\p{Pd}]*', '[_\\\\p{Pd}]*'],
   ['src/core/field.js', "text.toLowerCase().replace(/[\\s.]+/g, ' ').trim()", 'text'],
   ['src/core/place/place.js', 'return isSameText(saved, place) ? YES : NO;', 'return NO;'],
   ['src/core/place/place.js', ' || same === undefined', ' || same === undefined || same === null'],
@@ -165,6 +171,11 @@ const OF_THE_COMPARISON = [
   [SAVED_ANSWER, '...before.lastQuestion, [kinId]', '[kinId]'],
   [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed([...times].sort().at(-1), now)'],
 ];
+/** The send waits until place.json is read, or cannot be. */
+const WAITING = `let reading;
+  const read = (path) => { reading = io.kin.read(path); return reading; };
+  const place = openPlace({ kinId: settings.kinId, tz: state.tz }, { ...io, kin: { ...io.kin, read } });
+  await reading.catch(() => {});`;
 const OF_THE_PANEL = [
   // a Play alone during the lock
   [STORE, "[isLocked || old.run === RUN.STOPPED ? 'since' : 'changedAt']", "[old.run === RUN.STOPPED ? 'since' : 'changedAt']"],
@@ -175,6 +186,9 @@ const OF_THE_PANEL = [
   [DRAW, 'play: Boolean(settings && kinId) && !isGone(view)', 'play: Boolean(settings && kinId && view.kins) && !isGone(view)'],
   // a phone that slept with a choice on its way
   [CHOICE, 'return passed < 0 || passed >= ANSWER_MS;', 'return false;'],
+  // the question with the saved place, and without it when place.json comes too late
+  [PLACE, 'text = found;', 'void found;'],
+  [SEND, 'const place = openPlace({ kinId: settings.kinId, tz: state.tz }, io);', WAITING],
 ];
 const BEFORE_THE_LOCK = '31035ca';
 const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });

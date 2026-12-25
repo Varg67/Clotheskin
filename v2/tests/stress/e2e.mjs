@@ -24,6 +24,7 @@ const LEFT_ALONE = 6 * MINUTE; // after a quarter hour: then the person may do s
 const SEEN = MINUTE + SECOND; // the panel has read its files once more
 const LONGEST_TRY = 8 * SECOND; // from the tap to the last try of a save
 const LOOKS = 50;
+const MOST_MORE = 60; // quarter hours after a day
 
 /** What a person does one after the other. */
 const HABITS = [['slide'], ['pause', 'play'], ['stop', 'play'], ['choose'], ['play']];
@@ -47,10 +48,13 @@ const ON_THEIR_WAY = {
 const SLEEPS = [0, 1, 3, 8]; // quarter hours, after some seconds
 const isButton = (what) => !['slide', 'choose'].includes(what);
 
+const WITH_PLACE = 'questions with the saved place';
+const WITHOUT_PLACE = 'questions without it, because place.json came too late';
 const totals = {
   hours: 0, starts: 0, sends: 0, questions: 0, 'starts in trouble': 0, 'tests with the Kin': 0,
   ...Object.fromEntries([...new Set(HABITS.flat())].map((what) => [`times "${what}"`, 0])),
   'choices from a group chat': 0, 'choices without a list of Kins': 0, 'phones that slept': 0,
+  [WITH_PLACE]: 0, [WITHOUT_PLACE]: 0,
 };
 /** When the person presses Play to end a lock. */
 const WHEN = { ANY: 'any time', BEFORE: 'just before a quarter hour', AFTER: 'just after one', TRY: 'while a try is out' };
@@ -281,11 +285,20 @@ class Life extends Day {
     if (this.plan.length && n >= this.plan[0].from && !this.phone) await this.plan.shift().act(this);
   }
 
+  /** The day goes on, with nothing wrong, until the Kin was asked about a saved place with it and without it. */
+  async askOfPlace() {
+    if (this.places.late > 0) return;
+    await this.begin('none', MOST_MORE);
+    if (this.model.run !== 'running') await this.press('play');
+    for (let n = 0; n < MOST_MORE - 1 && this.places.late === 0; n += 1) await this.start();
+  }
+
   async live() {
     await this.open();
     await this.press('play');
     for (let n = 0; n < QUARTERS; n += 1) await this.quarter(n);
     if (this.phone) await this.wakePhone();
+    await this.askOfPlace();
     totals.hours += part.hours;
   }
 
@@ -296,14 +309,17 @@ class Life extends Day {
 }
 
 const app = await loadApp(part.app);
-const home = openHome(officialKin());
+const kin = officialKin();
 let judged = 0;
 await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), async (seed) => {
+  const home = openHome(kin);
   const life = new Life(seed, { app, folder: part.app, home, totals, note: (what) => part.note(seed, what) });
   await life.live().catch((error) => life.wrong(`it threw ${error.stack}`));
   await life.close();
+  home.remove();
   judged += life.judged;
+  totals[WITH_PLACE] += life.places.known;
+  totals[WITHOUT_PLACE] += life.places.late;
 });
-home.remove();
 const ended = Object.values(plays).reduce((a, b) => a + b);
 part.finish({ ...totals, 'Plays that ended a lock': ended }, { ...plays, 'answers judged without a yes or no': judged });

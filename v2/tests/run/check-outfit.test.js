@@ -93,6 +93,7 @@ test('a reply that leaves out same_outfit counts by the parts that it names; one
   const cases = [
     [JEANS, 'yes'], [{ upper: 'private SHIRT.', lower: ' Jeans' }, 'yes'], [DRESS, 'no'], [{ ...JEANS, shoes: 'boots' }, 'no'], [{ upper: 'PRIVATE shirt', lower: 'skirt' }, 'no'],
     [{ shoes: 'boots' }, null], [{ same_outfit: 'unknown', ...DRESS }, null], [{ same_outfit: '[yes|no|unknown]', ...JEANS }, null],
+    [{ sameoutfit: 'maybe', ...DRESS }, null], [{ 'same-outfit': 'yes', ...JEANS }, null], [{ 'same outfit': 'no', ...DRESS }, null],
     [`{"same_outfit":"yes, ${JSON.stringify(JEANS)}`, null],
   ];
   for (const [says, means] of cases) {

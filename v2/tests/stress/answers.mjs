@@ -11,6 +11,8 @@ const SAME = {
   yes: ['yes', 'Yes', true], no: ['no', 'NO', false], [LEFT_OUT]: [undefined],
   unclear: ['unknown', '[yes|no|unknown]', 'mostly', '', null, ['yes']],
 };
+/** The field "same" in another spelling: it was not left out, and it is no clear answer. */
+const MISSPELT = [(topic) => `same ${topic}`, (topic) => `same-${topic}`, (topic) => `same${topic}`, (topic) => `Same  ${topic.toUpperCase()}`];
 const MEANINGS = ['yes', 'no', 'unclear', LEFT_OUT, LEFT_OUT];
 const NOT_TOLD = ['unknown', 'Unknown.', '[...]', '', undefined];
 /** One and the same thing: only capitals, spaces and full stops differ. */
@@ -47,10 +49,10 @@ class Answers {
   /** Whether the question holds what is saved of this Kin, and asks whether it is still the same. */
   isAsked(kin) { return this.names(this.byKin[kin]) && this.byKin[kin].status !== 'changed'; }
 
-  /** What is wrong with a question to this Kin, or null. */
-  wrongWith(question, kin) {
+  /** What is wrong with a question to this Kin, or null. `isUnread`: the file did not come in time, so it goes without what is saved. */
+  wrongWith(question, kin, isUnread = false) {
     const isAsked = question.includes(`"same_${this.topic}"`);
-    return isAsked === this.isAsked(kin) ? null : `the question ${isAsked ? 'asks' : 'does not ask'} whether the ${this.topic} is the same`;
+    return isAsked === (this.isAsked(kin) && !isUnread) ? null : `the question ${isAsked ? 'asks' : 'does not ask'} whether the ${this.topic} is the same`;
   }
 
   /** A part as the Kin writes it, and as it is read: { thing, text }, or null when the Kin does not tell. */
@@ -58,6 +60,19 @@ class Answers {
     if (thing === null) return [this.random.pick(NOT_TOLD), null];
     const written = this.random.pick(WAYS)(thing);
     return [written, { thing, text: written.trim() }];
+  }
+
+  /**
+   * The answer as the Kin writes it, and whether what it says in the field "same" is clear. Now and then that has another
+   * spelling, or is named once more in a part that is cut off.
+   */
+  write(means, written) {
+    const { random, topic } = this;
+    const name = `same_${topic}`;
+    const isTwice = random.is(0.1);
+    const field = means !== LEFT_OUT && random.is(0.2) ? random.pick(MISSPELT)(topic) : name;
+    const text = `${JSON.stringify({ [field]: random.pick(SAME[means]), ...written })}${isTwice ? ` {"${name}": "no` : ''}`;
+    return { text, isClear: !isTwice && field === name };
   }
 
   /** An answer: its text, what it `means`, and what is `said` in each part. Half of them name what is saved. */
@@ -72,10 +87,9 @@ class Answers {
     if (topic === 'place') [written.action, said.action] = this.tell(random.is(0.2) ? null : random.pick(ACTIONS));
     else this.dress(old, { written, said });
     if (Object.values(said).every((part) => part === null)) written[Object.keys(said).at(-1)] = 'unknown'; // so that it can be read
-    const isTwice = random.is(0.1); // then the field is named once more, in a part that is cut off
     const means = random.pick(MEANINGS);
-    const text = JSON.stringify({ [`same_${topic}`]: random.pick(SAME[means]), ...written });
-    return { means: isTwice ? 'unclear' : means, said, text: `${random.pick(['', 'Sure! '])}${text}${isTwice ? ` {"same_${topic}": "no` : ''}` };
+    const { text, isClear } = this.write(means, written);
+    return { means: isClear ? means : 'unclear', said, text: `${random.pick(['', 'Sure! '])}${text}` };
   }
 
   /** Now and then the Kin wears one piece, and always when it names what is saved and that is one. */
@@ -95,12 +109,15 @@ class Answers {
     return Object.keys(this.parts).every((part) => said[part] === null || said[part].thing === old[part]?.thing) ? 'yes' : 'no';
   }
 
-  /** An answer came and counts, or none that can be read. */
-  after(kin, { means, said } = { means: 'unclear', said: {} }) {
-    const isAsked = this.isAsked(kin);
-    const right = isAsked ? this.judge(this.byKin[kin], { means, said }) : 'no';
+  /**
+   * An answer came and counts, or none that can be read. With `isUnread` the question went without what is saved: then a new
+   * one replaces it, and without a new one it is not confirmed.
+   */
+  after(kin, { means, said } = { means: 'unclear', said: {} }, isUnread = false) {
+    const isCurrent = this.isAsked(kin);
+    const right = isCurrent && !isUnread ? this.judge(this.byKin[kin], { means, said }) : this.names(said) ? 'no' : 'unclear';
     if (this.names(said) && right === 'no') this.byKin[kin] = { ...said, ...SURE };
-    else if (isAsked) this.byKin[kin] = this.checked(this.byKin[kin], { right, said });
+    else if (isCurrent) this.byKin[kin] = this.checked(this.byKin[kin], { right, said });
     if (this.topic === 'place') this.noteAction(kin, said.action ?? null);
   }
 

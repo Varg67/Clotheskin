@@ -1101,8 +1101,8 @@ const tests = {
     await p.close();
   },
   async 'a choice is saved while nothing can be read, and never after the panel gave up'() {
-    const p = await open({ host: { read: 'never' }, settings: null });
-    await p.host(() => { window.host.read = 'ok'; });
+    const p = await open({ host: { read: 'never' }, settings: null, kins: null });
+    await p.host((kins) => { Object.assign(window.host, { read: 'ok', kins: { ok: true, kins } }); }, [ISA]);
     await p.pass(2);
     await p.host(() => { window.host.read = 'never'; });
     await p.$('interval').focus();

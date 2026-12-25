@@ -1,4 +1,4 @@
-// The stress battery of the clock and of its connection: some thirty-five minutes, and exit code 1 when any part finds
+// The stress battery of the clock and of its connection: some fifty minutes, and exit code 1 when any part finds
 // something wrong.
 //   node v2/tests/stress/run.mjs [--against <git revision> [--explain files|lock]] [--seed <number>]
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives

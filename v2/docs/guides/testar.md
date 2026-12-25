@@ -40,11 +40,13 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 - Se você apertar Stop no segundo em que uma pergunta está falhando, ela ainda pode ser repetida uma vez. A resposta é descartada.
 - Logo depois de um envio começar, a frase do Pause pode mostrar a hora errada por até 1 minuto.
 - Enquanto a tela disser "Saving", a sua escolha ainda não está salva. Se você fechar o Kindroid nessa hora, ela pode se perder.
+- Se o Kindroid perder uma resposta bem na hora em que a tela abre, ela avisa depois de 8 segundos. Toque em "Try again", ou espere até 1 minuto. Os envios não dependem da tela.
+- Num chat em grupo, a tela só vê os Kins do grupo que usam o app. Para escolher outro, abra a tela em Apps ou no chat dele.
 - O Stop para as perguntas, mas o Kindroid continua iniciando o app a cada 15 minutos, o que gasta um pouco de créditos.
 
 ## Antes de instalar: a bateria de estresse
 
-Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio mudar. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva uns 40 minutos com os três navegadores:
+Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio mudar. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva uns 50 minutos com os três navegadores. Deixe a máquina só para ela, porque algumas partes medem a rapidez da tela:
 
 ```
 node v2/tests/stress/run.mjs --against <versão do git>
@@ -54,7 +56,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 
 | Parte | O que faz |
 |---|---|
-| `rules` | Dias inteiros com botões apertados e falhas, comparados com as regras de `clock.md`, escritas de novo em `model.mjs`. Com `--quiet`, meses sem falha |
+| `rules` | Dias inteiros com botões apertados e falhas, comparados com as regras de `clock.md`, escritas de novo em `model.mjs`. Com `--quiet`, meses sem falha. Com `--outfit`, também o que cada resposta do Kin faz com o lugar e a roupa salvos, até quando ele esquece um campo ou escreve o nome dele errado |
 | `grid` | Todas as combinações de horários em volta de um quarto de hora |
 | `chaos` | 5.000 dias em que tudo falha ao mesmo tempo. A trava nunca faz mais de uma tentativa por hora, e depois do problema os envios voltam |
 | `stories` | Os cenários dos guias do [relógio](cenarios-relogio.md) e da [conexão](cenarios-conexao.md) que são do app, pelo número: `--guide clock --story 5` |
@@ -62,10 +64,10 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `kill` | O app de verdade, interrompido no meio de um envio, da trava ou do teste do Kin, e iniciado de novo |
 | `faults` | Cada chamada do app com tudo o que pode dar errado nela. Usa o `kin` oficial |
 | `app-load` | Muitos inícios seguidos, arquivos enormes e um Kindroid lento para começar. Usa o `kin` oficial |
-| `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa. Também com o Play que solta a trava, com a tela aberta de um grupo ou sem a lista de Kins, e com um celular que dorme com uma escolha a caminho |
+| `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa. Também com o Play que solta a trava, com a tela aberta de um grupo ou sem a lista de Kins, e com um celular que dorme com uma escolha a caminho. E o arquivo do lugar que chega tarde demais para a pergunta |
 | `zones` | Todos os fusos horários, comparados com o comando `date` |
 | `panel-day` | A tela de verdade na virada do ano e nas mudanças de horário |
-| `panel-storm` | Botões apertados enquanto salvar falha, e dois aparelhos que escolhem ao mesmo tempo: nenhum desfaz a escolha do outro |
+| `panel-storm` | Botões apertados enquanto salvar falha, e dois aparelhos que escolhem ao mesmo tempo: nenhum desfaz a escolha do outro. E uma escolha antiga que o Kindroid salva tarde, por cima da nova: a tela salva a nova outra vez ou avisa |
 | `panel-close` | A tela, ou a página inteira, fechada logo depois de um toque: a escolha tem que estar salva |
 | `panel-row` | Duas ou três escolhas do mesmo tipo seguidas e a tela fechada em qualquer momento: ou a última está salva, ou a tela dizia "Saving" |
 | `panel-asleep` | O celular bloqueado com escolhas a caminho, por segundos ou horas, enquanto outro aparelho escolhe: nada do antigo sai depois. E um toque logo ao acordar, antes da nova leitura, comparado com `tap-model.mjs`: só o que foi tocado sai na hora |
@@ -77,6 +79,6 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `load` | Arquivos enormes, 20 telas juntas, celular 6 vezes mais lento e uma tela aberta por 7 dias |
 | `unused` | Frases que nunca aparecem, e partes da tela ou do estilo que ninguém usa |
 | `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito; `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto e a nota da última pergunta da roupa |
-| `mutants` | Quebra uma regra de cada vez e confere se a bateria percebe. O grupo da tela usa o `kin` oficial |
+| `mutants` | Quebra uma regra de cada vez, em 130 cópias do app, e confere se a bateria percebe. Roda por grupos (`--group clock`, por exemplo), e o da tela usa o `kin` oficial |
 
 Se uma regra de `clock.md` mudar, mude também `model.mjs`, a partir do documento e não do código.

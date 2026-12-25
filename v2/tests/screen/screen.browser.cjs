@@ -749,6 +749,62 @@ const tests = {
       await p.close();
     }
   },
+  async 'a newer choice that could not be put back over an older save was not saved'() {
+    for (const again of ['refuse', 'never']) {
+      for (const { settings, older, newer, name, file, key } of TAKEN_AWAY) {
+        const p = await open({ settings: { ...SETTINGS, ...settings }, kins: [ISA, BEA], host: { save: 4000 } });
+        await older(p);
+        await p.pass(0);
+        await p.host(() => { window.host.save = 'ok'; });
+        await p.pass(1.2);
+        await newer(p);
+        await p.pass(0);
+        const chosen = (await p.held(file))[key];
+        await p.host((how) => { window.host.save = how; }, again);
+        await p.steps(14);
+        assert.notEqual((await p.held(file))[key], chosen, `${name}: the older one landed over it`);
+        assert.match(await p.text('notice-text'), new RegExp(`^${name} was not saved`), again);
+        await p.host(() => { window.host.save = 'ok'; });
+        await p.$('retry').click();
+        await p.pass(0);
+        assert.deepEqual([(await p.held(file))[key], await p.$('notice').isVisible()], [chosen, false]);
+        await p.close();
+      }
+    }
+  },
+  async 'nothing is said not to be saved while it is being put back'() {
+    const p = await open({ host: { save: 4000 } });
+    await p.$('pause').click();
+    await p.pass(0);
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.pass(1.2);
+    await p.$('play').click();
+    await p.pass(0);
+    await p.host(() => { window.host.save = 5000; });
+    await p.steps(4);
+    assert.equal((await p.held('run.json')).run, 'paused', 'the older one landed');
+    await p.frame.locator('html').evaluate(() => { document.dispatchEvent(new window.Event('visibilitychange')); }); // a new reading
+    await p.steps(1);
+    assert.deepEqual([await pressed(p), await p.$('notice').isVisible()], ['play', false]);
+    await p.steps(5);
+    assert.deepEqual([(await p.held('run.json')).run, await p.$('notice').isVisible()], ['running', false]);
+    await p.close();
+  },
+  async 'after a newer choice was put back, the same choice as the older one is that of another device'() {
+    const p = await open({ host: { save: 4000 } });
+    await p.$('pause').click();
+    await p.pass(0);
+    const [[, mine]] = await p.writes();
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.pass(1.2);
+    await p.$('play').click();
+    await p.steps(6);
+    assert.deepEqual([(await p.held('run.json')).run, await p.$('notice').isVisible()], ['running', false], 'put back');
+    await p.file('run.json', mine); // a Pause has no time of its own, and none of this panel is out any more
+    await p.steps(62);
+    assert.deepEqual([await pressed(p), await p.$('notice').isVisible()], ['pause', false]);
+    await p.close();
+  },
   async 'what another device chose is no older choice of this panel: no notice'() {
     for (const { settings, older, newer, name, file, key } of TAKEN_AWAY) {
       const p = await open({ settings: { ...SETTINGS, ...settings }, kins: [ISA, BEA], host: { save: 'never' } });

@@ -1075,8 +1075,9 @@ class Choice {
     this.savedAt = 0; // when the last save began
     this.sent = 0; // saves are numbered, so a late answer is told from the newest one
     this.confirmed = 0;
-    // the contents of the saves that may still land, by number: without an answer, or with one that came too late for putBack()
-    this.unanswered = new Map();
+    // the saves that may land, or have landed, over a newer one, by number: { content, landedBy }. `landedBy` is the number of
+    // the last save when the answer came: one that is confirmed after that lies over it. Without an answer it may still land
+    this.landing = new Map();
   }
 
   /** The contents as the panel shows them. */
@@ -1106,11 +1107,13 @@ class Choice {
 
   /**
    * Whether the last choice of the person was saved, and the file holds an older one that this panel sent before it. That is
-   * known by all of its contents: another device may have chosen the same at a time of its own.
+   * known by all of its contents: another device may have chosen the same at a time of its own. While that last choice is being
+   * put back, nobody can tell yet.
    */
   get isTakenAway() {
-    const { isSaved, order } = this.chosen;
-    return isSaved && [...this.unanswered].some(([older, content]) => older < order && isSame(content, this.saved));
+    const { content: chosen, isSaved, order } = this.chosen;
+    if (!isSaved || isSame(chosen, this.pending)) return false;
+    return [...this.landing].some(([number, { content }]) => number < order && isSame(content, this.saved));
   }
 
   /**
@@ -1184,13 +1187,14 @@ class Choice {
     this.savedAt = this.now();
     this.sent += 1;
     const order = this.sent;
-    this.unanswered.set(order, content);
+    this.landing.set(order, { content, landedBy: Infinity });
     if (isSame(content, this.chosen.content)) this.chosen.order = order;
     const answer = this.bridge.write(this.path, JSON.stringify(content)).then((ok) => {
       const isOlder = order < this.confirmed;
-      if (!ok || !isOlder) this.unanswered.delete(order);
+      if (ok && isOlder) this.landing.set(order, { content, landedBy: this.sent });
+      else this.landing.delete(order);
       if (!ok) return 'refused';
-      if (isOlder) this.putBack(order);
+      if (isOlder) this.putBack();
       else this.takeConfirmed(choice, order);
       if (this.isOver(tappedAt)) this.reread();
       return 'saved';
@@ -1200,21 +1204,21 @@ class Choice {
 
   takeConfirmed(choice, order) {
     Object.assign(this, { confirmed: order, saved: choice.content, newest: choice, isDamaged: false });
+    for (const [number, { landedBy }] of this.landing) if (landedBy < order) this.landing.delete(number);
     if (isSame(choice.content, this.chosen.content)) this.chosen.isSaved = true;
     this.changed();
   }
 
   /** An older save landed after a newer one: the newer one goes again, for as long as it may be sent. Then a reading tells. */
-  putBack(order) {
+  putBack() {
     const { content, tappedAt } = this.pending && !this.isWaiting ? { content: this.pending, tappedAt: this.tappedAt } : this.newest;
     if (this.isOver(tappedAt)) return;
-    this.unanswered.delete(order);
     this.send({ content: { ...content }, tappedAt });
   }
 
   /** Whether the file holds the choice that had failed after all, and no newer save is out that may take it away again. */
   get isMended() {
-    const newer = [...this.unanswered].filter(([order]) => order > this.confirmed).map(([, content]) => content);
+    const newer = [...this.landing].filter(([number]) => number > this.confirmed).map(([, { content }]) => content);
     return [this.saved, ...newer].every((content) => content[this.key] === this.failed.content[this.key]);
   }
 }

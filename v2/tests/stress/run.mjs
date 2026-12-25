@@ -12,8 +12,11 @@ const { values } = parseArgs({ options: { against: { type: 'string' }, explain: 
 const seed = Number(values.seed);
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
+/** The groups of mutants.mjs. All in one would last too long, and `panel` needs the official `kin`. */
+const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'regress'];
+const mutantsOf = (group) => ['mutants.mjs', '--group', group];
 const PARTS = [
-  ['mutants.mjs'],
+  ...BROKEN.map(mutantsOf),
   ['rules.mjs', '--worlds', 200],
   ['rules.mjs', '--worlds', 150, '--outfit'],
   ['rules.mjs', '--quiet', '--worlds', 4, '--days', 200],
@@ -50,7 +53,7 @@ PARTS.push(...IN_OTHERS.filter(canRun));
 const REAL_TIME = [['network.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-row.mjs', '--engine', engine])];
 const WITH_KIN = [
   ...['question', 'before', 'after', 'outfit', 'test'].map((calls) => ['faults.mjs', '--calls', calls]),
-  ['app-load.mjs'], ['e2e.mjs'],
+  ['app-load.mjs'], ['e2e.mjs'], mutantsOf('panel'),
 ];
 if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
 

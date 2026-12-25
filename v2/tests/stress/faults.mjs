@@ -9,7 +9,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, officialKin, openHome } from './app-process.mjs';
-import { WANTED, checkNextNotes, checkNotes, noteStep, rightNotes, tellBefore } from './faults-notes.mjs';
+import { WANTED, checkDelay, checkNextNotes, checkNotes, noteStep, rightNotes, tellBefore } from './faults-notes.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
@@ -75,6 +75,11 @@ const problemOf = (questionsOf) => Object.fromEntries(Object.entries(PROBLEM)
 const NOT_ENDED = { ...GOOD, end: 'none' };
 const CUT_BEFORE = { ...NOTHING, send: 'open', end: 'none' };
 
+const STATE_BEFORE = { ...savedOr(NOTHING, { ...NOTHING, send: 'open' }), closes: CUT_BEFORE };
+const KINS_LISTED = { ...problemOf(() => 0), slow: GOOD, closes: CUT_BEFORE };
+/** Whether nobody can say how the send went. */
+const isOpen = (right) => right === OPEN || right.send === OPEN;
+
 /** By the call that goes wrong and by its fault. The names of the calls are given by `nameOf`. */
 const RIGHT = {
   before: {
@@ -86,10 +91,13 @@ const RIGHT = {
     // the question does not wait for this file: it is read again for the answer when it came too late, or not at all
     place: { ...each(UNREAD, GOOD), slow: GOOD, 404: OPEN, closes: OPEN },
     'place, every time': { ...each(UNREAD, { ...GOOD, place: 'kept' }), ...each(DAMAGED, { ...GOOD, place: 'over' }) },
-    'state before': { ...savedOr(NOTHING, { ...NOTHING, send: 'open' }), closes: CUT_BEFORE },
+    // nor does it wait for scene.json, and without notes to tell nothing else changes
+    notes: { ...each([...UNREAD, ...DAMAGED, '404', 'slow'], GOOD), closes: OPEN },
+    'notes, every time': each(UNREAD, GOOD),
+    'state before': STATE_BEFORE,
   },
   question: {
-    kins: { ...problemOf(() => 0), slow: GOOD, closes: CUT_BEFORE },
+    kins: KINS_LISTED,
     question: {
       ...problemOf((name) => (TWICE.includes(name) ? 2 : 1)), slow: GOOD, never: { ...NOTHING, send: 'open', questions: 1 },
       closes: { ...CUT_BEFORE, questions: 1 }, 'says nothing': failing('empty', 1), 'says much': { ...GOOD, place: OPEN }, 'never, to the end': failing('slow', 1),
@@ -105,9 +113,10 @@ const RIGHT = {
     },
     'state after, once': { 429: GOOD }, // saved twice within a second
     'place saved': { ...savedOr({ ...GOOD, place: 'kept' }, GOOD), closes: { ...NOT_ENDED, outfit: 'kept' } },
-    notes: { ...each([...UNREAD, ...DAMAGED, '404', 'slow'], GOOD), closes: { ...NOT_ENDED, outfit: 'kept' } },
   },
-  notes: rightNotes({ GOOD, cutOff: { ...NOT_ENDED, outfit: 'kept' }, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }),
+  notes: rightNotes({
+    GOOD, OPEN, cutOff: { ...NOT_ENDED, outfit: 'kept' }, cutInQuestion: { ...CUT_BEFORE, questions: 1 }, beside: { 'state before': STATE_BEFORE, kins: KINS_LISTED }, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE,
+  }),
   outfit: {
     outfit: {
       ...each(UNREAD, { ...GOOD, outfit: 'kept' }), ...each(DAMAGED, { ...GOOD, outfit: 'over' }), slow: GOOD, 404: OPEN,
@@ -153,7 +162,7 @@ const FILE_STEPS = {
   [`write ${FILES.STATE}`]: ['state before', 'state after', 'state after'],
   [`read ${FILES.PLACE}`]: ['place', 'place again', 'place again'],
   [`write ${FILES.PLACE}`]: [undefined, 'place saved', 'place saved'],
-  [`read ${FILES.SCENE}`]: ['notes', 'notes', 'notes'],
+  [`read ${FILES.SCENE}`]: ['notes', 'notes again', 'notes again'],
   [`read ${FILES.OUTFIT}`]: ['outfit', 'outfit', 'outfit again'],
   [`write ${FILES.OUTFIT}`]: [undefined, undefined, 'outfit saved'],
 };
@@ -259,8 +268,8 @@ function checkRight(platform, right, before, same) {
 
 /** The notes after the run, and then after the next start. */
 async function checkNotesOf(platform, right, t, same) {
-  if (right !== OPEN) checkNotes(platform, right.notes, t, same);
-  await checkNextNotes(platform, { ...right?.notes, t }, createWorld(app, { withOutfit: true }), same);
+  checkNotes(platform, right.notes, t, same);
+  await checkNextNotes(platform, { ...right.notes, t }, createWorld(app, { withOutfit: true }), same);
 }
 
 /** What holds for every run, whatever went wrong. */
@@ -307,7 +316,7 @@ async function checkClock(platform, right, t, same) {
   if (asked && !hasSent) same('the send that went out is in the record', false, true);
   same('questions in a second start in the same quarter hour', await asksOf(world, slot + SAME_QUARTER), Number(!hasSent));
   const [settings, state] = [settingsIn(app, world.files), app.readState(world.files.get(FILES.STATE))];
-  if (right !== OPEN) same('next send', app.nextSlot(settings, state, new Date(world.t)), iso(slot + (WAIT[right.send] ?? FIRST_WAIT) * MINUTE));
+  if (!isOpen(right)) same('next send', app.nextSlot(settings, state, new Date(world.t)), iso(slot + (WAIT[right.send] ?? FIRST_WAIT) * MINUTE));
   same('questions after a gap', await asksOf(world, slot + GAP), 1);
   same('questions in a second start after the gap', await asksOf(world, slot + GAP + SAME_QUARTER), 0);
 }
@@ -351,7 +360,8 @@ async function oneRun(where, fault, right) {
     if (hits() === 0) wrong('this step never came');
     if (!isTest) await checkClock(platform, right, startedAt, same);
     if (hasNotes) await checkNotesOf(platform, right, startedAt, same);
-    if (right === OPEN) totals.open += 1;
+    if (hasNotes) checkDelay(platform, where, wrong);
+    if (isOpen(right)) totals.open += 1;
     else await check(platform, right, before, same);
   } catch (error) {
     wrong(`it threw ${error.stack}`);

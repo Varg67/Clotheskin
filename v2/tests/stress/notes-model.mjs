@@ -16,9 +16,9 @@ export const [TELL, TAKE_BACK, FORGET] = ['tell', 'takeBack', 'forget'];
 const WAITS = [15, 30, 60];
 export const LONGEST_WAIT = WAITS.at(-1);
 /** How much later than at Kindroid a note may end in scene.json: the next start after its end must see that it is over. */
-const END_LATER = 5 * MINUTE;
+export const END_LATER = 5 * MINUTE;
 /** An end that is later than the wanted hours allow, by more than this, was written by a clock that was ahead. */
-const END_BELIEVED = HOUR;
+export const END_BELIEVED = HOUR;
 
 /** Whether Kindroid and the app take a note: one line that says something, of a length and for a time within the limits. */
 export function isGoodNote(key, note) {

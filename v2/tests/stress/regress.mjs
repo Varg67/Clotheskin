@@ -2,14 +2,16 @@
 // and the end of every start must be the same. The older one had one file for all choices: it gets the same ones in that.
 // A difference is right only when it was made on purpose. Then `--explain` names the change, its differences are counted,
 // and any other is still wrong:
-//   files  one file for each kind of choice. In some worlds one of two phones is wrong then, and of two saved times the
+//   notes  scene.json is read beside the files of the start, and no longer after the question of the clock: so the question
+//          about the outfit goes out sooner, by that reading
+//   files  that, and one file for each kind of choice. In some worlds one of two phones is wrong then, and of two saved times the
 //          latest that can be believed counts, instead of the one that was written last
 //   lock   that, and the changes from the safety lock on: the lock, a 404 that blames no Kin, the Kin in an open send, and
 //          the note of the last question in outfit.json. Tried from 31035ca, f6fde8c, 864a8a9 and 5f401f6: before all of
 //          them, between them and after them
 // A rule is given to the older version, which then makes the same start again, or what it explains is worked out from the
 // rule. All the rest of the start must be the same: a change that comes along with an explained one is wrong.
-//   node v2/tests/stress/regress.mjs --against <git revision> [--explain files|lock]
+//   node v2/tests/stress/regress.mjs --against <git revision> [--explain notes|files|lock]
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,9 +21,9 @@ import { FILES } from '../../src/core/saved.js';
 import { EVERY, LOCKED_WAIT, LOG_LENGTH, MINUTE, Model, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, usualWait, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { SAME_ALONE, isOutfit, openTrouble } from './trouble.mjs';
-import { KINS, createWorld, loadApp } from './world.mjs';
+import { KINS, createWorld, failure, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'files', 'lock'] });
+const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'notes', 'files', 'lock'] });
 
 /** The app as it was at a git revision, in a folder of its own. */
 function checkOut(revision) {
@@ -30,6 +32,9 @@ function checkOut(revision) {
   execFileSync('tar', ['-x', '-C', folder], { input: archive });
   return folder;
 }
+
+/** The older version had one file for all choices, and knows only the times that were written last. */
+const hasOneFile = ['files', 'lock'].includes(part.explain);
 
 const FIRST = Date.parse('2026-06-01T00:00:00Z');
 const QUARTERS = 3 * 96;
@@ -47,7 +52,7 @@ const isoOrNull = (time) => (time === null ? null : iso(time));
 function openChoices(random, from) {
   const model = new Model();
   const last = { since: null, changed: null }; // as the older version has them: the one that was written last
-  const wrongBy = part.explain !== 'nothing' && random.is(0.3) ? random.pick(PHONE_WRONG_BY) : 0;
+  const wrongBy = hasOneFile && random.is(0.3) ? random.pick(PHONE_WRONG_BY) : 0;
   /** `isHeld`: whether the record says that the lock holds. */
   function press(what, t, isHeld = false) {
     const before = { since: model.since, changed: model.changed };
@@ -81,6 +86,18 @@ function recordOf({ files }) {
   const text = files.get(FILES.STATE) ?? DAMAGED;
   return text === DAMAGED ? NO_RECORD : JSON.parse(text);
 }
+
+const isSceneRead = (call, path) => call === 'read' && path === FILES.SCENE;
+
+/**
+ * The trouble for this version, when the older one reads scene.json only after the question. The first reading works, or it is lost
+ * and `trouble.isFirstLost`: then the ones after the question meet what those of the older version do.
+ */
+const withFirstReading = (trouble) => (call, path, nth) => {
+  if (!isSceneRead(call, path)) return trouble.plan(call, path, nth);
+  if (nth > 1) return trouble.plan(call, path, nth - 1);
+  return trouble.isFirstLost ? { fails: failure({ offline: true }) } : {};
+};
 
 /** What a version noted in outfit.json, or nothing. */
 const outfitsOf = ({ files }) => JSON.parse(files.get(FILES.OUTFIT) ?? '{"v":1,"outfits":{}}');
@@ -212,8 +229,10 @@ const explained = {};
 async function startBoth({ now, then }, trouble, { choices, t, kins }) {
   const files = new Map(now.files);
   /** A start of the older version with some files changed. With `hasOneTry` a failure comes back in place of the second try. */
+  let readsScene = true;
   const olderStart = (changed, hasOneTry = false) => {
     trouble.isNotFound = false;
+    then.plan = readsScene ? trouble.plan : (...call) => (isSceneRead(...call) ? { ms: 0 } : trouble.plan(...call));
     Object.assign(then, { t, kins, files: new Map(files), beforeWait: () => { if (hasOneTry && trouble.failed) throw trouble.failed; } });
     then.save(changed);
     return startOf(then);
@@ -224,7 +243,13 @@ async function startBoth({ now, then }, trouble, { choices, t, kins }) {
   const { outfitAnswered } = trouble;
   let oneFile = choices.oneFile();
   let older = await olderStart(oneFile);
-  const otherTimes = part.explain === 'nothing' ? null : choices.otherTimes(t);
+  if (part.explain !== 'nothing' && !trouble.isFirstLost && told(newer) !== told(older)) {
+    readsScene = false; // it has the file from the start
+    const again = await olderStart(oneFile);
+    if (told(again) !== told(older)) names.push('the outfit does not wait for scene.json');
+    older = again;
+  }
+  const otherTimes = hasOneFile ? choices.otherTimes(t) : null;
   if (otherTimes && told(newer) !== told(older)) {
     oneFile = otherTimes;
     const again = await olderStart(oneFile);
@@ -245,12 +270,13 @@ async function live(apps, seed) {
   const random = chance(seed);
   const from = FIRST + random.below(100 * 96) * QUARTER;
   const trouble = openTrouble(seed, random.next() * 0.25);
-  const { plan, onAsk } = trouble;
+  const { onAsk } = trouble;
+  const plan = part.explain === 'nothing' ? trouble.plan : withFirstReading(trouble);
   const [now, then] = apps.map((app) => Object.assign(createWorld(app, { t: from, withOutfit: true }), { plan, onAsk }));
   const choices = openChoices(random, from);
   for (let n = 0; n < QUARTERS; n += 1) {
     const slot = from + (n + 1) * QUARTER;
-    trouble.n = n;
+    Object.assign(trouble, { n, isFirstLost: random.is(0.2) });
     if (random.is(0.12)) {
       const at = slot - 1 - random.below(QUARTER - START_DELAY_MS);
       choices.press(random.pick(PRESSES), at, isLockedAt(at, withCutOff(recordOf(now)), choices.settings()));

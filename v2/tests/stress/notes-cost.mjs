@@ -92,7 +92,8 @@ async function live(seed) {
   const trouble = openTrouble(seed, random.next() * 0.25);
   const module = new PretendModule(random);
   const model = new Model({ every: random.pick(EVERY) });
-  const [told, plain] = [0, 1].map(() => Object.assign(createWorld(app, { t: from, withOutfit: true }), { onAsk: isUsual ? () => ({ ms: 5000 }) : trouble.onAsk }));
+  const onAsk = isUsual ? () => ({ ms: 5000 }) : trouble.onAsk;
+  const [told, plain] = [0, 1].map(() => Object.assign(createWorld(app, { t: from, withOutfit: true }), { onAsk }));
   let speeds = {};
   const plan = (call, path, nth) => {
     if (isUsual) return { ms: usualMs(seed, trouble.n, call, path, nth) };

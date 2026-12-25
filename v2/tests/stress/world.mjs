@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SAVE_EVERY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
+import { virtualTime } from '../helpers/virtual-time.js';
 import { Drawers } from './drawers.mjs';
 
 const REPLY_MS = 4000;
@@ -34,24 +35,11 @@ export function settingsIn(app, files) {
 /** A failed call of `kin`. */
 export const failure = (fields) => Object.assign(new Error(`${PRIVATE} raw error`), { timedOut: false, offline: false, status: null, retryAfterMs: SAVE_EVERY_MS, ...fields });
 
-/** Lets time pass in a world. What begins at once, like the reads of a start, takes the time of the longest. */
-function atOnce(world) {
-  let from = null;
-  return (ms) => {
-    if (from === null) {
-      from = world.t;
-      Promise.resolve().then(() => { from = null; });
-    }
-    world.t = Math.max(world.t, from + ms);
-  };
-}
-
-/** The calls of one start. `life.end()` ends it where it is: no call answers any more. */
-function kinOf(world, life) {
+/** The calls of one start. `life.end()` ends it where it is: no call answers any more, and what was under way does nothing. */
+function kinOf(world, life, takes) {
   const counts = new Map();
   const never = () => new Promise(() => {});
   const die = () => { life.end(); return never(); };
-  const pass = atOnce(world);
 
   async function step(call, path, effect) {
     if (life.isOver) return never();
@@ -59,7 +47,7 @@ function kinOf(world, life) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const { kill, ms = world.callMs, fails, lands } = world.plan(call, path, counts.get(key)) ?? {};
     if (kill === 'before') return die();
-    if (key !== `read ${FILES.PLACE}` || counts.get(key) > 1) pass(ms); // the first read of that one is beside the other calls
+    await takes(ms);
     if (fails && !lands) throw fails;
     const result = effect();
     if (kill === 'after') return die();
@@ -73,7 +61,7 @@ function kinOf(world, life) {
     world.asked += 1;
     const { kill, ms = REPLY_MS, fails, text = `${PRIVATE} reply` } = world.onAsk(world.asked, question) ?? {};
     if (kill === 'before') return die();
-    world.t += Math.min(ms, timeoutMs);
+    await takes(Math.min(ms, timeoutMs));
     world.during(question);
     if (ms > timeoutMs) throw failure({ timedOut: true });
     if (kill === 'after') return die();
@@ -131,18 +119,18 @@ export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = fal
     asks: [], writes: [], lines: [], asked: 0, tries: 0, // of this start: questions, and times that it asked for the list of Kins
   };
   const save = (files) => { for (const [path, text] of Object.entries(files)) world.files.set(path, text); };
-  /** One run of the app, `what` of it: how it told `kin end`, or null when it was ended before that. */
+  /** One run of the app, `what` of it: how it told `kin end`, or null when it was ended before that. Nothing goes on after it. */
   async function run(what) {
+    const time = virtualTime(world);
     const life = { startedAt: world.t, isOver: false };
-    const over = new Promise((resolve) => { life.end = () => { life.isOver = true; resolve(null); }; });
+    const over = new Promise((resolve) => { life.end = () => { life.isOver = true; time.stop(); resolve(null); }; });
     Object.assign(world, { asked: 0, tries: 0 });
     world.drawers.attach(world.kins.map(({ id }) => id));
-    const pause = atOnce(world);
     const io = {
-      kin: kinOf(world, life), tz: world.tz, now: () => new Date(world.t), elapsed: () => world.t - life.startedAt + PROCESS_MS,
-      wait: async (ms) => { world.beforeWait(); pause(ms); }, log: (line) => world.lines.push(line),
+      kin: kinOf(world, life, time.takes), tz: world.tz, now: () => new Date(world.t), elapsed: () => world.t - life.startedAt + PROCESS_MS,
+      wait: async (ms) => { world.beforeWait(); await time.takes(ms); }, log: (line) => world.lines.push(line),
     };
-    return Promise.race([what(io), over]);
+    return Promise.race([what(io), over]).finally(() => life.end());
   }
   return Object.assign(world, {
     save,

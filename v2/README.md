@@ -8,14 +8,14 @@ App do Kindroid que acompanha o seu Kin: onde está, o que faz, o que veste, qua
 
 | Módulo | Situação |
 |---|---|
-| Relógio | Pronto e aprovado em simulação, dividido em partes |
+| Relógio | **Beta** (25/12/2026), com a trava de segurança. Passou nos 15 tipos de teste em simulação; o teste às cegas foi numa versão anterior às últimas correções |
 | Comunicação | Pronta e aprovada em simulação. As perguntas já passam por ela; os avisos ao Kin esperam o sono e o sonho |
-| Conexão | Pronta e aprovada em simulação |
+| Conexão (o semáforo) | **Beta** (25/12/2026). Passou nos mesmos 15 tipos de teste, com a mesma ressalva |
 | Roupa | Pronta e aprovada em simulação |
 | Lugar e ação | Pronto e aprovado em simulação |
 | Sono e sonho | A fazer |
 
-Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois de todos os módulos.
+**Beta** quer dizer: aprovado em tudo o que dá para testar em simulação. Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois de todos os módulos.
 
 ## Pastas
 

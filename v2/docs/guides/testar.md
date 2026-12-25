@@ -41,6 +41,7 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 - Logo depois de um envio começar, a frase do Pause pode mostrar a hora errada por até 1 minuto.
 - Enquanto a tela disser "Saving", a sua escolha ainda não está salva. Se você fechar o Kindroid nessa hora, ela pode se perder.
 - Se o Kindroid perder uma resposta bem na hora em que a tela abre, ela avisa depois de 8 segundos. Toque em "Try again", ou espere até 1 minuto. Os envios não dependem da tela.
+- Num celular com a hora 15 minutos ou mais adiantada, o `Test Kin` fica sempre fechado. Com a hora uns 20 minutos errada, um teste do Kin pode fazer o Kindroid pular um envio.
 - Num chat em grupo, a tela só vê os Kins do grupo que usam o app. Para escolher outro, abra a tela em Apps ou no chat dele.
 - O Stop para as perguntas, mas o Kindroid continua iniciando o app a cada 15 minutos, o que gasta um pouco de créditos.
 
@@ -65,7 +66,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `faults` | Cada chamada do app com tudo o que pode dar errado nela. Usa o `kin` oficial |
 | `app-load` | Muitos inícios seguidos, arquivos enormes e um Kindroid lento para começar. Usa o `kin` oficial |
 | `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa. Também com o Play que solta a trava, com a tela aberta de um grupo ou sem a lista de Kins, e com um celular que dorme com uma escolha a caminho. E o arquivo do lugar que chega tarde demais para a pergunta |
-| `zones` | Todos os fusos horários, comparados com o comando `date` |
+| `zones` | Os 399 fusos horários que dá para comparar, conferidos com o comando `date` |
 | `panel-day` | A tela de verdade na virada do ano e nas mudanças de horário |
 | `panel-storm` | Botões apertados enquanto salvar falha, e dois aparelhos que escolhem ao mesmo tempo: nenhum desfaz a escolha do outro. E uma escolha antiga que o Kindroid salva tarde, por cima da nova: a tela salva a nova outra vez ou avisa |
 | `panel-close` | A tela, ou a página inteira, fechada logo depois de um toque: a escolha tem que estar salva |
@@ -78,7 +79,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `browsers` | Celular pequeno e grande, deitado, letra a 200%, escuro, só teclado, dedo e leitor de tela. `--engine webkit` ou `firefox` escolhe o navegador, também nas outras partes da tela |
 | `load` | Arquivos enormes, 20 telas juntas, celular 6 vezes mais lento e uma tela aberta por 7 dias |
 | `unused` | Frases que nunca aparecem, e partes da tela ou do estilo que ninguém usa |
-| `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito; `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto e a nota da última pergunta da roupa |
+| `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito; `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto a nota da última pergunta da roupa e, com um celular de hora errada, a hora mais recente |
 | `mutants` | Quebra uma regra de cada vez, em 130 cópias do app, e confere se a bateria percebe. Roda por grupos (`--group clock`, por exemplo), e o da tela usa o `kin` oficial |
 
 Se uma regra de `clock.md` mudar, mude também `model.mjs`, a partir do documento e não do código.

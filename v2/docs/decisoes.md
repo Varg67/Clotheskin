@@ -45,12 +45,15 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 - Duas escolhas do mesmo tipo em menos de 1 segundo, como Play e Stop, com a tela fechada enquanto diz "Saving": a segunda pode se perder.
 - Se o Kin demorar muito a responder e `place.json` também falhar, não sobra tempo para ler o arquivo de novo: aquela resposta se perde, e o próximo envio corrige.
-- Kindroid inteiro fechado no próprio instante do toque: o navegador pode cortar o salvamento, e a escolha se perde. Fechar só a tela do app não perde nada.
+- Kindroid inteiro fechado no próprio instante do toque: o navegador pode cortar o salvamento, e a escolha se perde. Fechar só a tela do app depois de um toque isolado não perde nada.
 - Dois aparelhos que fazem o mesmo tipo de escolha: vale a última. Um Play ou Pause segue o que aquela tela mostrava, que pode ter até 1 minuto.
 - Se a troca de Kin ainda não foi salva e o Play já foi, um envio ainda pode ir para o Kin de antes.
 - Se o Kindroid cumprir um salvamento antigo mais de 8 segundos depois de um novo, vale o antigo. A tela avisa que o novo não foi salvo, com "Try again". Com a tela já fechada, ninguém avisa.
 - Com a hora do celular errada, a tela só se corrige depois de ver um início do app.
 - Num celular 15 minutos ou mais adiantado, o "Test Kin" fica fechado o tempo todo.
+- Com a hora do celular uns 20 minutos errada, um teste do Kin pode ocupar a vez de um envio, e o Kindroid pula esse envio.
+- Se o Kindroid perder uma resposta bem na abertura da tela, ela avisa em 8 segundos e se recupera em até 1 minuto, ou com "Try again".
+- Depois de um Play sem resposta, um Stop recusado e outro Play recusado, a tela pode dizer só horas mais tarde, com a trava, que o Play não foi salvo. Nada se perde.
 - Durante a trava, Pause e depois Play não adiantam a tentativa: só um segundo toque no Play adianta.
 - Kin escolhido num celular adiantado em mais de 15 minutos: quando aquela hora chega, a contagem recomeça uma vez, e um ou dois envios podem ser pulados.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.

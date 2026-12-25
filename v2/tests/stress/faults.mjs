@@ -5,6 +5,8 @@
 //
 // The calls wait in real time. Only a question that is never answered is made shorter, with CLOCK_WATCHDOG_MS: then the
 // watchdog ends the run. One such question is waited for to its real end, 75 seconds.
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { notesEnv, withModule } from './app-copy.mjs';
@@ -20,7 +22,6 @@ const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'notes'
 const app = await loadApp(part.app);
 const home = openHome(officialKin());
 const AT_ONCE = 8; // most of a run is waiting
-const CALLS_AT_ONCE = 4; // of one run: it reads its files together, and each call has a folder of its own
 const SHORT_WATCHDOG_MS = 12000;
 const SLOW_MS = 3000;
 const REPLY_TIME = { ms: 1100 }; // a file takes one save a second, and the record is saved before and after the question
@@ -272,8 +273,15 @@ async function checkNotesOf(platform, right, t, same) {
   await checkNextNotes(platform, { ...right.notes, t }, createWorld(app, { withOutfit: true }), same);
 }
 
+/** One run with a folder of its own for its temporary files. `left` are those that it left behind. */
+async function runAlone(folder, { env, event }) {
+  const tmp = mkdtempSync(join(home.folder, 'run-'));
+  const run = await home.run(folder, { env: { ...env, TMPDIR: tmp }, event });
+  return { ...run, left: readdirSync(tmp) };
+}
+
 /** What holds for every run, whatever went wrong. */
-function checkAlways(platform, { said, ms }, before, wrong) {
+function checkAlways(platform, { said, ms, left, isHanging }, before, wrong) {
   const told = platform.calls.filter(({ call }) => call === 'end').map(({ body }) => body);
   if (said.includes(PRIVATE) || JSON.stringify(told).includes(PRIVATE)) wrong(`private text in a log or in kin end: ${said} ${JSON.stringify(told)}`);
   if (/xxxx|undici|Error/.test(said)) wrong(`a raw error in the log: ${said}`);
@@ -281,7 +289,7 @@ function checkAlways(platform, { said, ms }, before, wrong) {
   if (platform.strays.length) wrong(`calls that Kindroid does not know: ${platform.strays}`);
   if (ms > (isTest ? LONGEST_TEST_MS : LONGEST_RUN_MS)) wrong(`it took ${ms} ms`);
   if (told.length > 2) wrong(`${told.length} calls of kin end`);
-  if (home.leftovers().length > AT_ONCE * CALLS_AT_ONCE) wrong(`temporary files stay behind: ${home.leftovers().length}`);
+  if (left.length > Number(isHanging)) wrong(`temporary files stay behind: ${left}`);
 }
 
 /** The start after a send that was cut off, with everything well again. */
@@ -335,9 +343,12 @@ async function check(platform, right, before, same) {
 
 const totals = { runs: 0, 'faults that happened': 0, open: 0 };
 
+/** The watchdog ends this run while its question is still open, so the folder of that one call stays behind. */
+const isHangingAt = (where, fault) => fault === 'never' && where.endsWith('question');
+
 /** What a run gets beside its platform. */
 const envFor = (where, fault) => ({
-  ...(fault === 'never' && where.endsWith('question') && { CLOCK_WATCHDOG_MS: SHORT_WATCHDOG_MS }), ...(hasNotes && notesEnv(WANTED)),
+  ...(isHangingAt(where, fault) && { CLOCK_WATCHDOG_MS: SHORT_WATCHDOG_MS }), ...(hasNotes && notesEnv(WANTED)),
 });
 
 async function oneRun(where, fault, right) {
@@ -353,10 +364,10 @@ async function oneRun(where, fault, right) {
   const startedAt = Date.now();
   try {
     const env = { ...platform.envOf(isTest ? 'test' : 'send'), ...envFor(where, fault) };
-    const run = await home.run(running, { env, event: isTest ? KIN_TEST : SCHEDULE });
+    const run = await runAlone(running, { env, event: isTest ? KIN_TEST : SCHEDULE });
     totals.runs += 1;
     totals['faults that happened'] += Math.min(1, hits());
-    checkAlways(platform, { ...run, ms: Date.now() - startedAt }, before, wrong);
+    checkAlways(platform, { ...run, ms: Date.now() - startedAt, isHanging: isHangingAt(where, fault) }, before, wrong);
     if (hits() === 0) wrong('this step never came');
     if (!isTest) await checkClock(platform, right, startedAt, same);
     if (hasNotes) await checkNotesOf(platform, right, startedAt, same);

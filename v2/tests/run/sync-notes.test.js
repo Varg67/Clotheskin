@@ -333,16 +333,22 @@ test('taken back, but the run was cut off before it noted that: wanted again, it
 
 test('a note started at the last moment, with one brief failure anywhere, still ends before the watchdog', async () => {
   const note = { text: 'x', until: at('20:00'), sure: true };
+  const goals = [['k1', ASLEEP], ['k2', {}]]; // a note to tell, and one of another Kin to take back: both come after the reply
   let worst = 0;
-  for (let replyMs = 20000; replyMs < 66000; replyMs += 500) for (let step = 1; step <= 7; step += 1) for (const goal of [ASLEEP, {}]) {
+  for (let replyMs = 20000; replyMs < 66000; replyMs += 500) for (let step = 1; step <= 7; step += 1) for (const [kinId, goal] of goals) {
     const world = createKindroid(at('09:50'));
     world.play({ intervalMin: 60 });
     world.jumpTo(at('10:01'));
     Object.assign(world, { replyMs, wantedNotes: () => goal });
-    world.files.set('scene.json', JSON.stringify({ v: 1, told: { k1: { [SLEEP]: note } } }));
+    world.files.set('scene.json', JSON.stringify({ v: 1, told: { [kinId]: { [SLEEP]: note } } }));
     let calls = -1;
-    world.broken = (call, path) => {
-      if (path === 'scene.json' && calls < 0) { calls = 0; world.callMs = 7900; }
+    const isOfNotes = (call, path) => (call === 'write' && path === 'scene.json')
+      || (call === 'read' && path === 'run.json' && world.reads.filter((read) => read === path).length === 3); // after the start and the reply
+    world.hangs = (call, path) => {
+      if (world.asks.length && calls < 0 && isOfNotes(call, path)) { calls = 0; world.callMs = 7900; }
+      return false;
+    };
+    world.broken = (call) => {
       if (calls < 0 || call.startsWith('t') && call.endsWith('n')) return null;
       calls += 1;
       return calls === step ? failure({ status: 429, retryAfterMs: 1100 }) : null;

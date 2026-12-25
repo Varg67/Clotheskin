@@ -214,6 +214,7 @@ const OF_THE_NOTES = [
   [TAKE_BACK, 'scene.save(endsAt, msLeft)', 'scene.save(endsAt)'],
   [TAKE_BACK, "    if (ms <= 0) throw new Error('no time is left before the question');\n", ''],
   [TAKE_BACK, 'ms <= 0', 'ms < 0'],
+  [SYNC_NOTES, '{ until: NOTE.TELL_MS }', '{ until: 91000 }'],
   [LIMITS, 'TAKE_BACK_MAX_MS = 8000', 'TAKE_BACK_MAX_MS = 12000'],
   [TAKE_BACK, 'if (isTooLate || ', 'if ('],
   [TAKE_BACK, '  for (const step of steps) change(step, unsure(step));\n', ''],

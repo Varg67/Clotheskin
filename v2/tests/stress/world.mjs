@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SAVE_EVERY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
+import { Drawers } from './drawers.mjs';
 
 const REPLY_MS = 4000;
 const CALL_MS = 300;
@@ -20,7 +21,7 @@ export async function loadApp(folder) {
   return {
     ...await load('src/core/clock/failures.js'), ...await load('run/program.js'), ...await load('run/test-kin.js'), ...await load('src/core/clock/schedule.js'), ...await load('src/core/clock/records.js'),
     ...await ifThere('src/core/clock/settings.js'), // the older versions have one file, that regress.mjs makes for them
-    ...await load('src/core/saved.js'), ...await load('src/core/outfit/outfit.js'), checkOutfit: await load('run/check-outfit.js').then((module) => module.checkOutfit, () => undefined),
+    ...await load('src/core/communication/notes.js'), ...await load('src/core/saved.js'), ...await load('src/core/outfit/outfit.js'), checkOutfit: await load('run/check-outfit.js').then((module) => module.checkOutfit, () => undefined),
   };
 }
 
@@ -80,14 +81,36 @@ function kinOf(world, life) {
     return text;
   }
 
+  /**
+   * A call about a note, that is in `world.notes` from its beginning. `end`: `ok`, `failed` with
+   * its `failure`, or `cut` when the run ended in it.
+   */
+  async function note(fields) {
+    if (life.isOver) return never();
+    const one = { ...fields, at: world.t, startedAt: life.startedAt, end: 'cut' };
+    world.notes.push(one);
+    const receive = () => {
+      const status = world.drawers.receive(one, world.t - world.skew);
+      if (status >= 400) throw failure({ status });
+    };
+    try {
+      await step(one.hours ? 'tell' : 'takeBack', one.key, receive);
+      one.end = 'ok';
+    } catch (error) {
+      Object.assign(one, { end: 'failed', failure: error });
+      throw error;
+    }
+    return undefined;
+  }
+
   const kins = () => { world.tries += 1; return step('kins', '', () => world.kins.map((kin) => ({ ...kin }))); };
   return {
     ask, kins,
     kinIds: async () => (await kins()).map(({ id }) => id), // older versions
     read: (path) => step('read', path, () => world.files.get(path) ?? null),
     write: (path, text) => step('write', path, () => { world.files.set(path, text); world.writes.push({ path, text }); }),
-    tell: () => step('tell', '', () => {}),
-    takeBack: () => step('takeBack', '', () => {}),
+    tell: (kinId, key, text, hours) => note({ kinId, key, text, hours }),
+    takeBack: (kinId, key) => note({ kinId, key, hours: 0 }),
   };
 }
 
@@ -97,11 +120,13 @@ function kinOf(world, life) {
  * `onAsk(n, question)` for the nth question of a start: { text, ms, fails, kill }
  * `during(question)` is what the person does while the Kin replies.
  * `beforeWait()` comes before a second try. What it throws takes the place of that try.
+ * `skew`: how far the clock that the app sees is ahead of the right one, by which the notes end.
+ * `wantedNotes()` is the module that wants notes, if any. `drawers` holds what the Kins were told, `notes` the calls for it.
  */
 export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = false }) {
   if (withOutfit && !app.checkOutfit) throw new Error('this app has no checkOutfit() in run/check-outfit.js');
   const world = {
-    t, tz, kins: KINS, callMs: CALL_MS, files: new Map(),
+    t, tz, kins: KINS, callMs: CALL_MS, files: new Map(), skew: 0, wantedNotes: undefined, drawers: new Drawers(), notes: [],
     plan: () => ({}), onAsk: () => ({}), during: () => {}, beforeWait: () => {},
     asks: [], writes: [], lines: [], asked: 0, tries: 0, // of this start: questions, and times that it asked for the list of Kins
   };
@@ -111,6 +136,7 @@ export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = fal
     const life = { startedAt: world.t, isOver: false };
     const over = new Promise((resolve) => { life.end = () => { life.isOver = true; resolve(null); }; });
     Object.assign(world, { asked: 0, tries: 0 });
+    world.drawers.attach(world.kins.map(({ id }) => id));
     const pause = atOnce(world);
     const io = {
       kin: kinOf(world, life), tz: world.tz, now: () => new Date(world.t), elapsed: () => world.t - life.startedAt + PROCESS_MS,
@@ -120,7 +146,7 @@ export function createWorld(app, { t, tz = 'America/Sao_Paulo', withOutfit = fal
   }
   return Object.assign(world, {
     save,
-    start: () => run((io) => app.runProgram(io, undefined, withOutfit ? app.checkOutfit : undefined)),
+    start: () => run((io) => app.runProgram(io, world.wantedNotes, withOutfit ? app.checkOutfit : undefined)),
     /** The test with the Kin, as the button of the panel starts it. */
     testKin: (kinId) => run((io) => app.testKin(kinId, io)),
   });

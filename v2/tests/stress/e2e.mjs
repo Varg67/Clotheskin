@@ -289,6 +289,7 @@ class Life extends Day {
   async askOfPlace() {
     if (this.places.late > 0) return;
     await this.begin('none', MOST_MORE);
+    await this.pass(this.t + SEEN); // the panel sees that the trouble is over
     if (this.model.run !== 'running') await this.press('play');
     for (let n = 0; n < MOST_MORE - 1 && this.places.late === 0; n += 1) await this.start();
   }

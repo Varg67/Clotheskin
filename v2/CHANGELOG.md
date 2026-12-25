@@ -6,7 +6,11 @@
 - **Tela:** relógio, estado, régua, lugar e ação, roupa, último e próximo envio e lista dos envios. A resposta do Kin em texto só aparece quando nada nela pôde ser usado.
 - **Comunicação:** perguntas em JSON fechado, com "não sei" quando a resposta não é clara, sempre com a mesma diretiva no começo: é uma checagem privada e a cena não muda. Os avisos ao Kin com key estão prontos, à espera do sono e do sonho.
 - **Conexão:** semáforo com o motivo em palavras, ping, tempo da resposta e dois testes, um da conexão e um com o Kin.
+- **Trava de segurança:** quando três envios falham seguidos, ou falta a permissão ou o Kin, o app para os envios normais sozinho, tenta no máximo uma vez por hora e volta sozinho quando dá certo. Um toque no Play solta a trava antes disso.
+- **Escolhas salvas na hora:** Play, régua e Kin ficam em três arquivos separados. Cada toque é salvo na hora, e a tela diz "Saving" até estar salvo. Uma escolha antiga nunca sai mais de 8 segundos depois do toque, então um celular que dormiu não desfaz o que você fez em outro aparelho.
+- **Chat em grupo:** aberta de um grupo, a tela avisa que só vê os Kins dele, e os envios continuam.
 - **Lugar e ação:** a cada envio, uma mensagem pergunta se o Kin ainda está no mesmo lugar, onde está e o que faz. Em uma cena ele relata; sem cena, decide pela rotina e pela hora.
 - **Roupa:** depois da resposta, uma segunda mensagem pergunta se a roupa ainda é a mesma e qual é: parte de cima, parte de baixo, sapatos e acessórios. Um vestido conta como peça única. Cada Kin tem o seu lugar e a sua roupa, e a tela mostra se estão confirmados.
-- **Testes:** uma bateria de estresse para o relógio, com tempo acelerado, caos, arquivos estragados e comparação com a versão anterior.
+- **Resposta incompleta:** se o Kin escreve o lugar ou a roupa mas esquece de dizer se é o mesmo, vale o que ele escreveu. Resposta pouco clara não troca o que estava salvo.
+- **Testes:** uma bateria de 15 tipos de teste para o relógio e a conexão, com tempo acelerado, caos, falhas provocadas, rede lenta, três navegadores e comparação com a versão anterior.
 - **Organização:** uma pasta por módulo, um lugar só para cada valor, testes que acusam quando isso se perde, documentação e guias próprios.

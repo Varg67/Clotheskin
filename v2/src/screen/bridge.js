@@ -15,25 +15,22 @@ function listOf({ kins, current }) {
 }
 
 /**
- * What was asked of the page. It may not listen yet when the panel starts, so everything goes again and again until it has
- * answered anything. After that each question goes once: a slow Kindroid would only get slower.
+ * The questions for files. The page may not listen yet when the panel starts, so all go again and again until it has answered
+ * one of them. After that each goes once: a slow Kindroid would only get slower.
  */
-function questionsTo(send) {
-  const open = new Map(); // the questions without an answer, with a number in the order in which they went out last
+function fileQuestions(send) {
+  const open = new Map(); // those without an answer, with a number in the order in which they went out last
   let sent = 0;
   const goOut = (messages) => messages.forEach((message) => { open.set(message, sent += 1); send(message); });
   const again = setInterval(() => goOut([...open.keys()]), RESEND_MS);
   let isListening = false;
   return {
-    /** Returns how to give it up. */
-    ask(message) {
-      goOut([message]);
-      return () => open.delete(message);
-    },
+    ask: (message) => goOut([message]),
+    giveUp: (message) => open.delete(message),
 
     /** The page answered this one, so it has heard everything since then. It may have missed what went out before. */
     hear(message) {
-      const heard = open.get(message) ?? Infinity;
+      const heard = open.get(message);
       open.delete(message);
       if (isListening) return;
       isListening = true;
@@ -48,46 +45,49 @@ export function connect(win, onKins) {
   const page = win.parent;
   if (!page || page === win) return null;
   const send = (message) => page.postMessage(message, '*');
-  const questions = questionsTo(send);
+  const files = fileQuestions(send);
   const waiting = new Map();
   const opened = `clock-${Date.now()}-`;
   let lastId = 0;
-  let kinsQuestion = null;
+  let kinsAgain = null; // the timer that asks for the list of Kins until it comes
 
   win.addEventListener('message', ({ source, data }) => {
     if (source !== page || !data || typeof data !== 'object') return;
     if (data.kin === 'kins') {
-      questions.hear(kinsQuestion);
-      if (data.ok !== false && Array.isArray(data.kins)) onKins(listOf(data));
+      if (data.ok === false || !Array.isArray(data.kins)) return;
+      clearInterval(kinsAgain);
+      onKins(listOf(data));
       return;
     }
     const request = waiting.get(data.id);
     if (!request || request.kin !== data.kin || request.path !== data.path || request.name !== data.name) return;
     waiting.delete(data.id);
-    questions.hear(request.message);
     request.answer(data);
   });
 
   return {
-    /** Asks for the list of Kins, and waits for it as long as for a file. */
+    /** Asks for the list of Kins, again and again until it comes, for as long as a file is waited for. The page has it at hand. */
     askKins() {
-      kinsQuestion = { kin: 'kins' };
-      setTimeout(questions.ask(kinsQuestion), ANSWER_MS);
+      const ask = () => send({ kin: 'kins' });
+      ask();
+      clearInterval(kinsAgain);
+      const again = setInterval(ask, RESEND_MS);
+      kinsAgain = again;
+      setTimeout(() => clearInterval(again), ANSWER_MS);
     },
 
     /** The text of a file, null when it does not exist yet. Rejects when it could not be read. */
     read: (path) => new Promise((resolve, reject) => {
       const message = { kin: 'files.read', path, id: opened + (lastId += 1) };
       const finish = (data) => {
-        giveUp();
         clearTimeout(limit);
         waiting.delete(message.id);
         if (data && data.ok !== false && (data.body === null || typeof data.body === 'string')) resolve(data.body);
         else reject(new Error(`${path} was not read`));
       };
-      const limit = setTimeout(finish, ANSWER_MS);
-      waiting.set(message.id, { message, kin: message.kin, path, answer: finish });
-      const giveUp = questions.ask(message);
+      const limit = setTimeout(() => { files.giveUp(message); finish(null); }, ANSWER_MS);
+      waiting.set(message.id, { kin: message.kin, path, answer: (data) => { files.hear(message); finish(data); } });
+      files.ask(message);
     }),
 
     /** Whether the file was saved. A page that never answers leaves this open: the caller decides how long to wait. */

@@ -1571,7 +1571,7 @@ const tests = {
       return count;
     });
     assert.ok(Object.values(await asked()).every((times) => times === 1), 'the first reading');
-    await p.host(() => { window.host.read = 2500; window.host.kins = null; });
+    await p.host(() => { window.host.read = 2500; });
     await p.steps(68);
     const reading = await asked();
     const isOnce = (questions) => Object.values(questions).every((times) => times === 1);
@@ -1717,6 +1717,32 @@ const tests = {
     assert.equal(await p.text('title'), 'Running');
     await p.close();
   },
+  async 'the page answers the files, and the list of Kins comes late'() {
+    for (const first of [null, { ok: false }]) { // no answer, or none yet
+      const p = await open({ settings: null, host: { kins: first } });
+      assert.match(await p.text('sentence'), /Looking up which Kins are attached/);
+      assert.equal(await p.$('play').getAttribute('aria-disabled'), 'true');
+      await p.host((kins) => { window.host.kins = { ok: true, kins }; }, [ISA]);
+      await p.pass(1.5);
+      assert.equal(await p.$('play').getAttribute('aria-disabled'), 'false', JSON.stringify(first));
+      assert.match(await p.text('sentence'), /Play starts a new count/);
+      const asked = () => p.host(() => window.host.heard.filter((m) => m.kin === 'kins').length);
+      const before = await asked();
+      await p.pass(50);
+      assert.equal(await asked(), before, 'the list came');
+      await p.close();
+    }
+  },
+  async 'the page sends the list of Kins before it listens: that proves nothing about the files'() {
+    const p = await open({ host: { deaf: 1000 } });
+    assert.equal(await p.text('title'), 'Loading');
+    await p.host((kins) => document.querySelector('iframe').contentWindow.postMessage({ kin: 'kins', ok: true, kins }, '*'), [ISA]);
+    await p.pass(0);
+    await p.host(() => { window.host.deaf = 0; });
+    await p.pass(1.5);
+    assert.deepEqual([await p.text('title'), await p.text('kin-name')], ['Running', 'Isa']);
+    await p.close();
+  },
   async 'the page around the frame starts to listen late'() {
     const p = await open({ settings: null, kins: null, host: { read: 'never' } });
     assert.equal(await p.text('title'), 'Loading');
@@ -1731,11 +1757,13 @@ const tests = {
     assert.ok(await asked() - before <= 2, 'answered: only asked with the next readings');
     await p.close();
   },
-  async 'the page starts to listen between two questions: what it missed goes once more, at its first answer'() {
+  async 'the page starts to listen between two questions: a missed file goes once more at the first answer, the list a moment later'() {
     for (const deaf of [1, 3]) { // the list of Kins, and two files
       const p = await open({ host: { deaf } });
       await p.pass(0);
-      assert.deepEqual([await p.text('kin-name'), await p.text('title'), await p.$('notice').isVisible()], ['Isa', 'Running', false], `${deaf} missed`);
+      assert.equal(await p.text('title'), 'Running', `${deaf} missed`);
+      await p.pass(1.5);
+      assert.deepEqual([await p.text('kin-name'), await p.$('notice').isVisible()], ['Isa', false], `${deaf} missed`);
       await p.pass(20);
       const heard = await p.host(() => window.host.heard.filter(({ kin }) => kin === 'kins').length);
       assert.equal(heard, 1, 'and not again');

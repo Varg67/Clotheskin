@@ -43,7 +43,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 - `scene.json`: `{ v: 1, told }`. The outfit has a file of its own. A damaged one is copied to `scene.damaged.json` and starts over with both keys of the selected Kin as perhaps in place; the clock goes on. Known limit: a file that is lost altogether, or damaged just before a change of Kin, leaves a note until it ends.
 - Logs and `kin end` never carry a note's text.
 
-Until the first module brings a closed prompt, the clock's question stays as it is, and nothing is told. The module is proven with tests that play such a module.
+Nothing is told until sleep and dream exist. Their part is proven with tests that play such a module: [the stories](../guides/cenarios-comunicacao.md).
 
 ## What must not happen
 

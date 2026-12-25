@@ -20,8 +20,9 @@ async function takeBack(steps, { kinId, scene, endsAt, isAllowed }, io) {
     io.log('a note could not be taken back before the question');
   };
   for (const step of steps) change(step, unsure(step));
-  try { await scene.save(endsAt, msLeft); } catch { steps.forEach(refuse); return; }
+  const isSaved = await scene.save(endsAt, msLeft).then(() => true, () => false);
   if (!await isAllowed) return;
+  if (!isSaved || msLeft() <= 0) { steps.forEach(refuse); return; }
   await Promise.all(steps.map((step) => twice(() => io.kin.takeBack(kinId, step.key, msLeft()), io, { until: endsAt })
     .then(() => change(step, null), () => refuse(step))));
 }

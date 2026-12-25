@@ -150,6 +150,19 @@ test('a take-back that is refused or never answers: the question goes out within
   }
 });
 
+test('a save that takes all the time there is: no take-back begins after it, and the next start does it', async () => {
+  const world = await dueAndUnwanted();
+  world.broken = (call, path) => { if (call === 'write' && path === 'scene.json' && !world.asks.length) world.pass(8000); return null; };
+  world.takeBacks = 0;
+  world.hangs = (call) => { world.takeBacks += call === 'takeBack'; return false; };
+  await world.start();
+  assert.deepEqual([world.asks.length, world.takeBacks, world.known], [1, 0, [seen(ASLEEP)]]);
+  world.broken = () => null;
+  world.jumpTo(at('11:16'));
+  await world.start();
+  assert.deepEqual([world.takeBacks, world.seen(), world.scene().told], [1, {}, {}]);
+});
+
 test('with nothing to take back the question goes out when it would without notes, also when scene.json never comes', async () => {
   const world = await dueAndUnwanted();
   world.wantedNotes = () => ASLEEP;

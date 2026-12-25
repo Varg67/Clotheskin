@@ -2,6 +2,7 @@
 // by the rules in notes-model.mjs. The buttons and the Kin are the ones that the person chose on the panel.
 import { FILES } from '../../src/core/saved.js';
 import { notesEnv } from './app-copy.mjs';
+import { QUARTER, quarterOf } from './model.mjs';
 import { DREAM, FORGET, SLEEP, isBeforeQuestion, stepsOf, wishesIn, wrongBelief } from './notes-model.mjs';
 import { PretendModule } from './notes-module.mjs';
 import { PRIVATE } from './world.mjs';
@@ -92,7 +93,7 @@ async function failAndDrop(life) {
   const { notes } = life;
   for (const change of [() => { notes.module.isBroken = true; }, () => notes.want()]) {
     notes.want(SLEEP);
-    do await life.start(); while (!life.model.isDue(life.t));
+    do await life.start(); while (!life.model.isDue(quarterOf(life.t) + QUARTER));
     change();
     await life.start();
   }

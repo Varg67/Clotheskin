@@ -18,7 +18,9 @@ const isUsual = part.calls === 'usual';
 const app = await loadApp(part.app);
 const FIRST = Date.parse('2026-07-01T00:00:00Z');
 const QUARTERS = 3 * 96;
-const SPEEDS = [300, 300, 3000, 8000]; // ms for the reading of scene.json, and for the other calls of a note
+const SPEEDS = [300, 300, 3000, 8000]; // ms for a call of a note, each one by itself
+const SEND_SPEEDS = [300, 300, 300, 3000]; // and for what comes before the question in both worlds
+const isOfSend = (call, path) => call === 'kins' || (call === 'write' && path === FILES.STATE);
 /** On a usual day a call takes this long, the same one in both worlds. */
 const usualMs = (...names) => 300 + chanceOf(...names).below(701);
 const isNote = (call, path) => ['tell', 'takeBack'].includes(call) || path === FILES.SCENE;
@@ -27,7 +29,7 @@ const LATER = 'questions about the outfit that came later';
 const LOST = 'questions about the outfit that were not asked';
 const FAILED = 'notes that failed';
 const totals = { starts: 0, 'questions of the clock': 0, 'of them with a note to take back first': 0, tells: 0, takebacks: 0, ...(!isUsual && { [FAILED]: 0 }) };
-const NOT_FIRST = 'notes that were still there, for scene.json came too late'; // the question does not wait for it
+const NOT_FIRST = 'notes that nobody tried to take back first, for scene.json was read or saved too late'; // or not at all
 const more = { [LATER]: 0, [LOST]: 0, 'ms later at the most': 0, 'replies that came too late for that': 0, [NOT_FIRST]: 0, 'ms in the longest run': 0 };
 const delays = []; // ms that a question of the clock went out later, where a note was to be taken back first
 let leastTime = Infinity; // ms that such a question left for the reply
@@ -86,6 +88,32 @@ function compare(told, plain, wrong) {
   if (later < Infinity) more['ms later at the most'] = Math.max(more['ms later at the most'], later);
 }
 
+/** The notes of a start: when they were called for beside the question of the clock, and how many. */
+function checkNotes(told, { asks, hasFirst }, { kin, wrong }) {
+  const isDuring = ({ at }) => asks.some((ask) => at >= ask.at && at < ask.endedAt);
+  if (told.notes.some(isDuring)) wrong('a note was told or taken back while the Kin replied');
+  const isFirst = ({ hours, kinId, at }) => hours === 0 && kinId === kin && at < asks[0]?.at;
+  if (hasFirst && !told.notes.some(isFirst)) more[NOT_FIRST] += 1;
+  totals['of them with a note to take back first'] += hasFirst;
+  totals.tells += told.notes.filter(({ hours }) => hours > 0).length;
+  totals.takebacks += told.notes.filter(({ hours }) => hours === 0).length;
+  if (!isUsual) totals[FAILED] += told.notes.filter(({ end }) => end === 'failed').length;
+}
+
+/** The same start without the notes and with them. */
+async function startBoth({ told, plain }, { t, model: { run, kin }, module, wrong }) {
+  const withoutNotes = new Map([...told.files].filter(([path]) => path !== FILES.SCENE));
+  const second = await startOf(plain, { t, files: withoutNotes, wantedNotes: undefined });
+  const written = JSON.parse(told.files.get(FILES.SCENE) ?? '{"told":{}}').told;
+  const steps = stepsOf({ run, kin, wanted: module.wishes(), told: written, t }).filter((step) => isBeforeQuestion(step, kin));
+  const first = await startOf(told, { t, files: told.files, wantedNotes: () => module.give() });
+  Object.assign(first, { hasFirst: steps.length > 0 && first.asks.length > 0 });
+  checkNotes(told, first, { kin, wrong });
+  compare(first, second, wrong);
+  totals.starts += 1;
+  totals['questions of the clock'] += first.asks.length;
+}
+
 async function live(seed) {
   const random = chance(seed);
   const from = FIRST + random.below(100 * 96) * QUARTER;
@@ -94,11 +122,12 @@ async function live(seed) {
   const model = new Model({ every: random.pick(EVERY) });
   const onAsk = isUsual ? () => ({ ms: 5000 }) : trouble.onAsk;
   const [told, plain] = [0, 1].map(() => Object.assign(createWorld(app, { t: from, withOutfit: true }), { onAsk }));
-  let speeds = {};
   const plan = (call, path, nth) => {
     if (isUsual) return { ms: usualMs(seed, trouble.n, call, path, nth) };
     const { kill, ...one } = trouble.plan(call, path, nth);
-    return isNote(call, path) ? { ...one, ms: speeds[call] ?? speeds.others } : { ...one, kill };
+    const own = chanceOf(seed, trouble.n, call, path, nth);
+    if (isNote(call, path)) return { ...one, ms: own.pick(SPEEDS) };
+    return { ...one, kill, ...(isOfSend(call, path) && { ms: own.pick(SEND_SPEEDS) }) };
   };
   Object.assign(told, { plan });
   Object.assign(plain, { plan });
@@ -106,7 +135,6 @@ async function live(seed) {
   for (let n = 1; n <= QUARTERS; n += 1) {
     const slot = from + n * QUARTER;
     trouble.n = n;
-    speeds = { read: random.pick(SPEEDS), others: random.pick(SPEEDS) };
     const state = JSON.parse(told.files.get(FILES.STATE) ?? '{"failures":0,"log":[]}');
     const at = slot - random.below(10 * MINUTE);
     const settings = told.files.has(FILES.RUN) ? settingsIn(app, told.files) : null;
@@ -114,22 +142,7 @@ async function live(seed) {
     if (random.is(0.3)) module.change();
     told.save(model.files());
     const t = slot + random.below(START_DELAY_MS + 1);
-    const withoutNotes = new Map([...told.files].filter(([path]) => path !== FILES.SCENE));
-    const second = await startOf(plain, { t, files: withoutNotes, wantedNotes: undefined });
-    const { run, kin } = model;
-    const written = JSON.parse(told.files.get(FILES.SCENE) ?? '{"told":{}}').told;
-    const steps = stepsOf({ run, kin, wanted: module.wishes(), told: written, t }).filter((step) => isBeforeQuestion(step, kin));
-    const first = await startOf(told, { t, files: told.files, wantedNotes: () => module.give() });
-    Object.assign(first, { hasFirst: steps.length > 0 && first.asks.length > 0 });
-    const wasThere = told.notes.every(({ hours, kinId, at: calledAt }) => hours > 0 || kinId !== kin || calledAt > first.asks[0]?.at);
-    if (first.hasFirst && wasThere) more[NOT_FIRST] += 1;
-    compare(first, second, (what) => part.note(seed, `${iso(t)} ${what}`));
-    totals.starts += 1;
-    totals['questions of the clock'] += first.asks.length;
-    totals['of them with a note to take back first'] += first.hasFirst;
-    totals.tells += told.notes.filter(({ hours }) => hours > 0).length;
-    totals.takebacks += told.notes.filter(({ hours }) => hours === 0).length;
-    if (!isUsual) totals[FAILED] += told.notes.filter(({ end }) => end === 'failed').length;
+    await startBoth({ told, plain }, { t, model, module, wrong: (what) => part.note(seed, `${iso(t)} ${what}`) });
   }
 }
 

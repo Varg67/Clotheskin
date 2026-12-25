@@ -59,11 +59,13 @@ function kinOf(world, life, takes) {
 
   async function ask(kinId, question, timeoutMs) {
     if (life.isOver) return never();
-    world.asks.push({ kinId, question, timeoutMs, at: world.t, startedAt: life.startedAt });
+    const one = { kinId, question, timeoutMs, at: world.t, startedAt: life.startedAt, endedAt: Infinity };
+    world.asks.push(one);
     world.asked += 1;
     const { kill, ms = REPLY_MS, fails, text = `${PRIVATE} reply` } = world.onAsk(world.asked, question) ?? {};
     if (kill === 'before') return die();
     await takes(Math.min(ms, timeoutMs));
+    one.endedAt = world.t;
     world.during(question);
     if (ms > timeoutMs) throw failure({ timedOut: true });
     if (kill === 'after') return die();

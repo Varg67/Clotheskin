@@ -21,7 +21,12 @@ const PLACE = 'run/place.js';
 const READING = 'src/core/communication/ask.js';
 const CHANGED_MIND = 'run/changed-mind.js';
 const NOTES = 'src/core/communication/notes.js';
+const NOTES_CONFIG = 'src/core/communication/config.js';
 const SYNC_NOTES = 'run/sync-notes.js';
+const TAKE_BACK = 'run/take-back.js';
+const WANTED = 'run/wanted-notes.js';
+const SCENE = 'run/scene.js';
+const PROGRAM = 'run/program.js';
 const KIN = 'run/kin.js';
 const LIMITS = 'run/limits.js';
 const LIGHT = 'src/core/connection/light.js';
@@ -65,7 +70,7 @@ const OF_THE_CLOCK = [
   [RECORDS, 'failures: 0, retrySlot: null, problem: null });', 'retrySlot: null, problem: null });'],
   [RECORDS, 'if (state.sending === null) return state;', 'return state;'],
   ['src/core/saved.js', ' && /^\\d{4}-/.test(v)', ''],
-  ['run/program.js', 'isNewCount(settings, state, now) ? withoutFailures(state) : state', 'state'],
+  [PROGRAM, 'isNewCount(settings, state, now) ? withoutFailures(state) : state', 'state'],
   [SEND, 'replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result', 'answer.result'],
   [SEND, 'lastSlot: slot, sending: {', 'sending: {'],
   [SEND, '  await save({ ...state, lastSlot: slot, sending: { slot, at, kinId: settings.kinId } });\n', ''],
@@ -84,8 +89,8 @@ const OF_THE_CLOCK = [
   [SCHEDULE, '.sort().at(-1)', '.sort().at(0)'],
   [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed([...times].sort().at(-1), now)'],
   [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed(times[0] ?? times[1], now)'],
-  ['run/program.js', 'openFile(readInterval, intervalText)', 'openFile(readInterval, intervalText) ?? readInterval(null)'],
-  ['run/program.js', 'openFile(readChosenKin, chosenKinText)', "openFile(readChosenKin, chosenKinText) ?? { ...readChosenKin(null), kinId: 'k1' }"],
+  [PROGRAM, 'openFile(readInterval, intervalText)', 'openFile(readInterval, intervalText) ?? readInterval(null)'],
+  [PROGRAM, 'openFile(readChosenKin, chosenKinText)', "openFile(readChosenKin, chosenKinText) ?? { ...readChosenKin(null), kinId: 'k1' }"],
   // the safety lock
   [CONFIG, 'LOCKED_AFTER = 3', 'LOCKED_AFTER = 4'],
   [CONFIG, 'LOCKED_WAIT = 60', 'LOCKED_WAIT = 30'],
@@ -97,7 +102,7 @@ const OF_THE_CLOCK = [
   [FAILURES, ' || problem === PROBLEM.NO_KIN;', ';'],
   [SEND, 'once: isLocked(state)', 'once: false'],
   // the Play that ends it
-  ['run/program.js', 'isNewCount(settings, state, now) ? withoutFailures(state)', 'isNewCount(settings, state, now) && state.failures < 3 ? withoutFailures(state)'],
+  [PROGRAM, 'isNewCount(settings, state, now) ? withoutFailures(state)', 'isNewCount(settings, state, now) && state.failures < 3 ? withoutFailures(state)'],
   [SCHEDULE, 'state.lastSlot <= since', 'slotAfter(state.lastSlot) <= since'],
 ];
 /** What the answers about the place and the outfit do, and what outfit.json notes of the last question. */
@@ -160,7 +165,7 @@ const OF_THE_NOTES = [
   [NOTES, 'text.length <= TELL_LENGTH', 'text.length < TELL_LENGTH'],
   [NOTES, 'hours > 0 && hours <= TELL_HOURS', 'hours >= 0 && hours <= TELL_HOURS'],
   [NOTES, 'hours <= TELL_HOURS', 'hours < TELL_HOURS'],
-  [NOTES, 'last && last.sure && last.text', 'last && last.text'],
+  [NOTES, 'last.sure && last.text === step.text', 'last.text === step.text'],
   [NOTES, 'last.text === step.text && !hasEnded(last)', 'last.text === step.text'],
   [NOTES, 'last.sure && last.text === step.text', 'last.sure'],
   [NOTES, 'hasEnded(told[key]) ? NOTE_STEP.FORGET : NOTE_STEP.TAKE_BACK', 'NOTE_STEP.TAKE_BACK'],
@@ -173,14 +178,14 @@ const OF_THE_NOTES = [
   [SYNC_NOTES, 'readRun(run).run === RUN.RUNNING && ', ''],
   [SYNC_NOTES, ' && readChosenKin(chosenKin).kinId === kinId', ''],
   [SYNC_NOTES, 'isSelected && settings.run === RUN.PAUSED ?', 'false ?'],
-  [SYNC_NOTES, 'isSelected && settings.run === RUN.RUNNING ?', 'isSelected ?'],
-  [SYNC_NOTES, 'last.failed.times + 1', '1'],
+  [PROGRAM, 'settings?.run === RUN.RUNNING ? readWanted(wantedNotes, io.log) : NOTHING_WANTED', 'readWanted(wantedNotes, io.log)'],
+  [SCENE, 'last.failed.times + 1', '1'],
   [SYNC_NOTES, '    await save(note, NOTE.SAVE_MS);\n', ''],
   [SYNC_NOTES, "[endOf(NOTE_MARGIN_MS), last?.until ?? ''].sort().at(-1)", 'endOf(NOTE_MARGIN_MS)'],
   [SYNC_NOTES, "step.key));\n    await save(null);", 'step.key));'],
   [SYNC_NOTES, 'until: endOf(0), sure: true', 'until: endOf(0), sure: false'],
-  [SYNC_NOTES, 'outside the limits: ${key}`', 'outside the limits: ${key} ${JSON.stringify(entries)}`'],
-  [SYNC_NOTES, "  await write(io, FILES.SCENE_DAMAGED, text, NOTE.SAVE_MS);\n", ''],
+  [WANTED, 'outside the limits: ${key}`', 'outside the limits: ${key} ${JSON.stringify(entries)}`'],
+  [SCENE, '      await write(io, FILES.SCENE_DAMAGED, text, NOTE.SAVE_MS);\n', ''],
   [SYNC_NOTES, '[...others, settings.kinId]', '[settings.kinId]'],
   [LIMITS, 'START_MS: LAST_READ_BEFORE_MS - 2000', 'START_MS: LAST_READ_BEFORE_MS + 30000'],
   [LIMITS, 'NOTE_MARGIN_MS = MINUTE_MS', 'NOTE_MARGIN_MS = 0'],
@@ -188,6 +193,33 @@ const OF_THE_NOTES = [
   [KIN, "'--key', key, '--ttl', String(hours)", "'--ttl', String(hours)"],
   [KIN, "'--key', key, '--ttl', '0']", "'--key', key, '--ttl', '1', '-']"],
   [KIN, "['tell', '--kin', kinId, '--key', key, '--ttl', '0']", "['tell', '--key', key, '--ttl', '0']"],
+  // a module that fails takes nothing back
+  [WANTED, 'unknown: Object.values(KEYS)', 'unknown: []'],
+  [WANTED, 'if (![Object.prototype, null].includes(Object.getPrototypeOf(found)))', 'if (false)'],
+  [WANTED, 'found.catch(() => {});', ''],
+  [WANTED, 'entries.filter(isGoodNote)), unknown }', 'entries.filter(isGoodNote)), unknown: [] }'],
+  [WANTED, "log('refused: the notes could not be made');", ''],
+  [NOTES, ' && (hasEnded(told[key]) || !unknown.includes(key))', ''],
+  [NOTES, '(hasEnded(told[key]) || !unknown.includes(key))', '!unknown.includes(key)'],
+  [SYNC_NOTES, 'isSelected ? wanted : NOTHING_WANTED', 'wanted'],
+  // an end that a clock wrote while it was ahead
+  [NOTES, ' && last.until <= latestEnd(step.hours)', ''],
+  [NOTES, 'hours * HOUR_MS + NOTE_END_SPARE_MS', 'NOTE_END_SPARE_MS'],
+  [NOTES_CONFIG, 'NOTE_END_SPARE_MS = HOUR_MS', 'NOTE_END_SPARE_MS = 3 * HOUR_MS'],
+  [NOTES_CONFIG, 'NOTE_END_SPARE_MS = HOUR_MS', 'NOTE_END_SPARE_MS = 0'],
+  // what no longer holds is taken back before the question, and never for long
+  [SEND, ', ready: notes.ready', ''],
+  [TAKE_BACK, '  if (!await isAllowed) return;\n', ''],
+  [TAKE_BACK, 'io.kin.takeBack(kinId, step.key, msLeft())', 'io.kin.takeBack(kinId, step.key)'],
+  [TAKE_BACK, 'scene.save(endsAt, msLeft)', 'scene.save(endsAt)'],
+  [TAKE_BACK, ' || msLeft() <= 0', ''],
+  [LIMITS, 'TAKE_BACK_MAX_MS = 8000', 'TAKE_BACK_MAX_MS = 12000'],
+  [TAKE_BACK, 'if (isTooLate || ', 'if ('],
+  [TAKE_BACK, '  for (const step of steps) change(step, unsure(step));\n', ''],
+  [TAKE_BACK, 'withRefusal(unsure(step), step, last[step.key], io.now())', 'unsure(step)'],
+  [TAKE_BACK, 'step.do === NOTE_STEP.TAKE_BACK', 'step.do !== NOTE_STEP.FORGET'],
+  [TAKE_BACK, '    await scene.save(NOTE.SAVE_MS).catch(() => {});', '    '],
+  [PROGRAM, 'finally { await notes.over(); }', 'finally { notes.over(); }'],
 ];
 /** How a reply to a closed question is read. */
 const OF_THE_REPLIES = [
@@ -245,9 +277,8 @@ const JUDGES = {
   outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [
-    judge('notes-grid.mjs'), judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16),
-    judge('notes-chaos.mjs', '--worlds', 40),
-    judge('kill.mjs', '--worlds', 10),
+    judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16), judge('notes-chaos.mjs', '--worlds', 40),
+    judge('notes-cost.mjs', '--worlds', 60), judge('notes-grid.mjs'), judge('kill.mjs', '--worlds', 12),
   ],
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],

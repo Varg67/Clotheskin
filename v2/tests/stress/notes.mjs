@@ -25,7 +25,8 @@ const cutting = (what, kill) => ({ needs: [what], plan: (call) => call === what 
 
 /**
  * What can happen to the notes of a start. `needs`: the steps without which it could not happen, and `isDue` a send. `skips`:
- * the steps that this start leaves for a later one, `skipsAll`, and `skipsAfter` for those that come after the question.
+ * the steps that this start leaves for a later one, `skipsAll`, and `skipsAfter` for those that come after the question. `isUnsure`:
+ * scene.json may say already that a note is perhaps gone.
  */
 const OUTCOMES = {
   'a tell refused with 403': failing(TELL, status(403)), 'a tell refused with 404': failing(TELL, status(404)), 'a tell refused with 400': failing(TELL, status(400)),
@@ -42,6 +43,9 @@ const OUTCOMES = {
   'cut off before a takeback': cutting(TAKE_BACK, 'before'), 'cut off after a takeback': cutting(TAKE_BACK, 'after'),
   'scene.json not read': { needs: [TELL], plan: (...one) => isScene('read')(...one) && { fails: OFFLINE }, skipsAll: true },
   'scene.json not saved': { needs: [TELL], plan: (...one) => isScene('write')(...one) && { fails: status(500) }, skipsAll: true },
+  'the record not saved': {
+    needs: [TAKE_BACK], isDue: true, plan: (call, path) => call === 'write' && path === FILES.STATE && { fails: status(403) }, skipsAll: true, isUnsure: true,
+  },
   'a slow reply': { needs: [TELL], isDue: true, onAsk: () => ({ ms: 70000 }), skipsAfter: true },
   'the buttons not read again': {
     needs: [TELL], plan: (call, path, n, isOpen) => isOpen && call === 'read' && path === FILES.RUN && { fails: OFFLINE }, skips: (step) => step.do === TELL,
@@ -213,7 +217,8 @@ async function startOnce(world, life, seed) {
   const skips = (step) => isLeft(step) || (step.do === TELL && !plan.isStillWanted);
   const isGone = ({ kinId, key }) => !toldIn(world)[kinId]?.[key];
   const done = compareCalls(calls, { steps, skips, isAttached, isGone }, wrong);
-  compareScene(told, toldIn(world), { done: done.filter(([step]) => !skips(step)), first: plan.first, isCut: end === null }, wrong);
+  const isCut = end === null || outcome.isUnsure;
+  compareScene(told, toldIn(world), { done: done.filter(([step]) => !skips(step)), first: plan.first, isCut }, wrong);
   compareAlways(world, { calls, asks, end, t, first: plan.first }, wrong);
   if (String(given) !== (plan.run === 'running' ? '0' : '')) wrong(`the module was asked after so many questions: "${given}", right is once and before the first`);
   const refused = plan.run === 'running' ? life.module.refused() : [];

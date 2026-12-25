@@ -54,6 +54,155 @@ test('a note is told once while it is in place, and again only when the text cha
   assert.deepEqual(world.tells.slice(1).map(({ key, text }) => [key, text]), [[SLEEP, null], [DREAM, AWAKE[DREAM].text]]);
 });
 
+test('told while the clock was days ahead: told again when it is right, with the right end', async () => {
+  const world = createKindroid(at('10:01'));
+  world.play({ intervalMin: 60 });
+  world.wantedNotes = () => ASLEEP;
+  world.pass(3 * 24 * 3600000);
+  await world.start();
+  world.jumpTo(at('10:16'));
+  world.drawers.get(`k1 ${SLEEP}`).until = world.now() + 7.75 * 3600000; // Kindroid counts by a clock of its own
+  world.tells.length = 0;
+  await world.start();
+  assert.equal(world.tells.length, 1);
+  assert.equal(world.scene().told.k1[SLEEP].until.slice(0, 16), '2026-12-22T18:16');
+  await world.runUntil(at('17:50'));
+  assert.equal(world.tells.length, 1, 'and only once');
+});
+
+test('hours that a module makes shorter at every start change nothing', async () => {
+  const world = await telling();
+  const end = Date.parse(at('18:00'));
+  world.wantedNotes = () => ({ [SLEEP]: { text: ASLEEP[SLEEP].text, hours: (end - world.now()) / 3600000 } });
+  await world.runUntil(at('17:50'));
+  assert.deepEqual(world.tells, []);
+});
+
+/** At 11:01, with a send due and nothing wanted any more. `known` gets what the Kin knows at each question. */
+async function dueAndUnwanted(told = ASLEEP) {
+  const world = await telling(told);
+  Object.assign(world, { asks: [], reads: [], writes: [], known: [], wantedNotes: () => ({}) });
+  world.during = () => world.known.push(world.seen());
+  world.jumpTo(at('11:01'));
+  return world;
+}
+
+/** The same start without any note: when its question goes out, and with how much time for the reply. */
+async function plainQuestion(change = {}) {
+  const world = await dueAndUnwanted({});
+  await Object.assign(world, change).start();
+  return world.asks[0];
+}
+
+test('what no longer holds is taken back before the question, which stays the same', async () => {
+  for (const told of [ASLEEP, { ...ASLEEP, ...AWAKE }]) {
+    const world = await dueAndUnwanted(told);
+    await world.start();
+    const [ask] = world.asks;
+    const plain = await plainQuestion();
+    assert.deepEqual(world.known, [{}]);
+    assert.equal(ask.question, plain.question);
+    assert.ok(Date.parse(ask.at) - Date.parse(plain.at) <= 300, 'at most one call later');
+    assert.equal(world.tells.length, Object.keys(told).length, 'each once');
+    assert.equal(world.writes.filter((path) => path === 'scene.json').length, 2, 'one save before them all, and one after');
+    assert.deepEqual(world.scene().told, {});
+  }
+});
+
+test('from one note to another: taken back, asked, told', async () => {
+  const world = await dueAndUnwanted();
+  world.wantedNotes = () => AWAKE;
+  await world.start();
+  assert.deepEqual(world.known, [{}]);
+  assert.deepEqual(world.seen(), seen(AWAKE));
+  assert.deepEqual(world.tells.map(({ key, text }) => [key, text]), [[SLEEP, null], [DREAM, AWAKE[DREAM].text]]);
+});
+
+test('only the notes of the chosen Kin are taken back before the question', async () => {
+  const world = await dueAndUnwanted();
+  world.set({ kinId: 'k2' });
+  await world.start();
+  assert.deepEqual(world.known, [seen(ASLEEP)]);
+  assert.deepEqual(world.seen(), {});
+});
+
+test('a take-back that is refused or never answers: the question goes out within 8 seconds, and it is tried again a start later', async () => {
+  const troubles = [
+    ...[status(403), status(500), OFFLINE].flatMap((error) => ['write', 'takeBack'].map((bad) => ({ broken: (call, path) => (call === bad && path !== 'state.json' && path !== 'place.json' ? error : null) }))),
+    { hangs: (call) => call === 'takeBack' }, { hangs: (call, path) => call === 'write' && path === 'scene.json' },
+  ];
+  for (const trouble of troubles) for (const callMs of [300, 1000, 3000, 7900]) {
+    const label = `${Object.values(trouble)} with calls of ${callMs}`;
+    const world = await dueAndUnwanted({ ...ASLEEP, ...AWAKE });
+    let tries = 0;
+    const { broken = () => null } = trouble;
+    await Object.assign(world, trouble, { callMs, broken: (call, path) => { tries += call === 'takeBack' && path === SLEEP; return broken(call, path); } }).start();
+    const [ask] = world.asks;
+    const plain = await plainQuestion({ callMs });
+    assert.ok(Date.parse(ask.at) - Date.parse(plain.at) <= 8000, `${label}: ${ask.at}`);
+    assert.ok(ask.timeoutMs >= plain.timeoutMs - 8000 && ask.timeoutMs >= 10000, label);
+    assert.ok(world.ends.at(-1).ok && tries <= 2, label);
+    assertNoneForgotten(world, label);
+    Object.assign(world, { hangs: () => false, broken: () => null, callMs: 300 });
+    world.jumpTo(at('11:16'));
+    await world.start();
+    assert.deepEqual([world.seen(), world.scene().told], [{}, {}], label);
+  }
+});
+
+test('a save that takes all the time there is: no take-back begins after it, and the next start does it', async () => {
+  const world = await dueAndUnwanted();
+  world.broken = (call, path) => { if (call === 'write' && path === 'scene.json' && !world.asks.length) world.pass(8000); return null; };
+  world.takeBacks = 0;
+  world.hangs = (call) => { world.takeBacks += call === 'takeBack'; return false; };
+  await world.start();
+  assert.deepEqual([world.asks.length, world.takeBacks, world.known], [1, 0, [seen(ASLEEP)]]);
+  world.broken = () => null;
+  world.jumpTo(at('11:16'));
+  await world.start();
+  assert.deepEqual([world.takeBacks, world.seen(), world.scene().told], [1, {}, {}]);
+});
+
+test('with nothing to take back the question goes out when it would without notes, also when scene.json never comes', async () => {
+  const world = await dueAndUnwanted();
+  world.wantedNotes = () => ASLEEP;
+  await world.start();
+  assert.deepEqual(world.asks[0], await plainQuestion());
+  const stuck = await dueAndUnwanted();
+  stuck.hangs = (call, path) => call === 'read' && path === 'scene.json';
+  await stuck.start();
+  assert.deepEqual(stuck.asks[0], await plainQuestion());
+  assert.deepEqual(stuck.seen(), seen(ASLEEP), 'and the note waits for a later start');
+});
+
+test('a Kin that always takes 70 seconds: what was taken back is noted all the same', async () => {
+  const world = await dueAndUnwanted();
+  world.replyMs = 70000;
+  await world.start();
+  assert.deepEqual([world.seen(), world.scene().told], [{}, {}]);
+});
+
+test('a send that cannot be saved: nothing is asked or taken back, and the next start does both', async () => {
+  const world = await dueAndUnwanted();
+  world.broken = (call, path) => (call === 'write' && path === 'state.json' ? status(403) : null);
+  await world.start();
+  assert.deepEqual([world.asks, world.tells, world.seen()], [[], [], seen(ASLEEP)]);
+  assertNoneForgotten(world, 'at once');
+  world.broken = () => null;
+  world.jumpTo(at('11:16'));
+  await world.start();
+  assert.deepEqual([world.asks.length, world.known, world.scene().told], [1, [{}], {}]);
+});
+
+test('a take-back never outlives its start, also when there is no question', async () => {
+  const world = await dueAndUnwanted();
+  world.kinIds = ['k2'];
+  world.hangs = (call) => call === 'takeBack';
+  await world.start();
+  assert.equal(world.asks.length, 0);
+  assert.ok(world.ends.at(-1).ms > 8000, 'it was waited for');
+});
+
 test('Stop takes the note back, Pause leaves it until it ends', async () => {
   const stopped = await telling();
   stopped.set({ run: 'stopped' });
@@ -123,15 +272,18 @@ test('stopped, paused or another Kin just before a note: it is not told', async 
 test('every cut-off and every failure around a note: none is forgotten, and the next start puts it right', async () => {
   const goals = [[ASLEEP, AWAKE, {}], [ASLEEP, { [SLEEP]: { text: 'PRIVATE Other.', hours: 1 } }, {}], [{}, ASLEEP, {}],
     [ASLEEP, {}, {}], [ASLEEP, ASLEEP, { run: 'stopped' }], [ASLEEP, ASLEEP, { kinId: 'k2' }]];
-  for (const error of [OFFLINE, status(500), status(403), failure({ timedOut: true })]) for (const lasting of [true, false]) {
-    for (const [before, after, change] of goals) for (let step = 1; step <= 18; step += 1) {
+  const troubles = [OFFLINE, status(500), status(403), failure({ timedOut: true })].flatMap((error) => (
+    [true, false].flatMap((lasting) => ['10:16', '11:01'].map((time) => ({ error, lasting, time }))))); // without a send, and with one
+  for (const { error, lasting, time } of troubles) {
+    for (const [before, after, change] of goals) for (let step = 1; step <= 24; step += 1) {
       const world = await telling(before);
+      world.jumpTo(at(time));
       world.wantedNotes = () => after;
       world.set(change);
       let calls = 0;
       world.broken = () => { calls += 1; return calls === step || (lasting && calls > step) ? error : null; };
       await world.start();
-      const label = `call ${step}, lasting ${lasting}, to ${JSON.stringify(after)} ${JSON.stringify(change)}`;
+      const label = `${time}, call ${step}, lasting ${lasting}, to ${JSON.stringify(after)} ${JSON.stringify(change)}`;
       assertNoneForgotten(world, label);
       world.broken = () => null;
       world.pass(15 * 60000);
@@ -217,8 +369,10 @@ test('a due send goes first and keeps all its time; notes wait when it is short'
       const label = `calls of ${callMs}, reply of ${replyMs}, start ${n}: ${world.ends.at(-1).ms} ms`;
       assert.ok(world.ends.at(-1).ms < 99500, label);
     }
-    assert.deepEqual(world.asks.map((a) => a.timeoutMs), plain.asks.map((a) => a.timeoutMs));
-    assert.equal(world.asks[0].at, plain.asks[0].at);
+    // only a note that is taken back first may delay it, and the dream always is, unless it is wanted
+    const later = world.asks.map((ask, n) => Date.parse(ask.at) - Date.parse(plain.asks[n].at));
+    assert.ok(later.every((ms) => ms >= 0 && ms <= 8000), `${later} ms later`);
+    assert.ok(world.asks.every((ask, n) => ask.timeoutMs >= plain.asks[n].timeoutMs - 8000));
   }
 });
 
@@ -258,21 +412,78 @@ test('a damaged scene.json forgets no note: Stop still takes it back, and a new 
   assert.deepEqual(missing.tells, [], 'a missing file is a new start');
 });
 
-test('one bad note, or a module that breaks, stops no other note and no takeback', async () => {
+/** Everything that is no answer: the module breaks, or gives something that holds no notes by key. */
+const NO_ANSWER = [
+  () => { throw new Error('PRIVATE'); }, () => null, () => undefined, () => [], () => Object.values(AWAKE), () => 'PRIVATE', () => 7, () => () => AWAKE,
+  () => new Map(Object.entries(AWAKE)), async () => AWAKE, async () => { throw new Error('PRIVATE'); },
+];
+
+test('a module that fails takes nothing back and tells nothing: what the Kin was told stays until its end', async () => {
+  for (const wantedNotes of NO_ANSWER) {
+    const label = String(wantedNotes);
+    const world = await telling();
+    world.wantedNotes = wantedNotes;
+    await world.start();
+    assert.equal(world.lines.length, 2, `${label}: one line for the send before, and one for the module`);
+    await world.runUntil(at('17:50'));
+    assert.deepEqual(world.seen(), seen(ASLEEP), label);
+    assert.ok(world.ends.every(({ ok }) => ok), label);
+    await world.runUntil(at('18:20'));
+    assert.deepEqual([world.tells, world.scene().told], [[], {}], `${label}: and then it is forgotten`);
+    assert.doesNotMatch(JSON.stringify([world.lines, world.ends]), /PRIVATE/);
+  }
+});
+
+test('a module that fails and comes back: nothing is told again; Stop and another Kin take back all the same', async () => {
+  for (const wantedNotes of NO_ANSWER) {
+    const label = String(wantedNotes);
+    const world = await telling();
+    world.wantedNotes = wantedNotes;
+    await world.start();
+    world.wantedNotes = () => ASLEEP;
+    await world.start();
+    assert.deepEqual(world.tells, [], label);
+    for (const change of [{ run: 'stopped' }, { kinId: 'k2' }]) {
+      const other = await telling();
+      other.wantedNotes = wantedNotes;
+      other.set(change);
+      await other.start();
+      assert.deepEqual(other.seen(), {}, `${label} ${JSON.stringify(change)}`);
+    }
+  }
+});
+
+test('the module is asked once in a start, before the question, and only while the app is running', async () => {
+  for (const [change, times] of [[{}, 1], [{ run: 'paused' }, 0], [{ run: 'stopped' }, 0]]) for (const time of ['10:20', '11:01']) {
+    const world = await telling();
+    world.set(change);
+    world.jumpTo(at(time));
+    const { length } = world.asks;
+    let asked = 0;
+    world.wantedNotes = (...words) => {
+      asked += 1;
+      assert.deepEqual([words, world.asks.length], [[], length]);
+      return ASLEEP;
+    };
+    await world.start();
+    assert.equal(asked, times, `${JSON.stringify(change)} at ${time}`);
+  }
+});
+
+test('one bad note stops no other note and no takeback, and what was told under its key stays until its end', async () => {
   const BAD = { [SLEEP]: { text: 'PRIVATE two\nlines', hours: 8 } };
   const world = await telling();
   world.wantedNotes = () => ({ ...BAD, ...AWAKE });
   await world.start();
-  assert.deepEqual(world.seen(), seen(AWAKE));
+  assert.deepEqual(world.seen(), { ...seen(ASLEEP), ...seen(AWAKE) });
+  assert.deepEqual(world.tells.map(({ key }) => key), [DREAM]);
   assert.ok(world.lines.some((line) => /refused.*clotheskin\.sleep/.test(line)));
   assert.doesNotMatch(world.lines.join(), /PRIVATE/);
-  for (const wantedNotes of [() => BAD, () => { throw new Error('PRIVATE'); }]) {
-    const other = await telling();
-    other.wantedNotes = wantedNotes;
-    other.set({ kinId: 'k2' });
-    await other.start();
-    assert.deepEqual(other.seen(), {});
-  }
+  const other = await telling();
+  other.wantedNotes = () => BAD;
+  other.set({ kinId: 'k2' });
+  await other.start();
+  assert.deepEqual(other.seen(), {});
 });
 
 test('a call that keeps being refused is spaced: 15, 30, then 60 minutes', async () => {

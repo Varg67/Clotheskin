@@ -1,12 +1,15 @@
 // Everything goes wrong for the notes at once: calls fail, hang or are cut off, files are damaged or lost, buttons are pressed at
 // any moment, and Kins are detached. Only what must always hold is checked. Then all is well, and within an hour the chosen Kin must
-// know exactly what the module wants, and no other Kin anything. With `--clock wrong` the clock of the app jumps too.
+// know exactly what the module wants, and no other Kin anything. Of what a module that fails wants nobody knows: there an old note
+// stays until it ends. With `--clock wrong` the clock of the app jumps too, and two things may be wrong for it:
+//   an old note that ended by that clock stays with the Kin until its real end (docs/decisoes.md)
+//   a note whose end was written up to an hour too late is missing for so long, for that end is still believed (communication.md)
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
 import { Drawers, wayOf } from './drawers.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
-import { HOUR, LONGEST_WAIT, isGoodNote, wrongBelief } from './notes-model.mjs';
+import { END_BELIEVED, END_LATER, HOUR, LONGEST_WAIT, wishesIn, wrongBelief } from './notes-model.mjs';
 import { PretendModule } from './notes-module.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
@@ -29,6 +32,8 @@ const CUTS = ['before', 'after'];
 const totals = {
   starts: 0, tells: 0, takebacks: 0, 'cut off': 0, 'notes that failed': 0, 'scene.json damaged': 0, 'scene.json lost': 0, 'buttons during a start': 0, 'notes there in time': 0,
 };
+const OF_THE_CLOCK = { stays: 'old notes that ended by the wrong clock alone', missing: 'notes that had ended while their end was believed' };
+const byClock = { [OF_THE_CLOCK.stays]: 0, [OF_THE_CLOCK.missing]: 0 };
 /** The calls of a note that are counted. */
 const KINDS = { tells: ({ hours }) => hours > 0, takebacks: ({ hours }) => hours === 0, 'notes that failed': ({ end }) => end === 'failed' };
 let slowest = 0;
@@ -89,14 +94,26 @@ const knownOf = (world, { excused }) => ({
   isKept: world.drawers.isKept, at: (t) => world.drawers.at(t).filter((fact) => !excused.has(fact)),
 });
 
+/** An old note that this start forgot, since it was over by the clock of the app, that was wrong once. */
+function excuseEnded(world, life, before) {
+  const told = toldIn(world);
+  if (part.clock === 'right' || !before || !told) return;
+  const isForgotten = ({ kinId, key }) => !told[kinId]?.[key] && Date.parse(before[kinId]?.[key]?.until) <= world.t;
+  const old = world.drawers.at(world.t - world.skew).filter(isForgotten);
+  excuse(world, life, (fact) => old.includes(fact));
+  byClock[OF_THE_CLOCK.stays] += old.length;
+}
+
 async function start(world, life) {
   const { wrong } = life;
   const { t } = world;
-  const wasDamaged = toldIn(world) === null;
+  const before = toldIn(world);
+  const wasDamaged = before === null;
   Object.assign(world, { notes: [], asks: [], writes: [], wantedNotes: () => life.module.give() });
   const { kin } = life.model;
   const end = await world.start();
   if (wasDamaged) excuse(world, life, (fact) => fact.kinId !== kin);
+  excuseEnded(world, life, before);
   if (world.notes.some(({ hours, kinId }) => hours > 0 && kinId !== kin)) wrong('a note was told to another Kin');
   if (world.t - t > WATCHDOG_MS) wrong(`a run of ${world.t - t} ms`);
   if (JSON.stringify([end, world.lines.splice(0)]).includes(PRIVATE)) wrong('private text in a log or in the end');
@@ -127,22 +144,51 @@ async function liveBadly(world, life) {
   return now + QUARTER;
 }
 
+const placeOf = ({ kinId, key, text }) => `${kinId} ${key} ${text}`;
+
+/**
+ * What the Kins should know at a moment of the good times: the good notes, and of a key that nobody knows about what the chosen
+ * Kin knew when they began.
+ */
+function openRight(world, { model, module: pretend, excused }) {
+  const isRunning = model.run === 'running';
+  const { good, unknown } = isRunning ? wishesIn(pretend.isBroken ? null : pretend.wanted) : { good: {}, unknown: [] };
+  const left = [...world.drawers.facts.values()].filter((fact) => fact.kinId === model.kin && unknown.includes(fact.key));
+  const wanted = Object.entries(good).map(([key, { text }]) => ({ kinId: model.kin, key, text }));
+  /** The note has ended, and the app believes an end that is at most an hour later. */
+  const isBelieved = (note, t) => {
+    const [fact, written] = [world.drawers.facts.get(`${note.kinId} ${note.key}`), toldIn(world)?.[note.kinId]?.[note.key]];
+    const late = Date.parse(written?.until) - fact?.until;
+    return part.clock === 'wrong' && written?.sure && fact.text === note.text && fact.until <= t && late <= END_BELIEVED + END_LATER;
+  };
+  return {
+    wanted,
+    /** The right ones at `t`, and those among the wanted that are missing for the clock alone. */
+    at(t) {
+      const missing = wanted.filter((note) => isBelieved(note, t));
+      const [there, old] = [wanted.filter((note) => !missing.includes(note)), left.filter((fact) => fact.until > t && !excused.has(fact))];
+      return { missing, right: [...there, ...old].map(placeOf).sort().join() };
+    },
+  };
+}
+
 /** Nothing fails any more, and the module wants what it wanted last. */
 async function liveWell(world, life, from) {
-  const { random, model, module: pretend, wrong } = life;
+  const { random, model, wrong } = life;
   Object.assign(world, { kins: KINS, skew: 0, t: from, plan: () => ({}), onAsk: () => ({}), during: () => {} });
   if (random.is(0.25)) model.stop();
   else model.play(from);
   world.save(model.files());
-  const wanted = Object.entries(pretend.isBroken || model.run === 'stopped' ? {} : pretend.wanted).filter(([key, note]) => isGoodNote(key, note));
-  const right = wanted.map(([key, { text }]) => `${model.kin} ${key} ${text}`).sort().join();
+  const should = openRight(world, life);
   let isThere = false;
   for (let n = 0; n < GOOD_QUARTERS; n += 1) {
     const slot = from + n * QUARTER;
     const startedAt = slot + random.below(START_DELAY_MS + 1);
     world.t = startedAt;
     await start(world, life);
-    const known = knownOf(world, life).at(startedAt).map(({ kinId, key, text }) => `${kinId} ${key} ${text}`).sort().join();
+    const known = knownOf(world, life).at(startedAt).map(placeOf).sort().join();
+    const { right, missing } = should.at(startedAt);
+    byClock[OF_THE_CLOCK.missing] += missing.length;
     if (known === right && !isThere) slowest = Math.max(slowest, (slot - from) / MINUTE);
     isThere ||= known === right;
     if (slot - from >= BACK_MAX && known !== right) {
@@ -151,7 +197,7 @@ async function liveWell(world, life, from) {
       return;
     }
   }
-  totals['notes there in time'] += wanted.length;
+  totals['notes there in time'] += should.wanted.length;
 }
 
 async function live(seed) {
@@ -170,4 +216,5 @@ async function live(seed) {
 for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) {
   await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
 }
-part.finish({ worlds: part.worlds, ...totals }, { 'minutes until the Kin knew what it should': slowest, 'ms in the longest run': longestMs });
+part.finish({ worlds: part.worlds, ...totals }, {
+  ...(part.clock === 'wrong' && byClock), 'minutes until the Kin knew what it should': slowest, 'ms in the longest run': longestMs });

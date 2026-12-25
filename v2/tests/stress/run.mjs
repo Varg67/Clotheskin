@@ -1,6 +1,6 @@
 // The stress battery of the clock, its connection and the notes to the Kin: about an hour, and exit code 1 when any part finds
 // something wrong.
-//   node v2/tests/stress/run.mjs [--against <git revision> [--explain files|lock]] [--seed <number>]
+//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock]] [--seed <number>]
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives
 // other days than the usual ones. The parts that need the official `kin` find it with KIN_CLI, and those in WebKit and
 // Firefox find them in the folder ENGINES_PATH, where Playwright has put them.
@@ -24,8 +24,10 @@ const PARTS = [
   ['stories.mjs'],
   ['notes.mjs', '--worlds', 200],
   ['notes-chaos.mjs', '--worlds', 1000],
+  ['notes-chaos.mjs', '--worlds', 1000, '--clock', 'wrong'],
   ['notes-quiet.mjs', '--worlds', 6],
   ['notes-cost.mjs', '--worlds', 500],
+  ['notes-cost.mjs', '--worlds', 200, '--calls', 'usual'],
   ['notes-grid.mjs'],
   ['prompts.mjs'],
   ['kill.mjs', '--worlds', 100],
@@ -66,9 +68,6 @@ if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
 /** These measure how quick the panel and the browser are, so nothing runs beside them. */
 const ALONE = [['load.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-close.mjs', '--engine', engine])];
 
-/** These find something wrong that is known: what the app should do there is still to be decided. */
-const UNDECIDED = [['notes-chaos.mjs', '--clock', 'wrong']];
-
 // These take no seed.
 const WITHOUT_CHANCE = [
   'mutants.mjs', 'grid.mjs', 'notes-grid.mjs', 'notes-load.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
@@ -88,7 +87,6 @@ await inParallel(PARTS, run);
 await inParallel(REAL_TIME, run, 2);
 await inParallel(ALONE, run, 1);
 
-for (const words of UNDECIDED) console.log(`left out: ${nameOf(words)}, that finds what is known and not decided yet`);
 if (!values.against) console.log('left out: the comparison with an older version (--against <git revision>)');
 if (!process.env.KIN_CLI) for (const words of WITH_KIN) console.log(`left out: ${nameOf(words)}, that needs the official kin.mjs (KIN_CLI)`);
 for (const words of IN_OTHERS.filter((one) => !canRun(one))) console.log(`left out: ${nameOf(words)}, that needs this engine (ENGINES_PATH)`);

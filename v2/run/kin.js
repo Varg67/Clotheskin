@@ -62,8 +62,8 @@ export const kin = {
       throw failure;
     }
   },
-  async write(path, text) {
-    await call(['files', 'put', path], { input: text });
+  async write(path, text, timeoutMs = CALL_MAX_MS) {
+    await call(['files', 'put', path], { input: text, timeoutMs });
   },
   /** The Kins attached to the app: their id and name. */
   async kins() {
@@ -79,8 +79,8 @@ export const kin = {
     await call(['tell', '--kin', kinId, '--key', key, '--ttl', String(hours), text]);
   },
   /** Takes back what was told under a key. */
-  async takeBack(kinId, key) {
-    await call(['tell', '--kin', kinId, '--key', key, '--ttl', '0']);
+  async takeBack(kinId, key, timeoutMs = CALL_MAX_MS) {
+    await call(['tell', '--kin', kinId, '--key', key, '--ttl', '0'], { timeoutMs });
   },
   async end(message, ok) {
     await call(['end', ...(ok ? [] : ['--failed']), message]);

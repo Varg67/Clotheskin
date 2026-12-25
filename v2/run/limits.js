@@ -21,6 +21,10 @@ export const ASK = {
 /** The latest start of a question after the clock's own. */
 export const LAST_ASK_MS = ASK.UNTIL_MS - ASK.MIN_MS;
 
+/** Before the clock's question: what every read, save and call may take in all to take a note back, and when that must be over. */
+export const TAKE_BACK_MAX_MS = 8000;
+export const LAST_TAKE_BACK_MS = LAST_ASK_MS - 1000;
+
 /** The test with the Kin: the whole run fits in a minute, so it is over before the next start. */
 export const LAST_END_TEST_MS = MINUTE_MS - CALL_MAX_MS;
 export const WATCHDOG_TEST_MS = LAST_END_TEST_MS - 2000;

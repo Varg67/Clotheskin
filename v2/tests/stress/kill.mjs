@@ -1,7 +1,7 @@
 // The real `node main.js`, killed at any moment, and then started again. A send: the record is whole, and the send that was
 // cut off is noted. A try of the safety lock: the lock still holds, for another hour. A test with the Kin: no file knows
-// of it. A note that is told or taken back: what the Kin knows is written down, and after the next start it knows what it
-// should. Nothing private is ever said.
+// of it. A note that is told or taken back, also right before the question of a send: what the Kin knows is written down,
+// and after the next start it knows what it should. Nothing private is ever said.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, openHome } from './app-process.mjs';
 import { Drawers } from './drawers.mjs';
 import { LOCKED_WAIT, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
-import { HOUR, SLEEP, wrongBelief } from './notes-model.mjs';
+import { DREAM, HOUR, SLEEP, wrongBelief } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
@@ -58,15 +58,17 @@ function drawersAfter(calls, { before = [], t }) {
   return drawers;
 }
 
-/** A start with one note to tell or to take back, killed before, in and after that call. */
-const noteKind = ({ wanted, before }) => ({
+const writtenNote = ({ key, text, hours, t }) => [key, { text, until: iso(t + hours * HOUR), sure: true }];
+
+/** A start with notes to tell or to take back, killed before, in and after those calls. Without a `record` it sends too. */
+const noteKind = ({ wanted, before, record }) => ({
   calls: 11,
   isNote: true,
-  record: sentRecord,
+  record,
   before,
   wanted,
   app: withNotes.folder,
-  scene: before.length ? { [KIN]: { [SLEEP]: { text: ASLEEP.text, until: iso(LAST_NIGHT.t + LAST_NIGHT.hours * HOUR), sure: true } } } : {},
+  scene: before.length ? { [KIN]: Object.fromEntries(before.map(writtenNote)) } : {},
 });
 
 /**
@@ -87,8 +89,9 @@ const KINDS = {
     },
   },
   'test with the Kin': { calls: 3, record: lockedRecord, event: KIN_TEST, isTest: true },
-  note: noteKind({ wanted: { [SLEEP]: ASLEEP }, before: [] }),
-  'take-back': noteKind({ wanted: {}, before: [LAST_NIGHT] }),
+  note: noteKind({ wanted: { [SLEEP]: ASLEEP }, before: [], record: sentRecord }),
+  'take-back': noteKind({ wanted: {}, before: [LAST_NIGHT], record: sentRecord }),
+  'take-back before a question': noteKind({ wanted: {}, before: [LAST_NIGHT, { ...LAST_NIGHT, key: DREAM }] }),
 };
 const NAMES = Object.keys(KINDS);
 const totals = { killed: 0, ...Object.fromEntries(NAMES.map((name) => [name, 0])) };
@@ -143,7 +146,8 @@ function checkNextNote({ before, wanted }, { log, t, wrong }) {
   if (known !== right) wrong(`after the second start the Kin knows "${known}"`);
   const notes = Object.values(toldIn(log)[KIN] ?? {});
   if (notes.length !== Object.keys(wanted).length || notes.some(({ sure }) => !sure)) wrong(`scene.json after the second start: ${JSON.stringify(notes)}`);
-  if (calls.length < 1 || calls.length > 2) wrong(`${calls.length} calls of the note in two starts`);
+  const least = Math.max(before.length, Object.keys(wanted).length);
+  if (calls.length < least || calls.length > 2 * least) wrong(`${calls.length} calls of the note in two starts`);
 }
 
 /** When to kill it: up to `CALL_MS` after its nth call began, or after the call of its note. Zero is before the first. */

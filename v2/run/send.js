@@ -20,12 +20,15 @@ const ENDINGS = {
 
 /**
  * Sends, and saves the state before and after. While the safety lock holds it asks only once.
- * `save` takes the state. `answered`: the Kin whose reply still counts, or null.
+ * `save` takes the state. `notes` are taken back beside this (take-back.js): not before the send is saved, and the question
+ * waits for them. `answered`: the Kin whose reply still counts, or null.
  */
-export async function send({ settings, state, save, slot, at, io }) {
+export async function send({ settings, state, save, notes, slot, at, io }) {
   const place = openPlace({ kinId: settings.kinId, tz: state.tz }, io);
   await save({ ...state, lastSlot: slot, sending: { slot, at, kinId: settings.kinId } });
-  const { ms, text, ...answer } = await ask({ kinId: settings.kinId, question: place.question, once: isLocked(state) }, io);
+  notes.allow();
+  const question = { kinId: settings.kinId, question: place.question, once: isLocked(state), ready: notes.ready };
+  const { ms, text, ...answer } = await ask(question, io);
   const replied = answer.result === RESULT.OK;
   const result = replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result;
   io.log(`${result} after ${ms} ms`);

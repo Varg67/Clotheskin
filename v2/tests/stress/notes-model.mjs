@@ -16,7 +16,9 @@ export const [TELL, TAKE_BACK, FORGET] = ['tell', 'takeBack', 'forget'];
 const WAITS = [15, 30, 60];
 export const LONGEST_WAIT = WAITS.at(-1);
 /** How much later than at Kindroid a note may end in scene.json: the next start after its end must see that it is over. */
-const END_LATER = 5 * MINUTE;
+export const END_LATER = 5 * MINUTE;
+/** An end that is later than the wanted hours allow, by more than this, was written by a clock that was ahead. */
+export const END_BELIEVED = HOUR;
 
 /** Whether Kindroid and the app take a note: one line that says something, of a length and for a time within the limits. */
 export function isGoodNote(key, note) {
@@ -34,12 +36,26 @@ function isWaiting(step, note, t) {
 }
 
 const isOver = (note, t) => Date.parse(note.until) <= t;
+const isBelieved = (note, { hours }, t) => Date.parse(note.until) <= t + hours * HOUR + END_BELIEVED;
 /** The same text is in place, and that is known. */
-const isTold = (note, { text }, t) => Boolean(note?.sure) && note.text === text && !isOver(note, t);
+const isTold = (note, step, t) => Boolean(note?.sure) && note.text === step.text && !isOver(note, t) && isBelieved(note, step, t);
 
-/** The steps of one Kin at `t`, takebacks first, with the wanted notes that count and what is `told` in scene.json. */
-export function stepsFor(wanted, told, t) {
-  const unwanted = Object.entries(told).filter(([key]) => !wanted[key]);
+/**
+ * What a module `given` something wants: the good notes, and the keys of which nobody knows it. That is a key with a mistake, or
+ * each one when it gave no notes by key: it broke, or gave a list, a text, a promise or nothing.
+ */
+export function wishesIn(given) {
+  if (Object.prototype.toString.call(given) !== '[object Object]') return { good: {}, unknown: KEYS };
+  const [good, bad] = [true, false].map((isGood) => Object.entries(given).filter(([key, note]) => isGoodNote(key, note) === isGood));
+  return { good: Object.fromEntries(good), unknown: bad.map(([key]) => key) };
+}
+
+/**
+ * The steps of one Kin at `t`, takebacks first, with the wanted notes that count and what is `told` in scene.json. A note of an
+ * `unknown` key stays until it ends.
+ */
+export function stepsFor(wanted, told, t, unknown = []) {
+  const unwanted = Object.entries(told).filter(([key, note]) => !wanted[key] && (isOver(note, t) || !unknown.includes(key)));
   const old = unwanted.map(([key, note]) => ({ do: isOver(note, t) ? FORGET : TAKE_BACK, key }));
   const wishes = Object.entries(wanted).map(([key, note]) => ({ do: TELL, key, ...note }));
   return [...old, ...wishes.filter((step) => !isTold(told[step.key], step, t))].filter((step) => !isWaiting(step, told[step.key], t));
@@ -47,15 +63,20 @@ export function stepsFor(wanted, told, t) {
 
 /**
  * Everything that a start at `t` should do: first for the Kins that are not chosen any more. `wanted` is what the module gives,
- * its mistakes too. While it is paused nothing is told or taken back from the chosen Kin.
+ * its mistakes too, and `null` when it breaks. While it is paused nothing is told or taken back from the chosen Kin.
  */
 export function stepsOf({ run, kin, wanted, told, t }) {
-  const good = Object.fromEntries(Object.entries(wanted).filter(([key, note]) => isGoodNote(key, note)));
+  const { good, unknown } = run === 'running' ? wishesIn(wanted) : { good: {}, unknown: [] };
   const others = Object.keys(told).filter((kinId) => kinId !== kin);
-  const ofKin = (kinId, wishes) => stepsFor(wishes, told[kinId] ?? {}, t).map((step) => ({ kinId, ...step }));
-  const ofChosen = kin === null ? [] : ofKin(kin, run === 'running' ? good : {}).filter((step) => run !== 'paused' || step.do === FORGET);
+  const ofKin = (kinId, wishes, open) => stepsFor(wishes, told[kinId] ?? {}, t, open).map((step) => ({ kinId, ...step }));
+  const ofChosen = kin === null ? [] : ofKin(kin, good, unknown).filter((step) => run !== 'paused' || step.do === FORGET);
   return [...others.flatMap((kinId) => ofKin(kinId, {})), ...ofChosen];
 }
+
+/** Whether a step comes before the question of a start that sends: only what is taken back from the chosen Kin. */
+export const isBeforeQuestion = (step, kin) => step.do === TAKE_BACK && step.kinId === kin;
+/** The longest that a question goes out later for these steps, with every read, save and call for them. */
+export const LATER_MAX = 8000;
 
 /** When to try again after a failure at `t`: how many there were in a row, and the time. */
 function failedAgain(step, note, t) {

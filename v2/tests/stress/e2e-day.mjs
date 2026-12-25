@@ -7,6 +7,7 @@ import { FILES } from '../../src/core/saved.js';
 import { answersOf } from './answers.mjs';
 import { openNetPanel, readChoice, readTexts } from './browser.mjs';
 import { clockOf } from './day.mjs';
+import { NotesOfDay } from './e2e-notes.mjs';
 import { TITLES, isKnownGone, rightLight } from './light-model.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
 import { chance, iso } from './part.mjs';
@@ -53,9 +54,9 @@ const NO_BUTTON = 'no button'; // while the lock holds, none looks pressed
 export class Day {
   /**
    * `app`: the parts of the app (loadApp) in `folder`. `home`: where it runs, and nothing else does. `note(what)` tells of a
-   * failure, `totals` counts.
+   * failure, `totals` counts. `withNotes`: whether a pretend module wants notes; then `folder` is a copy of the app that has it.
    */
-  constructor(seed, { app, folder, home, note, totals }) {
+  constructor(seed, { app, folder, home, note, totals, withNotes = false }) {
     const random = chance(seed);
     const t = FIRST + random.below(2 * 96) * QUARTER;
     Object.assign(this, { app, folder, home, note, totals, random, t, model: new Model({ every: 30 }), told: new Set() });
@@ -66,6 +67,7 @@ export class Day {
     // `last`: the last send. `isHeldOnPanel`: whether the lock held when the panel last read its files. `isRefusing`: whether
     // no save of a panel is taken. `onCall(call)`: a promise that this call of the run waits for, or null.
     Object.assign(this, { last: null, isHeldOnPanel: false, isRefusing: false, onCall: () => null });
+    this.notes = withNotes ? new NotesOfDay(chance(seed), { totals, wrong: (what) => this.wrong(what) }) : null;
   }
 
   /** The same thing is told once a day. */
@@ -119,7 +121,7 @@ export class Day {
     const name = `run-${this.runs += 1}`;
     const before = platform.calls.length;
     this.shiftMs = this.t - Date.now(); // the clock of this run, and of the platform while it lasts
-    const { said } = await this.home.run(this.folder, { event, env: { ...platform.envOf(name), TZ: 'UTC', STRESS_SHIFT_MS: this.shiftMs } });
+    const { said } = await this.home.run(this.folder, { event, env: { ...platform.envOf(name), ...this.notes?.env(), TZ: 'UTC', STRESS_SHIFT_MS: this.shiftMs } });
     this.shiftMs = null;
     const calls = platform.calls.slice(before).filter(({ by }) => by === 'run');
     const end = calls.findLast(({ call }) => call === 'end')?.body;
@@ -234,7 +236,9 @@ export class Day {
       return acting.catch(() => {}); // it is thrown below
     };
     this.placeRead = new PlaceRead(this.home, this.isPlaceLate(!act));
+    this.notes?.before(this.platform);
     const { calls } = await this.run();
+    this.notes?.check(this.platform, this.model, calls);
     this.placeRead.end();
     this.onCall = () => null;
     const during = await acting;

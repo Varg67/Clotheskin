@@ -8,6 +8,7 @@
 // - A question to a Kin that is not attached is 404, and a text that is too long is 400.
 // - A run and the panel use the same routes. How Kindroid's own page does it is not known.
 import { createServer } from 'node:http';
+import { Drawers } from './drawers.mjs';
 import { PRIVATE } from './world.mjs';
 
 const HOST = '127.0.0.1';
@@ -16,7 +17,6 @@ const PROGRAM = 'clotheskin-stress';
 const PORTS = { first: 20000, count: 12000 };
 const WRITE_EVERY_MS = 1000; // one file, whoever writes it
 const ASK_LENGTH = 8000;
-const TELL_LENGTH = 1000;
 const HUGE = 'x'.repeat(5 * 2 ** 20);
 const GARBAGE = '\u0000<html>\ud83d not JSON {"text":';
 
@@ -79,7 +79,11 @@ function effectsOf(platform) {
       if (body.question.length > ASK_LENGTH) return refused(400);
       return isAttached(body.kin) ? good(JSON.stringify({ text: platform.reply(body) })) : refused(404);
     },
-    tell: ({ body }) => (body.text?.length > TELL_LENGTH ? refused(400) : OK),
+    tell: ({ body: { kin, key, text, ttl_hours: hours } }) => {
+      platform.drawers.attach(platform.kins.map(({ id }) => id));
+      const status = platform.drawers.receive({ kinId: kin, key, text, hours }, platform.now());
+      return status === OK.status ? OK : refused(status);
+    },
     end: () => OK,
     action: async ({ body }) => good(JSON.stringify(await platform.onAction(body))),
   };
@@ -126,11 +130,12 @@ async function listenSomewhere(server) {
  * `reply(body)`, what a Kin says; `onAction(body)`, what an action of the panel does, as { ok, summary };
  * `fault({ call, path, n, by, body })`, for the nth such call: one of FAULTS, or nothing. `call` is read, write, kins, ask,
  * tell, end or action, `by` is `run` or `panel`. `page(path)`, a file of the page as { type, body }, or nothing.
- * `calls` holds every one that came, in order, with its time and its fault; `strays` the requests that are no call.
+ * `drawers` holds what the Kins were told. `calls` holds every one that came, in order, with its time and its fault;
+ * `strays` the requests that are no call.
  */
 export async function openPlatform({ files = {}, kins = [], page = () => null } = {}) {
   const platform = {
-    files: new Map(Object.entries(files)), kins, page, now: Date.now, calls: [], strays: [],
+    files: new Map(Object.entries(files)), kins, page, drawers: new Drawers(), now: Date.now, calls: [], strays: [],
     fault: () => null, given: (attached) => ({ kins: attached }), reply: () => `${PRIVATE} reply`, onAction: () => ({ ok: false, summary: '' }),
   };
   const effects = effectsOf(platform);

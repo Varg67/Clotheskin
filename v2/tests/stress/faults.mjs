@@ -1,19 +1,22 @@
 // Every call of a run, with everything that can go wrong with it: the real `node main.js` and the official `kin`, over HTTP
 // with a platform on this computer. What is right stands in tables written by hand from docs/modules/clock.md,
-// connection.md, place.md and outfit.md. Where they say nothing it is `OPEN`, and only what holds for every run is checked.
+// connection.md, place.md, outfit.md and communication.md. Where they say nothing it is `OPEN`, and only what holds for every
+// run is checked.
 //
 // The calls wait in real time. Only a question that is never answered is made shorter, with CLOCK_WATCHDOG_MS: then the
 // watchdog ends the run. One such question is waited for to its real end, 75 seconds.
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
+import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, officialKin, openHome } from './app-process.mjs';
+import { WANTED, checkNextNotes, checkNotes, noteStep, rightNotes, tellBefore } from './faults-notes.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
 import { KINS, PRIVATE, createWorld, loadApp, settingsIn } from './world.mjs';
 
-const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'outfit', 'test'], only: 'all' }, { shown: 60 });
+const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'notes', 'outfit', 'test'], only: 'all' }, { shown: 60 });
 const app = await loadApp(part.app);
 const home = openHome(officialKin());
 const AT_ONCE = 8; // most of a run is waiting
@@ -29,6 +32,8 @@ const GAP = 5 * 60 * MINUTE;
 const [{ id: KIN }, { id: OTHER }] = KINS;
 const KIN_TEST = { trigger: 'action', action: 'test_kin', input: { kinId: KIN } };
 const isTest = part.calls === 'test';
+const hasNotes = part.calls === 'notes';
+const { folder: running, remove: removeCopy } = hasNotes ? await withModule(part.app) : { folder: part.app, remove: () => {} };
 
 // What is right
 
@@ -102,6 +107,7 @@ const RIGHT = {
     'place saved': { ...savedOr({ ...GOOD, place: 'kept' }, GOOD), closes: { ...NOT_ENDED, outfit: 'kept' } },
     notes: { ...each([...UNREAD, ...DAMAGED, '404', 'slow'], GOOD), closes: { ...NOT_ENDED, outfit: 'kept' } },
   },
+  notes: rightNotes({ GOOD, cutOff: { ...NOT_ENDED, outfit: 'kept' }, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }),
   outfit: {
     outfit: {
       ...each(UNREAD, { ...GOOD, outfit: 'kept' }), ...each(DAMAGED, { ...GOOD, outfit: 'over' }), slow: GOOD, 404: OPEN,
@@ -157,6 +163,8 @@ function nameOf({ call, path, body }, calls) {
   if (call === 'ask') return isOutfit({ body }) ? 'outfit question' : 'question';
   const asked = calls.filter((one) => one.call === 'ask');
   const phase = asked.some(isOutfit) ? 2 : Math.min(1, asked.length);
+  const ofNotes = hasNotes && noteStep({ call, path, body }, calls);
+  if (ofNotes) return ofNotes;
   return path ? FILE_STEPS[`${call} ${path}`]?.[phase] : call;
 }
 
@@ -249,6 +257,12 @@ function checkRight(platform, right, before, same) {
   checkNoted(platform, right, same);
 }
 
+/** The notes after the run, and then after the next start. */
+async function checkNotesOf(platform, right, t, same) {
+  if (right !== OPEN) checkNotes(platform, right.notes, t, same);
+  await checkNextNotes(platform, { ...right?.notes, t }, createWorld(app, { withOutfit: true }), same);
+}
+
 /** What holds for every run, whatever went wrong. */
 function checkAlways(platform, { said, ms }, before, wrong) {
   const told = platform.calls.filter(({ call }) => call === 'end').map(({ body }) => body);
@@ -312,6 +326,11 @@ async function check(platform, right, before, same) {
 
 const totals = { runs: 0, 'faults that happened': 0, open: 0 };
 
+/** What a run gets beside its platform. */
+const envFor = (where, fault) => ({
+  ...(fault === 'never' && where.endsWith('question') && { CLOCK_WATCHDOG_MS: SHORT_WATCHDOG_MS }), ...(hasNotes && notesEnv(WANTED)),
+});
+
 async function oneRun(where, fault, right) {
   const name = `${where}, ${fault}`;
   const said = new Set();
@@ -320,17 +339,18 @@ async function oneRun(where, fault, right) {
   await inOneQuarter();
   const before = filesAt(Date.now());
   const platform = await openPlatform({ files: before, kins: KINS });
+  if (hasNotes) tellBefore(platform, where);
   const hits = breakAt(platform, where, fault);
-  const isShort = fault === 'never' && where.endsWith('question');
   const startedAt = Date.now();
   try {
-    const env = { ...platform.envOf(isTest ? 'test' : 'send'), ...(isShort && { CLOCK_WATCHDOG_MS: SHORT_WATCHDOG_MS }) };
-    const run = await home.run(part.app, { env, event: isTest ? KIN_TEST : SCHEDULE });
+    const env = { ...platform.envOf(isTest ? 'test' : 'send'), ...envFor(where, fault) };
+    const run = await home.run(running, { env, event: isTest ? KIN_TEST : SCHEDULE });
     totals.runs += 1;
     totals['faults that happened'] += Math.min(1, hits());
     checkAlways(platform, { ...run, ms: Date.now() - startedAt }, before, wrong);
     if (hits() === 0) wrong('this step never came');
     if (!isTest) await checkClock(platform, right, startedAt, same);
+    if (hasNotes) await checkNotesOf(platform, right, startedAt, same);
     if (right === OPEN) totals.open += 1;
     else await check(platform, right, before, same);
   } catch (error) {
@@ -354,5 +374,6 @@ const runs = Object.entries(table).flatMap(([where, faults]) => Object.entries(f
 if (!app.isLocked && part.calls === 'question') part.note(null, 'the app has no isLocked() in src/core/clock/');
 await inParallel(runs, (run) => oneRun(...run), AT_ONCE);
 home.remove();
+removeCopy();
 const { open, ...checked } = totals;
 part.finish(checked, { 'of them open in the documents': open });

@@ -1,16 +1,19 @@
 // The stories of the guides that are about the app, each lived with starts at the quarter hour and with starts that come late.
-//   node v2/tests/stress/stories.mjs [--guide connection|clock] [--story <number>]
+//   node v2/tests/stress/stories.mjs [--guide connection|clock|communication] [--story <number>]
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
+import { Drawers, wayOf } from './drawers.mjs';
 import { MINUTE, Model, QUARTER, isLockedAt, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { CLOCK_STORIES } from './stories-clock.mjs';
 import { CONNECTION_STORIES } from './stories-connection.mjs';
+import { NOTES_STORIES } from './stories-notes.mjs';
 import { createWorld, loadApp, settingsIn } from './world.mjs';
 
-const GUIDES = { connection: CONNECTION_STORIES, clock: CLOCK_STORIES };
+const GUIDES = { connection: CONNECTION_STORIES, clock: CLOCK_STORIES, communication: NOTES_STORIES };
 const part = openPart({ app: APP, seed: 1, guide: ['all', ...Object.keys(GUIDES)], story: 'all' }, { shown: 48 });
 const app = await loadApp(part.app);
+const ALL_WAYS = 8; // in which Kindroid may treat a note
 const LATE_LIVES = 20; // each story once on time, and so often with late starts
 
 const clock = (value) => (value ? iso(Date.parse(value)).slice(11, 16) : null);
@@ -27,7 +30,7 @@ function openStory(random, wrong) {
     /** The guides begin at 10:02, when Play is pressed with the slider at 30 minutes. `begin` starts again, in another way. */
     begin({ day = '2026-12-22', play = '10:02', every = 30, tz = 'UTC' } = {}) {
       midnight = Date.parse(`${day}T00:00:00Z`);
-      story.world = createWorld(app, { t: story.at(play), tz });
+      story.world = Object.assign(createWorld(app, { t: story.at(play), tz }), { drawers: new Drawers(wayOf(random.below(ALL_WAYS))) });
       model = new Model({ every });
       slot = quarterOf(story.at(play)) + QUARTER;
       story.press(play, 'play');

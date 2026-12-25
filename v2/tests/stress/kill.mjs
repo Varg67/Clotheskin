@@ -1,12 +1,16 @@
 // The real `node main.js`, killed at any moment, and then started again. A send: the record is whole, and the send that was
 // cut off is noted. A try of the safety lock: the lock still holds, for another hour. A test with the Kin: no file knows
-// of it. Nothing private is ever said.
+// of it. A note that is told or taken back: what the Kin knows is written down, and after the next start it knows what it
+// should. Nothing private is ever said.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
+import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, openHome } from './app-process.mjs';
+import { Drawers } from './drawers.mjs';
 import { LOCKED_WAIT, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
+import { HOUR, SLEEP, wrongBelief } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
@@ -19,7 +23,11 @@ const CALL_MS = 80; // about what one of its calls takes
 const CHILDREN_END_MS = 250; // a `kin` that was running still ends by itself
 const FAKE_KIN = fileURLToPath(new URL('../helpers/fake-kin.mjs', import.meta.url));
 const CHOICES = new Model({ run: 'running', every: 15, since: Date.parse('2026-01-01T00:00:00Z') }).files();
-const KIN_TEST = { trigger: 'action', action: 'test_kin', input: { kinId: KINS[0].id } };
+const [{ id: KIN }] = KINS;
+const KIN_TEST = { trigger: 'action', action: 'test_kin', input: { kinId: KIN } };
+const withNotes = await withModule(part.app);
+const ASLEEP = { text: `${PRIVATE} asleep`, hours: 8 };
+const LAST_NIGHT = { key: SLEEP, text: ASLEEP.text, hours: ASLEEP.hours, t: Date.now() - HOUR }; // told before the runs
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -33,6 +41,34 @@ function lockedRecord() {
   return JSON.stringify({ v: 1, lastSlot: iso(slots.at(-1)), failures: model.failures, retrySlot: iso(model.retry), problem: 'connection', log });
 }
 
+/** The record of an app that has just sent, so that a start has only its notes to do. */
+const sentRecord = () => {
+  const slot = iso(quarterOf(Date.now()));
+  return JSON.stringify({ v: 1, lastSlot: slot, log: [{ slot, at: slot, ms: 3000, result: 'ok' }] });
+};
+
+/** The Kin by what the runs told it: a call has reached it when the stand-in for `kin` began. */
+function drawersAfter(calls, { before = [], t }) {
+  const drawers = new Drawers();
+  drawers.attach([KIN]);
+  for (const { t: at, ...note } of before) drawers.receive({ kinId: KIN, ...note }, at);
+  for (const [call, , kinId, , key, , hours, text] of calls) {
+    if (call === 'tell') drawers.receive({ kinId, key, text, hours: Number(hours) }, t);
+  }
+  return drawers;
+}
+
+/** A start with one note to tell or to take back, killed before, in and after that call. */
+const noteKind = ({ wanted, before }) => ({
+  calls: 11,
+  isNote: true,
+  record: sentRecord,
+  before,
+  wanted,
+  app: withNotes.folder,
+  scene: before.length ? { [KIN]: { [SLEEP]: { text: ASLEEP.text, until: iso(LAST_NIGHT.t + LAST_NIGHT.hours * HOUR), sure: true } } } : {},
+});
+
 /**
  * What is killed: up to which of its calls of `kin`, with which record it begins, what starts it, and what must hold after
  * the next normal start when it was cut off.
@@ -41,7 +77,7 @@ const KINDS = {
   send: { calls: 11 },
   'try of the lock': {
     calls: 11,
-    record: lockedRecord(),
+    record: lockedRecord,
     check: ({ after, questions, wrong }) => {
       if (!app.isLocked) wrong('the app has no isLocked() in src/core/clock/');
       else if (!app.isLocked(after)) wrong('a try that was cut off ended the lock');
@@ -50,7 +86,9 @@ const KINDS = {
       if (questions > 1) wrong(`${questions} questions in an hour of the lock`);
     },
   },
-  'test with the Kin': { calls: 3, record: lockedRecord(), event: KIN_TEST, isTest: true },
+  'test with the Kin': { calls: 3, record: lockedRecord, event: KIN_TEST, isTest: true },
+  note: noteKind({ wanted: { [SLEEP]: ASLEEP }, before: [] }),
+  'take-back': noteKind({ wanted: {}, before: [LAST_NIGHT] }),
 };
 const NAMES = Object.keys(KINDS);
 const totals = { killed: 0, ...Object.fromEntries(NAMES.map((name) => [name, 0])) };
@@ -62,19 +100,21 @@ function openLog(home) {
   return {
     file: (name) => read(join(home.folder, 'files', name)),
     calls,
-    /** A moment of a run: up to `CALL_MS` after its nth call began. Zero is before the first. */
-    moment: async ({ n, ms }) => {
+    /** A moment of a run: `ms` after it had made the calls that are `enough`. */
+    moment: async (enough, ms) => {
       const until = Date.now() + LONGEST_MS;
-      while (calls().length < n && Date.now() < until) await pause(5);
+      while (!enough(calls()) && Date.now() < until) await pause(5);
       await pause(ms);
     },
   };
 }
 
-function prepare(home, record) {
+function prepare(home, { record, scene }) {
   mkdirSync(join(home.folder, 'files'));
   writeFileSync(join(home.folder, 'fail.json'), '{}');
-  const files = { ...CHOICES, ...(record && { [FILES.STATE]: record }) };
+  const files = { ...CHOICES };
+  if (record) files[FILES.STATE] = record();
+  if (scene) files[FILES.SCENE] = JSON.stringify({ v: 1, told: scene });
   for (const [path, text] of Object.entries(files)) writeFileSync(join(home.folder, 'files', path), text);
 }
 
@@ -84,28 +124,65 @@ function checkSecond({ isCut, second, after, check }, calls, wrong) {
   if (second.code !== 0) wrong(`the second start ended with ${second.code}: ${second.said}`);
   if (after.sending || after.log.length === 0) wrong(`after the second start: ${JSON.stringify({ sending: after.sending, log: after.log })}`);
   if (isCut && !after.log.some(({ result }) => result === RESULT.INTERRUPTED)) wrong('the send that was cut off is not in the log');
-  if (isCut) check({ after, questions: calls.filter(isClockAsk).length, wrong });
+  if (isCut) check?.({ after, questions: calls.filter(isClockAsk).length, wrong });
+}
+
+const toldIn = (log) => JSON.parse(log.file(FILES.SCENE)).told; // throws when it is damaged
+
+/** After the run that was killed: whatever the Kin knows is written down. */
+function checkCutNote({ before }, { log, t, wrong }) {
+  const belief = wrongBelief(drawersAfter(log.calls(), { before, t }), toldIn(log), t);
+  if (belief) wrong(belief);
+}
+
+/** After the next start: the Kin knows what it should, that is written as sure, and it was not told more often than it takes. */
+function checkNextNote({ before, wanted }, { log, t, wrong }) {
+  const calls = log.calls().filter(([call]) => call === 'tell');
+  const drawers = drawersAfter(calls, { before, t });
+  const [known, right] = [drawers.at(t).map(({ text }) => text), Object.values(wanted).map(({ text }) => text)].map(String);
+  if (known !== right) wrong(`after the second start the Kin knows "${known}"`);
+  const notes = Object.values(toldIn(log)[KIN] ?? {});
+  if (notes.length !== Object.keys(wanted).length || notes.some(({ sure }) => !sure)) wrong(`scene.json after the second start: ${JSON.stringify(notes)}`);
+  if (calls.length < 1 || calls.length > 2) wrong(`${calls.length} calls of the note in two starts`);
+}
+
+/** When to kill it: up to `CALL_MS` after its nth call began, or after the call of its note. Zero is before the first. */
+function killOf({ calls, isNote }, random) {
+  const n = random.below(calls + 1);
+  const isAtNote = isNote && random.is(0.5);
+  const enough = isAtNote ? (made) => made.some(([call]) => call === 'tell') : (made) => made.length >= n;
+  return [enough, random.below(CALL_MS)];
+}
+
+/** One run, killed, and what it left. */
+async function firstRun(kind, { home, env, log, random, wrong }) {
+  const { event = SCHEDULE, isTest, isNote, app: folder = part.app } = kind;
+  const [state, t] = [log.file(FILES.STATE), Date.now()];
+  const { said, isKilled } = await home.run(folder, { env, event, killed: log.moment(...killOf(kind, random)) });
+  await pause(CHILDREN_END_MS);
+  if (isTest && log.file(FILES.STATE) !== state) wrong('it changed state.json');
+  if (isNote) checkCutNote(kind, { log, t, wrong });
+  const isCut = readState(log.file(FILES.STATE)).sending !== null; // throws when it is damaged
+  const isInNote = isKilled && log.calls().some(([call]) => call === 'tell');
+  return { t, said, isKilled, isCut, isCounted: (isTest && isKilled) || (isNote ? isInNote : isCut) };
 }
 
 async function pair(seed, home) {
   const random = chance(seed);
   const name = NAMES[seed % NAMES.length];
-  const { record = null, event = SCHEDULE, calls, isTest = false, check = () => {} } = KINDS[name];
+  const kind = KINDS[name];
   const wrong = (what) => part.note(seed, `${name}: ${what}`);
   const log = openLog(home);
-  prepare(home, record);
-  const env = { FAKE_KIN: home.folder, FAKE_ANSWER: `${PRIVATE} at home` };
+  prepare(home, kind);
+  const env = { FAKE_KIN: home.folder, FAKE_ANSWER: `${PRIVATE} at home`, ...notesEnv(kind.wanted) };
 
-  const first = await home.run(part.app, { env, event, killed: log.moment({ n: random.below(calls + 1), ms: random.below(CALL_MS) }) });
-  await pause(CHILDREN_END_MS);
-  if (isTest && log.file(FILES.STATE) !== record) wrong('it changed state.json');
-  const isCut = readState(log.file(FILES.STATE)).sending !== null; // throws when it is damaged
-  totals.killed += first.isKilled;
-  totals[name] += isTest ? first.isKilled : isCut;
-
-  const second = await home.run(part.app, { env });
+  const { t, isCut, ...first } = await firstRun(kind, { home, env, log, random, wrong });
+  totals.killed += Number(first.isKilled);
+  totals[name] += Number(first.isCounted);
+  const second = await home.run(kind.app ?? part.app, { env });
   const after = readState(log.file(FILES.STATE));
-  checkSecond({ isCut, second, after, check }, log.calls(), wrong);
+  checkSecond({ isCut, second, after, check: kind.check }, log.calls(), wrong);
+  if (kind.isNote) checkNextNote(kind, { log, t, wrong });
   const ends = log.calls().filter(([call]) => call === 'end');
   if (JSON.stringify([first.said, second.said, after.log, ends]).includes(PRIVATE)) wrong('private text in a log or in kin end');
 }
@@ -121,5 +198,6 @@ async function work() {
   }
 }
 await Promise.all(Array.from({ length: AT_ONCE }, work));
+withNotes.remove();
 const { killed, ...cutOff } = totals;
-part.finish({ pairs: part.worlds, killed }, Object.fromEntries(Object.entries(cutOff).map(([name, times]) => [`cut off in a ${name}`, times])));
+part.finish({ pairs: part.worlds, killed, ...Object.fromEntries(Object.entries(cutOff).map(([name, times]) => [`cut off in a ${name}`, times])) });

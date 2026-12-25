@@ -18,7 +18,8 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { EVERY, LOCKED_WAIT, LOG_LENGTH, MINUTE, Model, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, usualWait, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { KINS, createWorld, failure, loadApp } from './world.mjs';
+import { SAME_ALONE, isOutfit, openTrouble } from './trouble.mjs';
+import { KINS, createWorld, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'files', 'lock'] });
 
@@ -32,13 +33,11 @@ function checkOut(revision) {
 
 const FIRST = Date.parse('2026-06-01T00:00:00Z');
 const QUARTERS = 3 * 96;
-const FAILURES = [{ offline: true }, { timedOut: true }, ...[403, 404, 429, 500, 502, 504].map((status) => ({ status }))].map(failure);
 const play = (model, random, t, isHeld) => model.play(t, isHeld);
 const PRESSES = [play, play, (model) => model.pause(),
   (model) => model.stop(),
   (model, random, t) => model.slide(random.pick(EVERY), t), (model, random, t) => model.choose(random.pick(['k1', 'k2']), t)];
 
-const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
 const ONE_FILE = 'settings.json'; // the choices in the older version
 const PHONE_WRONG_BY = [-6 * 60, -40, -10, 10, 40, 6 * 60].map((minutes) => minutes * MINUTE);
 
@@ -74,13 +73,6 @@ function openChoices(random, from) {
   };
 }
 
-/** Chance that belongs to one call, so that a version that makes other calls beside it still meets the same trouble. */
-function chanceOf(...names) {
-  let hash = 2166136261;
-  for (const char of names.join('|')) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-  return chance(hash);
-}
-
 const DAMAGED = '{';
 const NO_RECORD = { failures: 0, log: [] };
 
@@ -89,8 +81,6 @@ function recordOf({ files }) {
   const text = files.get(FILES.STATE) ?? DAMAGED;
   return text === DAMAGED ? NO_RECORD : JSON.parse(text);
 }
-
-const isOutfit = (question) => question.includes('What are you wearing');
 
 /** What a version noted in outfit.json, or nothing. */
 const outfitsOf = ({ files }) => JSON.parse(files.get(FILES.OUTFIT) ?? '{"v":1,"outfits":{}}');
@@ -109,13 +99,6 @@ async function startOf(world) {
   const outfit = { asks: aboutOutfit, saves: saved.filter((path) => path === FILES.OUTFIT).length, file: outfitsOf(world) };
   return { tries: Math.max(world.tries, asks.length), end, asks, state, saves: saved.filter((path) => path !== FILES.OUTFIT), outfit };
 }
-
-const SAME_ALONE = '{"same_outfit":"no"}'; // no answer when that was not asked, as with nothing saved
-const WORN = ['a shirt', 'a robe'].map((upper) => ({ upper, lower: 'none', shoes: 'none', accessories: 'none' }));
-const OUTFIT_REPLIES = [...WORN.flatMap((worn) => ['yes', 'no'].map((same) => JSON.stringify({ same_outfit: same, ...worn }))),
-  SAME_ALONE, '{"same_outfit":"unknown","upper":"unknown"}', 'Clothes.', ''];
-const outfitAnswer = (own, share) => (own.is(share) ? { fails: own.pick(FAILURES) }
-  : { ms: own.below(40000), text: own.pick(OUTFIT_REPLIES), kill: own.is(0.02) ? own.pick(['before', 'after']) : undefined });
 
 const told = ({ tries, end, asks, state, saves, outfit }) => JSON.stringify([tries, end, asks, state, saves, outfit]);
 const withoutRetry = (start) => told({ ...start, state: { ...start.state, retrySlot: null } });
@@ -221,51 +204,9 @@ function withoutBlame({ end, state, ...start }) {
     },
   };
 }
-const NOT_FOUND = 404;
 
 const totals = { starts: 0, questions: 0 };
 const explained = {};
-
-/** What goes wrong in the starts of a world, the same for both versions. `n` is the number of the start. */
-function openTrouble(seed, share) {
-  const trouble = {
-    n: 0,
-    outfitAnswered: null, // what became of the last question about the outfit
-    failed: null, // the failure of the clock's own question or of the list of Kins, when that was the last call
-    isNotFound: false, // Kindroid answered 404, for the list of Kins or for a question
-  };
-  const pickFailure = (own) => {
-    const fails = own.pick(FAILURES);
-    if (fails.status === NOT_FOUND) trouble.isNotFound = true;
-    return fails;
-  };
-  const callOf = (call, path, nth) => {
-    if (path === FILES.PLACE) return {}; // not in every version
-    if (path === FILES.OUTFIT && call === 'write') return {}; // this version saves it more often, for its note
-    const own = chanceOf(seed, trouble.n, call, CHOICES.includes(path) ? ONE_FILE : path, nth); // the three fail as the one did
-    if (own.is(share)) return { fails: call === 'kins' ? pickFailure(own) : own.pick(FAILURES), lands: own.is(0.4) };
-    return own.is(0.005) ? { kill: own.pick(['before', 'after']) } : {};
-  };
-  const answerOf = (nth) => {
-    const own = chanceOf(seed, trouble.n, 'ask', nth);
-    if (own.is(share)) return { fails: pickFailure(own), ms: own.below(10000) };
-    return { ms: own.is(0.03) ? 90000 : own.below(60000), text: `reply ${trouble.n}`, kill: own.is(0.01) ? 'after' : undefined };
-  };
-  return Object.assign(trouble, {
-    plan(call, path, nth) {
-      const one = callOf(call, path, nth);
-      trouble.failed = (call === 'kins' && one.fails) || null;
-      return one;
-    },
-    onAsk(nth, question) {
-      const about = isOutfit(question);
-      const answer = about ? outfitAnswer(chanceOf(seed, trouble.n, 'outfit'), share) : answerOf(nth);
-      if (about) trouble.outfitAnswered = answer;
-      trouble.failed = (!about && answer.fails) || null;
-      return answer;
-    },
-  });
-}
 
 /** One start of both versions, from the files of this one. Compared after the rules that `--explain` names are given to the older. */
 async function startBoth({ now, then }, trouble, { choices, t, kins }) {

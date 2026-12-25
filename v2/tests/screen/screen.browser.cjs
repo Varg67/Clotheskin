@@ -53,10 +53,11 @@ const outfitsOf = (outfits) => ({ v: 1, outfits });
 
 // The page around the frame. Like Kindroid it refuses to write a file twice within a second.
 // `host.save`, `host.read` and `host.act`: 'ok', 'refuse', 'never' or a delay in ms. `host.saveOf`: the same for one file, by
-// its path. `host.summary`: how the action ends.
+// its path. `host.summary`: how the action ends. `host.deaf`: how many messages came before the page listened.
 const HOST = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><script>
-  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', act: 'ok', summary: '', heard: [], wroteAt: {}, saveOf: {}, refusals: 0 };
+  const host = window.host = { files: {}, kins: { ok: true, kins: [] }, save: 'ok', read: 'ok', act: 'ok', summary: '', heard: [], wroteAt: {}, saveOf: {}, refusals: 0, deaf: 0 };
   addEventListener('message', ({ source, data }) => {
+    if (host.deaf-- > 0) return;
     host.heard.push(data);
     const answer = (extra) => source?.postMessage({ kin: data.kin, path: data.path, name: data.name, id: data.id, ...extra }, '*');
     const by = (how, done, extra) => {
@@ -1729,6 +1730,17 @@ const tests = {
     await p.pass(70);
     assert.ok(await asked() - before <= 2, 'answered: only asked with the next readings');
     await p.close();
+  },
+  async 'the page starts to listen between two questions: what it missed goes once more, at its first answer'() {
+    for (const deaf of [1, 3]) { // the list of Kins, and two files
+      const p = await open({ host: { deaf } });
+      await p.pass(0);
+      assert.deepEqual([await p.text('kin-name'), await p.text('title'), await p.$('notice').isVisible()], ['Isa', 'Running', false], `${deaf} missed`);
+      await p.pass(20);
+      const heard = await p.host(() => window.host.heard.filter(({ kin }) => kin === 'kins').length);
+      assert.equal(heard, 1, 'and not again');
+      await p.close();
+    }
   },
   async 'the files are read late, and a list of Kins that never comes is not asked for without end'() {
     const p = await open({ kins: null, host: { read: 'never' } });

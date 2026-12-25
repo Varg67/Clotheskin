@@ -19,8 +19,9 @@ function listOf({ kins, current }) {
  * answered anything. After that each question goes once: a slow Kindroid would only get slower.
  */
 function questionsTo(send) {
-  const open = new Map(); // the questions without an answer, with the time when each went out last
-  const goOut = (messages) => messages.forEach((message) => { open.set(message, Date.now()); send(message); });
+  const open = new Map(); // the questions without an answer, with a number in the order in which they went out last
+  let sent = 0;
+  const goOut = (messages) => messages.forEach((message) => { open.set(message, sent += 1); send(message); });
   const again = setInterval(() => goOut([...open.keys()]), RESEND_MS);
   let isListening = false;
   return {
@@ -30,14 +31,14 @@ function questionsTo(send) {
       return () => open.delete(message);
     },
 
-    /** The page answered this one, so it listens since then at the latest. It may have missed what went out before. */
+    /** The page answered this one, so it has heard everything since then. It may have missed what went out before. */
     hear(message) {
-      const since = open.get(message) ?? Infinity;
+      const heard = open.get(message) ?? Infinity;
       open.delete(message);
       if (isListening) return;
       isListening = true;
       clearInterval(again);
-      goOut([...open].filter(([, at]) => at < since).map(([missed]) => missed));
+      goOut([...open].filter(([, number]) => number < heard).map(([missed]) => missed));
     },
   };
 }

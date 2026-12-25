@@ -212,7 +212,8 @@ const OF_THE_NOTES = [
   [TAKE_BACK, '  if (!await isAllowed) return;\n', ''],
   [TAKE_BACK, 'io.kin.takeBack(kinId, step.key, msLeft())', 'io.kin.takeBack(kinId, step.key)'],
   [TAKE_BACK, 'scene.save(endsAt, msLeft)', 'scene.save(endsAt)'],
-  [TAKE_BACK, ' || msLeft() <= 0', ''],
+  [TAKE_BACK, "    if (ms <= 0) throw new Error('no time is left before the question');\n", ''],
+  [TAKE_BACK, 'ms <= 0', 'ms < 0'],
   [LIMITS, 'TAKE_BACK_MAX_MS = 8000', 'TAKE_BACK_MAX_MS = 12000'],
   [TAKE_BACK, 'if (isTooLate || ', 'if ('],
   [TAKE_BACK, '  for (const step of steps) change(step, unsure(step));\n', ''],
@@ -279,6 +280,7 @@ const JUDGES = {
   notes: [
     judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16), judge('notes-chaos.mjs', '--worlds', 40),
     judge('notes-cost.mjs', '--worlds', 60), judge('notes-grid.mjs'), judge('kill.mjs', '--worlds', 12),
+    ownTests('run/sync-notes'), // what goes wrong only when a call begins in the very ms in which the time is over
   ],
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],

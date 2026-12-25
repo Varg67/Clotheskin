@@ -163,6 +163,27 @@ test('a save that takes all the time there is: no take-back begins after it, and
   assert.deepEqual([world.takeBacks, world.seen(), world.scene().told], [1, {}, {}]);
 });
 
+test('a second try when the time is over never begins: not of the save before a take-back, and not of the take-back', async () => {
+  const OVER = 8800; // ms since the process started: 500 for its start, 300 for its files, and the 8 seconds
+  for (const [slow, name] of [['write', 'scene.json'], ['takeBack', SLEEP]]) {
+    const world = await dueAndUnwanted();
+    const [startedAt, given] = [world.now() - 500, []]; // the ms that each call may take
+    world.hangs = (call, path, timeoutMs) => {
+      if (call === slow && path === name) given.push(timeoutMs);
+      return false;
+    };
+    world.broken = (call, path) => {
+      if (call !== slow || path !== name || world.asks.length) return null;
+      world.pass(Math.max(0, startedAt + OVER - 1100 - world.now())); // the wait before the next try ends when the time does
+      return status(429);
+    };
+    await world.start();
+    assert.ok(given.length && given.every((ms) => ms > 0), `${slow}: ${given}`);
+    assert.equal(Date.parse(world.asks[0].at) - startedAt, OVER, slow);
+    assertNoneForgotten(world, slow);
+  }
+});
+
 test('with nothing to take back the question goes out when it would without notes, also when scene.json never comes', async () => {
   const world = await dueAndUnwanted();
   world.wantedNotes = () => ASLEEP;

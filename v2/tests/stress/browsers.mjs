@@ -2,6 +2,7 @@
 // time zones: always the same light and the same words, and nothing cut off. Then its buttons and the slider by finger, by
 // mouse and by keyboard alone, what a screen reader gets, and the nights in which the clocks change.
 import { createHash } from 'node:crypto';
+import { FILES } from '../../src/core/saved.js';
 import { ENGINES, openPanel, readChoice, readTexts, savedIn } from './browser.mjs';
 import { appAt } from './day.mjs';
 import { TITLES } from './light-model.mjs';
@@ -42,6 +43,10 @@ const STATES = {
   'no access': { light: 'red', saved: { onAsk: fails({ status: 403 }) } },
   'not attached': { light: 'red', title: TITLES.not_attached, saved: {}, kins: [KINS[1]] },
   'from a group chat': { light: 'green', title: TITLES.good, saved: {}, kins: [KINS[1]], current: { group: { id: 'g1', name: 'Friends' } } },
+  'no Kin chosen': { light: 'none', saved: {}, without: [FILES.CHOSEN_KIN] },
+  'in a group without any Kin of the app': {
+    light: 'none', saved: {}, without: [FILES.CHOSEN_KIN], kins: [], current: { group: { id: 'g1', name: 'Friends' } },
+  },
   offline: {
     light: 'red', title: TITLES.panel_lost, saved: {}, later: { 'files.read': { fails: true } }, act: (panel) => panel.pass(MINUTE),
   },
@@ -57,9 +62,9 @@ const checked = { looks: 0, texts: 0, 'things to press': 0, 'moments of the cloc
 const wrong = (what) => part.note(null, what);
 
 async function open(state, { screen, look, text } = {}, onError = wrong) {
-  const { saved = {}, kins = KINS, current, later = {}, act = () => {} } = state;
+  const { saved = {}, without = [], kins = KINS, current, later = {}, act = () => {} } = state;
   const world = await appAt(app, AT, { kins: KINS, ...saved });
-  const files = Object.fromEntries(world.files);
+  const files = Object.fromEntries([...world.files].filter(([name]) => !without.includes(name)));
   const panel = await openPanel(part.app, { t: AT, files, kins, current, engine: part.engine, screen, look, onError });
   if (text) await panel.frame.evaluate((size) => { globalThis.document.documentElement.style.fontSize = size; }, text);
   await panel.pass(3000);

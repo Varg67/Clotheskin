@@ -1604,6 +1604,14 @@ const tests = {
       const [label, name] = [await only.page.frames()[1].locator('#kin-row label').boundingBox(), await only.$('kin-name').boundingBox()];
       assert.ok(name.x >= label.x + label.width && Math.abs(name.y - label.y) < 4, `${width}: the only Kin stands beside the label`);
       await only.close();
+      for (const size of ['100%', '160%', '200%']) {
+        const none = await open({ width, settings: null, state: null, kins: others });
+        await none.frame.locator('html').evaluate((html, value) => { html.style.fontSize = value; }, size);
+        const { text, isWhole, isInRow } = await look(none);
+        assert.deepEqual([text, isWhole], ['Choose a Kin', true], `${width}, text at ${size}`);
+        if (size === '100%') assert.equal(isInRow, true, 'it stays in its row where it fits');
+        await none.close();
+      }
       const long = await open({ width, kins: [{ id: 'k1', name: 'Isa '.repeat(30).trim() }, BEA] });
       assert.equal((await look(long)).isInRow, true, 'a long name may be cut');
       await long.close();

@@ -130,6 +130,9 @@ select { border-radius: 14px; padding: .45rem .7rem; max-width: 100%; text-overf
 output { font-size: var(--large); font-weight: var(--strong); letter-spacing: -.025em; }
 #kin-name { font-weight: var(--strong); text-align: right; }
 .kin { align-items: center; padding-top: .9rem; border-top: 1px solid var(--line); }
+/* "Choose a Kin" goes below the label where large letters leave no room beside it. */
+.kin[data-long="false"]:has(option[value=""]:checked) { flex-wrap: wrap; }
+.kin[data-long="false"]:has(option[value=""]:checked) select { padding-inline: min(.7rem, 3.6vw); }
 /* A sentence instead of a name needs the whole line, and on a small phone smaller letters. */
 .kin[data-long="true"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
 .kin[data-long="true"] select { padding-inline: min(.7rem, 1.5vw); font-size: min(1rem, 4.11vw); }

@@ -5,16 +5,20 @@
 // Each day also has a long failure, in which Play alone ends the safety lock at any moment; hours with a panel that was opened
 // from a group chat without the chosen Kin, and with one that never gets the list of Kins; and phones that sleep with a choice
 // on its way while the other panel chooses. The platform, the starts and the rules of such a day are in e2e-day.mjs.
+//
+// With `--notes` a pretend module wants notes for the Kin too, and the buttons must move them (e2e-notes.mjs).
 import { FILES } from '../../src/core/saved.js';
+import { withModule } from './app-copy.mjs';
 import { officialKin, openHome } from './app-process.mjs';
 import { readTexts } from './browser.mjs';
 import { Day, FROM } from './e2e-day.mjs';
+import { NOTE_COUNTS, moveNotes } from './e2e-notes.mjs';
 import { EVERY, MINUTE, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 import { loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 4, hours: 12 }, { shown: 12 });
+const part = openPart({ app: APP, seed: 1, worlds: 4, hours: 12, notes: false }, { shown: 12 });
 const QUARTERS = (part.hours * 60 * MINUTE) / QUARTER;
 
 const SECOND = 1000;
@@ -45,6 +49,7 @@ const ON_THEIR_WAY = {
   paused: [['play'], ['stop'], ['slide'], ['choose']],
   stopped: [['play'], ['slide'], ['choose']],
 };
+const NOTES_FROM = 0.3; // of the day
 const SLEEPS = [0, 1, 3, 8]; // quarter hours, after some seconds
 const isButton = (what) => !['slide', 'choose'].includes(what);
 
@@ -54,7 +59,7 @@ const totals = {
   hours: 0, starts: 0, sends: 0, questions: 0, 'starts in trouble': 0, 'tests with the Kin': 0,
   ...Object.fromEntries([...new Set(HABITS.flat())].map((what) => [`times "${what}"`, 0])),
   'choices from a group chat': 0, 'choices without a list of Kins': 0, 'phones that slept': 0,
-  [WITH_PLACE]: 0, [WITHOUT_PLACE]: 0,
+  [WITH_PLACE]: 0, [WITHOUT_PLACE]: 0, ...(part.notes && NOTE_COUNTS),
 };
 /** When the person presses Play to end a lock. */
 const WHEN = { ANY: 'any time', BEFORE: 'just before a quarter hour', AFTER: 'just after one', TRY: 'while a try is out' };
@@ -76,7 +81,8 @@ class Life extends Day {
     super(seed, stage);
     // `toPress`: what the person is about to press. `wish`: when to press Play in this lock, of the `wishes`. `phone`: the one
     // that sleeps, if any. `plan`: what is still to come
-    const plan = PLAN.map(([share, act]) => ({ from: Math.floor(share * QUARTERS), act }));
+    const acts = part.notes ? [...PLAN, [NOTES_FROM, (life) => life.moveNotes()]].sort(([a], [b]) => a - b) : PLAN;
+    const plan = acts.map(([share, act]) => ({ from: Math.floor(share * QUARTERS), act }));
     Object.assign(this, { toPress: [], wish: null, wishes: wishesOf(seed), phone: null, plan });
   }
 
@@ -175,6 +181,14 @@ class Life extends Day {
   async failForLong() {
     if (this.model.run !== 'running' && this.canPress('play')) await this.press('play');
     await this.begin(this.random.pick(LONG_FAILURE.names), LONG_FAILURE.quarters);
+  }
+
+  /** The buttons move the notes, with nothing wrong meanwhile. */
+  async moveNotes() {
+    await this.begin('none', MOST_MORE);
+    await this.pass(this.t + SEEN); // the panel sees that the trouble is over
+    await moveNotes(this);
+    this.left = 0;
   }
 
   async moveTo(from) {
@@ -276,6 +290,7 @@ class Life extends Day {
   }
 
   async quarter(n) {
+    this.notes?.mayChange();
     await this.start();
     if (this.trouble.isPanelLost) return;
     await this.wakeInTime();
@@ -311,10 +326,12 @@ class Life extends Day {
 
 const app = await loadApp(part.app);
 const kin = officialKin();
+const copy = part.notes ? await withModule(part.app) : null;
 let judged = 0;
 await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), async (seed) => {
   const home = openHome(kin);
-  const life = new Life(seed, { app, folder: part.app, home, totals, note: (what) => part.note(seed, what) });
+  const folder = copy?.folder ?? part.app;
+  const life = new Life(seed, { app, folder, home, totals, withNotes: part.notes, note: (what) => part.note(seed, what) });
   await life.live().catch((error) => life.wrong(`it threw ${error.stack}`));
   await life.close();
   home.remove();
@@ -322,5 +339,6 @@ await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), a
   totals[WITH_PLACE] += life.places.known;
   totals[WITHOUT_PLACE] += life.places.late;
 });
+copy?.remove();
 const ended = Object.values(plays).reduce((a, b) => a + b);
 part.finish({ ...totals, 'Plays that ended a lock': ended }, { ...plays, 'answers judged without a yes or no': judged });

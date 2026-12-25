@@ -112,7 +112,9 @@ function openLog(home) {
 function prepare(home, { record, scene }) {
   mkdirSync(join(home.folder, 'files'));
   writeFileSync(join(home.folder, 'fail.json'), '{}');
-  const files = { ...CHOICES, ...(record && { [FILES.STATE]: record() }), ...(scene && { [FILES.SCENE]: JSON.stringify({ v: 1, told: scene }) }) };
+  const files = { ...CHOICES };
+  if (record) files[FILES.STATE] = record();
+  if (scene) files[FILES.SCENE] = JSON.stringify({ v: 1, told: scene });
   for (const [path, text] of Object.entries(files)) writeFileSync(join(home.folder, 'files', path), text);
 }
 

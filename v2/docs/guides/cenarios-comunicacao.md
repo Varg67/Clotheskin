@@ -51,17 +51,20 @@ Todos partem do aviso contado às 22:00.
 | 27 | O módulo quer o aviso só a partir das 22:15, e o Kin demora 70 segundos para responder ao envio das 22:15 | O envio vem primeiro. Sem tempo para o aviso, ele espera o início das 22:30 |
 | 28 | A primeira de duas chamadas falha: retirar o sonho e contar o sono | A outra é feita mesmo assim |
 | 32 | Tudo sem conexão das 21:50 às 01:10 | O app nem consegue ler os seus arquivos. Contado às 01:15, no primeiro início depois da volta |
+| 33 | O módulo não quer mais o aviso às 23:15, na hora de um envio | O aviso é retirado antes, e a pergunta do lugar já sai sem ele |
+| 34 | O mesmo, mas o Kindroid recusa a retirada, ou não responde | A pergunta sai mesmo assim, no máximo 8 segundos mais tarde. A retirada é tentada de novo às 23:30 |
+| 35 | A hora do servidor está 3 dias adiantada às 22:00 e volta ao normal às 22:15 | O aviso é contado de novo às 22:15, com o fim certo |
 | 29 | Um arquivo dos botões está estragado | Nenhum aviso é contado nem retirado até ele ser salvo de novo |
 
 ## Erros do módulo que pede
 
 | | O que acontece | O que tem que acontecer |
 |---|---|---|
-| 30 | Texto vazio, com mais de 1.000 letras, prazo de 0 ou de 169 horas, ou uma key que não existe | Só esse aviso é recusado. O outro é contado. O log diz qual key foi, sem o texto |
-| 31 | O módulo quebra | O envio não muda. O que já foi contado e não é mais pedido é retirado |
+| 30 | Texto vazio, com mais de 1.000 letras, prazo de 0 ou de 169 horas, ou uma key que não existe | Só esse aviso é recusado. O outro é contado. O que já estava com o Kin nessa key fica até acabar. O log diz qual key foi, sem o texto |
+| 31 | O módulo quebra, ou responde num formato errado, das 23:00 às 23:45, e volta à meia-noite | O envio não muda. O aviso fica com o Kin o tempo todo, e nada é contado de novo. O log diz que o módulo falhou. Um Stop às 23:20 retira o aviso às 23:30 |
 
 ## Sempre
 
 - O que ainda está com algum Kin está anotado em `scene.json`, com um fim que não é cedo demais.
-- Um aviso nunca atrasa, impede ou muda um envio.
+- Um aviso nunca impede nem muda um envio. Só uma retirada pode atrasar a pergunta, no máximo 8 segundos.
 - O texto de um aviso nunca aparece no log nem no fim do envio.

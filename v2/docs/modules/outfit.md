@@ -71,7 +71,7 @@ An answer that is thrown away after Pause, Stop or another Kin notes nothing.
 
 ## In the run
 
-1. The clock's send comes first and is saved. The outfit never changes its result, its failures or its rhythm.
+1. The clock's question comes first, after at most a note that is taken back, and its result is saved. The outfit never changes its result, its failures or its rhythm.
 2. Then the notes, then the outfit, when that send had a reply and there is time for a question. Otherwise the next send asks.
 3. The settings are read again before the outfit is saved: after Pause, Stop or another Kin the answer is thrown away, as the clock does.
 4. The outfit's own failures are not tried again in the same run, and never fail the run.

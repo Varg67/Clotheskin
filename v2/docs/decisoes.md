@@ -40,6 +40,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 24/12/2026 | Se o Kin escreve o lugar ou a roupa mas não responde se é o mesmo, vale o que ele escreveu |
 | 24/12/2026 | Sem conexão, a tela diz desde quando não consegue ler, e não mostra mais um próximo envio que já passou |
 | 24/12/2026 | Num grupo sem nenhum Kin do app, a tela pede para abrir pelo chat de um Kin. Antes dizia, sem saber, que nenhum estava ligado |
+| 25/12/2026 | Quando o módulo que pede um aviso falha, o aviso que já está com o Kin fica até acabar. Stop e troca de Kin continuam retirando |
+| 25/12/2026 | Num envio, o aviso que não vale mais é retirado antes da pergunta. Isso pode atrasar a pergunta em até 8 segundos, e só quando há algo a retirar |
+| 25/12/2026 | Se o fim anotado de um aviso estiver mais de 1 hora além do que ele poderia durar, ele é contado de novo |
 
 ## Limites conhecidos, deixados como estão
 
@@ -61,6 +64,10 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Depois de uma noite sem resposta, o lugar e a roupa continuam como "confirmed", com a data ao lado.
 - Se o Kin diz que o lugar é o mesmo e escreve outro, vale o que ele disse: o mesmo.
 - A lista de envios não diz a qual Kin cada um foi.
+- Um Kin que sempre leva mais de 65 segundos para responder, com a régua em 15 minutos, não recebe avisos novos. A retirada funciona.
+- Se a hora do servidor do Kindroid estiver errada, um aviso antigo pode ficar com o Kin até o fim do prazo dele.
+- Com um arquivo dos botões ou o registro estragado, os avisos não mudam até ele voltar ao normal.
+- Com o Kindroid muito lento, os avisos podem tomar o tempo da pergunta da roupa. A roupa de antes continua salva, e o próximo envio pergunta.
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.
 
 ## Em aberto

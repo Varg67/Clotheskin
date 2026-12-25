@@ -21,7 +21,7 @@ export async function loadApp(folder) {
   return {
     ...await load('src/core/clock/failures.js'), ...await load('run/program.js'), ...await load('run/test-kin.js'), ...await load('src/core/clock/schedule.js'), ...await load('src/core/clock/records.js'),
     ...await ifThere('src/core/clock/settings.js'), // the older versions have one file, that regress.mjs makes for them
-    ...await load('src/core/communication/notes.js'), ...await load('src/core/saved.js'), ...await load('src/core/outfit/outfit.js'), checkOutfit: await load('run/check-outfit.js').then((module) => module.checkOutfit, () => undefined),
+    ...await load('src/core/communication/ask.js'), ...await load('src/core/communication/notes.js'), ...await load('src/core/saved.js'), ...await load('src/core/outfit/outfit.js'), checkOutfit: await load('run/check-outfit.js').then((module) => module.checkOutfit, () => undefined),
   };
 }
 

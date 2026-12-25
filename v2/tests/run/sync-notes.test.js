@@ -54,6 +54,30 @@ test('a note is told once while it is in place, and again only when the text cha
   assert.deepEqual(world.tells.slice(1).map(({ key, text }) => [key, text]), [[SLEEP, null], [DREAM, AWAKE[DREAM].text]]);
 });
 
+test('told while the clock was days ahead: told again when it is right, with the right end', async () => {
+  const world = createKindroid(at('10:01'));
+  world.play({ intervalMin: 60 });
+  world.wantedNotes = () => ASLEEP;
+  world.pass(3 * 24 * 3600000);
+  await world.start();
+  world.jumpTo(at('10:16'));
+  world.drawers.get(`k1 ${SLEEP}`).until = world.now() + 7.75 * 3600000; // Kindroid counts by a clock of its own
+  world.tells.length = 0;
+  await world.start();
+  assert.equal(world.tells.length, 1);
+  assert.equal(world.scene().told.k1[SLEEP].until.slice(0, 16), '2026-12-22T18:16');
+  await world.runUntil(at('17:50'));
+  assert.equal(world.tells.length, 1, 'and only once');
+});
+
+test('hours that a module makes shorter at every start change nothing', async () => {
+  const world = await telling();
+  const end = Date.parse(at('18:00'));
+  world.wantedNotes = () => ({ [SLEEP]: { text: ASLEEP[SLEEP].text, hours: (end - world.now()) / 3600000 } });
+  await world.runUntil(at('17:50'));
+  assert.deepEqual(world.tells, []);
+});
+
 test('Stop takes the note back, Pause leaves it until it ends', async () => {
   const stopped = await telling();
   stopped.set({ run: 'stopped' });

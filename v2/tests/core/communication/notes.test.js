@@ -24,6 +24,16 @@ test('a new note is told; the same one in place is not', () => {
   assert.deepEqual(planNotes(want('You are asleep.', 100), { [SLEEP]: note() }, now), [], 'other hours alone change nothing');
 });
 
+test('an end later than the wanted hours allow, by more than an hour, was written by a clock that was ahead: told again', () => {
+  const until = (iso, hours) => planNotes(want('You are asleep.', hours), { [SLEEP]: note({ until: iso }) }, now);
+  assert.deepEqual(until('2026-12-22T19:00:00.000Z', 8), [], 'an hour later is still believed');
+  assert.deepEqual(until('2026-12-22T19:00:00.001Z', 8), [tell()]);
+  assert.deepEqual(until('2027-12-22T19:00:00.001Z', 168), [tell('You are asleep.', 168)]);
+  const waits = { sure: false, failed: { do: 'tell', times: 1, at: '2026-12-22T10:15:00.000Z' } };
+  assert.deepEqual(planNotes(want(), { [SLEEP]: note({ until: '2027-12-22T19:00:00.000Z', ...waits }) }, now), [], 'a refused one still waits');
+  assert.deepEqual(planNotes({}, { [SLEEP]: note({ until: '2027-12-22T19:00:00.000Z' }) }, now), [{ do: 'takeBack', key: SLEEP }]);
+});
+
 test('another text, an unknown outcome or a note that ended: told again', () => {
   assert.deepEqual(planNotes(want('You woke up.'), { [SLEEP]: note() }, now), [tell('You woke up.')]);
   assert.deepEqual(planNotes(want(), { [SLEEP]: note({ sure: false }) }, now), [tell()]);

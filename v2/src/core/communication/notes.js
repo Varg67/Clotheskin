@@ -4,7 +4,7 @@ import { TELL_HOURS, TELL_LENGTH } from '../kindroid.js';
 import { everyValue, hasShape, isCount, isIso, isOneOf, isText, read } from '../saved.js';
 import { HOUR_MS } from '../time.js';
 import { plainLine } from './ask.js';
-import { KEYS, NOTE_WAIT_MAX_MS, NOTE_STEP } from './config.js';
+import { KEYS, NOTE_END_SPARE_MS, NOTE_STEP, NOTE_WAIT_MAX_MS } from './config.js';
 
 const isFailed = hasShape({ do: isOneOf([NOTE_STEP.TELL, NOTE_STEP.TAKE_BACK]), times: isCount, at: isIso });
 const isNote = hasShape({ text: isText, until: isIso, sure: isOneOf([true, false]), failed: (v) => v === undefined || isFailed(v) });
@@ -55,10 +55,9 @@ export function planNotes(wanted, told, now, unknown = []) {
   const over = Object.keys(told).filter((key) => !wanted[key] && (hasEnded(told[key]) || !unknown.includes(key)))
     .map((key) => ({ do: hasEnded(told[key]) ? NOTE_STEP.FORGET : NOTE_STEP.TAKE_BACK, key }));
   const asSteps = Object.entries(wanted).map(([key, { text, hours }]) => ({ do: NOTE_STEP.TELL, key, text: plainLine(text), hours }));
-  const tells = asSteps.filter((step) => {
-    const last = told[step.key];
-    return !(last && last.sure && last.text === step.text && !hasEnded(last));
-  });
+  const latestEnd = (hours) => new Date(now.getTime() + hours * HOUR_MS + NOTE_END_SPARE_MS).toISOString();
+  const isInPlace = (last, step) => last.sure && last.text === step.text && !hasEnded(last) && last.until <= latestEnd(step.hours);
+  const tells = asSteps.filter((step) => !(told[step.key] && isInPlace(told[step.key], step)));
   // After a failure only the same call waits, and never longer than the longest wait.
   const latest = new Date(now.getTime() + NOTE_WAIT_MAX_MS).toISOString();
   const isWaiting = (last, step) => isSameCall(last, step) && last.failed.at > now.toISOString() && last.failed.at <= latest;

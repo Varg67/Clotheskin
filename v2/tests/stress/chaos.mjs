@@ -194,7 +194,9 @@ function wrongRest(until, { kin, slot, reply, tz }) {
 function checkWritten({ writes, lines }, wrong) {
   for (const { text } of writes.filter(({ path }) => path === SLEEP_FILE)) {
     const kins = Object.values(sleepsIn(text) ?? { damaged: {} });
-    if (!kins.every(({ wakeQuestions }) => wakeQuestions >= 0 && wakeQuestions <= QUESTIONS_MAX)) wrong(`${SLEEP_FILE} is saved as ${text}`);
+    const isCount = ({ wakeQuestions }) => wakeQuestions >= 0 && wakeQuestions <= QUESTIONS_MAX;
+    const isInOrder = ({ since, until }) => until === null || until >= since;
+    if (!kins.every((kin) => isCount(kin) && isInOrder(kin))) wrong(`${SLEEP_FILE} is saved as ${text}`);
   }
   if (/\d:\d\d/.test(lines.join())) wrong(`an hour in a log: ${lines.join()}`);
 }

@@ -1,6 +1,6 @@
 // The stories of docs/guides/cenarios-conexao.md on the real panel beside the real app, by their number, and from 49 on those of
 // cenarios-sono.md that are about the panel. For each: which sends went out, and what the panel says of it. Written from the guides
-// and the approved texts, not from the code. `cards` is no story: it holds the other sentences of the card about the sleep.
+// and the approved texts, not from the code. `cards` and `lost` are no stories: they hold the other sentences of the card about the sleep.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
@@ -13,7 +13,7 @@ import { NO, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, topicOf } from './
 import { KINS, failure } from './world.mjs';
 
 const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
-const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'cards']);
+const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'lost', 'cards']);
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
 const [ISA, BO] = KINS;
 
@@ -421,7 +421,7 @@ async function wrongClock(s) {
 // The sleep. The nights begin as the guide says: Play at 22:02, Isa asleep from 23:15 and awake at 07:30. Later hours count on.
 
 const AWAKE_AT = '31:30';
-const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
+const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'lost', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
 
 /** What Isa says from 22:02 on. `sleeps`: of her sleep, by the time from which she does. `ways`: how a question goes, by its topic. */
 function goesToBed(s, { sleeps = { '23:15': YES, [AWAKE_AT]: NO }, ways = {} } = {}) {
@@ -506,14 +506,32 @@ const NIGHTS = {
     await says('The app asks again after the next reply.'); // it sleeps, and was not asked yet in this sleep
     await openAt(s, '27:00');
     await says(`The app asks again when ${ISA.name} is awake.`);
-    goesToBed(s);
+    const outfits = s.world.files.get(FILES.OUTFIT);
+    await s.day.put(FILES.OUTFIT, '{');
+    await openAt(s, '27:02');
+    await s.shows({
+      'outfit-title': 'The saved outfits are damaged',
+      'outfit-sentence': `None can be shown. The app starts over, and asks again when ${ISA.name} is awake.`,
+    });
+    await s.day.put(FILES.OUTFIT, outfits);
     await s.until('31:33');
+    await says('The app asks again after the next reply.'); // awake, and the question failed again
+    goesToBed(s);
+    await s.until('32:33');
     s.same('awake', (await s.day.texts())['outfit-sentence'].includes('The app asks again'), false);
   },
   async 61(s) {
     goesToBed(s);
     await openAt(s, '23:40');
     await s.shows(RESTS);
+  },
+  /** The no of the morning is not saved, so the card tells what was saved in the evening, with an hour that is over. */
+  async lost(s) {
+    goesToBed(s);
+    await s.until('31:00');
+    s.world.plan = (call, path) => (call === 'write' && path === SLEEP_FILE ? OFFLINE() : {});
+    await openAt(s, '31:33');
+    await s.shows(theSleep('Sleep not confirmed', `The 07:30 reply could not be saved. This is from 00:15: asleep. ${SINCE} Was to wake up at 07:30.`));
   },
   /** What the table "In the panel" of docs/modules/sleep.md says beside what the stories do. */
   async cards(s) {
@@ -562,6 +580,7 @@ const backAgain = (hand) => async (s) => {
   s.same('the slider shows what is saved', shown, saved);
 };
 const byKey = (s, chosen) => (chosen === 15 ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight']).map((key) => () => s.panel.slide(key));
+const byHomeAndEnd = (s, chosen) => (chosen === 15 ? ['End', 'Home'] : ['Home', 'End']).map((key) => () => s.panel.slide(key));
 /** The notice moves the slider, so its place is looked up before each tap. */
 const byFinger = (s, chosen) => (chosen === 15 ? [30, 15] : [45, 60]).map((every) => async () => {
   const THUMB = 36; // its centre runs from half its width to half its width before the end
@@ -577,6 +596,6 @@ const RUNS = [
   ['7', night, { play: '00:20' }],
   ...[AHEAD.fast, AHEAD.slow].map((ahead) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead }]),
   ...Object.entries(NIGHTS).map(([number, tell]) => [number, tell, { play: '22:02', every: OF_THE_SLEEP[number] }]),
-  ...[byKey, byFinger].flatMap((hand) => [15, 60].map((every) => ['62', backAgain(hand), { every }])),
+  ...[byKey, byHomeAndEnd, byFinger].flatMap((hand) => [15, 60].map((every) => ['62', backAgain(hand), { every }])),
 ];
 await tellStories(part, RUNS);

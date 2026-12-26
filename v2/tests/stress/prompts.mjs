@@ -3,7 +3,7 @@
 // anything that the Kin did not write. And no reply, however odd or long, may take long to read.
 import { LEFT_OUT } from '../../src/core/field.js';
 import { APP, chance, openPart } from './part.mjs';
-import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, waysOf, wrapped } from './reading.mjs';
+import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, unwrapped, waysOf, wrapped } from './reading.mjs';
 import { loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, replies: 300000 });
@@ -18,7 +18,7 @@ const OPTIONS = [['yes', 'no', 'unknown'], ['low', 'medium', 'high'], ['Red', 'B
 const NAMES = ['same_place', 'place', 'action', 'mood', 'upper', 'state', 'x1'];
 const TEXTS = [
   'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
-  '[a] and [b]', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
+  '[a] and [b]', 'the [red] room', 'in bed.', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
 ];
 const NOT_KNOWN = [...UNKNOWN, 'null', null];
 const BEFORE = ['', '', '', 'Sure! ', '```json\n', '*smiles* ', 'Here it is:\n\n', '(smiles) ', 'I {smile} at you. ', '👗 ', '\n\n  ', 'My answer: '];
@@ -36,9 +36,8 @@ function fill(field) {
   if (field === 'text') {
     if (random.is(0.15)) return { written: random.pick(NOT_KNOWN), says: null };
     const text = random.pick(TEXTS);
-    const says = [...text].slice(0, TEXT_MAX).join('');
-    if (random.is(0.1) && !/[[\]]/.test(text)) return { written: wrapped(text), says }; // the brackets of the template
-    return { written: random.is(0.1) ? `  ${text} ` : text, says };
+    const written = random.pick([same, same, same, same, same, same, same, same, wrapped, (one) => `  ${one} `])(text);
+    return { written, says: [...unwrapped(written)].slice(0, TEXT_MAX).join('') };
   }
   const option = random.pick(field);
   return { written: random.pick(waysOf(option)), says: option === 'unknown' ? null : option };

@@ -1,8 +1,17 @@
 // How a Kin may write an answer to a closed question, and what that says, by docs/modules/communication.md: all parts of the battery
 // take the ways that count, and those that do not, from here. It imports nothing of the app.
 
+/** Whether the first sign of a text opens a pair of brackets that its last sign closes: not so in "[a] or [b]". */
+function isInOnePair(text) {
+  let depth = 0;
+  for (const [i, sign] of [...text].entries()) {
+    depth += { '[': 1, ']': -1 }[sign] ?? 0;
+    if (depth === 0) return i > 0 && i === [...text].length - 1;
+  }
+  return false;
+}
 /** A text without one pair of brackets around all of it, that is left from the template. */
-export const unwrapped = (text) => (/^\[[^[\]]*\]$/.test(text.trim()) ? text.trim().slice(1, -1) : text).trim();
+export const unwrapped = (text) => (isInOnePair(text.trim()) ? text.trim().slice(1, -1) : text).trim();
 export const wrapped = (text) => `[${text}]`;
 /** An option without the full stop that a Kin may put behind it. */
 export const withoutStop = (option) => option.replace(/\.$/, '');

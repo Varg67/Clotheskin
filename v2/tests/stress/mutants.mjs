@@ -42,6 +42,9 @@ const WAKE_TIME = 'src/core/sleep/wake-time.js';
 const SLEEP_FILE = 'run/sleep.js';
 const WAKE_CHECK = 'run/check-wake-time.js';
 const SLEEP_CARD = 'src/screen/sleep-card.js';
+const CARDS = 'src/screen/cards.js';
+const SCREEN = 'src/screen/main.js';
+const PLACE_WORDS = 'src/core/place/question.js';
 const [BRIDGE, CHOICE, DRAW, STORE] = ['bridge', 'choice', 'draw', 'store'].map((name) => `src/screen/${name}.js`);
 
 /** A file, what stands there once, and what it becomes. This one breaks nothing, so nobody may object to it. */
@@ -252,11 +255,15 @@ const OF_THE_SLEEP = [
   // one sleep, and its end
   [SLEEP_CONFIG, 'SAME_SLEEP_MS = 90 *', 'SAME_SLEEP_MS = 105 *'],
   [SLEEP, '<= SAME_SLEEP_MS', '< SAME_SLEEP_MS'],
-  [SLEEP, 'isSameSleep = ({ isAsleep, awakeSince }', 'isSameSleep = ({ isAsleep, until: awakeSince }'],
+  [SLEEP, '!isSameSleep(last, slot)', '!isSameSleep({ ...last, until: last.until && last.checkedAt }, slot)'],
+  [ // from the first no, as before
+    [SLEEP, '? { until: endOf(last, slot) }', '? { until: endOf(last, slot), awakeSince: slot }'],
+    [SLEEP, '!isSameSleep(last, slot)', '!isSameSleep({ ...last, until: last.awakeSince ?? null }, slot)'],
+  ],
   [SLEEP, 'wakeAt !== null && wakeAt > checkedAt && wakeAt <= slot ? wakeAt : slot', 'slot'],
   [SLEEP, ' && wakeAt <= slot', ''],
   [SLEEP, 'end < since ? since : end', 'end'],
-  [SLEEP, 'awakeSince: slot } : {}', 'awakeSince: slot } : { awakeSince: last?.since ? slot : null }'],
+  [SLEEP, 'const end = last?.isAsleep ?', 'const end = last?.since ?'],
   [SLEEP, 'wakeAt: stillToCome(last.wakeAt, slot) }', 'wakeAt: last.wakeAt }'],
   [SLEEP, 'wakeAt > slot ? wakeAt : null', 'wakeAt >= slot ? wakeAt : null'],
   [SLEEP, 'last && { ...last, status', 'last && { ...last, isAsleep: false, status'],
@@ -267,10 +274,18 @@ const OF_THE_SLEEP = [
   [SLEEP, ' && checked <= at + ANSWER_AHEAD_MAX_MS', ''],
   [SLEEP, 'checked <= at +', 'checked < at +'],
   // the hour of waking up
-  [CONFIG, 'REST_MAX = 14 *', 'REST_MAX = 13 *'],
+  [SLEEP, 'restAfter = (last, said, slot, tz) => (tz && said', 'restAfter = (last, said, slot, tz) => (said'],
+  ...[11, 13, 14].map((hours) => [CONFIG, 'REST_MAX = 12 *', `REST_MAX = ${hours} *`]),
   [WAKE_TIME, 'ms < start + maxMin', 'ms <= start + maxMin'],
-  [WAKE_TIME, '(\\d{1,2}):([0-5]\\d)(', '(\\d{1,2}):?([0-5]\\d)?('],
-  [WAKE_TIME, "(half.toLowerCase() === 'pm' ? HALF_DAY_H : 0)", '0'],
+  [WAKE_TIME, 'minuteText === undefined && half === undefined', 'hourText === undefined'], // "7" for 07:00
+  [WAKE_TIME, 'minuteText === undefined && half === undefined', 'minuteText === undefined'], // no "7 AM"
+  [WAKE_TIME, '[:h]', ':'],
+  [WAKE_TIME, '(?::[0-5]\\d)?)?', ')?'],
+  [WAKE_TIME, '([AaPp])\\.?[Mm]\\.?', '([AaPp])[Mm]'],
+  [WAKE_TIME, '([AaPp])', '([ap])'],
+  [WAKE_TIME, '(?:\\s*(', '(?:\\s+('],
+  [WAKE_TIME, '\\.?$/', '$/'],
+  [WAKE_TIME, "(half.toLowerCase() === 'p' ? HALF_DAY_H : 0)", '0'],
   [WAKE_TIME, '(said % HALF_DAY_H) +', 'said +'],
   [WAKE_TIME, 'isHour && ', ''],
   [WAKE_TIME, 'const clock = wallClock(tz);', "const clock = tz && wallClock('UTC');"],
@@ -305,7 +320,9 @@ const OF_THE_SLEEP = [
   [SLEEP_WORDS, '!entry?.isAsleep || !clock', '!entry?.since || !clock'],
   [SLEEP_WORDS, "entry.wakeAt === null ? ''", "true ? ''"],
   [SLEEP_WORDS, "known: ['You are asleep.'],", ''],
-  ['src/core/place/question.js', ', and are you asleep?', ', and are you there?'],
+  [PLACE_WORDS, ', and are you asleep?', ', and are you there?'],
+  [PLACE_WORDS, 'answer yes in same_place and copy it.', 'answer yes and copy it.'],
+  [SLEEP_WORDS, 'Your last sleep was from', 'You slept from'],
   [SLEEP_WORDS, 'entry.until === null || !clock', 'entry.since === null || !clock'],
   [SLEEP_WORDS, '  if (now.getTime() >= Date.parse(entry.until) + NOTE_HOURS * HOUR_MS) return null;\n', ''],
   [SLEEP_CONFIG, 'NOTE_HOURS = 12', 'NOTE_HOURS = 11'],
@@ -329,6 +346,15 @@ const OF_THE_CARDS = [
   [SLEEP_CARD, 'const reply = unsavedSleep(view, file);', 'const reply = null;'],
   [SLEEP_CARD, 'if (!saved) return unsavedText(SLEEP_CARD, reply, null, view);', 'if (!saved) return null;'],
   [SLEEP_CARD, 'when: times.near', 'when: times.when'],
+  [SLEEP_CARD, "'Was to wake up'", "'Wakes up'"],
+  [CARDS, 'sleep !== null && sleep.isAsleep && sleep.isOutfitAsked', 'false'],
+  [CARDS, ' && sleep.isOutfitAsked', ''],
+  [CARDS, 'sleep.isAsleep && sleep', 'sleep'],
+  [CARDS, 'and asks again ${card.again}.', "and asks again ${card.id === 'outfit' ? 'after the next reply' : card.again}."],
+  ['src/screen/texts.js', 'is asleep. The app asks again at ${times.near(next, now)}.', 'is asleep. The app asks again at ${slot}.'],
+  // a key at an end of the slider, after a choice that was not saved
+  [SCREEN, 'if (key === still) choose();', ''],
+  ...["'ArrowLeft', ", "'ArrowRight', ", "'Home', ", ", 'End'"].map((key) => ['src/screen/config.js', key, '']),
 ];
 /** How a reply to a closed question is read. */
 const OF_THE_REPLIES = [
@@ -338,6 +364,12 @@ const OF_THE_REPLIES = [
   [READING, "field.find((option) => option.toLowerCase() === wanted) ?? null", "field.find((option) => option.toLowerCase().startsWith(wanted[0] ?? ' ')) ?? null"],
   [READING, 'candidate of [text, mended(text), mended(', 'candidate of [text, mended('],
   [READING, '!isUnfilled(value, field)', 'true'],
+  [READING, "? withoutSlot(value) : 'unknown'", "? value.trim() : 'unknown'"],
+  [READING, "? withoutSlot(value) : 'unknown'", "? withoutStop(withoutSlot(value)) : 'unknown'"],
+  [READING, '((?:[^[\\]]|\\[[^[\\]]*\\])*)', '(.*)'], // "[a] and [b]"
+  [READING, 'withoutStop(withoutSlot(withoutStop(String(value))))', 'withoutStop(String(value))'],
+  [READING, 'withoutStop(withoutSlot(withoutStop(String(value))))', 'withoutSlot(String(value))'],
+  [READING, "value.trim().replace(/\\.$/, '')", "value.trim().replace(/[.!]$/, '')"],
   [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 5 * REPLY_LENGTH)'],
 ];
 /** The `io` of a run, in which a save of a file goes another way. */
@@ -406,7 +438,7 @@ const JUDGES = {
     judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), judge('sleep-answers.mjs', '--worlds', 30),
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
-  cards: ['51', '52', '53', '59', '60', '61', '62', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
+  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [
@@ -421,9 +453,9 @@ const BROKEN = {
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
 const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]]));
 
-/** The judge that notices, or null. */
+/** The judge that notices, or null. A mutant is one change, or a list of them. */
 async function noticedBy(mutant, judges) {
-  const { folder, remove } = await copyOf(part.app, [mutant]);
+  const { folder, remove } = await copyOf(part.app, Array.isArray(mutant[0]) ? mutant : [mutant]);
   try {
     for (const { name, notices } of judges) if (await notices(folder)) return name;
     return null;
@@ -444,7 +476,7 @@ await inParallel(MUTANTS.filter(([, judges]) => !objecting.includes(judges)), as
   try {
     const name = await noticedBy(mutant, judges);
     if (name) counts[`by ${name}`] = (counts[`by ${name}`] ?? 0) + 1;
-    else part.note(null, `nobody noticed: ${mutant.join(' -> ')}`);
+    else part.note(null, `nobody noticed: ${mutant.flat().join(' -> ')}`);
   } catch ({ message }) {
     part.note(null, message);
   }

@@ -1,12 +1,13 @@
 // The battery itself: one rule of the clock is broken at a time, in a copy of the app, and a part must notice. The light
 // and the test with the Kin have rules too: those the app's own tests must notice. What the panel does with a choice, and
-// what a real run asks, e2e.mjs must notice: it needs the official `kin`, so without KIN_CLI that group is left out.
+// what a real run asks, e2e.mjs must notice: it needs the official `kin`, so without KIN_CLI that group is left out. What the panel
+// says of the sleep panel-stories.mjs must notice.
 import { join } from 'node:path';
 import { copyOf } from './app-copy.mjs';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'regress', 'panel'];
+const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'cards', 'regress', 'panel'];
 const part = openPart({ app: APP, group: ['all', ...GROUPS] }, { shown: 48 });
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
@@ -40,6 +41,7 @@ const SLEEP_WORDS = 'src/core/sleep/question.js';
 const WAKE_TIME = 'src/core/sleep/wake-time.js';
 const SLEEP_FILE = 'run/sleep.js';
 const WAKE_CHECK = 'run/check-wake-time.js';
+const SLEEP_CARD = 'src/screen/sleep-card.js';
 const [BRIDGE, CHOICE, DRAW, STORE] = ['bridge', 'choice', 'draw', 'store'].map((name) => `src/screen/${name}.js`);
 
 /** A file, what stands there once, and what it becomes. This one breaks nothing, so nobody may object to it. */
@@ -314,6 +316,20 @@ const OF_THE_SLEEP = [
   [WAKE_CHECK, '  const hasReply', '  io.log(`it wakes up at ${fields?.wake_at}`);\n  const hasReply'],
   [SEND, '  await save(after);\n', '  await save(after);\n  io.log(String(text));\n'],
 ];
+/** What the panel says of the sleep. */
+const OF_THE_CARDS = [
+  [SLEEP_CARD, "none: 'Sleep not known'", "none: 'No sleep yet'"],
+  [SLEEP_CARD, 'if they are asleep.', 'how they sleep.'],
+  [SLEEP_CARD, "damaged: 'The saved sleeps are damaged'", "damaged: 'The saved sleep is damaged'"],
+  [SLEEP_CARD, "again: 'at the next send'", "again: 'after the next reply'"],
+  [SLEEP_CARD, "'No sleep is known yet.'", "''"],
+  [SLEEP_CARD, "'The time to wake up is not known.'", "''"],
+  [SLEEP_CARD, '`Slept from about', '`Asleep from about'],
+  [SLEEP_CARD, 'The last reply did not say whether', 'The last reply was not clear about whether'],
+  [SLEEP_CARD, 'const reply = unsavedSleep(view, file);', 'const reply = null;'],
+  [SLEEP_CARD, 'if (!saved) return unsavedText(SLEEP_CARD, reply, null, view);', 'if (!saved) return null;'],
+  [SLEEP_CARD, 'when: times.near', 'when: times.when'],
+];
 /** How a reply to a closed question is read. */
 const OF_THE_REPLIES = [
   [READING, 'values.length === 1 ? values[0] : null', 'values[0] ?? null'],
@@ -386,6 +402,7 @@ const JUDGES = {
     judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), judge('sleep-answers.mjs', '--worlds', 30),
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
+  cards: ['51', '52', '53', '59', '60', '61', '62', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [
@@ -395,7 +412,7 @@ const JUDGES = {
 };
 const BROKEN = {
   clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,
-  sleep: OF_THE_SLEEP, regress: OF_THE_COMPARISON, panel: OF_THE_PANEL,
+  sleep: OF_THE_SLEEP, cards: OF_THE_CARDS, regress: OF_THE_COMPARISON, panel: OF_THE_PANEL,
 };
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
 const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]]));

@@ -532,6 +532,9 @@ const NIGHTS = {
     await s.day.put(SLEEP_FILE, '{');
     await openAt(s, '24:55');
     await s.shows(theSleep('The saved sleeps are damaged', 'None can be shown. The app starts over, and asks again at the next send.'));
+    goesToBed(s, { ways: { [WAKING]: { text: '{"wake_at":"unknown"}' } } });
+    await s.tap('play'); // it rests, by the last reply
+    await sees('25:03', 'Asleep', 'Since about 01:00. The time to wake up is not known.');
   },
 };
 

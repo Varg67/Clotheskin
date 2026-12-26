@@ -14,7 +14,7 @@ const seed = Number(values.seed);
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
 /** The groups of mutants.mjs. All in one would last too long, and `panel` needs the official `kin`. */
-const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'regress'];
+const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'cards', 'regress'];
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
 const mutantsOf = (group) => ['mutants.mjs', '--group', group];
 const PARTS = [

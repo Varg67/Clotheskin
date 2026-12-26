@@ -76,7 +76,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `kill` | O app de verdade, interrompido no meio de um envio, da trava, do teste do Kin ou de um aviso, também do que é retirado antes da pergunta, e iniciado de novo |
 | `faults` | Cada chamada do app com tudo o que pode dar errado nela, também as dos avisos (`--calls notes`), do sono salvo (`--calls sleep`) e da hora de acordar (`--calls hour`). Usa o `kin` oficial |
 | `app-load` | Muitos inícios seguidos, arquivos enormes e um Kindroid lento para começar. Usa o `kin` oficial |
-| `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa. Também com o Play que solta a trava, com a tela aberta de um grupo ou sem a lista de Kins, e com um celular que dorme com uma escolha a caminho. E o arquivo do lugar que chega tarde demais para a pergunta. Com `--notes`, os botões da tela também mexem nos avisos |
+| `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa. Também com o Play que solta a trava, com a tela aberta de um grupo ou sem a lista de Kins, e com um celular que dorme com uma escolha a caminho. E o arquivo do lugar que chega tarde demais para a pergunta. Com `--notes`, os botões da tela também mexem nos avisos. Com `--sleep`, duas noites de um Kin que dorme, com a tela aberta |
 | `zones` | Os 399 fusos horários que dá para comparar, conferidos com o comando `date` |
 | `panel-day` | A tela de verdade na virada do ano e nas mudanças de horário |
 | `panel-storm` | Botões apertados enquanto salvar falha, e dois aparelhos que escolhem ao mesmo tempo: nenhum desfaz a escolha do outro. E uma escolha antiga que o Kindroid salva tarde, por cima da nova: a tela salva a nova outra vez ou avisa |
@@ -91,6 +91,6 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `load` | Arquivos enormes, 20 telas juntas, celular 6 vezes mais lento e uma tela aberta por 7 dias |
 | `unused` | Frases que nunca aparecem, e partes da tela ou do estilo que ninguém usa |
 | `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito. `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto, a nota da última pergunta da roupa, a pergunta da roupa que sai um pouco mais cedo e, com um celular de hora errada, a hora mais recente. `--explain notes` aceita só essa pergunta mais cedo, e serve para a versão de antes das correções dos avisos (`--against 495d798`). Nenhum módulo pede avisos nessa comparação. `--explain sleep` aceita só o que o sono muda |
-| `mutants` | Quebra uma regra de cada vez, em 263 cópias do app, e confere se a bateria percebe. Roda por grupos (`--group clock`, por exemplo), e o da tela usa o `kin` oficial |
+| `mutants` | Quebra uma regra de cada vez, em 268 cópias do app, e confere se a bateria percebe. Roda por grupos (`--group clock`, por exemplo), e o da tela usa o `kin` oficial |
 
 Se uma regra de `clock.md`, de `communication.md` ou de `sleep.md` mudar, mude também `model.mjs`, `notes-model.mjs` ou `sleep-model.mjs`, a partir do documento e não do código.

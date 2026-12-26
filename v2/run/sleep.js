@@ -29,7 +29,7 @@ function sleepInSend({ kinId, tz, slot }, early, io) {
       return savedSleep(last, tz);
     },
     /** Until when nothing is to be asked after this answer, or null. */
-    rest: (said) => restAfter(last, said, slot),
+    rest: (said) => restAfter(last, said, slot, tz),
     /** Saves the answer, and returns the one question that follows. An outfit that is about to be asked is saved with it. */
     async keep(said) {
       let follows = FOLLOWS.OUTFIT;

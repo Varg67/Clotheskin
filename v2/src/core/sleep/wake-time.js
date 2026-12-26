@@ -9,14 +9,17 @@ const minuteOf = (hour, minute) => Number(hour) * HOUR_M + Number(minute);
 /** The minutes from one time of day forward to another. */
 const forward = (from, to) => (to - from + DAY_M) % DAY_M;
 
-/** The minute of the day that a text names, or null. Only H:MM or HH:MM, also with AM or PM that does not contradict it. */
+/** H:MM or HH:MM, or with an h for the colon; seconds, which are not used; AM or PM, also with full stops; a full stop at the end. */
+const TIME = /^(\d{1,2})(?:[:h]([0-5]\d)(?::[0-5]\d)?)?(?:\s*([AaPp])\.?[Mm]\.?)?\.?$/;
+
+/** The minute of the day that a text names, or null. Without the minutes only with AM or PM, and never with one that contradicts it. */
 function readTime(text) {
-  const [, hourText, minuteText, half] = /^(\d{1,2}):([0-5]\d)(?:\s*(am|pm))?$/i.exec(text ?? '') ?? [];
-  if (hourText === undefined) return null;
+  const [, hourText, minuteText, half] = TIME.exec(text ?? '') ?? [];
+  if (minuteText === undefined && half === undefined) return null;
   const said = Number(hourText);
-  const hour = half === undefined ? said : (said % HALF_DAY_H) + (half.toLowerCase() === 'pm' ? HALF_DAY_H : 0);
+  const hour = half === undefined ? said : (said % HALF_DAY_H) + (half.toLowerCase() === 'p' ? HALF_DAY_H : 0);
   const isHour = said === hour || said === (hour % HALF_DAY_H || HALF_DAY_H);
-  return isHour && minuteOf(hour, 0) < DAY_M ? minuteOf(hour, minuteText) : null;
+  return isHour && minuteOf(hour, 0) < DAY_M ? minuteOf(hour, minuteText ?? 0) : null;
 }
 
 /**

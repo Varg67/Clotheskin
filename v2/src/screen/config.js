@@ -29,3 +29,4 @@ export const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the o
 
 export const LOG_LINES = 6; // of the list of sends
 export const MOVED_PX = 8; // a finger that moved less than this is a tap
+export const SLIDER_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']; // the browser's own

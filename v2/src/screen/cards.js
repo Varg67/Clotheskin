@@ -119,8 +119,11 @@ export function drawPlace(view, file) {
   setText('action-note', saved.actionAt ? `at ${view.times.when(saved.actionAt, view.now)}` : '');
 }
 
-export function drawOutfit(view, file) {
-  const saved = drawWithParts(OUTFIT_CARD, file, view);
+/** `sleep`: the one that still counts, or null. The outfit is asked once in a sleep, so after that the next time is when it ends. */
+export function drawOutfit(view, file, sleep) {
+  const isLeftAlone = sleep !== null && sleep.isAsleep && sleep.isOutfitAsked;
+  const card = isLeftAlone ? { ...OUTFIT_CARD, again: `when ${view.kin ? view.kin.name : 'the Kin'} is awake` } : OUTFIT_CARD;
+  const saved = drawWithParts(card, file, view);
   if (!saved) return;
   const isOnePiece = saved.lower === ONE_PIECE; // it stands in `upper`
   $('lower').parentElement.hidden = isOnePiece;

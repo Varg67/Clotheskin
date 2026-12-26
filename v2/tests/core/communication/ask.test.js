@@ -42,7 +42,7 @@ test('a good answer is found with anything around it', () => {
 test('what is not an answer is unknown, never guessed', () => {
   for (const reply of [
     '', 'Yes, the same clothes.', TEMPLATE, '{"same":"yes","clothes":"a white sh', '{"same":"yes"', '[]', 'null', '"yes"', '["yes"]', '{}', '{{{{', '}{',
-    '{"answer":{"same":"yes"}}', '{same: yes}', "{'same':'yes'}", '"same": "yes"', '{"same":"sim"}', '{"same":"yes, mostly"}', '{"same":"[yes]"}', '{"same":"yes|no"}',
+    '{"answer":{"same":"yes"}}', '{same: yes}', "{'same':'yes'}", '"same": "yes"', '{"same":"sim"}', '{"same":"yes, mostly"}', '{"same":"[yes|no]"}', '{"same":"[yes] [no]"}', '{"same":"[yes, sleeping]"}', '{"same":"yes, sleeping."}', '{"same":"[]"}', '{"same":"."}', '{"same":"yes|no"}',
     '{"same":1}', '{"same":null}', '{"same":["yes"]}', '{"same":{"value":"yes"}}', '{"same":"unknown","clothes":"unknown"}', '{"Same":"yes"}',
     '{"clothes":""}', '{"clothes":"  "}', '{"clothes":"[...]"}', '{"clothes":"…"}', '{"clothes":["shirt"]}', '{"clothes":true}', '<b>same</b>: yes', '{&quot;same&quot;:&quot;yes&quot;}',
   ]) assert.deepEqual(readAnswer(reply, FIELDS), NOTHING, reply);
@@ -79,6 +79,28 @@ test('a word that only says that it is unknown is not a text, and the template c
   assert.deepEqual(readAnswer(`{"same": "[yes | no | Unknown]", "clothes": "[ ... ]"} ${GOOD}`, FIELDS), ANSWER);
 });
 
+test('one pair of brackets around a whole value is left from the template and goes away', () => {
+  const said = (value) => readAnswer(JSON.stringify({ clothes: value }), FIELDS).clothes;
+  for (const [value, text] of [['[a white shirt]', 'a white shirt'], [' [ a white shirt ] ', 'a white shirt'], ['[a white shirt.]', 'a white shirt.'],
+    ['[a [new] shirt]', 'a [new] shirt'], ['[a [new] shirt and [old] jeans]', 'a [new] shirt and [old] jeans'], ['[07:30]', '07:30'], ['[none]', 'none'], ['[one piece]', 'one piece']]) {
+    assert.equal(said(value), text, value);
+  }
+  for (const value of ['[unknown]', '[Unknown.]', '[null]', '[ unknown ]']) assert.equal(said(value), null, value);
+  assert.equal(said(`[${'x'.repeat(400)}]`), 'x'.repeat(300));
+  for (const value of ['[a white shirt', 'a white shirt]', '[a] and [b]']) assert.equal(said(value), value);
+  assert.deepEqual(readAnswer('{"same":"[yes]","clothes":"[a white shirt, jeans]"}', FIELDS), ANSWER);
+  assert.deepEqual(readAnswer(`${TEMPLATE} {"same":"[yes]"}`, FIELDS), { same: 'yes', clothes: null }, 'the template says nothing');
+  assert.equal(isReadable('{"same":"[unknown]"}', FIELDS), true);
+});
+
+test('a full stop at the end of an option does no harm, inside or outside the brackets', () => {
+  const said = (value) => readAnswer(JSON.stringify({ same: value }), FIELDS).same;
+  for (const value of ['No.', 'no .', '[no.]', '[No].', ' [ no ] ', '[no.].', '[false]', 'False.']) assert.equal(said(value), 'no', value);
+  for (const value of ['unknown.', '[unknown]', '[Unknown.]', '[unknown].', '[yes|no|unknown].', '.no', 'no!', 'no. yes.']) assert.equal(said(value), null, value);
+  assert.equal(readAnswer('{"same":"no"} {"same":"No."}', FIELDS).same, 'no', 'the same answer twice');
+  assert.equal(readCheck('{"same":"[No.]"}', FIELDS).same, 'no');
+});
+
 test('options match whatever their case in the question', () => {
   const fields = { mood: ['Happy', 'Sad', 'Unknown'] };
   assert.equal(readAnswer('{"mood":"happy"}', fields).mood, 'Happy');
@@ -104,7 +126,7 @@ test('one bad field never makes another wrong', () => {
 });
 
 test('a text stays as the Kin wrote it, at most 300 characters', () => {
-  for (const text of ['vestido vermelho, sem sapatos', '赤いドレス', 'a <b>red</b> dress', 'a “red” dress', '[a white shirt]', 'a shirt that says \\"hi\\"']) {
+  for (const text of ['vestido vermelho, sem sapatos', '赤いドレス', 'a <b>red</b> dress', 'a “red” dress', '[a] white shirt [b]', 'a white shirt [new]', '[new] shirt', 'a white shirt.', 'a shirt that says \\"hi\\"']) {
     assert.equal(readAnswer(`{"clothes":"${text}"}`, FIELDS).clothes, JSON.parse(`"${text}"`));
   }
   assert.equal(readAnswer(`{"clothes":"${'👗'.repeat(400)}"}`, FIELDS).clothes, '👗'.repeat(300));

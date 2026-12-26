@@ -7,7 +7,7 @@ export const COUNTS_MS = 12 * HOUR_MS;
 /** A last answer further ahead was written by a clock that was wrong. A test compares it with the clock's own limit. */
 export const ANSWER_AHEAD_MAX_MS = 15 * MINUTE_MS;
 
-/** Who sleeps again this soon after the first no is still in the same sleep. */
+/** Who sleeps again this soon after the end of a sleep is still in the same sleep. */
 export const SAME_SLEEP_MS = 90 * MINUTE_MS;
 
 /** The questions about the hour of waking up that get a reply, in one sleep. */

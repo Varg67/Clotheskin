@@ -164,11 +164,11 @@ test('the sleep from the real entry: the hour is asked after a yes, and a sleep 
   assert.match(questions[1], /At what time will you wake up\?/);
   assert.equal(asleep.count('sleep.json'), 3, 'read once, and saved after each question');
   const ago = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
-  const over = { isAsleep: false, status: 'confirmed', checkedAt: ago(1), since: ago(9), until: ago(1), awakeSince: ago(1), wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+  const over = { isAsleep: false, status: 'confirmed', checkedAt: ago(1), since: ago(9), until: ago(1), wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
   const awake = run({ sleep: JSON.stringify({ v: 1, sleeps: { k1: over } }), env: { FAKE_ANSWER: '{"place":"bed","asleep":"no"}' } });
   const [told, ...others] = awake.calls.filter((c) => c[0] === 'tell');
   assert.deepEqual([told.slice(0, -1), others], [['tell', '--kin', 'k1', '--key', 'clotheskin.sleep', '--ttl', '12'], []]);
-  assert.match(told.at(-1), /^You slept from about \d\d:\d\d to about \d\d:\d\d\.$/);
+  assert.match(told.at(-1), /^Your last sleep was from about \d\d:\d\d to about \d\d:\d\d\.$/);
 });
 
 test('the manifest asks for what the app uses and nothing else', () => {

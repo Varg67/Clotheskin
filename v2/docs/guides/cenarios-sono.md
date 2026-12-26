@@ -104,7 +104,7 @@ Do 54 ao 58 são do app, do 59 ao 62 são da tela.
 | 55 | A resposta traz `"same_place":"No."` com outro lugar, e `"asleep":"No."` | Vale o lugar novo, e o Kin está acordado |
 | 56 | A resposta traz `"asleep":"[yes]"` e `"place":"[my bedroom]"` | Dorme, e o lugar é "my bedroom", sem os colchetes |
 | 57 | Régua em 30 minutos. Pause às 23:50 e Play às 13:40. Às 13:45 está acordado, e às 14:45 cochila | O sono da noite foi das 23:15 às 07:30. O cochilo é outro sono, desde as 14:45 |
-| 58 | Às 00:15 o Kindroid não informa o fuso, com a hora 07:30 já salva | Não descansa: envia de novo à 01:15. Se o fuso voltar e ele disser "sim", aí descansa |
+| 58 | Às 00:15 o fuso não é conhecido: o Kindroid não informa e `state.json` se perdeu. A hora 07:30 já está salva | Não descansa: envia de novo à 01:15. Se o fuso voltar e ele disser "sim", aí descansa |
 | 59 | Pause às 23:50, tela aberta às 10:00 | O cartão diz "Since about 23:15. Was to wake up at 07:30." |
 | 60 | A pergunta da roupa das 00:15 falha, tela aberta às 03:00 | O cartão da roupa diz "The app asks again when Isa is awake." |
 | 61 | Régua em 15 minutos, tela aberta às 23:40, no descanso | "The app asks again at 07:30.", sem o dia |

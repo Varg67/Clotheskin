@@ -19,17 +19,43 @@ test('an hour with minutes counts, also with AM or PM', () => {
   assert.equal(from('2026-12-22T14:15:00.000Z', TZ)('12:00 PM'), '2026-12-22T15:00:00.000Z', 'noon');
 });
 
-test('anything else is not used: no guess', () => {
-  for (const text of [null, '', 'unknown', '7', '07', '7h30', '0730', '07.30', 'in the morning', 'at 07:30', '07:30.', '07:30 or 08:00', '07:30:00', '7:3', '7:60',
-    '24:00', '25:00', '99:30', '-7:30', '007:30', '07:30 a.m.', '07:30 XM', '19:30 AM', '0:30 PM', '07:30\n', '٠٧:٣٠']) assert.equal(tonight(text), null, String(text));
+test('an h for the colon, seconds, a.m. with full stops and a full stop at the end do no harm', () => {
+  for (const text of ['7h30', '07h30', '07:30:00', '7:30:59', '07:30.', '07h30.', '7:30 a.m.', '7:30 A.M.', '7:30a.m.', '7:30 a.m', '07:30 AM.', '07:30:00 am']) {
+    assert.equal(tonight(text), HALF_PAST_SEVEN, text);
+  }
+  const evening = from('2026-12-22T17:15:00.000Z', TZ); // 14:15
+  for (const text of ['3:20 p.m.', '3h20 PM', '15h20', '15:20:00', '15:20 P.M.']) assert.equal(evening(text), '2026-12-22T18:20:00.000Z', text);
 });
 
-test('it is the next time that hour comes, less than 14 hours away', () => {
+test('with AM or PM the minutes may be missing', () => {
+  for (const text of ['7 AM', '07 am', '7am', '7 a.m.', '7 AM.']) assert.equal(tonight(text), '2026-12-23T10:00:00.000Z', text);
+  assert.equal(tonight('12 AM'), '2026-12-23T03:00:00.000Z', 'midnight');
+  const nap = from('2026-12-22T17:15:00.000Z', TZ);
+  for (const text of ['3 PM', '15 PM', '3 p.m.']) assert.equal(nap(text), '2026-12-22T18:00:00.000Z', text);
+  for (const text of ['7', '07', '7.', '7h', '7:', '19 AM', '0 PM', '25 PM', '24 PM']) assert.equal(tonight(text), null, text);
+});
+
+test('anything else is not used: no guess', () => {
+  for (const text of [null, '', 'unknown', '7', '07', '0730', '7 30', '07-30', '07H30', '07h', '730 AM', '07.30', 'in the morning', 'at 07:30', '07:30 or 08:00', 'around 07:30', 'tomorrow 07:30', '07:30 tomorrow', '~07:30', '07:30..', '07:30:60', '07:30:0', '07:30:00:00', '07:30h', '7:3', '7:60',
+    '24:00', '25:00', '99:30', '-7:30', '007:30', '07:30 XM', '07:30 a', '07:30 m', '07:30 a m', '7:30 in the morning', '[07:30]', '19:30 a.m.', '19:30 AM', '0:30 PM', '07:30\n', '٠٧:٣٠']) assert.equal(tonight(text), null, String(text));
+});
+
+test('it is the next time that hour comes, less than 12 hours away', () => {
   assert.equal(tonight('23:16'), '2026-12-23T02:16:00.000Z');
   assert.equal(tonight('07:20'), '2026-12-23T10:20:00.000Z', 'not only quarter hours');
-  assert.equal(tonight('13:14'), '2026-12-23T16:14:00.000Z');
-  for (const text of ['13:15', '13:16', '23:14', '23:15']) assert.equal(tonight(text), null, `${text}: 14 hours or more, or now`);
+  assert.equal(tonight('11:14'), '2026-12-23T14:14:00.000Z');
+  for (const text of ['11:15', '11:16', '13:14', '23:14', '23:15']) assert.equal(tonight(text), null, `${text}: 12 hours or more, or now`);
   assert.equal(wakeTime('07:30', { slot: SLOT, tz: TZ, maxMin: 60 }), null, 'the limit is given');
+});
+
+test('the afternoon written as on a dial is not used for a nap: read as the night it is always too far (story 54)', () => {
+  for (let quarter = 0; quarter < 48; quarter += 1) { // naps that begin from 12:00 to 23:45, until 5 minutes to 4 hours later
+    const slot = new Date(Date.parse('2026-12-22T12:00:00.000Z') + quarter * 15 * 60000).toISOString();
+    for (let minutes = 5; minutes <= 240; minutes += 5) {
+      const [hour, minute] = new Date(Date.parse(slot) + minutes * 60000).toISOString().slice(11, 16).split(':').map(Number);
+      if (hour > 12) assert.equal(from(slot, 'UTC')(`${hour - 12}:${String(minute).padStart(2, '0')}`), null, `${slot}, ${minutes} minutes`);
+    }
+  }
 });
 
 test('without a known time zone there is no hour', () => {
@@ -47,8 +73,8 @@ test('a night in which the clock goes forward: the hour on the wall, one hour of
   assert.equal(lisbon('00:59'), '2026-03-29T00:59:00.000Z');
   for (const skipped of ['01:00', '01:01', '01:30', '01:59', '02:00']) assert.equal(lisbon(skipped), '2026-03-29T01:00:00.000Z', skipped);
   assert.equal(lisbon('02:01'), '2026-03-29T01:01:00.000Z');
-  assert.equal(lisbon('14:14'), '2026-03-29T13:14:00.000Z', 'the 14 hours are those that pass');
-  assert.equal(lisbon('14:15'), null);
+  assert.equal(lisbon('12:14'), '2026-03-29T11:14:00.000Z', 'the 12 hours are those that pass');
+  assert.equal(lisbon('12:15'), null);
   assert.equal(from('2026-10-03T13:15:00.000Z', 'Australia/Lord_Howe')('02:15'), '2026-10-03T15:30:00.000Z', 'a change of half an hour');
   assert.equal(from('2026-09-06T02:15:00.000Z', 'America/Santiago')('00:30'), '2026-09-06T04:00:00.000Z', 'a change at midnight');
 });
@@ -59,8 +85,8 @@ test('a night in which the clock goes back: one hour of sleep more, and of an ho
   assert.equal(newYork('01:00'), '2026-11-01T05:00:00.000Z');
   assert.equal(newYork('01:59'), '2026-11-01T05:59:00.000Z');
   assert.equal(newYork('02:00'), '2026-11-01T07:00:00.000Z');
-  assert.equal(newYork('12:14'), '2026-11-01T17:14:00.000Z');
-  assert.equal(newYork('12:15'), null);
+  assert.equal(newYork('10:14'), '2026-11-01T15:14:00.000Z');
+  assert.equal(newYork('10:15'), null);
   const between = from('2026-11-01T05:45:00.000Z', 'America/New_York'); // 01:45, the first time
   assert.equal(between('01:30'), '2026-11-01T06:30:00.000Z', 'it is still to come once more');
 });

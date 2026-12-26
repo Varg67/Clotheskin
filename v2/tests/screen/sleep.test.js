@@ -32,11 +32,12 @@ function view(moment, { settings, state, ...rest } = {}) {
 const said = (...args) => { const { title, sentence } = describe(view(...args)); return `${title}: ${sentence}`; };
 const ASLEEP = 'Asleep: Isa is asleep. The app asks again at 07:30. To ask sooner, press Play.';
 
-test('story 49: while the app rests, the status says until when, with the day when it is another one', () => {
+test('stories 49 and 61: while the app rests, the status says until when, without the day also before midnight', () => {
   assert.equal(said(at('03:00')), ASLEEP);
   assert.equal(said(at('03:00'), { kin: null, kins: null }), ASLEEP.replace('Isa', 'Your Kin'), 'before the list of Kins came');
   const before = { lastSlot: eve('23:30'), lastStartAt: eve('23:30') };
-  assert.match(said(eve('23:40'), { settings: { intervalMin: 15 }, state: before }), / asks again at 22 Dec, 07:30\. /);
+  assert.match(said(eve('23:40'), { settings: { intervalMin: 15 }, state: before }), / asks again at 07:30\. /);
+  assert.match(said(eve('23:40'), { state: { ...before, restUntil: null } }), /^Running: Asks Isa at 22 Dec, 00:30/, 'the other words keep it');
 });
 
 test('the whole night: the same words and the same light every minute, and never a missing start', () => {

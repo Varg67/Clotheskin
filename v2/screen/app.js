@@ -126,7 +126,7 @@ const LOCKED_AFTER = 3;
 const LOCKED_WAIT = 60;
 
 /** The longest rest, a time in which nothing is asked. An hour that is further ahead than this is not used. */
-const REST_MAX = 14 * 60;
+const REST_MAX = 12 * 60;
 
 /** A saved time further ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ. */
 const AHEAD_MAX = 15;
@@ -597,14 +597,18 @@ const compact = (text) => text.toLowerCase().replace(/\s/g, '');
 const isUnfilled = (value, field) => typeof value === 'string' &&
   (field === TEXT ? /^([\s[\].…]*|\[a short text\])$/i.test(value.trim()) : compact(value) === compact(slot(field)));
 
+/** A value without the pair of brackets around the whole of it, that the Kin left from the template. */
+const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*)\]$/, '$1').trim();
+const withoutStop = (value) => value.trim().replace(/\.$/, '');
+
 /** What one value says, or null when it says nothing that can be used. */
 function understood(value, field) {
   if (field === TEXT) {
-    const text = typeof value === 'string' ? value.trim() : 'unknown';
+    const text = typeof value === 'string' ? withoutSlot(value) : 'unknown';
     return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
-  const said = String(value).trim().toLowerCase();
+  const said = withoutStop(withoutSlot(withoutStop(String(value)))).trim().toLowerCase();
   const wanted = { true: 'yes', false: 'no' }[said] ?? said;
   return wanted === 'unknown' ? null : field.find((option) => option.toLowerCase() === wanted) ?? null;
 }
@@ -698,7 +702,7 @@ const placeQuestion = (saved) => ({
     '- Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.',
     '- Cannot tell: unknown.',
   ],
-  still: 'Still in the saved place: answer yes and copy it.',
+  still: 'Still in the saved place: answer yes in same_place and copy it.',
   fields: { place: TEXT, action: TEXT, asleep: YES_OR_NO },
 });
 
@@ -785,7 +789,7 @@ const COUNTS_MS = 12 * HOUR_MS;
 /** A last answer further ahead was written by a clock that was wrong. A test compares it with the clock's own limit. */
 const ANSWER_AHEAD_MAX_MS = 15 * MINUTE_MS;
 
-/** Who sleeps again this soon after the first no is still in the same sleep. */
+/** Who sleeps again this soon after the end of a sleep is still in the same sleep. */
 const SAME_SLEEP_MS = 90 * MINUTE_MS;
 
 /** The questions about the hour of waking up that get a reply, in one sleep. */
@@ -810,16 +814,13 @@ const isSleep = hasShape({
   checkedAt: isIso, // the last clear answer
   since: orNull(isIso), // the last sleep; null when none is known
   until: orNull(isIso), // null while it goes on
-  awakeSince: orNull(isIso), // the first no after it
   wakeAt: orNull(isIso), // the hour of waking up, as the Kin gave it
   wakeQuestions: isCount, // the ones about that hour that got a reply in this sleep
   isOutfitAsked: isYesNo, // in this sleep
 });
 
-/** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has all three. */
-const isWhole = ({ isAsleep, since, until, awakeSince }) => (isAsleep
-  ? since !== null && until === null && awakeSince === null
-  : [until, awakeSince].every((time) => (time === null) === (since === null)));
+/** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has an end too. */
+const isWhole = ({ isAsleep, since, until }) => (isAsleep ? since !== null && until === null : (until === null) === (since === null));
 
 /** sleep.json as text (null: no file yet), as { v, sleeps }: a sleep by the id of its Kin. Throws DamagedFile. */
 const readSleeps = (text) => readByKin(text, { sleeps: (sleep) => isSleep(sleep) && isWhole(sleep) });
@@ -836,13 +837,13 @@ function sleepNow(saved, now) {
 // What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
 // else that is no clear answer.
 
-const NO_SLEEP = { since: null, until: null, awakeSince: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
 
 const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
 
 /** Whether a yes goes on with the last sleep: the Kin sleeps already, or was awake only for a while. */
-const isSameSleep = ({ isAsleep, awakeSince }, slot) => (
-  isAsleep || (awakeSince !== null && Date.parse(slot) - Date.parse(awakeSince) <= SAME_SLEEP_MS));
+const isSameSleep = ({ isAsleep, until }, slot) => (
+  isAsleep || (until !== null && Date.parse(slot) - Date.parse(until) <= SAME_SLEEP_MS));
 
 /**
  * The end of a sleep at the first no: the hour of waking up, when it came after the last yes, or the send itself. Never before
@@ -856,7 +857,7 @@ function endOf({ since, checkedAt, wakeAt }, slot) {
 /** What a yes goes on with: the last sleep, or a new one. An hour of waking up that is over was wrong. */
 function sleepOf(last, slot) {
   if (last === null || !isSameSleep(last, slot)) return { ...NO_SLEEP, since: slot };
-  return { ...last, until: null, awakeSince: null, wakeAt: stillToCome(last.wakeAt, slot) };
+  return { ...last, until: null, wakeAt: stillToCome(last.wakeAt, slot) };
 }
 
 /** What is known of the sleep after an answer, or null when nothing is. */
@@ -864,7 +865,7 @@ function sleepAfter(last, said, slot) {
   const checked = { status: ANSWER_STATUS.CONFIRMED, checkedAt: slot };
   if (said === YES) return { ...sleepOf(last, slot), isAsleep: true, ...checked };
   if (said === NO) {
-    const end = last?.isAsleep ? { until: endOf(last, slot), awakeSince: slot } : {};
+    const end = last?.isAsleep ? { until: endOf(last, slot) } : {};
     return { ...(last ?? NO_SLEEP), ...end, isAsleep: false, ...checked };
   }
   return last && { ...last, status: ANSWER_STATUS.UNCONFIRMED };
@@ -872,9 +873,9 @@ function sleepAfter(last, said, slot) {
 
 /**
  * Until when nothing is to be asked after an answer, or null. Only a sleep that was saved before that send gives a rest:
- * one yes by mistake must not silence the app for a night.
+ * one yes by mistake must not silence the app for a night. Without a known time zone there is none.
  */
-const restAfter = (last, said, slot) => (said === YES && last?.isAsleep ? stillToCome(last.wakeAt, slot) : null);
+const restAfter = (last, said, slot, tz) => (tz && said === YES && last?.isAsleep ? stillToCome(last.wakeAt, slot) : null);
 
 /**
  * The one question that follows a send: one of FOLLOWS. `entry` is what was saved after the answer; null also when it could
@@ -924,6 +925,7 @@ const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit o
 
 const LOG_LINES = 6; // of the list of sends
 const MOVED_PX = 8; // a finger that moved less than this is a tap
+const SLIDER_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']; // the browser's own
 
 // --- screen/bridge.js
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
@@ -1904,7 +1906,7 @@ function plannedText(view) {
     return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
   }
   if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to ${minutesText(START_DELAY_MS)} to start it.`);
-  if (isAtRest(view)) return said('ok', 'Asleep', `${kin ? kin.name : 'Your Kin'} is asleep. The app asks again at ${slot}. To ask sooner, press Play.`);
+  if (isAtRest(view)) return said('ok', 'Asleep', `${kin ? kin.name : 'Your Kin'} is asleep. The app asks again at ${times.near(next, now)}. To ask sooner, press Play.`);
   return said('ok', 'Running', `Asks ${kin ? kin.name : 'your Kin'} at ${slot}, then every ${everyText(settings.intervalMin)}.`);
 }
 
@@ -2441,8 +2443,11 @@ function drawPlace(view, file) {
   setText('action-note', saved.actionAt ? `at ${view.times.when(saved.actionAt, view.now)}` : '');
 }
 
-function drawOutfit(view, file) {
-  const saved = drawWithParts(OUTFIT_CARD, file, view);
+/** `sleep`: the one that still counts, or null. The outfit is asked once in a sleep, so after that the next time is when it ends. */
+function drawOutfit(view, file, sleep) {
+  const isLeftAlone = sleep !== null && sleep.isAsleep && sleep.isOutfitAsked;
+  const card = isLeftAlone ? { ...OUTFIT_CARD, again: `when ${view.kin ? view.kin.name : 'the Kin'} is awake` } : OUTFIT_CARD;
+  const saved = drawWithParts(card, file, view);
   if (!saved) return;
   const isOnePiece = saved.lower === ONE_PIECE; // it stands in `upper`
   $('lower').parentElement.hidden = isOnePiece;
@@ -2467,10 +2472,17 @@ const SLEEP_CARD = {
   unsaved: unsavedSleepText,
 };
 
+/** The hour of waking up. Once it is over, by Kindroid's time, it is only what the Kin had said. */
+function wakeText(wakeAt, view) {
+  const { times, now } = view;
+  if (wakeAt === null) return 'The time to wake up is not known.';
+  return `${kindroidTime(now, view) < Date.parse(wakeAt) ? 'Wakes up' : 'Was to wake up'} at ${times.when(wakeAt, now)}.`;
+}
+
 /** What is saved, as [title, sentence]. */
-function sleepText({ isAsleep, since, until, wakeAt }, { now, times }) {
-  const when = (at) => times.when(at, now);
-  if (isAsleep) return ['Asleep', `Since about ${when(since)}. ${wakeAt === null ? 'The time to wake up is not known.' : `Wakes up at ${when(wakeAt)}.`}`];
+function sleepText({ isAsleep, since, until, wakeAt }, view) {
+  const when = (at) => view.times.when(at, view.now);
+  if (isAsleep) return ['Asleep', `Since about ${when(since)}. ${wakeText(wakeAt, view)}`];
   return ['Awake', since === null ? 'No sleep is known yet.' : `Slept from about ${when(since)} to about ${when(until)}.`];
 }
 
@@ -2489,11 +2501,15 @@ function unsavedSleepText(file, saved, view) {
   return unsavedText(SLEEP_CARD, reply, { at: saved.checkedAt, said: `${title.toLowerCase()}. ${sentence}` }, view);
 }
 
-/** Shows only a sleep that still counts, by Kindroid's time. Every hour in this card goes without its day while it is near. */
+/**
+ * Shows only a sleep that still counts, by Kindroid's time, and returns it, or null. Every hour in this card goes without
+ * its day while it is near.
+ */
 function drawSleep(view, file) {
   const { times, now } = view;
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
   drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
+  return saved;
 }
 
 // --- screen/tester.js
@@ -2725,9 +2741,16 @@ function listenToSlider(store, hold) {
     showInterval(store.settings.intervalMin);
   };
   listenToFinger({ hold, choose, giveUp });
-  // The keyboard and a screen reader use the slider itself.
-  slider.addEventListener('input', () => { hold(true); drawInterval(); });
+  // The keyboard and a screen reader use the slider itself. After a save that failed, a key that cannot move it any further
+  // gives no `change`, but it chooses what the slider shows, like a tap there.
+  let still = null; // that key, from when it goes down until the slider moves
+  slider.addEventListener('keydown', ({ key }) => { still = store.interval.failed && SLIDER_KEYS.includes(key) ? key : null; });
+  slider.addEventListener('input', () => { still = null; hold(true); drawInterval(); });
   slider.addEventListener('change', choose);
+  slider.addEventListener('keyup', ({ key }) => {
+    if (key === still) choose();
+    still = null;
+  });
 }
 
 function start() {
@@ -2747,8 +2770,7 @@ function start() {
     draw(view, held);
     drawLight(view);
     drawPlace(view, places);
-    drawSleep(view, sleeps);
-    drawOutfit(view, outfits);
+    drawOutfit(view, outfits, drawSleep(view, sleeps));
     drawTests(view, tester);
   };
   const fileOf = (path, key, read) => new KinFile({ path, key, read, bridge, now: Date.now, changed: redraw });

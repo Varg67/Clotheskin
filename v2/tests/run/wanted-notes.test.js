@@ -12,7 +12,7 @@ const sleeps = { k1: sleepAfter(asleep, 'no', MORNING), k2: asleep };
 const known = { kinId: 'k1', now: new Date(MORNING), tz: 'UTC', sleepOf: (kinId) => sleeps[kinId] ?? null };
 
 test('the sleep of the chosen Kin once it is over, and nothing of any other', () => {
-  assert.deepEqual(wantedNotes(known), { [KEYS.SLEEP]: { text: 'You slept from about 23:15 to about 07:30.', hours: 12 } });
+  assert.deepEqual(wantedNotes(known), { [KEYS.SLEEP]: { text: 'Your last sleep was from about 23:15 to about 07:30.', hours: 12 } });
   assert.deepEqual(wantedNotes({ ...known, kinId: 'k2' }), {}, 'one that sleeps');
   assert.deepEqual(wantedNotes({ ...known, kinId: 'k3' }), {}, 'one of which nothing is known');
   assert.deepEqual(wantedNotes({ ...known, tz: null }), {});

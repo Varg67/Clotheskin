@@ -12,6 +12,6 @@ export const placeQuestion = (saved) => ({
     '- Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.',
     '- Cannot tell: unknown.',
   ],
-  still: 'Still in the saved place: answer yes and copy it.',
+  still: 'Still in the saved place: answer yes in same_place and copy it.',
   fields: { place: TEXT, action: TEXT, asleep: YES_OR_NO },
 });

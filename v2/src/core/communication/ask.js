@@ -74,14 +74,18 @@ const compact = (text) => text.toLowerCase().replace(/\s/g, '');
 const isUnfilled = (value, field) => typeof value === 'string' &&
   (field === TEXT ? /^([\s[\].…]*|\[a short text\])$/i.test(value.trim()) : compact(value) === compact(slot(field)));
 
+/** A value without the pair of brackets around the whole of it, that the Kin left from the template. */
+const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*)\]$/, '$1').trim();
+const withoutStop = (value) => value.trim().replace(/\.$/, '');
+
 /** What one value says, or null when it says nothing that can be used. */
 function understood(value, field) {
   if (field === TEXT) {
-    const text = typeof value === 'string' ? value.trim() : 'unknown';
+    const text = typeof value === 'string' ? withoutSlot(value) : 'unknown';
     return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
-  const said = String(value).trim().toLowerCase();
+  const said = withoutStop(withoutSlot(withoutStop(String(value)))).trim().toLowerCase();
   const wanted = { true: 'yes', false: 'no' }[said] ?? said;
   return wanted === 'unknown' ? null : field.find((option) => option.toLowerCase() === wanted) ?? null;
 }

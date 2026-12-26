@@ -243,6 +243,7 @@ const OF_THE_SLEEP = [
   [SCHEDULE, 'believed(state.restUntil, now, AHEAD_MAX + REST_MAX)', 'state.restUntil'],
   [SCHEDULE, 'AHEAD_MAX + REST_MAX', 'REST_MAX'],
   [RECORDS, 'slotFrom(until)', 'slotOf(until)'],
+  [RECORDS, 'lastSlot: sending.slot, restUntil: null, sending', 'lastSlot: sending.slot, sending'],
   [SEND, 'isKept ? place.said(text) : { asleep: null }', 'replied ? place.said(text) : { asleep: null }'],
   [SEND, 'await save(after);', 'await save({ ...after, restUntil: null });\n  if (after.restUntil) await save(after);'],
   [PLACE, 'known: [known()]', 'known: []'],

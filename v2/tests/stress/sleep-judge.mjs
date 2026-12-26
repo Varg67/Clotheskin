@@ -372,9 +372,11 @@ function compareWords(start, trace, wrong) {
   if (trace.asks.some(({ kinId }) => kinId !== start.kin)) wrong('asked another Kin');
 }
 
-/** The record, and the sends that it says were missed. */
-function compareState(start, { send, clock }, wrong) {
+/** The record, and the sends that it says were missed. A send that is out has ended the rest. */
+function compareState(start, { send, clock, trace }, wrong) {
   const { app, world } = start;
+  const isBoth = ({ text }) => { const { sending, restUntil } = JSON.parse(text); return sending && restUntil; };
+  if (trace.saves(FILES.STATE).some(isBoth)) wrong('the record holds a rest while its question is out');
   if (!world.files.has(FILES.STATE)) return;
   const state = app.readState(world.files.get(FILES.STATE)); // throws when it is damaged
   compareRecord(app, world, { model: clock, state }, wrong);
@@ -417,7 +419,7 @@ export function judgeStart(start, { clock: pressed, end, said, hour }) {
   }
   const sleep = compareReply(start, trace, { send, known, said, hour }, wrong);
   const calls = compareNotes(start, trace, { send, ...notes }, wrong);
-  compareState(start, { send, clock }, wrong);
+  compareState(start, { send, clock, trace }, wrong);
   compareWords(start, trace, wrong);
   const before = recordOf(sleepsIn(start.sleepText)?.[start.kin] ?? null);
   const facts = { ...sleep, how: send.how, goesOn: send.goesOn ?? false, before, start, trace, calls, wanted: notes.wanted };

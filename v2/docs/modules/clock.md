@@ -66,7 +66,7 @@ What the person chooses is in three files, one for each kind of choice (the owne
   - Only the list of Kins says whether a Kin is attached: one that is missing from it is `NO_KIN`. A 404, whatever call it answers, is `FAILED`, so the first one does not lock. A Kin that was detached after the list came is missing from it at the next try, and that locks.
   - A 408 is `FAILED`. The official guide does not name it.
   - An answer that is cut in the middle is a lost connection, like one that never began: `CONNECTION`, with the second try. The `kin` command ends with 1 and no status then, so `run/kin.js` has to tell it apart.
-- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes, but for a rest, which can last 14 hours and a half: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it. A choice made during that time counts from its own quarter hour, so then it can be 90.
+- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes, but for a rest, which can last 14 hours and a quarter: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it. A choice made during that time counts from its own quarter hour, so then it can be 90.
 
 ## Parts
 
@@ -115,7 +115,7 @@ A send can end with a time until which nothing is asked. The run gets it from th
 - `restUntil` is saved with the reply that begins the rest, a quarter hour later than that send and at most `REST_MAX`, 14 hours, rounded up to a quarter hour. Every send clears it when it goes out, whatever comes of it, so a rest and a waiting retry are never there together.
 - The next send goes out at `restUntil`, also when the interval would have been over earlier or later. The rhythm goes on from there. The time of the rest is no missed send.
 - A new count ends it: another Kin, Stop and Play, or Play alone. While the app rests, Play does not look pressed and can be pressed, as during the safety lock. Pause and the slider keep it.
-- A rest further ahead than one can be was written by a wrong clock and is ignored.
+- A rest further ahead than one can be was written by a wrong clock and is ignored. So is every rest when the last send itself lies too far in the future.
 - A damaged record loses it: the app sends at its next start.
 
 ## Another Kin during a send (the owner's decision)

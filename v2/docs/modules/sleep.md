@@ -40,8 +40,8 @@ You slept from about 23:15 to about 07:30.
 
 ## The hour of waking up
 
-- `H:MM` or `HH:MM`, also with an AM or PM after it that does not contradict it, and nothing else: no list of words, no guess from "7" or "in the morning".
-- It is the next time that the clock of the person shows that hour. An hour that the clock skips that night (daylight saving) is the moment after the gap; one that it shows twice is the first.
+- `H:MM` or `HH:MM`, also with an AM or PM after it (small or capital, with or without a space) that does not contradict it, and nothing else: no list of words, no guess from "7" or "in the morning".
+- It is the next time that the clock of the person shows that hour. An hour that the clock skips that night (daylight saving) is the moment after the gap; one that it shows twice is the first that is still to come.
 - It is used only when it is less than 14 hours after `T`, the quarter hour of the send. Anything else is not known. The clock has that number, `REST_MAX`, because it is also the longest rest; `run/` hands it to the module.
 
 ## What an answer does, `src/core/sleep/sleep.js` (pure)
@@ -73,9 +73,9 @@ One question at most, after a send with a reply that counts:
 | no clear answer, and the Kin is saved as asleep | nothing |
 | everything else | the outfit, as always |
 
-- A question about the hour counts when it got a reply, whatever that says.
-- The outfit counts as asked when it is about to be asked, also when it then fails.
-- When `sleep.json` could not be read or saved, a yes is followed by nothing.
+- A question about the hour counts when it got a reply, whatever that says, also an empty one. One that is thrown away (Pause, Stop or another Kin) does not count.
+- The outfit counts as asked when it is about to be asked, also when it then fails or when `outfit.json` cannot be read.
+- When `sleep.json` could not be read or saved, a yes is followed by nothing. Any other reply is followed by the outfit.
 
 ## The rest
 
@@ -102,13 +102,13 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 
 `{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, awakeSince, wakeAt, wakeQuestions, isOutfitAsked } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
 
-- `status`: `confirmed` or `unconfirmed`. `checkedAt`: the last clear answer.
+- `status`: `confirmed` or `unconfirmed`. `checkedAt`: the `T` of the last clear answer, never the moment of the reply.
 - `since`, `until`: the last sleep; `until` null while it goes on, both null when none is known. `awakeSince`: the first no after it.
 - `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep.
 
 ## In the run
 
-1. `sleep.json` is read beside the other files of a start. A start waits for it at most 2 seconds longer than for the others. A send never fails because of it.
+1. `sleep.json` is read beside the other files of a start. A start waits for it at most 2 seconds longer than for the others. When it comes later, but before the question is written, the question still uses it. A send never fails because of it.
 2. A file that could not be read is read again for the answer, as `place.json` is. One that still cannot be read is not overwritten, and that answer is lost.
 3. After the reply: `state.json` first, with the rest, then place and sleep side by side, then the notes, then the one question that follows.
 4. The hour of waking up is saved only when Play and the Kin still hold, read again, as for the outfit. A question that fails is not repeated in the same run and never fails it.
@@ -127,7 +127,7 @@ A card "Sleep" between place and outfit, and the status while the app rests. The
 | Card, not confirmed | the title and sentence as they were, then "The last reply did not say whether Isa is asleep. The app asks again at the next send." |
 
 - In this card and in the status of a rest, an hour less than 24 hours away goes without its day; any other shows the day.
-- While the app rests, Play does not look pressed and can be pressed, as during the safety lock: one tap, one save, a new `since`. "Next send" shows the hour with its countdown.
+- While the app rests, Play does not look pressed and can be pressed, as during the safety lock: one tap, one save, a new `since`. From the hour itself on it rests no more, also when the send has not started yet. "Next send" shows the hour with its countdown.
 - A lock, a problem or an unsaved choice goes before "Asleep" in the status.
 - The rest is no fault: the light goes on showing the last reading and the last send.
 - "Not saved", "damaged" and "nothing yet" read as in the other cards.

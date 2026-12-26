@@ -44,7 +44,7 @@ export class SleepOfDay {
   /** `says`: what the Kin says now, in the field `asleep` and as the hour. `record`: what must be saved. */
   constructor(day) {
     Object.assign(this, { day, says: { asleep: NO, hour: 'unknown' }, record: null, before: null, follow: NOTHING, knownDays: 0 });
-    this.noted = { ...NOTE_COUNTS };
+    this.noted = { ...NOTE_COUNTS }; // of this life alone
     const module = { wishes: () => this.wishes() };
     this.notes = new NotesOfDay(day.random, { totals: this.noted, wrong: (what) => day.wrong(what), module });
   }
@@ -101,8 +101,9 @@ export class SleepOfDay {
     if (day.model.isResting(day.t) && !topics.length) day.totals[IN_REST] += 1;
     const what = wrongRecord(sleepsIn(day.platform.files.get(SLEEP_FILE) ?? null)?.[day.model.kin], [record], this.start.slot);
     if (what) day.wrong(what);
+    const { ...counted } = noted;
     this.notes.check(day.platform, day.model, calls);
-    for (const name of [NOTES.TOLD, NOTES.TAKEN_BACK]) day.totals[name] = noted[name];
+    for (const name of [NOTES.TOLD, NOTES.TAKEN_BACK]) day.totals[name] += noted[name] - counted[name];
   }
 
   // The panel

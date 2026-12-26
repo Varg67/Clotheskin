@@ -1,16 +1,17 @@
 // The stories of the guides that are about the app, each lived with starts at the quarter hour and with starts that come late.
-//   node v2/tests/stress/stories.mjs [--guide connection|clock|communication] [--story <number>]
+//   node v2/tests/stress/stories.mjs [--guide connection|clock|communication|sleep] [--story <number>]
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { Drawers, wayOf } from './drawers.mjs';
-import { MINUTE, Model, QUARTER, isLockedAt, quarterOf } from './model.mjs';
+import { MINUTE, Model, QUARTER, isHeldAt, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { CLOCK_STORIES } from './stories-clock.mjs';
 import { CONNECTION_STORIES } from './stories-connection.mjs';
 import { NOTES_STORIES } from './stories-notes.mjs';
+import { SLEEP_STORIES } from './stories-sleep.mjs';
 import { createWorld, loadApp, settingsIn } from './world.mjs';
 
-const GUIDES = { connection: CONNECTION_STORIES, clock: CLOCK_STORIES, communication: NOTES_STORIES };
+const GUIDES = { connection: CONNECTION_STORIES, clock: CLOCK_STORIES, communication: NOTES_STORIES, sleep: SLEEP_STORIES };
 const part = openPart({ app: APP, seed: 1, guide: ['all', ...Object.keys(GUIDES)], story: 'all' }, { shown: 48 });
 const app = await loadApp(part.app);
 const ALL_WAYS = 8; // in which Kindroid may treat a note
@@ -22,15 +23,14 @@ const MARKS = { ok: '', discarded: '', interrupted: '/' };
 
 /** A life in the hands of a story. `wrong(what)` tells what is not as the guide says. */
 function openStory(random, wrong) {
-  let slot;
-  let midnight;
-  let model;
+  let [slot, midnight, model] = [];
   const story = {
     world: null,
     /** The guides begin at 10:02, when Play is pressed with the slider at 30 minutes. `begin` starts again, in another way. */
-    begin({ day = '2026-12-22', play = '10:02', every = 30, tz = 'UTC' } = {}) {
+    begin({ day = '2026-12-22', play = '10:02', every = 30, tz = 'UTC', isWhole = false } = {}) {
       midnight = Date.parse(`${day}T00:00:00Z`);
-      story.world = Object.assign(createWorld(app, { t: story.at(play), tz }), { drawers: new Drawers(wayOf(random.below(ALL_WAYS))) });
+      const drawers = new Drawers(wayOf(random.below(ALL_WAYS)));
+      story.world = Object.assign(createWorld(app, { t: story.at(play), tz, isWhole }), { drawers });
       model = new Model({ every });
       slot = quarterOf(story.at(play)) + QUARTER;
       story.press(play, 'play');
@@ -41,10 +41,10 @@ function openStory(random, wrong) {
       return midnight + (hours * 60 + minutes + seconds / 60) * MINUTE;
     },
     now(time) { story.world.t = story.at(time); },
-    /** What the person does with the buttons, as saved. Whether the lock holds is in the record, that the panel shows. */
+    /** What the person does with the buttons, as saved. Whether the lock or a rest holds is in the record, that the panel shows. */
     press(time, what, ...values) {
       const at = story.at(time);
-      if (what === 'play') model.play(at, isLockedAt(at, story.record(), settingsIn(app, story.world.files)));
+      if (what === 'play') model.play(at, isHeldAt(at, story.record(), settingsIn(app, story.world.files)));
       else model[what](...values, at);
       story.world.save(model.files());
     },

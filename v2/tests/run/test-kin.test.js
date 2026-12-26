@@ -36,8 +36,10 @@ test('a reply is ready, any other text is only a reply, and neither is ever in t
   const [kinId, question, , options] = good.asks[0];
   assert.deepEqual([kinId, options], ['k1', { noChat: true }]);
   assert.ok(question.endsWith('{"ready":"[yes|no]"}'));
-  assert.equal((await tested({ reply: () => '{"ready":"no"}' })).message, good.message, 'no is an answer too');
-  for (const reply of ['PRIVATE We are at the beach.', '{"ready":"PRIVATE"}', '{"ready":"[yes]"}', '{"ready":"[yes|no]"}', '{"ready":"yes","PRIVATE":1', '{"result":"PRIVATE"}']) {
+  for (const reply of ['{"ready":"no"}', '{"ready":"[yes]"}', '{"ready":"Yes."}']) {
+    assert.equal((await tested({ reply: () => reply })).message, good.message, `${reply} is an answer too`);
+  }
+  for (const reply of ['PRIVATE We are at the beach.', '{"ready":"PRIVATE"}', '{"ready":"[yes|no]"}', '{"ready":"yes","PRIVATE":1', '{"result":"PRIVATE"}']) {
     const other = await tested({ reply: () => reply });
     assert.equal(other.message, '{"result":"ok","ms":4000,"ready":false}');
   }

@@ -54,11 +54,11 @@ const sleepsOf = (sleeps) => ({ v: 1, sleeps });
 // The night of the guide: asleep since 23:15 of the day before, confirmed at 00:15, waking up at 07:30.
 const EVE = '2026-12-21T23:15:00.000Z';
 const ASLEEP = {
-  isAsleep: true, status: 'confirmed', checkedAt: at('00:15'), since: EVE, until: null, awakeSince: null, wakeAt: at('07:30'),
+  isAsleep: true, status: 'confirmed', checkedAt: at('00:15'), since: EVE, until: null, wakeAt: at('07:30'),
   wakeQuestions: 1, isOutfitAsked: true,
 };
-const AWAKE = { ...ASLEEP, isAsleep: false, checkedAt: at('07:30'), until: at('07:30'), awakeSince: at('07:30') };
-const NO_SLEEP = { ...AWAKE, since: null, until: null, awakeSince: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+const AWAKE = { ...ASLEEP, isAsleep: false, checkedAt: at('07:30'), until: at('07:30') };
+const NO_SLEEP = { ...AWAKE, since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
 /** The record after a good send, and then a rest until `restUntil`. `asleep` null: the reply left it out. */
 const sentAt = (time, asleep, restUntil = null) => ({
   ...STATE, lastStartAt: at(time), lastSlot: at(time), restUntil, log: [{ slot: at(time), at: at(time), ms: 9000, result: 'ok' }],

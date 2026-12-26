@@ -77,11 +77,13 @@ export const TOLD = { LOST: 'was not saved', DAMAGED: 'are damaged', UNREAD: 'di
  * What the notice must be about after a tap, by what the panel knows of the files. `isLost`: they were not read in time. Then
  * what went along was not saved for as long as a file needs it: a Play without its Kin is the Play that failed, until the files
  * hold another one, and a file that is still damaged is told as damaged, because the person never chose its default.
+ * `knownThen`: the files as the panel knew them when it gave up. What they did not need is forgotten, whatever comes later.
  */
-export function toldAbout(tap, { seen, known, isLost, isUnread }) {
+export function toldAbout(tap, { seen, known, knownThen = known, isLost, isUnread }) {
   const isPlay = tap.kind === 'run' && tap.value === 'running';
   if (isLost) {
-    const needed = Object.keys(savedAlong(tap, { seen, isFresh: false, found: known }));
+    const [neededThen, neededNow] = [knownThen, known].map((found) => Object.keys(savedAlong(tap, { seen, isFresh: false, found })));
+    const needed = neededNow.filter((kind) => neededThen.includes(kind));
     const isOtherPlay = isPlay && !shownOf(seen, null).hasKin && holds(known, 'run').value !== 'running';
     if (isOtherPlay || needed.some((kind) => !holds(known, kind).isDamaged || (kind === 'kin' && isPlay))) return TOLD.LOST;
   }

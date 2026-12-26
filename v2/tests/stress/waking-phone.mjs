@@ -179,7 +179,7 @@ export class WakingPhone {
     await this.panel.setTrouble({});
     for (let n = 0; n < 3; n += 1) await this.pass(25 * SECOND);
     await this.check(tap, { right, names: [], tappedAt });
-    await this.checkNotice(toldAbout(tap, { seen, known: right, isLost, isUnread: false }));
+    await this.checkNotice(toldAbout(tap, { seen, known: right, knownThen: known, isLost, isUnread: false }));
     await this.checkShown(right);
   }
 

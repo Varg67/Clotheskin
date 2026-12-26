@@ -19,11 +19,11 @@ test('a good send: `sending` is saved before the question, and everything the pa
   assert.deepEqual(await world.start(), { ok: true, message: 'The Kin replied.' });
   assert.deepEqual(during.sending, { slot: at('10:00'), at: at('10:01'), kinId: 'k1' });
   assert.equal(world.asks[0].kinId, 'k1');
-  assert.match(world.asks[0].question, /^DIRECTIVE: .*\nYou are Isa\. .*\nIt is Tuesday, 07:01\.\nWhere are you now, and what are you doing\?\n/);
+  assert.match(world.asks[0].question, /^DIRECTIVE: .*\nYou are Isa\. .*\nIt is Tuesday, 07:01\.\nWhere are you now, what are you doing, and are you asleep\?\n/);
   const { reply, ...state } = world.state();
   assert.deepEqual(state, {
     v: 1, version: VERSION, tz: 'America/Sao_Paulo', lastStartAt: at('10:01'), sending: null, lastSlot: at('10:00'),
-    failures: 0, retrySlot: null, problem: null, log: [{ slot: at('10:00'), at: at('10:01'), ms: 4000, result: 'ok' }],
+    failures: 0, retrySlot: null, problem: null, restUntil: null, log: [{ slot: at('10:00'), at: at('10:01'), ms: 4000, result: 'ok' }],
   });
   assert.equal(reply.text, 'At home.');
   assert.equal(reply.kinId, 'k1');

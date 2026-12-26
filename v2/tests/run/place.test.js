@@ -35,7 +35,7 @@ test('the first message is without a place, the next one with it; yes, no and un
   const world = living();
   assert.deepEqual((await world.askedAt('10:00')).slice(1, 4), [
     'You are PRIVATE Isa. Be factual, concise and consistent with the scene and your routine. English only.',
-    'It is Tuesday, 07:00.', 'Where are you now, and what are you doing?']);
+    'It is Tuesday, 07:00.', 'Where are you now, what are you doing, and are you asleep?']);
   const first = world.places().k1;
   assert.deepEqual(first, { ...KITCHEN, since: first.since, checkedAt: first.since, status: 'confirmed', actionAt: first.since });
   assert.equal(world.asks.length, 1, 'one question');
@@ -258,7 +258,7 @@ test('no name, no time zone, a time zone that is wrong, and one that is known fr
   world.names = {};
   world.tz = undefined;
   assert.deepEqual((await world.askedAt('10:00')).slice(1, 3), [
-    'Be factual, concise and consistent with the scene and your routine. English only.', 'Where are you now, and what are you doing?']);
+    'Be factual, concise and consistent with the scene and your routine. English only.', 'Where are you now, what are you doing, and are you asleep?']);
   world.tz = 'Mars/Base';
   assert.equal((await world.askedAt('10:15'))[2], 'Your saved place: PRIVATE kitchen.');
   world.tz = 'Asia/Tokyo';

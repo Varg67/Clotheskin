@@ -1,32 +1,36 @@
 // The cards of what the app saves of a Kin: place and action, and the outfit. What an answer does is in core/place/place.js
-// and core/outfit/outfit.js.
+// and core/outfit/outfit.js. The card of the sleep, in sleep-card.js, is drawn with the same parts.
 import { ANSWER_STATUS } from '../core/field.js';
 import { LAST_QUESTION, ONE_PIECE } from '../core/outfit/config.js';
 import { $, setText } from './draw.js';
-import { unsavedReply } from './view.js';
+import { unsavedReply } from './last-reply.js';
 
 const PLACE_CARD = {
   id: 'place',
   name: 'Place',
+  none: 'No place yet',
   damaged: 'The saved places are damaged',
   nothing: (kin) => `The next send asks ${kin} where they are and what they are doing.`,
   unclear: 'The last reply was not clear about the place.',
   again: 'at the next send',
-  unsaved: unsavedText,
+  known: savedText,
+  unsaved: unsavedPlaceText,
 };
 const OUTFIT_CARD = {
   id: 'outfit',
   name: 'Outfit',
+  none: 'No outfit yet',
   damaged: 'The saved outfits are damaged',
   nothing: (kin) => `Right after a reply, the app asks ${kin} what they are wearing.`,
   unclear: 'The last question had no clear answer.',
   failed: 'The last outfit question did not get through.',
   unreadable: (kin) => `${kin} answered about the outfit, but not in a form the app can read.`,
   again: 'after the next reply',
+  known: savedText,
   unsaved: () => null,
 };
 
-const asksAgain = ({ again }) => `The app asks again ${again}.`;
+export const asksAgain = ({ again }) => `The app asks again ${again}.`;
 
 /** What is known of the one the card is about, as [title, sentence]. `hasFailed`: the last question did not get through. */
 function savedText(card, { since, checkedAt, status }, { hasFailed, now, times }) {
@@ -49,14 +53,18 @@ function nothingText(card, last, { kin }) {
   return `${why ?? card.unclear} ${asksAgain(card)}`;
 }
 
-/** The same when the place that the last reply told could not be saved, or null. What is saved is older than that, or nothing. */
-function unsavedText(file, saved, view) {
-  const reply = unsavedReply(view, file);
-  if (!reply) return null;
-  const { now, times } = view;
+/** The same when what the last reply told could not be saved. `old`: when what is saved was told, and in words, or null. */
+export function unsavedText(card, reply, old, { now, times }) {
   const text = `The ${times.when(reply.at, now)} reply could not be saved.`;
+  if (!old) return [card.none, `${text} ${asksAgain(card)}`];
+  return [`${card.name} not confirmed`, `${text} This is from ${times.when(old.at, now)}${old.said ? `: ${old.said}` : '.'}`];
+}
+
+/** The same for the place, or null when it was saved. */
+function unsavedPlaceText(file, saved, view) {
+  const reply = unsavedReply(view, file);
   const from = saved ? [saved.checkedAt, saved.actionAt].filter(Boolean).sort().pop() : null;
-  return from ? ['Place not confirmed', `${text} This is from ${times.when(from, now)}.`] : ['No place yet', `${text} ${asksAgain(PLACE_CARD)}`];
+  return reply && unsavedText(PLACE_CARD, reply, from ? { at: from, said: '' } : null, view);
 }
 
 /** The title and the sentence of a card. `saved` is what the file holds of the Kin, or null. */
@@ -69,18 +77,26 @@ function cardText(card, file, saved, view) {
   }
   const { lastQuestion = {} } = file.content; // only of the outfit
   const last = lastQuestion[kinId];
-  if (!saved) return [`No ${card.id} yet`, nothingText(card, last, view)];
-  const [title, sentence] = savedText(card, saved, { ...view, hasFailed: last === LAST_QUESTION.FAILED });
+  if (!saved) return [card.none, nothingText(card, last, view)];
+  const [title, sentence] = card.known(card, saved, { ...view, hasFailed: last === LAST_QUESTION.FAILED });
   const latest = file.hasFailed ? ` Kindroid did not give the panel the latest. This is what was known at ${times.when(file.readAt, now)}.` : '';
   return [title, sentence + latest];
 }
 
-/** Draws a card but for its parts, and returns what is saved of the Kin, or null. */
-function drawCard(card, file, view) {
-  const saved = (file.byKin && file.byKin[view.kinId]) || null;
+/** What a file holds of the Kin, or null. */
+export const savedIn = ({ byKin }, { kinId }) => (byKin && byKin[kinId]) || null;
+
+/** Draws the title and the sentence of a card. */
+export function drawCard(card, file, saved, view) {
   const [title, sentence] = card.unsaved(file, saved, view) || cardText(card, file, saved, view);
   setText(`${card.id}-title`, title);
   setText(`${card.id}-sentence`, sentence);
+}
+
+/** The same of a card with parts, which are there only with something saved. Returns what is saved, or null. */
+function drawWithParts(card, file, view) {
+  const saved = savedIn(file, view);
+  drawCard(card, file, saved, view);
   $(`${card.id}-parts`).hidden = !saved;
   return saved;
 }
@@ -96,7 +112,7 @@ function drawPart(id, name, text) {
 const nameOf = (name, { status }) => (status === ANSWER_STATUS.CHANGED ? `${name} before` : name);
 
 export function drawPlace(view, file) {
-  const saved = drawCard(PLACE_CARD, file, view);
+  const saved = drawWithParts(PLACE_CARD, file, view);
   if (!saved) return;
   drawPart('place', nameOf('Place', saved), saved.place);
   drawPart('action', 'Action', saved.action); // always of the last reply
@@ -104,7 +120,7 @@ export function drawPlace(view, file) {
 }
 
 export function drawOutfit(view, file) {
-  const saved = drawCard(OUTFIT_CARD, file, view);
+  const saved = drawWithParts(OUTFIT_CARD, file, view);
   if (!saved) return;
   const isOnePiece = saved.lower === ONE_PIECE; // it stands in `upper`
   $('lower').parentElement.hidden = isOnePiece;

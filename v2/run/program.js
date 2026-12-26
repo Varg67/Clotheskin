@@ -1,6 +1,6 @@
-// One start of the app, every 15 minutes: read the files of the choices and the record, take back what the Kin should not know
+// One start of the app, every 15 minutes: read the files of the choices, the record and the sleep, take back what the Kin should not know
 // any more (take-back.js) and send when it is time (send.js), then the notes (sync-notes.js) and, after a send with a reply,
-// what follows it (check-outfit.js, given by main.js).
+// what follows it (after-send.js, given by main.js).
 // When to send is decided in src/core/clock/schedule.js.
 import { RUN } from '../src/core/clock/config.js';
 import { RESULT, closeCutOff, readState, withEntry, withoutFailures } from '../src/core/clock/records.js';
@@ -11,6 +11,7 @@ import { VERSION } from '../src/core/version.js';
 import { openFile, read, write } from './files.js';
 import { openScene } from './scene.js';
 import { send } from './send.js';
+import { openSleep } from './sleep.js';
 import { syncNotes } from './sync-notes.js';
 import { takeBackFirst } from './take-back.js';
 import { NOTHING_WANTED, readWanted } from './wanted-notes.js';
@@ -38,9 +39,8 @@ async function openState(io, text) {
 }
 
 /** The clock's part of a start: sends when it is time, and saves what changed. */
-async function tick({ settings, stateText, wanted, scene, now, io }) {
+async function tick({ settings, found: { state, isNew, hasChanged }, wanted, scene, sleep, now, io }) {
   const at = now.toISOString();
-  const { state, isNew, hasChanged } = await openState(io, stateText);
   const save = (changed) => write(io, FILES.STATE, JSON.stringify({ ...changed, lastStartAt: at }));
 
   if (!settings || !isDue(settings, state, now)) {
@@ -52,21 +52,26 @@ async function tick({ settings, stateText, wanted, scene, now, io }) {
   const missed = { slot: nextSlot(settings, state, now), at, ms: null, result: RESULT.MISSED, count };
   const counted = isNewCount(settings, state, now) ? withoutFailures(state) : state;
   const notes = takeBackFirst({ kinId: settings.kinId, wanted, scene }, io);
-  const sent = { settings, state: count > 0 ? withEntry(counted, missed) : counted, save, notes, slot: slotOf(now), at, io };
+  const sent = { settings, state: count > 0 ? withEntry(counted, missed) : counted, save, notes, sleep, slot: slotOf(now), at, io };
   try { return await send(sent); } finally { await notes.over(); }
 }
 
-async function start(io, wantedNotes, afterSend) {
+async function start(io, giveNotes, afterSend) {
   const now = io.now();
   const paths = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN, FILES.STATE];
   const reads = paths.map((path) => read(io, path));
-  const scene = openScene(io); // beside them, and nothing waits for it
+  const sleep = openSleep(io); // beside them, and waited for only a little longer
+  const scene = openScene(io); // nothing waits for this one
   const [runText, intervalText, chosenKinText, stateText] = await Promise.all(reads);
   const settings = openSettings({ runText, intervalText, chosenKinText });
-  const wanted = settings?.run === RUN.RUNNING ? readWanted(wantedNotes, io.log) : NOTHING_WANTED;
+  const isRunning = settings?.run === RUN.RUNNING;
+  if (isRunning) await sleep.ready();
+  const found = await openState(io, stateText);
+  const known = { kinId: settings?.kinId, now, tz: found.state.tz, sleepOf: sleep.of };
+  const wanted = isRunning ? readWanted(() => giveNotes(known), io.log) : NOTHING_WANTED;
   let attached = /** @type {{ id: string, name?: string }[]|null} */ (null);
   const kin = { ...io.kin, kins: async () => { attached ??= await io.kin.kins(); return attached; } };
-  const { answered, ...result } = await tick({ settings, stateText, wanted, scene, now, io: { ...io, kin } });
+  const { answered, ...result } = await tick({ settings, found, wanted, scene, sleep, now, io: { ...io, kin } });
   const kinIds = attached?.map(({ id }) => id) ?? null;
   if (settings) await syncNotes({ settings, wanted, scene, attached: kinIds }, io); // after the send, so it never costs one its time
   if (answered) await afterSend(answered, { ...io, kin });
@@ -77,13 +82,14 @@ async function start(io, wantedNotes, afterSend) {
  * Runs the app once and returns how `kin end` should tell it.
  * @param {{ kin: typeof import('./kin.js').kin, now: () => Date, elapsed: () => number, wait: (ms: number) => Promise<void>,
  *   tz: string|undefined, log: (line: string) => void }} io `elapsed` is the time since the process started, in ms
- * @param {() => Record<string, { text: string, hours: number }>} [wantedNotes] what the Kin should know now, by key
- * @param {(answered: { kinId: string, tz: string|null }, io: object) => Promise<void>} [afterSend] what follows a send with a
- *   reply. It must not throw
+ * @param {(known: object) => Record<string, { text: string, hours: number }>} [giveNotes] what the Kin should know now, by key
+ *   (wantedNotes in wanted-notes.js)
+ * @param {(answered: object, io: object) => Promise<void>} [afterSend] what follows a send with a reply (after-send.js). It must
+ *   not throw
  */
-export async function runProgram(io, wantedNotes = () => ({}), afterSend = async () => {}) {
+export async function runProgram(io, giveNotes = () => ({}), afterSend = async () => {}) {
   try {
-    return await start(io, wantedNotes, afterSend);
+    return await start(io, giveNotes, afterSend);
   } catch {
     io.log('the files could not be read or saved');
     return { ok: false, message: "The app's files could not be read or saved. It tries again at the next start." };

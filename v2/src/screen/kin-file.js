@@ -3,7 +3,7 @@ import { RUN_ENDS_MS } from './config.js';
 import { opened } from './choice.js';
 
 /**
- * What place.json or outfit.json holds. The run saves it some time after the start shows in state.json, but before the run
+ * What place.json, sleep.json or outfit.json holds. The run saves it some time after the start shows in state.json, but before the run
  * ends. So it is read with the readings of the store from the moment a start is seen until one that began after that run's
  * end, and then not again before the next start. A reading that fails says nothing about the connection.
  */

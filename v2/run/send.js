@@ -1,6 +1,6 @@
-// One send: ask the Kin, and note how it went. What it says is read in place.js, after the send is saved.
+// One send: ask the Kin, and note how it went. What it says is saved in place.js and sleep.js, after the send.
 import { PROBLEM } from '../src/core/clock/failures.js';
-import { RESULT, isLocked, withEntry, withFailure, withoutFailures } from '../src/core/clock/records.js';
+import { RESULT, isLocked, withEntry, withFailure, withRest, withSending, withoutFailures } from '../src/core/clock/records.js';
 import { ask } from './ask-kin.js';
 import { hasChangedMind } from './changed-mind.js';
 import { openPlace } from './place.js';
@@ -21,23 +21,31 @@ const ENDINGS = {
 /**
  * Sends, and saves the state before and after. While the safety lock holds it asks only once.
  * `save` takes the state. `notes` are taken back beside this (take-back.js): not before the send is saved, and the question
- * waits for them. `answered`: the Kin whose reply still counts, or null.
+ * waits for them. `sleep` is sleep.json (sleep.js). `answered`: what follows a reply that still counts (after-send.js), or null.
  */
-export async function send({ settings, state, save, notes, slot, at, io }) {
-  const place = openPlace({ kinId: settings.kinId, tz: state.tz }, io);
-  await save({ ...state, lastSlot: slot, sending: { slot, at, kinId: settings.kinId } });
+export async function send({ settings: { kinId }, state, save, notes, sleep: sleepFile, slot, at, io }) {
+  const { tz } = state;
+  const sleep = sleepFile.inSend({ kinId, tz, slot });
+  const place = openPlace({ kinId, tz, known: sleep.known }, io);
+  const sending = withSending(state, { slot, at, kinId });
+  await save(sending);
   notes.allow();
-  const question = { kinId: settings.kinId, question: place.question, once: isLocked(state), ready: notes.ready };
-  const { ms, text, ...answer } = await ask(question, io);
+  const { ms, text, ...answer } = await ask({ kinId, question: place.question, once: isLocked(state), ready: notes.ready }, io);
   const replied = answer.result === RESULT.OK;
-  const result = replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result;
+  const result = replied && await hasChangedMind(kinId, io) ? RESULT.DISCARDED : answer.result;
   io.log(`${result} after ${ms} ms`);
 
-  const sent = { ...state, lastSlot: slot, sending: null };
+  const isKept = result === RESULT.OK;
+  const { asleep } = isKept ? place.said(text) : { asleep: null }; // a reply that is thrown away says nothing
+  const sent = { ...sending, sending: null };
   const entry = { slot, at, ms, result };
-  const after = replied ? withoutFailures(withEntry(sent, entry)) : withFailure(sent, entry, result);
-  if (result === RESULT.OK) after.reply = { kinId: settings.kinId, at: io.now().toISOString(), ms, text };
+  const after = replied ? withRest(withoutFailures(withEntry(sent, entry)), sleep.rest(asleep)) : withFailure(sent, entry, result);
+  if (isKept) after.reply = { kinId, at: io.now().toISOString(), ms, text };
   await save(after);
-  if (result === RESULT.OK) await place.keep(text);
-  return { ok: replied, message: ENDINGS[result], answered: result === RESULT.OK ? { kinId: settings.kinId, tz: state.tz } : null };
+  let answered = null;
+  if (isKept) {
+    const [, follows] = await Promise.all([place.keep(text), sleep.keep(asleep)]);
+    answered = { kinId, tz, follows, sleep };
+  }
+  return { ok: replied, message: ENDINGS[result], answered };
 }

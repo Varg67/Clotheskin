@@ -1,9 +1,9 @@
 // The rules of the clock, one by one. Whole days of them are in tests/run/days.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { INTERVALS } from '../../../src/core/clock/config.js';
+import { INTERVALS, REST_MAX } from '../../../src/core/clock/config.js';
 import { PROBLEM } from '../../../src/core/clock/failures.js';
-import { countedSince, isDue, isNewCount, missedSends, nextSlot, slotOf } from '../../../src/core/clock/schedule.js';
+import { countedSince, isDue, isNewCount, isResting, missedSends, nextSlot, slotOf } from '../../../src/core/clock/schedule.js';
 import { at, due, next, settings, state } from '../../helpers/clock.js';
 
 test('a start belongs to the quarter hour before it', () => {
@@ -182,4 +182,64 @@ test('a time from a wrong clock in one file never hides the good one in the othe
   const wrong = [at('11:20'), '2027-03-01T10:00:00.000Z'];
   assert.equal(countedSince(settings({ since: wrong }), new Date(at('10:21'))), null, 'two wrong ones say nothing');
   assert.equal(countedSince(settings({ since: [at('10:36'), at('10:20')] }), new Date(at('10:21'))), at('10:36'), 'a phone that is a little ahead');
+});
+
+// The rest: from a send at 10:15 on, until 17:30
+
+const RESTING = state({ lastSlot: at('10:15'), restUntil: at('17:30') });
+const rests = (s, st, time) => isResting(s, st, new Date(at(time)));
+
+test('nothing is asked until the rest is over, whatever the interval, and none of it is missed', () => {
+  for (const intervalMin of INTERVALS) {
+    const s = settings({ intervalMin });
+    assert.equal(next(s, RESTING, '10:20'), at('17:30'));
+    assert.deepEqual(['10:30', '17:15'].map((time) => due(s, RESTING, time)), [false, false]);
+    assert.equal(due(s, RESTING, '17:31'), true);
+    assert.equal(missedSends(s, RESTING, new Date(at('17:31'))), 0);
+  }
+  const s = settings({ intervalMin: 15 });
+  assert.equal(next(s, state({ lastSlot: at('10:15'), restUntil: at('10:30') }), '10:20'), at('10:30'));
+  assert.equal(missedSends(s, RESTING, new Date(at('18:16'))), 3, 'only what came after it');
+});
+
+test('the next send is at the end of the rest, also when the interval is over earlier or later', () => {
+  const short = state({ lastSlot: at('10:15'), restUntil: at('10:45') });
+  assert.equal(next(settings({ intervalMin: 60 }), short, '10:20'), at('10:45'), 'the interval would be over later');
+  assert.equal(next(settings({ intervalMin: 15 }), short, '10:20'), at('10:45'), 'or earlier');
+});
+
+test('a retry comes before a rest', () => {
+  assert.equal(next(settings(), { ...RESTING, retrySlot: at('10:45') }, '10:20'), at('10:45'));
+  assert.equal(rests(settings(), { ...RESTING, retrySlot: at('10:45') }, '10:20'), false);
+});
+
+test('a new count ends a rest; a pause and the slider keep it', () => {
+  const played = settings({ since: at('13:05') }); // also Stop and Play, or another Kin
+  assert.equal(next(played, RESTING, '13:06'), at('13:15'));
+  assert.equal(rests(played, RESTING, '13:06'), false);
+  assert.equal(rests(settings({ since: at('17:32') }), RESTING, '17:20'), false, 'also by a phone that is ahead, near the end');
+  const kept = settings({ changedAt: at('13:20') });
+  assert.equal(next(kept, RESTING, '13:21'), at('17:30'));
+  assert.equal(rests(kept, RESTING, '13:21'), true);
+  assert.equal(next(settings({ changedAt: at('19:05') }), RESTING, '19:06'), at('19:15'), 'a pause that lasted longer');
+});
+
+test('resting: from the send that began it until its end, and only while the app runs', () => {
+  assert.deepEqual(['10:16', '17:29:59', '17:30', '17:32'].map((time) => rests(settings(), RESTING, time)), [true, true, false, false]);
+  assert.equal(rests(settings(), state({ lastSlot: at('10:15') }), '10:16'), false);
+  for (const run of ['paused', 'stopped']) assert.equal(rests(settings({ run }), RESTING, '10:16'), false);
+});
+
+test('a rest from a wrong clock never holds the app', () => {
+  const start = Date.parse(at('10:15'));
+  const after = (minutes) => new Date(start + minutes * 60000).toISOString();
+  const longest = state({ lastSlot: at('10:15'), restUntil: after(REST_MAX) });
+  assert.equal(next(settings(), longest, '10:15'), after(REST_MAX));
+  assert.equal(next(settings(), longest, '10:00'), after(REST_MAX), 'the clock is a little behind the one before');
+  const tooFar = state({ lastSlot: at('10:15'), restUntil: after(REST_MAX + 30) });
+  assert.equal(next(settings(), tooFar, '10:20'), at('10:45'));
+  assert.equal(rests(settings(), tooFar, '10:20'), false);
+  const jumped = { lastSlot: '2026-12-25T10:15:00.000Z', restUntil: '2026-12-25T17:30:00.000Z' }; // three days ahead, and back
+  assert.equal(due(settings(), state(jumped), '10:30'), true);
+  assert.equal(rests(settings(), state(jumped), '10:30'), false);
 });

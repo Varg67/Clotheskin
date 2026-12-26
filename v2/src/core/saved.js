@@ -9,11 +9,13 @@ export const FILES = {
   SCENE: 'scene.json', // what the Kin was told; the run writes it
   PLACE: 'place.json', // where each Kin is and what it is doing; the run writes it
   OUTFIT: 'outfit.json', // what each Kin wears; the run writes it
+  SLEEP: 'sleep.json', // whether each Kin sleeps, and since when; the run writes it
   // a copy of a file that could not be used, kept when it starts over
   STATE_DAMAGED: 'state.damaged.json',
   SCENE_DAMAGED: 'scene.damaged.json',
   PLACE_DAMAGED: 'place.damaged.json',
   OUTFIT_DAMAGED: 'outfit.damaged.json',
+  SLEEP_DAMAGED: 'sleep.damaged.json',
 };
 
 /** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */

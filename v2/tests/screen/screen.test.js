@@ -2,6 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INTERVALS } from '../../src/core/clock/config.js';
 import { PROBLEM, needsPerson } from '../../src/core/clock/failures.js';
@@ -10,9 +13,10 @@ import { slotOf } from '../../src/core/clock/schedule.js';
 import { readPlaces } from '../../src/core/place/place.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 import { settings as settingsOf } from '../helpers/clock.js';
+import { unreadReply, unsavedReply } from '../../src/screen/last-reply.js';
 import { describe, logLine, noticeText } from '../../src/screen/texts.js';
 import { countdownText, timesIn } from '../../src/screen/times.js';
-import { nextSend, stateNow, unreadReply, unsavedReply } from '../../src/screen/view.js';
+import { nextSend, stateNow } from '../../src/screen/view.js';
 import { CUT_OFF_MS, RUN_ENDS_MS } from '../../src/screen/config.js';
 import { RUN_MAX_MS } from '../../run/limits.js';
 
@@ -31,6 +35,21 @@ const said = (...args) => { const { title, sentence } = describe(view(...args));
 
 test('screen/app.js is what the sources give', () => {
   execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/build-screen.mjs', import.meta.url)), '--check']);
+});
+
+test('two private names that clash stop the build of screen/app.js, and its check, and the file stays as it was', () => {
+  const copy = mkdtempSync(join(tmpdir(), 'clotheskin-screen-'));
+  try {
+    for (const folder of ['src', 'scripts', 'screen']) cpSync(fileURLToPath(new URL(`../../${folder}`, import.meta.url)), join(copy, folder), { recursive: true });
+    const [source, built] = [join(copy, 'src/core/sleep/sleep.js'), join(copy, 'screen/app.js')];
+    const before = readFileSync(built, 'utf8');
+    writeFileSync(source, `${readFileSync(source, 'utf8')}const isInShape = null;\n`); // the outfit has one too
+    for (const how of [[], ['--check']]) {
+      const build = () => execFileSync(process.execPath, [join(copy, 'scripts/build-screen.mjs'), ...how], { stdio: 'pipe' });
+      assert.throws(build, /'isInShape' has already been declared/, how.join());
+    }
+    assert.equal(readFileSync(built, 'utf8'), before);
+  } finally { rmSync(copy, { recursive: true }); }
 });
 
 test('the slider can offer every interval: it has one step', () => {

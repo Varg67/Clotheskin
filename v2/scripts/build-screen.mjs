@@ -2,7 +2,9 @@
 // order inside one function, so their top-level names must differ and their imports are only for the editor and tests.
 //   node v2/scripts/build-screen.mjs          writes the file
 //   node v2/scripts/build-screen.mjs --check  fails if it is out of date
+// Both fail when the script cannot be read, as with two names that are the same.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { Script } from 'node:vm';
 
 const SOURCES = [
   'core/version.js', 'core/time.js', 'core/kindroid.js', 'core/saved.js',
@@ -11,9 +13,10 @@ const SOURCES = [
   'core/connection/config.js', 'core/connection/light.js',
   'core/field.js', 'core/communication/config.js', 'core/communication/ask.js',
   'core/place/place.js', 'core/place/question.js', 'core/outfit/config.js', 'core/outfit/outfit.js',
-  'screen/config.js', 'screen/bridge.js', 'screen/view.js', 'screen/choice.js', 'screen/store.js', 'screen/times.js',
+  'core/sleep/config.js', 'core/sleep/sleep.js',
+  'screen/config.js', 'screen/bridge.js', 'screen/view.js', 'screen/last-reply.js', 'screen/choice.js', 'screen/store.js', 'screen/times.js',
   'screen/texts.js',
-  'screen/connection-texts.js', 'screen/draw.js', 'screen/light.js', 'screen/kin-file.js', 'screen/cards.js',
+  'screen/connection-texts.js', 'screen/draw.js', 'screen/light.js', 'screen/kin-file.js', 'screen/cards.js', 'screen/sleep-card.js',
   'screen/tester.js', 'screen/main.js',
 ];
 const OUT = new URL('../screen/app.js', import.meta.url);
@@ -26,6 +29,8 @@ const parts = SOURCES.map((path) => {
   return `// --- ${path}\n${code.trim()}`;
 });
 const built = `// GENERATED from v2/src by v2/scripts/build-screen.mjs: do not edit.\n/* eslint-disable */\n(() => {\n'use strict';\n\n${parts.join('\n\n')}\n\nstart();\n})();\n`;
+
+new Script(built, { filename: 'app.js' }); // only reads it, and throws a SyntaxError
 
 if (!process.argv.includes('--check')) writeFileSync(OUT, built);
 else if (readFileSync(OUT, 'utf8') !== built) {

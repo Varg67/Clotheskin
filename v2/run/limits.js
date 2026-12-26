@@ -11,6 +11,12 @@ export const WATCHDOG_MS = LAST_END_MS - 2000; // so an end that fails at once g
 export const LAST_SAVE_MS = WATCHDOG_MS - CALL_MAX_MS - 1000;
 export const LAST_READ_MS = LAST_SAVE_MS - CALL_MAX_MS; // a save may follow a read
 
+/**
+ * How much longer than for the other files a start waits for sleep.json. All are read at the same time and no call takes longer
+ * than CALL_MAX_MS, so this never makes the longest beginning longer.
+ */
+export const SLEEP_WAIT_MS = 2000;
+
 /** A question. After it the settings are read again and the state is saved. */
 export const ASK = {
   UNTIL_MS: LAST_READ_MS - 3000, // the reply must be there

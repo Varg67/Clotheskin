@@ -6,7 +6,7 @@ import { FILES } from '../../src/core/saved.js';
 import { ENGINES, openPanel, readChoice, readTexts, savedIn } from './browser.mjs';
 import { appAt } from './day.mjs';
 import { TITLES } from './light-model.mjs';
-import { MINUTE } from './model.mjs';
+import { MINUTE, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { KINS, failure, loadApp } from './world.mjs';
@@ -14,6 +14,7 @@ import { KINS, failure, loadApp } from './world.mjs';
 const part = openPart({ app: APP, engine: ENGINES }, { shown: 48 });
 const app = await loadApp(part.app);
 const AT = Date.parse('2026-08-07T11:20:00Z');
+const HOUR = 60 * MINUTE;
 const TOGETHER = 4;
 const TOUCH = 44; // the smallest side of what a finger must hit, in points
 const BIG_TEXT = '200%';
@@ -35,6 +36,16 @@ const LOOKS = {
 
 const fails = (fields) => () => ({ fails: failure(fields) });
 const longName = [{ id: 'k1', name: 'Maximiliana Wolkenstein-Trostburg von und zu Hohenzollern' }, KINS[1]];
+/** The files of an app that rests while the Kin sleeps, not confirmed: the longest words of the card. */
+const resting = (files) => {
+  const [slot, until] = [AT - (AT % QUARTER), AT + 6 * HOUR].map((t) => iso(t - (t % QUARTER)));
+  const sleep = {
+    isAsleep: true, status: 'unconfirmed', checkedAt: slot, since: iso(AT - 20 * HOUR), until: null, awakeSince: null, wakeAt: until,
+    wakeQuestions: 1, isOutfitAsked: true,
+  };
+  const state = { ...JSON.parse(files[FILES.STATE]), restUntil: until };
+  return { ...files, [FILES.STATE]: JSON.stringify(state), [FILES.SLEEP]: JSON.stringify({ v: 1, sleeps: { k1: sleep } }) };
+};
 /** What the panel can show: how the app got there, the light, and what the person did. */
 const STATES = {
   good: { light: 'green', title: TITLES.good, saved: {} },
@@ -53,6 +64,8 @@ const STATES = {
   'not saved': {
     light: 'yellow', title: TITLES.not_saved, saved: {}, later: { 'files.write': { fails: true } }, act: (panel) => panel.slide('ArrowRight'),
   },
+  asleep: { light: 'green', title: TITLES.good, saved: {}, files: resting },
+  'asleep, with long names': { light: 'green', saved: {}, files: resting, kins: longName },
   paused: { light: 'none', saved: {}, act: (panel) => panel.tap('pause') },
   'long texts': { light: 'green', saved: { onAsk: () => ({ text: 'Donaudampfschifffahrtsgesellschaft'.repeat(20) }) }, kins: longName },
   'a test without an answer': { light: 'green', saved: {}, later: { action: { fails: true } }, act: (panel) => panel.tap('test-kin') },
@@ -62,9 +75,9 @@ const checked = { looks: 0, texts: 0, 'things to press': 0, 'moments of the cloc
 const wrong = (what) => part.note(null, what);
 
 async function open(state, { screen, look, text } = {}, onError = wrong) {
-  const { saved = {}, without = [], kins = KINS, current, later = {}, act = () => {} } = state;
+  const { saved = {}, without = [], files: change = (files) => files, kins = KINS, current, later = {}, act = () => {} } = state;
   const world = await appAt(app, AT, { kins: KINS, ...saved });
-  const files = Object.fromEntries([...world.files].filter(([name]) => !without.includes(name)));
+  const files = change(Object.fromEntries([...world.files].filter(([name]) => !without.includes(name))));
   const panel = await openPanel(part.app, { t: AT, files, kins, current, engine: part.engine, screen, look, onError });
   if (text) await panel.frame.evaluate((size) => { globalThis.document.documentElement.style.fontSize = size; }, text);
   await panel.pass(3000);

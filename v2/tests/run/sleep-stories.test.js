@@ -71,7 +71,7 @@ test('still asleep at the hour: it is asked again, and the next yes gives a new 
 });
 
 test('never a usable hour: three questions, the outfit once, then only the place, and no rest (stories 14 and 16)', async () => {
-  for (const wakes of ['unknown', '7', 'in the morning', '25:00']) {
+  for (const wakes of ['unknown', '7', 'in the morning', 'around 07:30', 'tomorrow 07:30', '25:00']) {
     const world = sleeper({ says: [[at('23:15'), 'yes']], wakes });
     assert.deepEqual((await until(world, at('05:20'))).slice(1), ['23:15 place hour', '00:15 place hour', '01:15 place hour', '02:15 place outfit', '03:15 place', '04:15 place', '05:15 place']);
     assert.deepEqual([world.sleep().wakeQuestions, world.known()], [3, 'Your saved sleep: asleep since 23:15.']);
@@ -94,7 +94,7 @@ test('a nap (story 15), and a single yes by mistake (story 20)', async () => {
 });
 
 test('what counts as an hour, and what is too far (stories 17 and 18)', async () => {
-  for (const [wakes, hour] of [['7:30', '07:30'], ['07:30 AM', '07:30'], ['11:14', '11:15'], ['11:15', null]]) {
+  for (const [wakes, hour] of [...['7:30', '07:30', '07:30 AM', '7:30 a.m.', '07:30.', '07:30:00', '07h30', '[07:30]', '[07:30.]'].map((text) => [text, '07:30']), ['7 AM', '07:00'], ['11:14', '11:15'], ['11:15', null]]) {
     const world = await resting({ says: [[at('23:15'), 'yes']], wakes });
     assert.equal(world.restUntil(), hour, wakes);
   }

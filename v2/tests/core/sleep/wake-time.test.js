@@ -19,9 +19,25 @@ test('an hour with minutes counts, also with AM or PM', () => {
   assert.equal(from('2026-12-22T14:15:00.000Z', TZ)('12:00 PM'), '2026-12-22T15:00:00.000Z', 'noon');
 });
 
+test('an h for the colon, seconds, a.m. with full stops and a full stop at the end do no harm', () => {
+  for (const text of ['7h30', '07h30', '07:30:00', '7:30:59', '07:30.', '07h30.', '7:30 a.m.', '7:30 A.M.', '7:30a.m.', '7:30 a.m', '07:30 AM.', '07:30:00 am']) {
+    assert.equal(tonight(text), HALF_PAST_SEVEN, text);
+  }
+  const evening = from('2026-12-22T17:15:00.000Z', TZ); // 14:15
+  for (const text of ['3:20 p.m.', '3h20 PM', '15h20', '15:20:00', '15:20 P.M.']) assert.equal(evening(text), '2026-12-22T18:20:00.000Z', text);
+});
+
+test('with AM or PM the minutes may be missing', () => {
+  for (const text of ['7 AM', '07 am', '7am', '7 a.m.', '7 AM.']) assert.equal(tonight(text), '2026-12-23T10:00:00.000Z', text);
+  assert.equal(tonight('12 AM'), '2026-12-23T03:00:00.000Z', 'midnight');
+  const nap = from('2026-12-22T17:15:00.000Z', TZ);
+  for (const text of ['3 PM', '15 PM', '3 p.m.']) assert.equal(nap(text), '2026-12-22T18:00:00.000Z', text);
+  for (const text of ['7', '07', '7.', '7h', '7:', '19 AM', '0 PM', '25 PM', '24 PM']) assert.equal(tonight(text), null, text);
+});
+
 test('anything else is not used: no guess', () => {
-  for (const text of [null, '', 'unknown', '7', '07', '7h30', '0730', '07.30', 'in the morning', 'at 07:30', '07:30.', '07:30 or 08:00', '07:30:00', '7:3', '7:60',
-    '24:00', '25:00', '99:30', '-7:30', '007:30', '07:30 a.m.', '07:30 XM', '19:30 AM', '0:30 PM', '07:30\n', '٠٧:٣٠']) assert.equal(tonight(text), null, String(text));
+  for (const text of [null, '', 'unknown', '7', '07', '0730', '7 30', '07-30', '07H30', '07h', '730 AM', '07.30', 'in the morning', 'at 07:30', '07:30 or 08:00', 'around 07:30', 'tomorrow 07:30', '07:30 tomorrow', '~07:30', '07:30..', '07:30:60', '07:30:0', '07:30:00:00', '07:30h', '7:3', '7:60',
+    '24:00', '25:00', '99:30', '-7:30', '007:30', '07:30 XM', '07:30 a', '07:30 m', '07:30 a m', '7:30 in the morning', '[07:30]', '19:30 a.m.', '19:30 AM', '0:30 PM', '07:30\n', '٠٧:٣٠']) assert.equal(tonight(text), null, String(text));
 });
 
 test('it is the next time that hour comes, less than 12 hours away', () => {

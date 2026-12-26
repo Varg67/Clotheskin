@@ -17,6 +17,7 @@ test('the sleep of the chosen Kin once it is over, and nothing of any other', ()
   assert.deepEqual(wantedNotes({ ...known, kinId: 'k3' }), {}, 'one of which nothing is known');
   assert.deepEqual(wantedNotes({ ...known, tz: null }), {});
   assert.deepEqual(wantedNotes({ ...known, now: new Date('2026-12-23T19:30:00.000Z') }), {}, '12 hours after its end');
+  assert.deepEqual(wantedNotes({ ...known, now: new Date('2026-12-20T07:30:00.000Z') }), {}, 'written by a clock that was days ahead');
 });
 
 test('when nobody knows, every key is unknown, and the log says no more than that', () => {

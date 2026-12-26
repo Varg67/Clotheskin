@@ -121,7 +121,7 @@ async function live(seed) {
   const module = new PretendModule(random);
   const model = new Model({ every: random.pick(EVERY) });
   const onAsk = isUsual ? () => ({ ms: 5000 }) : trouble.onAsk;
-  const [told, plain] = [0, 1].map(() => Object.assign(createWorld(app, { t: from, withOutfit: true }), { onAsk }));
+  const [told, plain] = [0, 1].map(() => Object.assign(createWorld(app, { t: from, isWhole: true }), { onAsk }));
   const plan = (call, path, nth) => {
     if (isUsual) return { ms: usualMs(seed, trouble.n, call, path, nth) };
     const { kill, ...one } = trouble.plan(call, path, nth);

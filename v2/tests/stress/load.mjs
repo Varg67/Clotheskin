@@ -174,7 +174,7 @@ async function heldBy(page) {
 
 /** A panel that stays open for a week, beside the app. In every sixth hour Kindroid does not answer the panel. */
 async function week() {
-  const world = createWorld(app, { t: FROM, tz: 'UTC', withOutfit: true });
+  const world = createWorld(app, { t: FROM, tz: 'UTC', isWhole: true });
   const choices = new Model({ every: 15 });
   choices.play(FROM - MINUTE);
   world.save(choices.files());

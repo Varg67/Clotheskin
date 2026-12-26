@@ -272,7 +272,7 @@ async function live(apps, seed) {
   const trouble = openTrouble(seed, random.next() * 0.25);
   const { onAsk } = trouble;
   const plan = part.explain === 'nothing' ? trouble.plan : withFirstReading(trouble);
-  const [now, then] = apps.map((app) => Object.assign(createWorld(app, { t: from, withOutfit: true }), { plan, onAsk }));
+  const [now, then] = apps.map((app) => Object.assign(createWorld(app, { t: from, isWhole: true }), { plan, onAsk }));
   const choices = openChoices(random, from);
   for (let n = 0; n < QUARTERS; n += 1) {
     const slot = from + (n + 1) * QUARTER;

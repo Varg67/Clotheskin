@@ -236,7 +236,7 @@ async function liveWell(world, random, from, wrong) {
 async function live(seed) {
   const random = chance(seed);
   const wrong = (what) => part.note(seed, what);
-  const world = createWorld(app, { t: FIRST + random.below(200 * DAY_QUARTERS) * QUARTER, withOutfit: random.is(0.3) });
+  const world = createWorld(app, { t: FIRST + random.below(200 * DAY_QUARTERS) * QUARTER, isWhole: random.is(0.3) });
   Object.assign(world, { skew: 0, runs: [] });
   for (const path of CHOICES) choose(world, random, path, world.t);
   makeTrouble(world, random, random.next() * 0.3);

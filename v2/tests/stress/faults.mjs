@@ -270,7 +270,7 @@ function checkRight(platform, right, before, same) {
 /** The notes after the run, and then after the next start. */
 async function checkNotesOf(platform, right, t, same) {
   checkNotes(platform, right.notes, t, same);
-  await checkNextNotes(platform, { ...right.notes, t }, createWorld(app, { withOutfit: true }), same);
+  await checkNextNotes(platform, { ...right.notes, t }, createWorld(app, { isWhole: true }), same);
 }
 
 /** One run with a folder of its own for its temporary files. `left` are those that it left behind. */
@@ -318,7 +318,7 @@ async function asksOf(world, t) {
 async function checkClock(platform, right, t, same) {
   const slot = quarterOf(t);
   const asked = platform.calls.some((call) => call.call === 'ask' && !isOutfit(call));
-  const world = createWorld(app, { t, withOutfit: true });
+  const world = createWorld(app, { t, isWhole: true });
   world.files = new Map(platform.files);
   const hasSent = app.readState(world.files.get(FILES.STATE)).lastSlot === iso(slot);
   if (asked && !hasSent) same('the send that went out is in the record', false, true);

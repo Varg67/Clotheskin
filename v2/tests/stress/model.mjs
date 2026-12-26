@@ -6,6 +6,8 @@ export const EVERY = [15, 30, 45, 60];
 export const LOG_LENGTH = 24;
 /** A saved time in the future blocks sending no longer than this, in minutes. */
 export const BLOCKED_MAX = 75;
+/** But for a rest, that a saved time can hold for so long. */
+export const REST_BLOCKED_MAX = 14.5 * 60;
 
 /** Failures in a row that lock, whatever they were. One of `person` locks at once: only the person can mend it. */
 const LOCKED_AFTER = 3;
@@ -31,6 +33,16 @@ export function withCutOff(state) {
   if (!state.sending) return state;
   return { ...state, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
 }
+
+/** Whether the rest of a record holds at `t`: a Play or another Kin after the last send has ended it. */
+function isRestingAt(t, { restUntil, lastSlot }, settings) {
+  if (!restUntil || Date.parse(restUntil) <= t) return false;
+  const since = countedAt(t, settings?.since ?? []);
+  return since === null || Date.parse(lastSlot) > since;
+}
+
+/** Whether the app is held at `t` by the safety lock or by a rest. Then one tap on Play begins a new count. */
+export const isHeldAt = (t, record, settings) => isLockedAt(t, record, settings) || isRestingAt(t, record, settings);
 
 /** The latest of some times in ms, or null when there is none. */
 const latest = (times) => times.reduce((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
@@ -58,16 +70,16 @@ export class Model {
     // chosen; `since`: a Play after Stop, and the Kin; `changed`: a Play after Pause, and the slider. `kin` is null until one is saved
     Object.assign(this, { run: 'stopped', kin: 'k1', every: 30, since: both(since), changed: both(changed) });
     // `cut`: the quarter hour of a send that was cut off, and `cutKin` the Kin that it asked.
-    // `isLocked`: the safety lock, that only a reply or a new count ends
-    Object.assign(this, { last: null, retry: null, failures: 0, isLocked: false, cut: null, cutKin: null });
+    // `isLocked`: the safety lock, that only a reply or a new count ends. `rest`: until when nothing is asked
+    Object.assign(this, { last: null, retry: null, rest: null, failures: 0, isLocked: false, cut: null, cutKin: null });
     this.lastQuestion = {}; // how the last question about the outfit went, by Kin
     Object.assign(this, fields);
   }
 
   // What the person does
 
-  /** While the safety lock holds for the running app, Play alone begins a new count. Else it changes nothing there. */
-  play(t, isHeld = this.lockHolds()) {
+  /** While the safety lock or a rest holds the running app, Play alone begins a new count. Else it changes nothing there. */
+  play(t, isHeld = this.lockHolds() || this.isResting(t)) {
     if (this.run === 'stopped' || (this.run === 'running' && isHeld)) this.since = [t, this.since[1]];
     else if (this.run === 'paused') this.changed = [t, this.changed[1]];
     this.run = 'running';
@@ -113,12 +125,14 @@ export class Model {
     return closed.isLocked && !closed.isNewCount();
   }
 
+  isResting(t) { return this.rest !== null && t < this.rest && this.cut === null && !this.isNewCount(); }
+
   /** Whether anybody can be asked: running, and a Kin is saved. */
   isOn() { return this.run === 'running' && this.kin !== null; }
 
   next() {
     if (!this.isOn()) return null;
-    const next = this.isNewCount() ? quarterAfter(latest(this.since)) : this.retry ?? this.last + this.every * MINUTE;
+    const next = this.isNewCount() ? quarterAfter(latest(this.since)) : this.retry ?? this.rest ?? this.last + this.every * MINUTE;
     const changed = latest(this.changed);
     return changed === null ? next : Math.max(next, quarterAfter(changed));
   }
@@ -127,6 +141,9 @@ export class Model {
     const next = this.next();
     return next !== null && next <= quarterOf(t) && this.last !== quarterOf(t);
   }
+
+  /** How many sends were lost before the one that is due at `t`. That one, however late, is not lost. */
+  missed(t) { return Math.floor((quarterOf(t) - this.next()) / (this.every * MINUTE)); }
 
   // What a send leaves behind
 
@@ -148,14 +165,13 @@ export class Model {
   /** A new start notes a send that was cut off as a failure. */
   closeCut() {
     if (this.cut === null) return;
-    this.last = this.cut;
-    this.cut = null;
+    Object.assign(this, { last: this.cut, cut: null, rest: null });
     this.failed(this.last, 'other');
   }
 
   began(t) {
     if (this.isNewCount()) this.replied();
-    this.last = quarterOf(t);
+    Object.assign(this, { last: quarterOf(t), rest: null });
   }
 
   replied() { Object.assign(this, { failures: 0, retry: null, isLocked: false }); }

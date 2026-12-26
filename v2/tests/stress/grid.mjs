@@ -1,5 +1,5 @@
-// Every combination of saved times near a quarter hour: the app and the model must say the same next send. And every
-// order of results: they must agree on whether the safety lock holds.
+// Every combination of saved times near a quarter hour: the app and the model must say the same next send, and whether it
+// rests. And every order of results: they must agree on whether the safety lock holds.
 import { EVERY, MINUTE, Model, QUARTER, REST_BLOCKED_MAX, quarterOf } from './model.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { loadApp, settingsIn } from './world.mjs';
@@ -43,11 +43,11 @@ for (const [every, last, left, since, changed, now] of mix(EVERY, LAST, LEFT_BEH
   const next = isUnknown ? Math.max(model.next(), quarterOf(now)) : model.next(); // nothing is overdue when the last send is not known
   const [lastSlot, retrySlot, restUntil] = [last, retry, saved].map((time) => time && iso(time));
   const state = { ...app.readState(null), lastSlot, retrySlot, restUntil, failures: retry ? 1 : 0 };
-  const right = [iso(next), next <= quarterOf(now) && last !== quarterOf(now)].join();
+  const right = [iso(next), next <= quarterOf(now) && last !== quarterOf(now), model.isResting(now)].join();
   for (const held of HELD) {
     const files = new Model({ run: 'running', every, since: held(since, now), changed: changed === null ? [null, tooFarAhead(now)] : held(changed, now) }).files();
     const settings = settingsIn(app, new Map(Object.entries(files)));
-    const said = [app.nextSlot(settings, state, new Date(now)), app.isDue(settings, state, new Date(now))].join();
+    const said = [app.nextSlot, app.isDue, app.isResting].map((ask) => ask(settings, state, new Date(now))).join();
     compared += 1;
     if (said !== right) part.note(null, `at ${iso(now)} the app says ${said}, the rules ${right}: ${JSON.stringify([settings, state])}`);
   }

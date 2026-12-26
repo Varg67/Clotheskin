@@ -6,7 +6,7 @@ import { copyOf } from './app-copy.mjs';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'regress', 'panel'];
+const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'regress', 'panel'];
 const part = openPart({ app: APP, group: ['all', ...GROUPS] });
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
@@ -17,7 +17,9 @@ const SEND = 'run/send.js';
 const ASK = 'run/ask-kin.js';
 const OUTFIT = 'run/check-outfit.js';
 const SAVED_ANSWER = 'run/saved-answer.js';
+const SAVED_BY_KIN = 'run/saved-by-kin.js';
 const PLACE = 'run/place.js';
+const RUN_FILES = 'run/files.js';
 const READING = 'src/core/communication/ask.js';
 const CHANGED_MIND = 'run/changed-mind.js';
 const NOTES = 'src/core/communication/notes.js';
@@ -32,6 +34,12 @@ const LIMITS = 'run/limits.js';
 const LIGHT = 'src/core/connection/light.js';
 const LIGHT_CONFIG = 'src/core/connection/config.js';
 const KIN_TEST = 'run/test-kin.js';
+const SLEEP = 'src/core/sleep/sleep.js';
+const SLEEP_CONFIG = 'src/core/sleep/config.js';
+const SLEEP_WORDS = 'src/core/sleep/question.js';
+const WAKE_TIME = 'src/core/sleep/wake-time.js';
+const SLEEP_FILE = 'run/sleep.js';
+const WAKE_CHECK = 'run/check-wake-time.js';
 const [BRIDGE, CHOICE, DRAW, STORE] = ['bridge', 'choice', 'draw', 'store'].map((name) => `src/screen/${name}.js`);
 
 /** A file, what stands there once, and what it becomes. This one breaks nothing, so nobody may object to it. */
@@ -71,11 +79,11 @@ const OF_THE_CLOCK = [
   [RECORDS, 'if (state.sending === null) return state;', 'return state;'],
   ['src/core/saved.js', ' && /^\\d{4}-/.test(v)', ''],
   [PROGRAM, 'isNewCount(settings, state, now) ? withoutFailures(state) : state', 'state'],
-  [SEND, 'replied && await hasChangedMind(settings.kinId, io) ? RESULT.DISCARDED : answer.result', 'answer.result'],
-  [SEND, 'lastSlot: slot, sending: {', 'sending: {'],
-  [SEND, '  await save({ ...state, lastSlot: slot, sending: { slot, at, kinId: settings.kinId } });\n', ''],
-  [SEND, 'at, kinId: settings.kinId } });', "at, kinId: 'k1' } });"],
-  [SEND, 'at, kinId: settings.kinId } });', 'at, kinId: null } });'],
+  [SEND, 'replied && await hasChangedMind(kinId, io) ? RESULT.DISCARDED : answer.result', 'answer.result'],
+  [RECORDS, 'lastSlot: sending.slot, restUntil: null, sending', 'restUntil: null, sending'],
+  [SEND, '  await save(sending);\n', ''],
+  [SEND, '{ slot, at, kinId });', "{ slot, at, kinId: 'k1' });"],
+  [SEND, '{ slot, at, kinId });', '{ slot, at, kinId: null });'],
   [CHANGED_MIND, 'chosen.kinId !== kinId', 'false'],
   [CHANGED_MIND, 'run !== RUN.RUNNING', 'false'],
   [CHANGED_MIND, 'catch { return false; }', 'catch { return true; }'],
@@ -112,13 +120,13 @@ const OF_THE_ANSWERS = [
   [OUTFIT, "result === PROBLEM.EMPTY ? '' : said", 'said'],
   [OUTFIT, 'if (!await hasChangedMind(kinId, io)) ', ''],
   [OUTFIT, '  howItWent,\n', ''],
-  [SAVED_ANSWER, '...before.lastQuestion, [kinId]', '[kinId]'],
+  [SAVED_BY_KIN, '{ ...all[name], [kinId]: value }', '{ [kinId]: value }'],
   [SAVED_ANSWER, '...(howItWent && {', '...(howItWent && now && {'],
   [READING, '.some((values) => values.length === 1)', '.some((values) => values.length === 1 && values[0] !== null)'],
   [READING, '.some((values) => values.length === 1)', '.every((values) => values.length === 1)'],
   // the saved place in the question
   [PLACE, 'isCurrent(last) ? last.place : null', 'null'],
-  [PLACE, 'text = found;', 'void found;'],
+  [RUN_FILES, 'text = found;', 'void found;'],
   // an answer that leaves out whether it is the same
   [READING, '!isNamed(name, reply)', 'false'],
   [READING, '!isNamed(name, reply)', 'readAnswer(reply, fields)[name] === null'],
@@ -178,7 +186,7 @@ const OF_THE_NOTES = [
   [SYNC_NOTES, 'readRun(run).run === RUN.RUNNING && ', ''],
   [SYNC_NOTES, ' && readChosenKin(chosenKin).kinId === kinId', ''],
   [SYNC_NOTES, 'isSelected && settings.run === RUN.PAUSED ?', 'false ?'],
-  [PROGRAM, 'settings?.run === RUN.RUNNING ? readWanted(wantedNotes, io.log) : NOTHING_WANTED', 'readWanted(wantedNotes, io.log)'],
+  [PROGRAM, 'isRunning ? readWanted(() => giveNotes(known), io.log) : NOTHING_WANTED', 'readWanted(() => giveNotes(known), io.log)'],
   [SCENE, 'last.failed.times + 1', '1'],
   [SYNC_NOTES, '    await save(note, NOTE.SAVE_MS);\n', ''],
   [SYNC_NOTES, "[endOf(NOTE_MARGIN_MS), last?.until ?? ''].sort().at(-1)", 'endOf(NOTE_MARGIN_MS)'],
@@ -223,6 +231,88 @@ const OF_THE_NOTES = [
   [TAKE_BACK, '    await scene.save(NOTE.SAVE_MS).catch(() => {});', '    '],
   [PROGRAM, 'finally { await notes.over(); }', 'finally { notes.over(); }'],
 ];
+/** The sleep: what an answer saves, how long the app rests, what follows, and what the Kin is told. */
+const OF_THE_SLEEP = [
+  // the rest
+  [SEND, 'withRest(withoutFailures(withEntry(sent, entry)), sleep.rest(asleep))', 'withoutFailures(withEntry(sent, entry))'],
+  [SLEEP, 'said === YES && last?.isAsleep ? stillToCome', 'said === YES && last ? stillToCome'],
+  [SLEEP, 'said === YES && last?.isAsleep ? stillToCome', 'last?.isAsleep ? stillToCome'],
+  [SCHEDULE, 'restOf(settings, state, now) ?? plus(lastSlot', 'plus(lastSlot'],
+  [SCHEDULE, 'lastSlot !== null && !isNewCount(settings, state, now)', 'lastSlot !== null && (state.restUntil !== null || !isNewCount(settings, state, now))'],
+  [SCHEDULE, 'isNewCount(settings, state, now) ? null : believed(state.restUntil', 'believed(state.restUntil'],
+  [SCHEDULE, 'believed(state.restUntil, now, AHEAD_MAX + REST_MAX)', 'state.restUntil'],
+  [SCHEDULE, 'AHEAD_MAX + REST_MAX', 'REST_MAX'],
+  [RECORDS, 'slotFrom(until)', 'slotOf(until)'],
+  [SEND, 'isKept ? place.said(text) : { asleep: null }', 'replied ? place.said(text) : { asleep: null }'],
+  [SEND, 'await save(after);', 'await save({ ...after, restUntil: null });\n  if (after.restUntil) await save(after);'],
+  [PLACE, 'known: [known()]', 'known: []'],
+  // one sleep, and its end
+  [SLEEP_CONFIG, 'SAME_SLEEP_MS = 90 *', 'SAME_SLEEP_MS = 105 *'],
+  [SLEEP, '<= SAME_SLEEP_MS', '< SAME_SLEEP_MS'],
+  [SLEEP, 'isSameSleep = ({ isAsleep, awakeSince }', 'isSameSleep = ({ isAsleep, until: awakeSince }'],
+  [SLEEP, 'wakeAt !== null && wakeAt > checkedAt && wakeAt <= slot ? wakeAt : slot', 'slot'],
+  [SLEEP, ' && wakeAt <= slot', ''],
+  [SLEEP, 'end < since ? since : end', 'end'],
+  [SLEEP, 'awakeSince: slot } : {}', 'awakeSince: slot } : { awakeSince: last?.since ? slot : null }'],
+  [SLEEP, 'wakeAt: stillToCome(last.wakeAt, slot) }', 'wakeAt: last.wakeAt }'],
+  [SLEEP, 'wakeAt > slot ? wakeAt : null', 'wakeAt >= slot ? wakeAt : null'],
+  [SLEEP, 'last && { ...last, status', 'last && { ...last, isAsleep: false, status'],
+  [SLEEP, 'status: ANSWER_STATUS.UNCONFIRMED };', 'status: last.status };'],
+  // how long it counts
+  [SLEEP_CONFIG, 'COUNTS_MS = 12 *', 'COUNTS_MS = 13 *'],
+  [SLEEP, 'Math.max(checked, Date.parse(saved.wakeAt))', 'checked'],
+  [SLEEP, ' && checked <= at + ANSWER_AHEAD_MAX_MS', ''],
+  [SLEEP, 'checked <= at +', 'checked < at +'],
+  // the hour of waking up
+  [CONFIG, 'REST_MAX = 14 *', 'REST_MAX = 13 *'],
+  [WAKE_TIME, 'ms < start + maxMin', 'ms <= start + maxMin'],
+  [WAKE_TIME, '(\\d{1,2}):([0-5]\\d)(', '(\\d{1,2}):?([0-5]\\d)?('],
+  [WAKE_TIME, "(half.toLowerCase() === 'pm' ? HALF_DAY_H : 0)", '0'],
+  [WAKE_TIME, '(said % HALF_DAY_H) +', 'said +'],
+  [WAKE_TIME, 'isHour && ', ''],
+  [WAKE_TIME, 'const clock = wallClock(tz);', "const clock = tz && wallClock('UTC');"],
+  [WAKE_TIME, ' || (step < DAY_M / 2 && forward(wanted, shown) < step)', ''],
+  [SLEEP_FILE, 'wakeTime(text, { slot,', 'wakeTime(text, { slot: io.now().toISOString(),'],
+  [SLEEP_CONFIG, 'WAKE_QUESTIONS_MAX = 3', 'WAKE_QUESTIONS_MAX = 4'],
+  [SLEEP_CONFIG, 'WAKE_QUESTIONS_MAX = 3', 'WAKE_QUESTIONS_MAX = 2'],
+  [SLEEP, 'entry.wakeQuestions + 1 }', 'entry.wakeQuestions + (wakeAt ? 1 : 0) }'],
+  [WAKE_CHECK, ' || result === PROBLEM.EMPTY', ''],
+  [WAKE_CHECK, ' && !await hasChangedMind(kinId, io)', ''],
+  [WAKE_CHECK, 'once: true', 'once: false'],
+  // what follows a send
+  [SLEEP, 'if (tz && entry.wakeAt', 'if (entry.wakeAt'],
+  [SLEEP, 'entry.isOutfitAsked ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'FOLLOWS.NOTHING'],
+  [SLEEP, 'entry?.isAsleep ? { ...entry, isOutfitAsked: true } : entry', 'entry'],
+  [SLEEP, 'entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'FOLLOWS.OUTFIT'],
+  [SLEEP, 'entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'said === NO ? FOLLOWS.OUTFIT : FOLLOWS.NOTHING'],
+  [SLEEP_FILE, 'said === YES && !isSaved ? FOLLOWS.NOTHING : follows', 'follows'],
+  [SLEEP_FILE, 'hasTimeToAsk(io) ? whatFollows(entry, said, tz) : FOLLOWS.NOTHING', 'whatFollows(entry, said, tz)'],
+  ['run/after-send.js', '  if (answered.follows === FOLLOWS.OUTFIT)', '  if (answered.follows !== FOLLOWS.NOTHING)'],
+  // the file
+  [LIMITS, 'SLEEP_WAIT_MS = 2000', 'SLEEP_WAIT_MS = 5000'],
+  [LIMITS, 'SLEEP_WAIT_MS = 2000', 'SLEEP_WAIT_MS = 0'],
+  [SAVED_BY_KIN, 'file ??= opened(', "if (!file) throw new Error('not read');\n        file ??= opened("],
+  [RUN_FILES, 'return read(io, path);', 'return read(io, path).catch(() => null);'],
+  [SAVED_BY_KIN, 'if (!saved) await save(damagedPath, text, io);', ''],
+  [SAVED_BY_KIN, 'saved?.[key][kinId] ?? null', 'Object.values(saved?.[key] ?? {})[0] ?? null'],
+  [SAVED_BY_KIN, '{ ...all[name], [kinId]: value }', '{ [kinId]: value }'],
+  [SEND, '  await save(after);\n', '  if (isKept) await sleep.keep(asleep);\n  await save(after);\n'],
+  // the words, and the note
+  [SLEEP_WORDS, '!entry?.isAsleep || !clock', 'true'],
+  [SLEEP_WORDS, '!entry?.isAsleep || !clock', '!entry?.since || !clock'],
+  [SLEEP_WORDS, "entry.wakeAt === null ? ''", "true ? ''"],
+  [SLEEP_WORDS, "known: ['You are asleep.'],", ''],
+  ['src/core/place/question.js', ', and are you asleep?', ', and are you there?'],
+  [SLEEP_WORDS, 'entry.until === null || !clock', 'entry.since === null || !clock'],
+  [SLEEP_WORDS, '  if (now.getTime() >= Date.parse(entry.until) + NOTE_HOURS * HOUR_MS) return null;\n', ''],
+  [SLEEP_CONFIG, 'NOTE_HOURS = 12', 'NOTE_HOURS = 11'],
+  [SLEEP_FILE, "throw new Error('not read')", 'return null'],
+  [SLEEP_FILE, 'return readSleeps(text).sleeps[kinId] ?? null;', 'try { return readSleeps(text).sleeps[kinId] ?? null; } catch { return null; }'],
+  [SLEEP_FILE, 'readSleeps(text).sleeps[kinId] ?? null', 'Object.values(readSleeps(text).sleeps)[0] ?? null'],
+  // what is told to nobody
+  [WAKE_CHECK, '  const hasReply', '  io.log(`it wakes up at ${fields?.wake_at}`);\n  const hasReply'],
+  [SEND, '  await save(after);\n', '  await save(after);\n  io.log(String(text));\n'],
+];
 /** How a reply to a closed question is read. */
 const OF_THE_REPLIES = [
   [READING, 'values.length === 1 ? values[0] : null', 'values[0] ?? null'],
@@ -242,18 +332,18 @@ const OF_THE_COMPARISON = [
   [SEND, 'once: isLocked(state)', 'once: false'],
   [CONFIG, 'LOCKED_WAIT = 60', 'LOCKED_WAIT = 45'],
   [OUTFIT, 'LAST_QUESTION.READ : LAST_QUESTION.UNREADABLE', 'LAST_QUESTION.READ : LAST_QUESTION.READ'],
-  [SAVED_ANSWER, '...before.lastQuestion, [kinId]', '[kinId]'],
+  [SAVED_BY_KIN, '{ ...all[name], [kinId]: value }', '{ [kinId]: value }'],
   [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed([...times].sort().at(-1), now)'],
 ];
 /** The send waits until place.json is read, or cannot be. */
 const WAITING = `let reading;
   const read = (path) => { reading = io.kin.read(path); return reading; };
-  const place = openPlace({ kinId: settings.kinId, tz: state.tz }, { ...io, kin: { ...io.kin, read } });
+  const place = openPlace({ kinId, tz, known: sleep.known }, { ...io, kin: { ...io.kin, read } });
   await reading.catch(() => {});`;
 const OF_THE_PANEL = [
   // a Play alone during the lock
-  [STORE, "[isLocked || old.run === RUN.STOPPED ? 'since' : 'changedAt']", "[old.run === RUN.STOPPED ? 'since' : 'changedAt']"],
-  [DRAW, "run === value && !(id === 'play' && isHeld(view))", 'run === value'],
+  [STORE, "[isNewCount || old.run === RUN.STOPPED ? 'since' : 'changedAt']", "[old.run === RUN.STOPPED ? 'since' : 'changedAt']"],
+  [DRAW, "run === value && !(id === 'play' && canPlaySooner(view))", 'run === value'],
   // a list of Kins without the chosen one, or none at all
   [BRIDGE, 'isGroup: Boolean(current && current.group)', 'isGroup: false'],
   [DRAW, 'play: Boolean(settings && kinId) && !isGone(view)', 'play: Boolean(settings && view.kin)'],
@@ -261,8 +351,8 @@ const OF_THE_PANEL = [
   // a phone that slept with a choice on its way
   [CHOICE, 'return passed < 0 || passed >= ANSWER_MS;', 'return false;'],
   // the question with the saved place, and without it when place.json comes too late
-  [PLACE, 'text = found;', 'void found;'],
-  [SEND, 'const place = openPlace({ kinId: settings.kinId, tz: state.tz }, io);', WAITING],
+  [RUN_FILES, 'text = found;', 'void found;'],
+  [SEND, 'const place = openPlace({ kinId, tz, known: sleep.known }, io);', WAITING],
 ];
 const BEFORE_THE_LOCK = '31035ca';
 const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });
@@ -283,13 +373,17 @@ const JUDGES = {
     judge('notes-cost.mjs', '--worlds', 60), judge('notes-grid.mjs'), judge('kill.mjs', '--worlds', 60), // fewer can miss the moment on a busy machine
     ownTests('run/sync-notes'), // what goes wrong only when a call begins in the very ms in which the time is over
   ],
+  sleep: [
+    judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60, '--zone', 'known'), judge('sleep-answers.mjs', '--worlds', 30),
+    judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
+  ],
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100)],
 };
 const BROKEN = {
   clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,
-  regress: OF_THE_COMPARISON, panel: OF_THE_PANEL,
+  sleep: OF_THE_SLEEP, regress: OF_THE_COMPARISON, panel: OF_THE_PANEL,
 };
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
 const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]]));

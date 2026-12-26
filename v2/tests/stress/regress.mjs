@@ -12,7 +12,8 @@
 //   sleep  the Kin is asked whether it sleeps too, says no or nothing clear, and that is saved. It never sleeps, so all else is the
 //          same: the sends, the questions about the outfit, the notes, place.json and the log. In the question of the clock only the
 //          words about the sleep are new. sleep.json comes late, fails or is damaged: a start waits for it 2 seconds longer than for its
-//          other files at most, and it is saved beside place.json (regress-sleep.mjs). Tried from af24983
+//          other files at most, and it is saved beside place.json (regress-sleep.mjs). An answer in brackets or with a full stop is read
+//          now, about the place and the outfit too, and the question says in which field the yes goes. Tried from af24983
 // A rule is given to the older version, which then makes the same start again, or what it explains is worked out from the
 // rule. All the rest of the start must be the same: a change that comes along with an explained one is wrong.
 //   node v2/tests/stress/regress.mjs --against <git revision> [--explain notes|files|lock|sleep]
@@ -24,7 +25,7 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { EVERY, LOCKED_WAIT, LOG_LENGTH, MINUTE, Model, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, usualWait, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { FILES_OF_THE_SLEEP, mayLog, openSleepTrouble, waitAfter, waitBefore, withoutSleep } from './regress-sleep.mjs';
+import { FILES_OF_THE_SLEEP, READINGS, mayLog, openSleepTrouble, saysWhere, waitAfter, waitBefore, withoutSleep } from './regress-sleep.mjs';
 import { SLEEP_FILE } from './sleep-model.mjs';
 import { SAME_ALONE, isOutfit, openTrouble } from './trouble.mjs';
 import { KINS, createWorld, failure, loadApp } from './world.mjs';
@@ -261,6 +262,56 @@ async function withTheSleepFile(then, worlds, { sleep, names, olderStart }) {
   return start;
 }
 
+const isAnswer = (text) => Boolean(text?.startsWith('{') && text.endsWith('}'));
+
+/** What the older version hears by these rules of READINGS. Its record must hold what the Kin wrote. */
+function readBy(rules, onAsk, then) {
+  const written = new Map();
+  then.onAsk = (...question) => {
+    const answer = onAsk(...question);
+    if (!isAnswer(answer.text)) return answer;
+    const text = rules.reduce((json, rule) => READINGS[rule](json), answer.text);
+    written.set(text, answer.text);
+    return { ...answer, text };
+  };
+  return ({ state, ...start }) => {
+    const { reply } = state;
+    return { ...start, state: { ...state, ...(reply && { reply: { ...reply, text: written.get(reply.text) ?? reply.text } }) } };
+  };
+}
+
+/** The older start with one rule for reading an answer after the other. Adds the names of those that change it. */
+async function withReadings(then, { names, olderStart }) {
+  let start = then;
+  const rules = [];
+  for (const rule of Object.keys(READINGS)) {
+    rules.push(rule);
+    const next = await olderStart([], rules);
+    if (told(next) !== told(start)) names.push(rule);
+    start = next;
+  }
+  return start;
+}
+
+/**
+ * The older start with all that `--explain sleep` gives it. `olderBy(extraOf)` makes it again, with calls that take longer.
+ * `worlds.asksBefore`: how many questions this version had asked before the start.
+ */
+async function withTheSleep(older, worlds, { sleep, names, olderBy }) {
+  const { onAsk } = worlds.then;
+  const olderStart = async (waits, rules = Object.keys(READINGS)) => {
+    const asWritten = readBy(rules, onAsk, worlds.then);
+    const isSame = (call) => (wait) => wait && call.join() === [wait.call, wait.path, wait.nth].join();
+    return asWritten(await olderBy((...call) => waits.find(isSame(call))?.extra ?? 0));
+  };
+  const asked = worlds.now.asks.slice(worlds.asksBefore);
+  if (asked.some(({ question }) => saysWhere(question))) names.push('the question says in which field the yes goes');
+  const read = await withReadings(older, { names, olderStart });
+  const start = await withTheSleepFile(read, worlds, { sleep, names, olderStart });
+  worlds.then.onAsk = onAsk;
+  return start;
+}
+
 /** One start of both versions, from the files of this one. Compared after the rules that `--explain` names are given to the older. */
 async function startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }) {
   const files = new Map(now.files);
@@ -275,6 +326,7 @@ async function startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }
   };
   const [found, before, settings, names] = [recordOf(now), outfitsOf(now), choices.settings(), []];
   Object.assign(now, { t, kins });
+  const asksBefore = now.asks.length;
   const newer = await startOf(now, mayLog(sleep, now.files.get(SLEEP_FILE) === DAMAGED));
   const { outfitAnswered } = trouble;
   let oneFile = choices.oneFile();
@@ -286,11 +338,8 @@ async function startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }
     older = again;
   }
   if (isSleep) {
-    const again = (waits) => {
-      const extraOf = (...call) => waits.find((wait) => wait && call.join() === [wait.call, wait.path, wait.nth].join())?.extra ?? 0;
-      return olderStart(oneFile, { plan: (...call) => ({ ...trouble.plan(...call), extra: extraOf(...call) }) });
-    };
-    older = await withTheSleepFile(older, { now, then }, { sleep, names, olderStart: again });
+    const olderBy = (extraOf) => olderStart(oneFile, { plan: (...call) => ({ ...trouble.plan(...call), extra: extraOf(...call) }) });
+    older = await withTheSleep(older, { now, then, asksBefore }, { sleep, names, olderBy });
   }
   const otherTimes = hasOneFile ? choices.otherTimes(t) : null;
   if (otherTimes && told(newer) !== told(older)) {
@@ -319,7 +368,8 @@ async function live(apps, seed) {
   const plan = (call, path, nth) => (FILES_OF_THE_SLEEP.includes(path) ? planOfSleep : usual)(call, path, nth);
   const onAsk = (n, question) => {
     const answer = trouble.onAsk(n, question);
-    return isSleep && !isOutfit(question) ? { ...answer, text: sleep.reply(n) } : answer;
+    if (!isSleep) return answer;
+    return { ...answer, text: isOutfit(question) ? sleep.outfit(answer.text) : sleep.reply(n) };
   };
   const [now, then] = apps.map((app) => Object.assign(createWorld(app, { t: from, isWhole: true }), { plan, onAsk }));
   const choices = openChoices(random, from);

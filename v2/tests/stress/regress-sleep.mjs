@@ -1,8 +1,8 @@
 // What `regress.mjs --explain sleep` knows of the sleep: what goes wrong with sleep.json and what the Kin says of its sleep, for this
 // version alone, and what the older version is given for it, by docs/modules/sleep.md: the words of the question that are new, and the
-// time that sleep.json may take.
+// time that sleep.json may take. And by communication.md: an answer in brackets or with a full stop, as this version reads it.
 import { FILES } from '../../src/core/saved.js';
-import { SLEEP_COPY, SLEEP_FILE, WAIT_MAX } from './sleep-model.mjs';
+import { SLEEP_COPY, SLEEP_FILE, WAIT_MAX, unwrapped } from './sleep-model.mjs';
 import { FAILURES, chanceOf } from './trouble.mjs';
 
 export const FILES_OF_THE_SLEEP = [SLEEP_FILE, SLEEP_COPY];
@@ -18,26 +18,44 @@ const NEW_WORDS = [
   ['- Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.\n', ''],
   [',"asleep":"[yes|no|unknown]"', ''],
 ];
+/** This one is no part of the sleep: it says in which field the yes goes. */
+const WHERE_THE_YES_GOES = ['answer yes in same_place and copy it.', 'answer yes and copy it.'];
+export const saysWhere = (question) => question.includes(WHERE_THE_YES_GOES[0]);
 /** Without a saved place the older question had no field with options. */
 const OPTIONS = ['with one of its options or a short text', 'with a short text'];
 
 export function withoutSleep(question) {
-  const words = question.includes('"same_place"') ? NEW_WORDS : [...NEW_WORDS, OPTIONS];
+  const words = question.includes('"same_place"') ? [...NEW_WORDS, WHERE_THE_YES_GOES] : [...NEW_WORDS, OPTIONS];
   return words.reduce((text, [now, then]) => text.replace(now, then), question);
 }
 
 /** What the Kin writes of its sleep: no, or nothing clear. It never sleeps. */
-const NOT_ASLEEP = ['no', 'no', 'No', false, 'unknown', 'maybe', '[yes|no|unknown]', null, undefined];
+const NOT_ASLEEP = ['no', 'no', 'No', 'No.', '[no]', false, 'unknown', 'maybe', '[yes|no|unknown]', null, undefined];
 const NO_JSON = ['hello', '', '{"place":'];
 
 /** The nth reply about the place in this start. */
 function replyOf(own) {
   if (own.is(0.2)) return own.pick(NO_JSON);
   return JSON.stringify({
-    same_place: own.pick(['yes', 'no', 'unknown', undefined]), place: own.pick(['garden', 'kitchen', 'unknown']),
+    same_place: own.pick(['yes', 'no', 'unknown', undefined, 'Yes.', 'No.', '[yes]', '[no.]']),
+    place: own.pick(['garden', 'kitchen', 'garden', 'kitchen', '[garden]', '[kitchen]', 'unknown']),
     action: own.pick(['reading', 'unknown']), asleep: own.pick(NOT_ASLEEP),
   });
 }
+
+const withValues = (json, change) => JSON.stringify(JSON.parse(json), (name, value) => (typeof value === 'string' ? change(value, name) : value));
+
+/** An answer about the outfit, now and then with the brackets of the question or with full stops. */
+function decorated(own, text) {
+  if (!text?.startsWith('{') || !own.is(0.4)) return text;
+  return withValues(text, own.pick([(value) => `[${value}]`, (value) => `${value}.`]));
+}
+
+/** The rules by which this version reads more answers, one after the other: each gives a reply as the older version understands it. */
+export const READINGS = {
+  'an answer in brackets counts': (json) => withValues(json, unwrapped),
+  'an option with a full stop counts': (json) => withValues(json, (value, name) => (name.startsWith('same_') ? value.replace(/\.$/, '') : value)),
+};
 
 /** What goes wrong with sleep.json, and what the Kin says, in the starts of a world. `n` is the number of the start. */
 export function openSleepTrouble(seed) {
@@ -50,6 +68,7 @@ export function openSleepTrouble(seed) {
       return own.is(0.15) ? { ms, fails: own.pick(FAILURES), lands: own.is(0.4) } : { ms };
     },
     reply: (nth) => replyOf(chanceOf(seed, trouble.n, 'said', nth)),
+    outfit: (text) => decorated(chanceOf(seed, trouble.n, 'worn'), text),
   };
   return trouble;
 }

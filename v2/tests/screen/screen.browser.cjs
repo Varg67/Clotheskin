@@ -50,6 +50,27 @@ const OUTFIT = {
   upper: 'white shirt', lower: 'jeans', shoes: 'All Star sneakers', accessories: 'none', since: at('08:31'), checkedAt: at('10:01'), status: 'confirmed',
 };
 const outfitsOf = (outfits) => ({ v: 1, outfits });
+const sleepsOf = (sleeps) => ({ v: 1, sleeps });
+// The night of the guide: asleep since 23:15 of the day before, confirmed at 00:15, waking up at 07:30.
+const EVE = '2026-12-21T23:15:00.000Z';
+const ASLEEP = {
+  isAsleep: true, status: 'confirmed', checkedAt: at('00:15'), since: EVE, until: null, awakeSince: null, wakeAt: at('07:30'),
+  wakeQuestions: 1, isOutfitAsked: true,
+};
+const AWAKE = { ...ASLEEP, isAsleep: false, checkedAt: at('07:30'), until: at('07:30'), awakeSince: at('07:30') };
+const NO_SLEEP = { ...AWAKE, since: null, until: null, awakeSince: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+/** The record after a good send, and then a rest until `restUntil`. `asleep` null: the reply left it out. */
+const sentAt = (time, asleep, restUntil = null) => ({
+  ...STATE, lastStartAt: at(time), lastSlot: at(time), restUntil, log: [{ slot: at(time), at: at(time), ms: 9000, result: 'ok' }],
+  reply: { kinId: 'k1', at: at(`${time}:09`), ms: 9000, text: JSON.stringify({ same_place: 'yes', place: 'bedroom', action: 'sleeping', ...(asleep && { asleep }) }) },
+});
+const BEDROOM = { place: 'bedroom', since: EVE, checkedAt: at('00:15:09'), status: 'confirmed', action: 'sleeping', actionAt: at('00:15:09') };
+const PYJAMAS = { ...OUTFIT, upper: 'silk pyjama top', lower: 'silk pyjama shorts', shoes: 'none', since: at('00:15:30'), checkedAt: at('00:15:30') };
+/** The panel of story 49: opened in the middle of the night. */
+const NIGHT = {
+  now: at('03:00'), settings: { ...SETTINGS, intervalMin: 60, since: '2026-12-21T22:02:00.000Z' }, state: sentAt('00:15', 'yes', at('07:30')),
+  sleeps: sleepsOf({ k1: ASLEEP }), places: placesOf({ k1: BEDROOM }), outfits: outfitsOf({ k1: PYJAMAS }),
+};
 
 // The page around the frame. Like Kindroid it refuses to write a file twice within a second.
 // `host.save`, `host.read` and `host.act`: 'ok', 'refuse', 'never' or a delay in ms. `host.saveOf`: the same for one file, by
@@ -93,17 +114,18 @@ let base;
 const errors = [];
 
 /** The contents of all files, for the page around the frame. `settings`: what the person chose, or one text for its three files. */
-function contentsOf({ settings, state, places, outfits }) {
+function contentsOf({ settings, state, places, sleeps, outfits }) {
   const text = (value) => (value === null || typeof value === 'string' ? value : JSON.stringify(value));
   const isWhole = settings === null || typeof settings === 'string';
   const chosen = Object.entries(filesOf(settings ?? {})).map(([name, value]) => [name, isWhole ? settings : value]);
-  const rest = Object.entries({ 'state.json': state, 'place.json': places, 'outfit.json': outfits });
+  const rest = Object.entries({ 'state.json': state, 'place.json': places, 'sleep.json': sleeps, 'outfit.json': outfits });
   return Object.fromEntries([...chosen, ...rest].map(([name, value]) => [name, text(value)]));
 }
 
 /** A panel in its own browser context. The files may be objects or raw text. */
 async function open({
-  settings = SETTINGS, state = STATE, places = null, outfits = null, kins = [ISA], host = {}, now = NOW, width = 390, touch = false,
+  settings = SETTINGS, state = STATE, places = null, sleeps = null, outfits = null, kins = [ISA], host = {}, now = NOW,
+  width = 390, touch = false,
 } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 2, timezoneId: 'UTC', hasTouch: touch, isMobile: touch });
   const page = await context.newPage();
@@ -112,7 +134,7 @@ async function open({
   await page.clock.install({ time: new Date(now) });
   await page.clock.pauseAt(new Date(Date.parse(now) + 1000));
   await page.route('**/', async (route) => {
-    const setup = { files: contentsOf({ settings, state, places, outfits }), kins: kins && { ok: true, kins }, ...host };
+    const setup = { files: contentsOf({ settings, state, places, sleeps, outfits }), kins: kins && { ok: true, kins }, ...host };
     await route.fulfill({ contentType: 'text/html; charset=utf-8', body: HOST.replace('</script>', `Object.assign(host, ${JSON.stringify(setup).replace(/</g, '\\u003c')});</script>`) });
   });
   await page.goto(base);
@@ -150,6 +172,7 @@ async function open({
     },
     outfit: () => panel.card('outfit'),
     place: () => panel.card('place'),
+    sleep: async () => (await panel.card('sleep')).slice(0, 2), // it has no parts
     pass: async (seconds) => { await page.waitForTimeout(30); await page.clock.runFor(seconds * 1000); await page.waitForTimeout(30); },
     state: (value) => page.evaluate((body) => { window.host.files['state.json'] = body; }, JSON.stringify(value)),
     shot: async (name) => { if (SHOTS) { await page.setViewportSize({ width, height: await panel.height() }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } },
@@ -1350,7 +1373,7 @@ const tests = {
     for (const [shot, width, size] of [['group-empty-390', 390], ['group-empty-320', 320], ['group-empty-text200', 390, '200%']]) {
       const p = await open({ settings: null, state: null, width, host: { kins: { ok: true, kins: [], current: group } } });
       if (size) await p.frame.locator('html').evaluate((html, value) => { html.style.fontSize = value; }, size);
-      assert.equal(await p.text('sentence'), 'Nothing is sent. No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.');
+      assert.equal(await p.text('sentence'), 'Nothing is sent. No Kin of this group uses this app. Open the app from Apps to choose one.');
       assert.equal(await p.text('kin-name'), 'None in this group');
       assert.deepEqual([await p.$('play').getAttribute('aria-disabled'), await p.$('notice').isVisible(), await p.light()], ['true', false, 'none']);
       assert.equal(await p.frame.locator('html').evaluate((html) => html.scrollWidth), width, 'nothing goes over the edge');
@@ -1595,7 +1618,7 @@ const tests = {
     await p.steps(68);
     const reading = await asked();
     const isOnce = (questions) => Object.values(questions).every((times) => times === 1);
-    assert.deepEqual([Object.keys(reading).length, isOnce(reading)], [7, true], JSON.stringify(reading));
+    assert.deepEqual([Object.keys(reading).length, isOnce(reading)], [8, true], JSON.stringify(reading));
     assert.match(await p.text('ping'), /^2\.5 s/);
     await p.$('test-panel').click();
     await p.steps(9, 0.5);
@@ -2097,7 +2120,7 @@ const tests = {
   async 'the light is below the buttons, and what is on the page stays in its place when the light changes'() {
     const p = await open();
     const order = await p.frame.locator('main > section').evaluateAll((all) => all.map((section) => section.getAttribute('aria-label')));
-    assert.deepEqual(order, ['Clock', 'Sending', 'Connection', 'Place and action', 'Outfit', 'Sends', 'Tests']);
+    assert.deepEqual(order, ['Clock', 'Sending', 'Connection', 'Place and action', 'Sleep', 'Outfit', 'Sends', 'Tests']);
     const top = () => p.frame.locator('#test-panel').evaluate((button) => button.getBoundingClientRect().top);
     const before = await top();
     await p.state({ ...STATE, problem: 'connection', failures: 1, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'connection' }, ...LOG.slice(1)] });
@@ -2268,17 +2291,17 @@ const tests = {
   },
   async 'the foot says what a day of the chosen interval asks'() {
     const p = await open();
-    assert.match(await p.text('costs'), /every 30 minutes makes about 96 questions a day\./);
+    assert.match(await p.text('costs'), /every 30 minutes makes about 96 questions a day, fewer when they sleep\./);
     await p.$('interval').focus();
     await p.page.keyboard.press('Home');
     await p.pass(3);
-    assert.match(await p.text('costs'), /every 15 minutes makes about 192 questions a day\./);
+    assert.match(await p.text('costs'), /every 15 minutes makes about 192 questions a day, fewer/);
     await p.page.keyboard.press('End');
     await p.pass(3);
-    assert.match(await p.text('costs'), /every 1 hour makes about 48 questions a day\./);
+    assert.match(await p.text('costs'), /every 1 hour makes about 48 questions a day, fewer/);
     await p.close();
     const unknown = await open({ host: { read: 'refuse' } });
-    assert.match(await unknown.text('costs'), /^Each send asks your Kin two questions: where they are and what they are doing, then what they are wearing\. Kindroid starts/);
+    assert.match(await unknown.text('costs'), /^Each send asks your Kin two questions at most: where they are, what they are doing and if they are asleep, then what they are wearing or when they will wake up\. Kindroid starts/);
     await unknown.close();
   },
   async 'the outfit belongs to its Kin, and choosing one reads nothing'() {
@@ -2448,6 +2471,168 @@ const tests = {
     assert.deepEqual([title, parts], ['Place not known', { Place: 'Not known', Action: 'reading, at 11:30' }]);
     await p.$('kin').selectOption('k1');
     assert.equal((await p.place())[2].Place, 'park', 'the one of Isa is still there');
+    await p.close();
+  },
+  async 'story 49: opened at 03:00 the panel says asleep, until when, and the light stays'() {
+    for (const [shot, width, size] of [['asleep-390', 390], ['asleep-320', 320], ['asleep-text200', 390, '200%']]) {
+      const p = await open({ ...NIGHT, width });
+      if (size) await p.frame.locator('html').evaluate((html, value) => { html.style.fontSize = value; }, size);
+      assert.deepEqual([await p.text('title'), await p.text('sentence')], ['Asleep', 'Isa is asleep. The app asks again at 07:30. To ask sooner, press Play.']);
+      assert.deepEqual([await p.text('next'), await p.text('countdown')], ['07:30', 'in 4 h 29 min']);
+      assert.deepEqual([await p.light(), await p.text('light-title')], ['green', 'Connection good']);
+      assert.deepEqual(await p.sleep(), ['Asleep', 'Since about 21 Dec, 23:15. Wakes up at 07:30.']);
+      assert.deepEqual([await p.$('notice').isVisible(), await p.$('reply').isVisible()], [false, false]);
+      assert.equal(await p.frame.locator('html').evaluate((html) => html.scrollWidth), width, 'nothing goes over the edge');
+      await p.shot(shot);
+      await p.close();
+    }
+  },
+  async 'the night goes on: the words and the light stay, and at the hour the send starts'() {
+    const p = await open(NIGHT);
+    for (let hour = 0; hour < 4; hour += 1) {
+      await p.steps(3600, 600);
+      assert.deepEqual([await p.text('title'), await p.light()], ['Asleep', 'green']);
+    }
+    await p.steps(1860, 60);
+    assert.equal(await p.text('title'), 'Starting');
+    await p.close();
+  },
+  async 'story 50: one tap on Play during the rest is one save, and shows the next quarter hour'() {
+    const p = await open({ ...NIGHT, now: at('03:05') });
+    assert.deepEqual([await pressed(p), await p.$('play').getAttribute('aria-disabled')], ['', 'false']);
+    await p.$('play').dblclick();
+    assert.equal(await pressed(p), 'play');
+    await p.pass(3);
+    assert.deepEqual(await p.writes(), [['run.json', { v: 1, run: 'running', since: at('03:05:01'), changedAt: null }]], 'the second tap does no harm');
+    assert.deepEqual([await p.text('title'), await p.text('sentence'), await p.text('next')], ['Running', 'Asks Isa at 03:15, then every 1 hour.', '03:15']);
+    assert.equal((await p.sleep())[0], 'Asleep', 'the sleep itself goes on');
+    await p.state(sentAt('03:15', 'yes', at('07:30')));
+    await p.file('sleep.json', sleepsOf({ k1: { ...ASLEEP, checkedAt: at('03:15') } }));
+    await p.steps(840, 60);
+    assert.deepEqual([await p.text('title'), await p.text('next'), await pressed(p)], ['Asleep', '07:30', ''], 'story 24: it rests again');
+    await p.close();
+  },
+  async 'a Play during the rest that was not saved says so, and Try again begins a new count too'() {
+    const p = await open({ ...NIGHT, host: { save: 'refuse' } });
+    await p.$('play').click();
+    await p.pass(3);
+    assert.match(await p.text('notice-text'), /^Play was not saved: Kindroid refused it/);
+    assert.deepEqual([await p.text('title'), await pressed(p)], ['Asleep', '']);
+    await p.pass(61);
+    assert.equal(await p.$('notice').isVisible(), true, 'a reading does not mend it');
+    await p.host(() => { window.host.save = 'ok'; });
+    await p.$('retry').click();
+    assert.ok((await p.saved()).since > at('03:00'));
+    assert.equal(await p.text('title'), 'Running');
+    await p.close();
+  },
+  async 'stories 25 to 28: Pause and the slider keep the rest while the Kin is asleep, Stop ends it'() {
+    const p = await open({ ...NIGHT, now: at('03:05') });
+    await p.$('pause').click();
+    await p.pass(2);
+    assert.equal(await p.text('sentence'), 'Nothing is sent. The rhythm is kept: Play sends at 07:30.');
+    await p.$('play').click();
+    await p.pass(2);
+    assert.deepEqual([await p.text('title'), await p.text('next'), await pressed(p)], ['Asleep', '07:30', '']);
+    assert.equal((await p.saved()).since, NIGHT.settings.since);
+    await slideHome(p);
+    await p.pass(2);
+    assert.deepEqual([await p.text('title'), await p.text('next'), (await p.saved()).intervalMin], ['Asleep', '07:30', 15]);
+    await p.$('stop').click();
+    await p.pass(2);
+    assert.match(await p.text('sentence'), /Play starts a new count/);
+    await p.$('play').click();
+    await p.pass(2);
+    assert.deepEqual([await p.text('title'), await p.text('next')], ['Running', '03:15']);
+    await p.close();
+  },
+  async 'stories 29, 30 and 53: the card of the sleep is of the chosen Kin'() {
+    const p = await open({ ...NIGHT, now: at('03:05'), kins: [ISA, BEA] });
+    const reads = await p.reads('sleep.json');
+    await p.$('kin').selectOption('k2');
+    await p.pass(2);
+    assert.deepEqual(await p.sleep(), ['Sleep not known', 'The next send asks Bea if they are asleep.']);
+    assert.deepEqual([await p.text('title'), await p.text('next')], ['Running', '03:15']);
+    await p.$('kin').selectOption('k1');
+    assert.equal((await p.sleep())[0], 'Asleep');
+    assert.equal(await p.reads('sleep.json'), reads, 'choosing one reads nothing');
+    await p.close();
+  },
+  async 'the sleep in words: awake, asleep without an hour, not confirmed, nothing yet, too old and damaged'() {
+    const shown = async (sleep, { shot = null, ...rest } = {}) => {
+      const places = placesOf({ k1: { ...BEDROOM, checkedAt: at('07:30:09'), action: 'stretching', actionAt: at('07:30:09') } });
+      const p = await open({ ...NIGHT, now: at('08:00'), state: sentAt('07:30', 'no'), places, sleeps: sleep && sleepsOf({ k1: sleep }), ...rest });
+      const card = await p.sleep();
+      if (shot) await p.shot(shot);
+      await p.close();
+      return card;
+    };
+    const nothing = ['Sleep not known', 'The next send asks Isa if they are asleep.'];
+    const unclear = 'The last reply did not say whether Isa is asleep. The app asks again at the next send.';
+    assert.deepEqual(await shown(AWAKE, { shot: 'awake' }), ['Awake', 'Slept from about 21 Dec, 23:15 to about 07:30.'], 'story 51');
+    assert.deepEqual(await shown({ ...AWAKE, since: at('02:15') }), ['Awake', 'Slept from about 02:15 to about 07:30.']);
+    assert.deepEqual(await shown(NO_SLEEP, { shot: 'awake-no-sleep' }), ['Awake', 'No sleep is known yet.']);
+    assert.deepEqual(await shown({ ...ASLEEP, wakeAt: null, checkedAt: at('07:30') }, { state: sentAt('07:30', 'yes') }),
+      ['Asleep', 'Since about 21 Dec, 23:15. The time to wake up is not known.']);
+    assert.deepEqual(await shown({ ...ASLEEP, status: 'unconfirmed', wakeAt: at('09:00') }, { shot: 'sleep-not-confirmed', state: sentAt('07:30', null) }),
+      ['Asleep', `Since about 21 Dec, 23:15. Wakes up at 09:00. ${unclear}`], 'story 52');
+    assert.deepEqual(await shown({ ...AWAKE, status: 'unconfirmed' }, { state: sentAt('07:45', 'unknown') }), ['Awake', `Slept from about 21 Dec, 23:15 to about 07:30. ${unclear}`]);
+    assert.deepEqual(await shown(null, { shot: 'sleep-nothing-yet', settings: null, state: null, places: null, outfits: null }), nothing);
+    assert.equal((await shown(null, { settings: null, state: null, kins: [] }))[1], 'The next send asks the Kin if they are asleep.');
+    assert.deepEqual(await shown(ASLEEP, { now: '2026-12-24T03:20:00Z', settings: { ...SETTINGS, run: 'stopped' }, state: sentAt('00:15', 'yes') }), nothing, 'story 31: a sleep of two days ago');
+    for (const damaged of ['{', '{"v":2}', sleepsOf({ k1: { ...ASLEEP, since: null } })]) {
+      assert.deepEqual(await shown(null, { sleeps: damaged, shot: 'sleep-damaged' }),
+        ['The saved sleeps are damaged', 'None can be shown. The app starts over, and asks again at the next send.']);
+    }
+  },
+  async 'a sleep that could not be saved is not shown as true now, once its run is over'() {
+    const after = async (sleep, asleep, shot) => {
+      const p = await open({ ...NIGHT, now: at('07:30:30'), state: sentAt('07:30', asleep), sleeps: sleep && sleepsOf({ k1: sleep }) });
+      const [before] = await p.sleep();
+      await p.steps(240, 60);
+      const card = await p.sleep();
+      if (shot) await p.shot(shot);
+      await p.close();
+      return [before, ...card];
+    };
+    assert.deepEqual(await after(ASLEEP, 'no', 'sleep-not-saved'),
+      ['Asleep', 'Sleep not confirmed', 'The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 21 Dec, 23:15. Wakes up at 07:30.']);
+    assert.deepEqual(await after(null, 'no', 'sleep-never-saved'), ['Sleep not known', 'Sleep not known', 'The 07:30 reply could not be saved. The app asks again at the next send.']);
+    assert.equal((await after(AWAKE, 'no'))[1], 'Awake', 'checkedAt is the quarter hour, before the moment of the reply');
+  },
+  async 'sleep.json that is refused says so only in its own card, and is read after the next start until its run is over'() {
+    const p = await open({ ...NIGHT, host: { refused: 'sleep.json' } });
+    assert.deepEqual(await p.sleep(), ['Sleep not known', 'Kindroid did not give it to the panel, which tries again within a minute.']);
+    assert.deepEqual([await p.text('title'), await p.light(), await p.$('notice').isVisible()], ['Asleep', 'green', false]);
+    await p.host(() => { window.host.refused = null; });
+    await p.steps(240, 60);
+    assert.equal((await p.sleep())[0], 'Asleep');
+    const reads = await p.reads('sleep.json');
+    await p.steps(300, 60);
+    assert.equal(await p.reads('sleep.json'), reads, 'no start, no reading');
+    await p.close();
+  },
+  async 'a long name in the sentences of the sleep is text, and fits'() {
+    const name = `<img src=x onerror="parent.hacked=1"> ${'Maximiliana'.repeat(9)}`;
+    for (const width of [320, 390]) {
+      const p = await open({ ...NIGHT, width, kins: [{ ...ISA, name }], sleeps: sleepsOf({ k1: { ...ASLEEP, status: 'unconfirmed' } }) });
+      assert.ok((await p.text('sentence')).startsWith(`${name} is asleep.`));
+      assert.ok((await p.sleep())[1].includes(`whether ${name} is asleep`));
+      assert.equal(await p.host(() => window.hacked), undefined);
+      assert.equal(await p.frame.locator('html').evaluate((html) => html.scrollWidth), width);
+      await p.shot(`sleep-long-name-${width}`);
+      await p.close();
+    }
+  },
+  async 'a screen reader finds the card of the sleep, and hears the rest and its end by the status'() {
+    const p = await open(NIGHT);
+    const card = p.frame.getByRole('region', { name: 'Sleep' });
+    assert.equal(await card.getByRole('heading', { name: 'Asleep' }).count(), 1);
+    assert.match(await p.frame.getByRole('status').first().innerText(), /^Asleep\s+Isa is asleep\./);
+    await p.$('play').focus();
+    await p.page.keyboard.press('Enter');
+    await p.pass(2);
+    assert.match(await p.frame.getByRole('status').first().innerText(), /^Running\s+Asks Isa at 03:15/);
     await p.close();
   },
   async 'opened outside Kindroid it says where to open it'() {

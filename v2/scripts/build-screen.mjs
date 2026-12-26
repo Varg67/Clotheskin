@@ -11,9 +11,10 @@ const SOURCES = [
   'core/connection/config.js', 'core/connection/light.js',
   'core/field.js', 'core/communication/config.js', 'core/communication/ask.js',
   'core/place/place.js', 'core/place/question.js', 'core/outfit/config.js', 'core/outfit/outfit.js',
-  'screen/config.js', 'screen/bridge.js', 'screen/view.js', 'screen/choice.js', 'screen/store.js', 'screen/times.js',
+  'core/sleep/config.js', 'core/sleep/sleep.js',
+  'screen/config.js', 'screen/bridge.js', 'screen/view.js', 'screen/last-reply.js', 'screen/choice.js', 'screen/store.js', 'screen/times.js',
   'screen/texts.js',
-  'screen/connection-texts.js', 'screen/draw.js', 'screen/light.js', 'screen/kin-file.js', 'screen/cards.js',
+  'screen/connection-texts.js', 'screen/draw.js', 'screen/light.js', 'screen/kin-file.js', 'screen/cards.js', 'screen/sleep-card.js',
   'screen/tester.js', 'screen/main.js',
 ];
 const OUT = new URL('../screen/app.js', import.meta.url);

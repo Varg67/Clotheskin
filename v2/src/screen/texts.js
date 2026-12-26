@@ -6,7 +6,7 @@ import { slotOf } from '../core/clock/schedule.js';
 import { START_DELAY_MS } from '../core/kindroid.js';
 import { CUT_OFF_MS, DAY_MIN, LATE_MS, RUN_ENDS_MS, SEND_QUESTIONS } from './config.js';
 import { everyText, minutesText, took } from './times.js';
-import { goesOn, hasNoSign, isGone, isHeld, isOutsideGroup, isUnknown, kindroidTime, nextSend, problemNow } from './view.js';
+import { goesOn, hasNoSign, isAtRest, isGone, isHeld, isOutsideGroup, isUnknown, kindroidTime, nextSend, problemNow } from './view.js';
 
 export const PROBLEM_TEXT = {
   [PROBLEM.CONNECTION]: ['Lost connection', 'The question did not get through.'],
@@ -66,7 +66,7 @@ function playText(view) {
 /** How to come to a Kin that can be asked. In a group nobody knows which others are attached. */
 function chooseText({ kins, isGroup }) {
   if (kins.length) return 'Choose a Kin below, then press Play.';
-  return isGroup ? 'No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.' : 'Attach a Kin to this app first, then press Play.';
+  return isGroup ? 'No Kin of this group uses this app. Open the app from Apps to choose one.' : 'Attach a Kin to this app first, then press Play.';
 }
 
 function idleText(view) {
@@ -144,6 +144,7 @@ function plannedText(view) {
     return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
   }
   if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to ${minutesText(START_DELAY_MS)} to start it.`);
+  if (isAtRest(view)) return said('ok', 'Asleep', `${kin ? kin.name : 'Your Kin'} is asleep. The app asks again at ${slot}. To ask sooner, press Play.`);
   return said('ok', 'Running', `Asks ${kin ? kin.name : 'your Kin'} at ${slot}, then every ${everyText(settings.intervalMin)}.`);
 }
 
@@ -217,7 +218,7 @@ export function replyNote(reply, { kin, now, times }) {
 /** What the app uses. `intervalMin` is null until the settings were read. */
 export function costsText(intervalMin) {
   const day = intervalMin
-    ? ` Sending every ${everyText(intervalMin)} makes about ${(DAY_MIN / intervalMin) * SEND_QUESTIONS} questions a day.` : '';
-  return `Each send asks your Kin two questions: where they are and what they are doing, then what they are wearing.${day}`
+    ? ` Sending every ${everyText(intervalMin)} makes about ${(DAY_MIN / intervalMin) * SEND_QUESTIONS} questions a day, fewer when they sleep.` : '';
+  return `Each send asks your Kin two questions at most: where they are, what they are doing and if they are asleep, then what they are wearing or when they will wake up.${day}`
     + ` Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each question and this panel while it is open use a little of your credits.`;
 }

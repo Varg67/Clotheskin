@@ -6,18 +6,18 @@ import { FILES } from '../core/saved.js';
 import { SECOND_MS } from '../core/time.js';
 import { Choice, opened } from './choice.js';
 import { ANSWER_MS, FRESH_MS } from './config.js';
-import { aheadBy, isHeld, kindroidTime, stateNow } from './view.js';
+import { aheadBy, canPlaySooner, kindroidTime, stateNow } from './view.js';
 
 // The kinds of choice, by what they are called in a patch, and the contents of each file after a choice at a time.
-// `since` starts a new count: Play after Stop or during the safety lock, or another Kin. `changedAt` keeps it: Play after
-// Pause, or the slider.
+// `since` starts a new count: Play after Stop, during the safety lock or during a rest, or another Kin. `changedAt` keeps
+// it: Play after Pause, or the slider.
 const RUN_KIND = { key: 'run', path: FILES.RUN, readFile: readRun, isButton: true };
 const INTERVAL_KIND = { key: 'intervalMin', path: FILES.INTERVAL, readFile: readInterval };
 const KIN_KIND = { key: 'kinId', path: FILES.CHOSEN_KIN, readFile: readChosenKin };
 const AFTER = {
-  run: (old, run, at, isLocked) => {
+  run: (old, run, at, isNewCount) => {
     if (run !== RUN.RUNNING) return { ...old, run };
-    return { ...old, run, [isLocked || old.run === RUN.STOPPED ? 'since' : 'changedAt']: at };
+    return { ...old, run, [isNewCount || old.run === RUN.STOPPED ? 'since' : 'changedAt']: at };
   },
   intervalMin: (old, intervalMin, at) => ({ ...old, intervalMin, ...(intervalMin !== old.intervalMin && { changedAt: at }) }),
   kinId: (old, kinId, at) => ({ ...old, kinId, ...(kinId !== old.kinId && { since: at }) }),
@@ -78,11 +78,11 @@ export class Store {
     return this.readAt !== null && !this.readFailed && passed >= 0 && passed < FRESH_MS;
   }
 
-  /** Whether the safety lock holds the sends now. */
-  get isLocked() {
+  /** Whether a Play begins a new count although the app runs: during the safety lock and during a rest. */
+  get canPlaySooner() {
     const { settings, readAt, ahead } = this;
     const now = this.now();
-    return isHeld({ settings, state: stateNow(this.state, { readAt, now, ahead }), now, ahead });
+    return canPlaySooner({ settings, state: stateNow(this.state, { readAt, now, ahead }), now, ahead });
   }
 
   /** Takes a list of Kins. The chat it was opened from never changes: a list that does not tell it keeps the one from before. */
@@ -173,19 +173,19 @@ export class Store {
 
   /**
    * Saves the choices in `patch`, by their keys, each in its own file. `shownKinId`: the Kin on the screen. A Play takes it
-   * along when none was saved yet, and begins a new count while the safety lock holds. All three are saved, as they are shown,
-   * when the app cannot go by the files as they are: one is damaged, or it runs without a Kin. `again`: what went along with
-   * a tap before and was not saved.
+   * along when none was saved yet, and begins a new count during the safety lock and during a rest. All three are saved, as
+   * they are shown, when the app cannot go by the files as they are: one is damaged, or it runs without a Kin. `again`: what
+   * went along with a tap before and was not saved.
    */
   change(patch, shownKinId = null, again = []) {
-    const { settings, isLocked } = this;
+    const { settings } = this;
     if (!settings) return;
     const at = new Date(kindroidTime(this.now(), this)).toISOString();
     const shown = (choice) => ({ ...choice.content, [choice.key]: settings[choice.key] });
     /** @type {Save[]} */
     const saves = this.choices.flatMap((choice) => {
       const { key, failed } = choice;
-      if (key in patch) return [{ choice, content: AFTER[key](shown(choice), patch[key], at, isLocked) }];
+      if (key in patch) return [{ choice, content: AFTER[key](shown(choice), patch[key], at, this.canPlaySooner) }];
       if (again.includes(choice)) return [this.along(choice, failed)];
       return this.alongWith(patch, { choice, settings, content: shown(choice), shownKinId, at });
     });
@@ -266,11 +266,11 @@ export class Store {
     }
   }
 
-  /** Whether a Play that failed did nothing yet in a file that says running: without a Kin, or in the count that is locked. */
+  /** Whether a Play that failed did nothing yet in a file that says running: without a Kin, or during the lock or a rest. */
   get isPlayMissing() {
     const { failed, saved } = this.run;
     if (failed.content.run !== RUN.RUNNING) return false;
-    return !this.chosenKin.saved.kinId || (this.isLocked && failed.content.since !== saved.since);
+    return !this.chosenKin.saved.kinId || (this.canPlaySooner && failed.content.since !== saved.since);
   }
 
   /** Try again: the choices that failed or, without one, the reading. */

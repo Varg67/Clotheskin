@@ -2,14 +2,10 @@
 import { RUN, SLOT_MS } from '../core/clock/config.js';
 import { PROBLEM } from '../core/clock/failures.js';
 import { RESULT, closeCutOff, isLocked } from '../core/clock/records.js';
-import { countedSince, isNewCount, nextSlot, slotOf } from '../core/clock/schedule.js';
+import { countedSince, isNewCount, isResting, nextSlot, slotOf } from '../core/clock/schedule.js';
 import { TEST_GAP_MS, TEST_MARGIN_MS } from '../core/connection/config.js';
-import { readCheck } from '../core/communication/ask.js';
-import { LEFT_OUT, YES_OR_NO } from '../core/field.js';
 import { START_DELAY_MS } from '../core/kindroid.js';
-import { placeAfter } from '../core/place/place.js';
-import { placeQuestion } from '../core/place/question.js';
-import { CUT_OFF_MS, LATE_MS, RUN_ENDS_MS } from './config.js';
+import { CUT_OFF_MS, LATE_MS } from './config.js';
 
 /**
  * Kindroid's time at a moment of this phone, in ms, as far as the panel knows it: corrected by what the starts show
@@ -58,40 +54,6 @@ export function sendsSince(view) {
   return state.log.filter(({ slot, result }) => result !== RESULT.MISSED && (since === null || slot >= since));
 }
 
-// All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
-const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_OR_NO, ...placeQuestion(null).fields });
-
-/** The last reply of this Kin and what it says: { reply, said }, `said` null when nothing in it could be read. Or null. */
-function lastReply({ state, kinId }) {
-  const reply = state && state.reply;
-  if (!reply || reply.kinId !== kinId) return null;
-  const { same_place, place, action } = readCheck(reply.text, ASKED);
-  const isEmpty = [same_place, place, action].every((value) => value === null || value === LEFT_OUT);
-  return { reply, said: isEmpty ? null : { same_place, place, action } };
-}
-
-/** The last reply of this Kin when nothing in it could be read, or null: what was read is in the card of the place. */
-export function unreadReply(view) {
-  const last = lastReply(view);
-  return last && !last.said ? last.reply : null;
-}
-
-/**
- * The last reply when place.json (a KinFile) does not hold what it says, or null. The run saves the place after the
- * reply, so only a reading from after the end of that run can tell.
- */
-export function unsavedReply(view, { byKin, readAt }) {
-  const last = lastReply(view);
-  if (!last || !last.said || !byKin) return null;
-  const { reply, said } = last;
-  const endsAt = Math.min(Date.parse(view.state.lastStartAt), Date.parse(reply.at)) + RUN_ENDS_MS;
-  if (kindroidTime(readAt, view) < endsAt) return null;
-  const saved = byKin[view.kinId] ?? null;
-  if (saved && [saved.checkedAt, saved.actionAt].some((at) => at !== null && at >= reply.at)) return null;
-  const right = placeAfter(saved, said, reply.at);
-  return right === null || JSON.stringify(right) === JSON.stringify(saved) ? null : reply;
-}
-
 /** The one in the middle, by size. */
 export const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
 
@@ -103,6 +65,15 @@ export function isHeld(view) {
   const { settings, state } = view;
   return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
 }
+
+/** Whether the app rests now: it asks nothing until the hour at which the Kin wakes up. */
+export function isAtRest(view) {
+  const { settings, state, now } = view;
+  return Boolean(settings && state) && isResting(settings, state, new Date(kindroidTime(now, view)));
+}
+
+/** Whether a Play is of use although the app runs: a new count ends the safety lock and a rest. */
+export const canPlaySooner = (view) => isHeld(view) || isAtRest(view);
 
 /** Whether the chosen Kin is not on the list of a group: from there nobody knows whether it is attached. */
 export const isOutsideGroup = ({ kins, isGroup, kinId, kin }) => Boolean(kins && isGroup && kinId) && !kin;

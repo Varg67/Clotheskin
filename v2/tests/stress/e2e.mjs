@@ -309,11 +309,25 @@ class Life extends Day {
     for (let n = 0; n < MOST_MORE - 1 && this.places.late === 0; n += 1) await this.start();
   }
 
+  /** The day goes on until a Play ended a lock, when none did in any day so far: that is not left to chance. */
+  async endLock() {
+    const hasEnded = () => Object.values(plays).some((times) => times > 0);
+    if (hasEnded()) return;
+    await this.begin('denied', MOST_MORE);
+    await this.pass(this.t + SEEN); // the panel sees that the trouble before is over
+    if (this.model.run !== 'running') await this.press('play');
+    for (let n = 0; n < MOST_MORE - 1 && !hasEnded(); n += 1) {
+      await this.start();
+      if (this.model.lockHolds()) await this.playAgain(WHEN.ANY);
+    }
+  }
+
   async live() {
     await this.open();
     await this.press('play');
     for (let n = 0; n < QUARTERS; n += 1) await this.quarter(n);
     if (this.phone) await this.wakePhone();
+    await this.endLock();
     await this.askOfPlace();
     totals.hours += part.hours;
   }

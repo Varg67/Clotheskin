@@ -1,6 +1,6 @@
 // Everything goes wrong at once: calls fail or are cut off, files are damaged, clocks jump, buttons are pressed on phones
 // that are wrong. Only what must always hold is checked. Then all is well again: the sends must come back in time, and the
-// safety lock must let go. With `--sleep` the Kins sleep, and say when they wake up.
+// safety lock must let go. With `--sleep` the Kins sleep, and say when they wake up. With `--zone known` the zone is never lost.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
@@ -9,9 +9,9 @@ import {
 } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { PLACE, QUESTIONS_MAX, REST_MAX, SLEEP_FILE, WAKING, YES, isSleeping, recordOf as sleepOf, sleepsIn, topicOf } from './sleep-model.mjs';
-import { KINS, PRIVATE, createWorld, failure, loadApp, settingsIn } from './world.mjs';
+import { KINS, PRIVATE, createWorld, failure, isUsable, loadApp, settingsIn } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 250, sleep: false });
+const part = openPart({ app: APP, seed: 1, worlds: 250, sleep: false, zone: ['any', 'known'] });
 const app = await loadApp(part.app);
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -37,7 +37,8 @@ const REPLIES = ['', `${PRIVATE} ok`, `{"same_place":"yes","place":"${PRIVATE}",
 /** What a Kin that sleeps may say: most times yes, and an hour that helps. */
 const SLEEPY = ['yes', 'yes', 'yes', 'yes', 'no', 'unknown'].map((asleep) => JSON.stringify({ place: `${PRIVATE} bed`, action: 'unknown', asleep }));
 const HOURS = ['07:30', '14:20', '22:00', '03:05', '7:30 PM', 'unknown'].map((hour) => JSON.stringify({ wake_at: hour }));
-const ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu', 'UTC'];
+const ALL_ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu', 'UTC'];
+const ZONES = part.zone === 'known' ? ALL_ZONES.filter(isUsable) : ALL_ZONES;
 const JUMPS = [0, 0, HOUR, -HOUR, 20 * MINUTE, 3 * DAY, -3 * DAY, 400 * DAY];
 const BEDTIME = 9; // quarter hours in which it says yes twice, whatever the slider
 const CUTS = ['before', 'after'];
@@ -201,20 +202,17 @@ function checkWritten({ writes, lines }, wrong) {
   if (/\d:\d\d/.test(lines.join())) wrong(`an hour in a log: ${lines.join()}`);
 }
 
-/** Whether no wrong clock wrote the times of a rest. */
-const isBelieved = (t, { lastSlot, restUntil }) => Date.parse(lastSlot) <= t + QUARTER && Date.parse(restUntil) - t < REST_MAX;
-
 /** The rest before and after a start. `sleep`: what sleep.json held before it, by Kin, or null when it was damaged. */
 function checkRest(world, { record, asks, sleep, t, chosen }, wrong) {
   const { restUntil } = recordOf(world);
-  if (isRestingAt(t, record, chosen) && isBelieved(t, record)) {
+  if (isRestingAt(t, record, chosen)) {
     totals['starts in a rest'] += 1;
     if (asks.length) wrong(`${asks.length} questions in a rest until ${record.restUntil}`);
   }
   if (!restUntil || restUntil === record.restUntil) return;
   const { kinId, text: reply = '' } = clockAsks(asks).at(-1) ?? {};
   const kin = sleepOf(sleep?.[kinId] ?? null);
-  const what = wrongRest(Date.parse(restUntil), { kin, slot: quarterOf(t), reply, tz: world.tz || record.tz });
+  const what = wrongRest(Date.parse(restUntil), { kin, slot: quarterOf(t), reply, tz: isUsable(world.tz) ? world.tz : record.tz });
   totals['rests begun'] += 1;
   if (what) wrong(`it rests until ${restUntil}, but ${what}`);
 }

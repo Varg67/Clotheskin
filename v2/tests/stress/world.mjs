@@ -17,6 +17,9 @@ const PROCESS_MS = 500; // from the start of the process to the first line of th
 export const PRIVATE = 'PRIVATE';
 export const KINS = [{ id: 'k1', name: `${PRIVATE} Isa` }, { id: 'k2', name: `${PRIVATE} Bo` }];
 
+/** Whether this is a time zone. Kindroid does not always tell one. */
+export const isUsable = (tz) => { try { return Boolean(tz && new Intl.DateTimeFormat('en', { timeZone: tz })); } catch { return false; } };
+
 /**
  * What main.js gives runProgram() beside the calls of `kin`: { wantedNotes, afterSend }. They are read from its text, for importing
  * main.js would start a run.

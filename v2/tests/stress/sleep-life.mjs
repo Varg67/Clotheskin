@@ -18,7 +18,7 @@ export class SleepLife {
    * judged too, which a part that writes the whole replies does not need. `wrong(what)` is told what is not as the rules say.
    */
   constructor(app, { t, tz, every = 60, random, sleepers, seed, wrong, hasPlace = true }) {
-    const world = createWorld(app, { t, tz, isWhole: true });
+    const world = Object.assign(createWorld(app, { t, isWhole: true }), { tz }); // also when there is none
     const { place: answers } = answersOf(seed);
     Object.assign(this, { app, world, random, sleepers, wrong, hasPlace, clock: new Model({ every }), answers, said: null });
   }

@@ -153,10 +153,10 @@ const REPLIES = { 'says nothing': '', 'says much': 'x'.repeat(2 ** 20) };
 const isAbout = (topic) => ({ call, body }) => call === 'ask' && topicOf(body.question) === topic;
 const [isOutfit, isPlace] = [OUTFIT_TOPIC, PLACE_TOPIC].map(isAbout);
 
-function replyTo({ question }) {
+function replyTo({ question }, t) {
   if (question.includes('"ready"')) return '{"ready":"yes"}';
   if (topicOf(question) === OUTFIT_TOPIC) return JSON.stringify({ same_outfit: 'no', upper: SAID.upper, lower: 'one piece', shoes: 'none', accessories: 'none' });
-  if (topicOf(question) === WAKING) return JSON.stringify({ wake_at: sleepReply.wake_at() });
+  if (topicOf(question) === WAKING) return JSON.stringify({ wake_at: sleepReply.wake_at(t) });
   return JSON.stringify({ same_place: 'no', place: SAID.place, action: 'reading', asleep: hasSleep ? sleepReply.asleep : 'no' });
 }
 
@@ -203,8 +203,8 @@ function filesAt(now) {
 
 const ASKED = { [PLACE_TOPIC]: 'question', [OUTFIT_TOPIC]: 'outfit question', [WAKING]: 'hour question' };
 
-/** Makes one step of the run go wrong: `where` is its name, with `once` for its first try alone. */
-function breakAt(platform, where, fault) {
+/** Makes one step of the run that begins at `t` go wrong: `where` is its name, with `once` for its first try alone. */
+function breakAt(platform, { where, fault, t }) {
   const [step, times] = where.split(', ');
   const steps = times === 'every time' ? [step, `${step} again`] : [step];
   let hits = 0;
@@ -214,7 +214,7 @@ function breakAt(platform, where, fault) {
     hits += 1;
     return times === 'once' && hits > 1 ? null : EXTRA[fault] ?? FAULTS[fault];
   };
-  platform.reply = (body) => (step === ASKED[topicOf(body.question)] ? REPLIES[fault] : undefined) ?? replyTo(body);
+  platform.reply = (body) => (step === ASKED[topicOf(body.question)] ? REPLIES[fault] : undefined) ?? replyTo(body, t);
   return () => hits;
 }
 
@@ -372,8 +372,8 @@ async function oneRun(where, fault, right) {
   const before = filesAt(Date.now());
   const platform = await openPlatform({ files: before, kins: KINS });
   if (hasNotes) tellBefore(platform, where);
-  const hits = breakAt(platform, where, fault);
   const startedAt = Date.now();
+  const hits = breakAt(platform, { where, fault, t: startedAt });
   try {
     const [runName, event] = isTest ? ['test', KIN_TEST] : ['send', SCHEDULE];
     const run = await runAlone(running, { env: { ...platform.envOf(runName), ...envFor(where, fault) }, event });

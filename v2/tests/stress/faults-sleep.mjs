@@ -20,8 +20,8 @@ export function filesBefore(calls, now) {
   return { [SLEEP_FILE]: sleepFile({ [OTHER]: record, ...(calls === 'sleep' && { [KIN]: record }) }) };
 }
 
-/** What the Kin says in such a run. */
-export const sleepReply = { asleep: YES, wake_at: () => clockAt(wakesAt(Date.now()), TIME_ZONE) };
+/** What the Kin says in a run that began at `t`. */
+export const sleepReply = { asleep: YES, wake_at: (t) => clockAt(wakesAt(t), TIME_ZONE) };
 
 /** What is right of the sleep: `kept` as it was, or { hasHour, wakeQuestions, isOutfitAsked }. `follows`: the topics after the send. */
 const confirmed = { isAsleep: true, hasHour: true, wakeQuestions: 1, isOutfitAsked: true };
@@ -30,6 +30,8 @@ const answered = { ...begun, hasHour: true, wakeQuestions: 1 };
 const sleep = (saved, more) => ({ saved, rests: false, isCopied: false, follows: [], ...more });
 
 const RESTS = sleep(confirmed, { rests: true, follows: [OUTFIT] });
+/** The file came only after the question, and that send gives no rest. */
+const READ_LATE = sleep(confirmed, { follows: [OUTFIT] });
 const HOUR_KNOWN = sleep(answered, { follows: [WAKING] });
 const HOUR_LOST = sleep(begun, { follows: [WAKING] });
 const LOST = sleep('kept');
@@ -41,15 +43,15 @@ export function rightSleep({ GOOD, OPEN, NOT_ENDED, NOTHING, failing, each, REFU
   const closed = { ...NOT_ENDED, outfit: 'kept' };
   const others = UNREAD.filter((name) => name !== 'never');
   const over = sleep(answered, { isCopied: true, follows: [WAKING] });
-  /** Its reading, once and every time, when it goes well as `how` with this sleep. */
-  const readings = (how, right) => ({
-    sleep: { ...all([...UNREAD, 'slow'], how, right), ...all(DAMAGED, NO_OUTFIT, over) },
+  /** Its reading, once and every time, when it goes well as `how` with this sleep, or with `late` after a second reading. */
+  const readings = (how, right, late = right) => ({
+    sleep: { ...all(UNREAD, how, late), ...all(['slow'], how, right), ...all(DAMAGED, NO_OUTFIT, over) },
     'sleep, every time': all(UNREAD, NO_OUTFIT, LOST),
   });
   const buttons = { ...all([...UNREAD, ...DAMAGED, 'slow'], NO_OUTFIT, HOUR_KNOWN), ...all(['closes'], closed, HOUR_LOST) };
   return {
     sleep: {
-      ...readings(GOOD, RESTS),
+      ...readings(GOOD, RESTS, READ_LATE),
       question: { ...all(['500'], failing('failed', 2), LOST), ...all(['reset'], failing('connection', 2), LOST) },
       'state after': all(REFUSED, { ...NOTHING, send: 'open', questions: 1 }, LOST),
       'sleep saved': {

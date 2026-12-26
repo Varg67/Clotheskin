@@ -94,10 +94,20 @@ test('a nap (story 15), and a single yes by mistake (story 20)', async () => {
 });
 
 test('what counts as an hour, and what is too far (stories 17 and 18)', async () => {
-  for (const [wakes, hour] of [['7:30', '07:30'], ['07:30 AM', '07:30'], ['13:14', '13:15'], ['13:15', null]]) {
+  for (const [wakes, hour] of [['7:30', '07:30'], ['07:30 AM', '07:30'], ['11:14', '11:15'], ['11:15', null]]) {
     const world = await resting({ says: [[at('23:15'), 'yes']], wakes });
     assert.equal(world.restUntil(), hour, wakes);
   }
+});
+
+test('a nap until 15:20 that is written as 3:20: asked again, and the second hour counts (story 54)', async () => {
+  const day = (time) => at(time, 22);
+  const world = sleeper({ says: [[day('14:15'), 'yes'], [day('15:30'), 'no']], wakes: '3:20', intervalMin: 30, from: day('14:02') });
+  assert.deepEqual([await until(world, day('14:20')), world.sleep().wakeAt], [['14:15 place hour'], null]);
+  world.wakes = '15:20';
+  assert.deepEqual([await until(world, day('14:50')), world.restUntil()], [['14:45 place hour'], null]);
+  assert.deepEqual([await until(world, day('15:20')), world.restUntil()], [['15:15 place outfit'], '15:30']);
+  assert.deepEqual([await until(world, day('15:35')), world.slept()], [['15:30 place outfit'], ['14:15', '15:20']]);
 });
 
 test('no clear answer in the night: not confirmed, nothing follows, and the next yes begins the rest (story 19)', async () => {

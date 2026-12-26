@@ -2,7 +2,9 @@
 // order inside one function, so their top-level names must differ and their imports are only for the editor and tests.
 //   node v2/scripts/build-screen.mjs          writes the file
 //   node v2/scripts/build-screen.mjs --check  fails if it is out of date
+// Both fail when the script cannot be read, as with two names that are the same.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { Script } from 'node:vm';
 
 const SOURCES = [
   'core/version.js', 'core/time.js', 'core/kindroid.js', 'core/saved.js',
@@ -27,6 +29,8 @@ const parts = SOURCES.map((path) => {
   return `// --- ${path}\n${code.trim()}`;
 });
 const built = `// GENERATED from v2/src by v2/scripts/build-screen.mjs: do not edit.\n/* eslint-disable */\n(() => {\n'use strict';\n\n${parts.join('\n\n')}\n\nstart();\n})();\n`;
+
+new Script(built, { filename: 'app.js' }); // only reads it, and throws a SyntaxError
 
 if (!process.argv.includes('--check')) writeFileSync(OUT, built);
 else if (readFileSync(OUT, 'utf8') !== built) {

@@ -228,6 +228,9 @@ async function visit({ saved = {}, files: change = () => {}, kins = KINS, curren
   await panel.close();
 }
 
+/** The browser's names of keys. Nobody reads those. */
+const KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
+
 /** The parts of the sentences in a source file: what stands between the values that are put in. */
 function sentencesOf(source) {
   const found = [];
@@ -239,7 +242,7 @@ function sentencesOf(source) {
     Object.values(node).flat().forEach(walk);
   };
   walk(parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
-  return found.map((text) => text.trim()).filter((text) => /[a-z]/.test(text) && (/\s/.test(text) || /^[A-Z]/.test(text)));
+  return found.map((text) => text.trim()).filter((text) => /[a-z]/.test(text) && (/\s/.test(text) || /^[A-Z]/.test(text)) && !KEYS.includes(text));
 }
 
 // Used in the page itself: by a label, for a description or in the style.

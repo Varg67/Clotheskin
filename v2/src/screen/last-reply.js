@@ -48,7 +48,9 @@ export function unsavedReply(view, file) {
   const { reply, said } = last;
   const saved = file.byKin[view.kinId] ?? null;
   if (saved && [saved.checkedAt, saved.actionAt].some((at) => at !== null && at >= reply.at)) return null;
-  return isSaved(placeAfter(saved, said, reply.at), saved) ? null : reply;
+  // LEFT_OUT may also mean that the question went without the saved place. Then `same` names nothing, and the run saved that.
+  const readings = said.same_place === LEFT_OUT ? [said, { ...said, same_place: undefined }] : [said];
+  return readings.some((one) => isSaved(placeAfter(saved, one, reply.at), saved)) ? null : reply;
 }
 
 /** The same for sleep.json. Its times are the quarter hour of the send, never the moment of the reply. */

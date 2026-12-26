@@ -15,6 +15,15 @@ const plain = (text) => text.toLowerCase().replace(/[\s.]+/g, ' ').trim();
 /** Whether two texts of the Kin say the same, apart from capitals, spaces and full stops. One that is unknown (null) says nothing. */
 export const isSameText = (one, other) => one !== null && other !== null && plain(one) === plain(other);
 
+/**
+ * What the Kin wrote in a field, with the saved text in place of the word `same`. That is unknown when nothing is saved
+ * there (null), or when the question went without what is saved: then nobody asked whether it is still so (`asked` undefined).
+ */
+export function inFull(text, saved, asked) {
+  if (!isSameText(text, 'same')) return text;
+  return asked === undefined ? null : saved;
+}
+
 /** How sure a saved answer is: its `status`. `since` is when the Kin gave it, `checkedAt` when it last confirmed it. */
 export const ANSWER_STATUS = {
   CONFIRMED: 'confirmed',

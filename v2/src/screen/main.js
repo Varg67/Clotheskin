@@ -7,7 +7,7 @@ import { FILES } from '../core/saved.js';
 import { readSleeps } from '../core/sleep/sleep.js';
 import { SECOND_MS } from '../core/time.js';
 import { connect } from './bridge.js';
-import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS } from './config.js';
+import { AFTER_SEND_MS, MOVED_PX, READ_EVERY_MS, SLIDER_KEYS } from './config.js';
 import { Store } from './store.js';
 import { $, draw, drawClock, drawFixed, drawInterval, setText } from './draw.js';
 import { drawLight } from './light.js';
@@ -130,9 +130,16 @@ function listenToSlider(store, hold) {
     showInterval(store.settings.intervalMin);
   };
   listenToFinger({ hold, choose, giveUp });
-  // The keyboard and a screen reader use the slider itself.
-  slider.addEventListener('input', () => { hold(true); drawInterval(); });
+  // The keyboard and a screen reader use the slider itself. After a save that failed, a key that cannot move it any further
+  // gives no `change`, but it chooses what the slider shows, like a tap there.
+  let still = null; // that key, from when it goes down until the slider moves
+  slider.addEventListener('keydown', ({ key }) => { still = store.interval.failed && SLIDER_KEYS.includes(key) ? key : null; });
+  slider.addEventListener('input', () => { still = null; hold(true); drawInterval(); });
   slider.addEventListener('change', choose);
+  slider.addEventListener('keyup', ({ key }) => {
+    if (key === still) choose();
+    still = null;
+  });
 }
 
 export function start() {

@@ -2649,6 +2649,59 @@ const tests = {
     await p.shot('story-61');
     await p.close();
   },
+  async 'story 62: after an interval that was not saved, a key at the end of the slider chooses what it shows, once'() {
+    const kept = async ({ at: intervalMin, away, keys }) => {
+      for (const key of keys) {
+        const p = await open({ settings: { ...SETTINGS, intervalMin }, host: { save: 11000 } });
+        await slideTo(p, away);
+        await p.pass(9);
+        assert.match(await p.text('notice-text'), /^Every (30|45) minutes was not saved/);
+        assert.equal(await p.$('interval').inputValue(), String(intervalMin));
+        await p.host(() => { window.host.save = 'ok'; });
+        for (const other of ['Tab', 'Shift+Tab', 'a', 'Enter', 'Escape']) await p.page.keyboard.press(other);
+        assert.equal((await p.sent('intervalMin')).length, 1, 'no slider key');
+        await p.$('interval').focus();
+        await p.page.keyboard.press(key);
+        await p.pass(0);
+        assert.deepEqual([(await p.sent('intervalMin')).slice(1), await p.$('notice').isVisible()], [[intervalMin], false], key);
+        await p.page.keyboard.press(key);
+        await p.steps(20);
+        assert.equal((await p.saved()).intervalMin, intervalMin, `${key}: the older one that lands late does not stay`);
+        await p.close();
+      }
+    };
+    await kept({ at: 15, away: 'ArrowRight', keys: ['ArrowLeft', 'ArrowDown', 'PageDown', 'Home'] });
+    await kept({ at: 60, away: 'ArrowLeft', keys: ['ArrowRight', 'ArrowUp', 'PageUp', 'End'] });
+  },
+  async 'a key that moves the slider saves once, also after an interval that was not saved, and at its end nothing without one'() {
+    const p = await open({ settings: { ...SETTINGS, intervalMin: 45 }, host: { save: 'never' } });
+    await slideTo(p, 'ArrowRight');
+    await p.pass(9);
+    assert.match(await p.text('notice-text'), /^Every 1 hour was not saved/);
+    const before = (await p.sent('intervalMin')).length;
+    await p.host(() => { window.host.save = 'ok'; });
+    await slideTo(p, 'End');
+    await p.pass(2);
+    assert.deepEqual((await p.sent('intervalMin')).slice(before), [60]);
+    for (const key of ['End', 'ArrowRight', 'ArrowUp']) await p.page.keyboard.press(key);
+    await p.pass(3);
+    assert.equal((await p.sent('intervalMin')).length, before + 1);
+    await p.close();
+  },
+  async 'a key that is still down when its interval was not saved chooses nothing when it goes up'() {
+    const p = await open({ settings: { ...SETTINGS, intervalMin: 45 }, host: { save: 'never' } });
+    await slideTo(p, 'ArrowRight');
+    for (const where of ['at the end, before the save failed', 'moved the slider, after an earlier one failed']) {
+      await p.page.keyboard.down('ArrowRight');
+      await p.pass(9);
+      const before = await p.sent('intervalMin');
+      await p.page.keyboard.up('ArrowRight');
+      await p.pass(0);
+      assert.deepEqual([await p.sent('intervalMin'), await p.$('interval').inputValue()], [before, '45'], where);
+      assert.match(await p.text('notice-text'), /^Every 1 hour was not saved/, where);
+    }
+    await p.close();
+  },
   async 'a sleep that could not be saved is not shown as true now, once its run is over'() {
     const after = async (sleep, asleep, shot) => {
       const p = await open({ ...NIGHT, now: at('07:30:30'), state: sentAt('07:30', asleep), sleeps: sleep && sleepsOf({ k1: sleep }) });

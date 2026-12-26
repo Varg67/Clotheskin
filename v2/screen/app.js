@@ -924,6 +924,7 @@ const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit o
 
 const LOG_LINES = 6; // of the list of sends
 const MOVED_PX = 8; // a finger that moved less than this is a tap
+const SLIDER_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']; // the browser's own
 
 // --- screen/bridge.js
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
@@ -2739,9 +2740,16 @@ function listenToSlider(store, hold) {
     showInterval(store.settings.intervalMin);
   };
   listenToFinger({ hold, choose, giveUp });
-  // The keyboard and a screen reader use the slider itself.
-  slider.addEventListener('input', () => { hold(true); drawInterval(); });
+  // The keyboard and a screen reader use the slider itself. After a save that failed, a key that cannot move it any further
+  // gives no `change`, but it chooses what the slider shows, like a tap there.
+  let still = null; // that key, from when it goes down until the slider moves
+  slider.addEventListener('keydown', ({ key }) => { still = store.interval.failed && SLIDER_KEYS.includes(key) ? key : null; });
+  slider.addEventListener('input', () => { still = null; hold(true); drawInterval(); });
   slider.addEventListener('change', choose);
+  slider.addEventListener('keyup', ({ key }) => {
+    if (key === still) choose();
+    still = null;
+  });
 }
 
 function start() {

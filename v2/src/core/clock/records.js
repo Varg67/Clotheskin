@@ -2,7 +2,7 @@
 import { hasShape, isCount, isIso, isOneOf, isText, orNull, read } from '../saved.js';
 import { LOCKED_AFTER, LOG_LENGTH } from './config.js';
 import { PROBLEM, needsPerson, retryAfter } from './failures.js';
-import { plus, slotOf } from './schedule.js';
+import { plus, slotFrom, slotOf } from './schedule.js';
 
 /** The results in the log, besides the problems. */
 export const RESULT = {
@@ -26,6 +26,7 @@ const isState = hasShape({
   lastSlot: orNull(isSlot),
   failures: isCount,
   retrySlot: orNull(isSlot),
+  restUntil: orNull(isSlot),
   problem: orNull(isOneOf(Object.values(PROBLEM))),
   reply: orNull(hasShape({ kinId: isText, at: isIso, ms: isCount, text: isText })),
   log: (v) => Array.isArray(v) && v.every(isLogEntry),
@@ -35,7 +36,7 @@ const isState = hasShape({
 export function readState(text) {
   return read(text, {
     v: 1, version: null, tz: null, lastStartAt: null, sending: null, lastSlot: null,
-    failures: 0, retrySlot: null, problem: null, reply: null, log: [],
+    failures: 0, retrySlot: null, problem: null, restUntil: null, reply: null, log: [],
   }, isState);
 }
 
@@ -55,14 +56,20 @@ export const isLocked = (state) => state.failures >= LOCKED_AFTER || personProbl
 /** The state with one more entry in its log. */
 export const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
 
-/** The state with one more failure in a row, that `entry` tells of. */
+/** The state while a question is out: `sending` is { slot, at, kinId }. Every send ends the rest, whatever comes of it. */
+export const withSending = (state, sending) => ({ ...state, lastSlot: sending.slot, restUntil: null, sending });
+
+/** The state in which nothing is asked until the quarter hour at or after this time. For null there is no rest. */
+export const withRest = (state, until) => ({ ...state, restUntil: until === null ? null : slotFrom(until) });
+
+/** The state with one more failure in a row, that `entry` tells of. The next try is not held back by a rest. */
 export function withFailure(state, entry, problem) {
-  const failed = withEntry({ ...state, failures: state.failures + 1, problem }, entry); // a wait depends on all of them
+  const failed = withEntry({ ...state, restUntil: null, failures: state.failures + 1, problem }, entry); // a wait depends on all of them
   return { ...failed, retrySlot: plus(entry.slot, retryAfter(personProblem(failed) ?? problem, failed.failures)) };
 }
 
-/** The state with nothing to try again: after a reply, and when a new count starts. */
-export const withoutFailures = (state) => ({ ...state, failures: 0, retrySlot: null, problem: null });
+/** The state with nothing to wait for but the interval: after a reply, and when a new count starts. */
+export const withoutFailures = (state) => ({ ...state, restUntil: null, failures: 0, retrySlot: null, problem: null });
 
 /** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
 export function closeCutOff(state) {

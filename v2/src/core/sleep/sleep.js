@@ -7,7 +7,7 @@ import { hasShape, isCount, isIso, isOneOf, orNull, readByKin } from '../saved.j
 import { ANSWER_AHEAD_MAX_MS, COUNTS_MS, FOLLOWS, SAME_SLEEP_MS, WAKE_QUESTIONS_MAX } from './config.js';
 
 const isYesNo = isOneOf([true, false]);
-const isInShape = hasShape({
+const isSleep = hasShape({
   isAsleep: isYesNo,
   status: isOneOf([ANSWER_STATUS.CONFIRMED, ANSWER_STATUS.UNCONFIRMED]),
   checkedAt: isIso, // the last clear answer
@@ -25,7 +25,7 @@ const isWhole = ({ isAsleep, since, until, awakeSince }) => (isAsleep
   : [until, awakeSince].every((time) => (time === null) === (since === null)));
 
 /** sleep.json as text (null: no file yet), as { v, sleeps }: a sleep by the id of its Kin. Throws DamagedFile. */
-export const readSleeps = (text) => readByKin(text, { sleeps: (sleep) => isInShape(sleep) && isWhole(sleep) });
+export const readSleeps = (text) => readByKin(text, { sleeps: (sleep) => isSleep(sleep) && isWhole(sleep) });
 
 /** What is saved of a Kin's sleep (or null) while it still counts, else null: too old, or written by a clock that was ahead. */
 export function sleepNow(saved, now) {

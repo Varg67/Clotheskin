@@ -21,6 +21,9 @@ const READS = 3; // of the connection test
 const SECOND = 1000;
 const NEAR = 3 * SECOND; // this close to a limit either is right: the panel looks once a second
 const SILENCE = 8 * SECOND; // a read without an answer
+// The clock here goes on by whole seconds and does not wait for the messages between them, so each read that takes time can
+// end this much later than its own time. By a real clock three reads of 3 s take 9 s.
+const READ_LAG = 2 * SECOND;
 const LENGTH = 14 * MINUTE;
 const TOGETHER = 10; // worlds at once: they mostly wait
 const FROM = Date.parse('2026-08-05T09:10:30Z');
@@ -51,6 +54,7 @@ class Round {
     this.starts = [];
     this.looks = 0; // at what was heard
     this.panelEnds = 0; // when the connection test is over
+    this.panelLag = 0; // and how much later it can be here
     this.reading = {};
   }
 
@@ -78,7 +82,7 @@ class Round {
   /** Whether a Kin test is still waited for, `margin` ms before or after now. */
   isAsking(margin = 0) { return Boolean(this.last) && this.day.t + margin < this.last.at + Math.min(this.last.answer.ms, GIVES_UP); }
 
-  isReading(margin = 0) { return this.day.t + margin < this.panelEnds; }
+  isReading(margin = 0) { return this.day.t + margin < this.panelEnds + (margin < 0 ? this.panelLag : 0); }
 
   /** Whether the button of the Kin test must be closed, by the clock of the phone. */
   async isClosed(margin = 0) {
@@ -140,6 +144,7 @@ class Round {
     if (!isFree) return;
     const { ms = 0, fails, silent } = this.reading;
     this.panelEnds = this.day.t + (silent ? SILENCE : fails ? ms : READS * ms);
+    this.panelLag = ms ? READS * READ_LAG : 0;
     total['connection tests'] += 1;
   }
 

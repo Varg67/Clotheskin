@@ -9,14 +9,15 @@ export const write = (io, path, text, until = LAST_SAVE_MS) => twice(() => io.ki
 
 /**
  * Begins to read a file beside what the app does before its question. `fileText()` is undefined until it came. When that fails
- * or takes too long, `readAgain()` reads it for the answer.
+ * (`failed` is called) or takes too long, `readAgain()` reads it for the answer.
  */
-export function readEarly(io, path) {
+export function readEarly(io, path, failed = () => {}) {
   let text;
-  const reading = io.kin.read(path).then((found) => { text = found; }, () => io.log(`${path} could not be read`));
+  let isOver = false;
+  const reading = io.kin.read(path).then((found) => { text = found; }, failed).finally(() => { isOver = true; });
   return {
-    /** The first reading is over, whatever came of it. */
-    reading,
+    /** Waits until the first reading is over, whatever came of it, but not longer than this. */
+    async ready(maxMs) { if (!isOver) await Promise.race([reading, io.wait(maxMs)]); },
     fileText: () => text,
     async readAgain() {
       if (io.elapsed() > LAST_READ_MS) throw new Error('no time');

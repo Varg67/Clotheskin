@@ -3,10 +3,13 @@ import { classify } from '../src/core/clock/failures.js';
 import { RESULT } from '../src/core/clock/records.js';
 import { readAnswer } from '../src/core/communication/ask.js';
 import { STATUS } from '../src/core/kindroid.js';
-import { ASK, ASK_AGAIN_MS, QUICK_FAILURE_MS } from './limits.js';
+import { ASK, ASK_AGAIN_MS, LAST_ASK_MS, QUICK_FAILURE_MS } from './limits.js';
 import { isBrief, twice } from './twice.js';
 
 const failureOf = (fields) => Object.assign(new Error('the send failed'), fields);
+
+/** Whether there is time for a question after the clock's own. */
+export const hasTimeToAsk = (io) => io.elapsed() <= LAST_ASK_MS;
 
 /** A question is asked again only after a quick failure of the connection or the server. */
 const askTwice = (attempt, io, limits) => twice(attempt, io, {

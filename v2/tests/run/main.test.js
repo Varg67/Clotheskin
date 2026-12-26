@@ -41,11 +41,11 @@ function runMain(dir, env = {}, input = EVENT) {
   });
 }
 
-function run({ choices = PLAYING, state, scene, fail = {}, env, input, script = fakeKin } = {}) {
+function run({ choices = PLAYING, state, scene, sleep, fail = {}, env, input, script = fakeKin } = {}) {
   const dir = folderWith(script);
   chmodSync(fakeKin, 0o755);
   writeFileSync(join(dir, 'fail.json'), JSON.stringify(fail));
-  writeAll({ ...choices, 'state.json': state, 'scene.json': scene }, (name) => join(dir, 'files', name));
+  writeAll({ ...choices, 'state.json': state, 'scene.json': scene, 'sleep.json': sleep }, (name) => join(dir, 'files', name));
   const result = runMain(dir, { FAKE_KIN: dir, ...env }, input);
   const callsPath = join(dir, 'calls.jsonl');
   const calls = existsSync(callsPath) ? readFileSync(callsPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
@@ -155,6 +155,20 @@ test('notes on the command line: what a stopped app left is taken back', () => {
   assert.deepEqual(r.calls.filter((c) => c[0] === 'tell'), [['tell', '--kin', 'k1', '--key', 'clotheskin.sleep', '--ttl', '0']]);
   assert.deepEqual(r.scene, { v: 1, told: {} });
   assert.deepEqual(r.ends, [['end', 'Sending is off.']]);
+});
+
+test('the sleep from the real entry: the hour is asked after a yes, and a sleep that is over is told', () => {
+  const asleep = run({ env: { FAKE_ANSWER: '{"place":"bed","asleep":"yes","wake_at":"unknown"}' } });
+  const questions = asleep.calls.filter((c) => c[0] === 'ask').map((c) => c.at(-1));
+  assert.equal(questions.length, 2);
+  assert.match(questions[1], /At what time will you wake up\?/);
+  assert.equal(asleep.count('sleep.json'), 3, 'read once, and saved after each question');
+  const ago = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+  const over = { isAsleep: false, status: 'confirmed', checkedAt: ago(1), since: ago(9), until: ago(1), awakeSince: ago(1), wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+  const awake = run({ sleep: JSON.stringify({ v: 1, sleeps: { k1: over } }), env: { FAKE_ANSWER: '{"place":"bed","asleep":"no"}' } });
+  const [told, ...others] = awake.calls.filter((c) => c[0] === 'tell');
+  assert.deepEqual([told.slice(0, -1), others], [['tell', '--kin', 'k1', '--key', 'clotheskin.sleep', '--ttl', '12'], []]);
+  assert.match(told.at(-1), /^You slept from about \d\d:\d\d to about \d\d:\d\d\.$/);
 });
 
 test('the manifest asks for what the app uses and nothing else', () => {

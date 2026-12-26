@@ -1,4 +1,5 @@
-// The question of the clock: where the Kin is and what it is doing. What an answer does is decided in src/core/place/place.js.
+// The question of the clock: where the Kin is, what it is doing and whether it sleeps. What an answer does to the place is
+// decided in src/core/place/place.js.
 // The clock never waits for place.json and never fails because of it.
 import { isCurrent } from '../src/core/field.js';
 import { placeAfter, readPlaces } from '../src/core/place/place.js';
@@ -12,9 +13,15 @@ const PLACE = {
   damagedPath: FILES.PLACE_DAMAGED,
   key: 'places',
   read: readPlaces,
-  question: (last) => placeQuestion(isCurrent(last) ? last.place : null),
   after: placeAfter,
 };
 
-/** Starts to read place.json, beside what the clock does before its question. When that fails, it is read again for the answer. */
-export const openPlace = ({ kinId, tz }, io) => savedAnswer(PLACE, { kinId, tz, ...readEarly(io, FILES.PLACE) }, io);
+/**
+ * Starts to read place.json, beside what the clock does before its question. When that fails, it is read again for the answer.
+ * `known` gives the sentence about the saved sleep, or null, once the question is made.
+ */
+export function openPlace({ kinId, tz, known }, io) {
+  const question = (last) => ({ ...placeQuestion(isCurrent(last) ? last.place : null), known: [known()] });
+  const file = readEarly(io, FILES.PLACE, () => io.log(`${FILES.PLACE} could not be read`));
+  return savedAnswer({ ...PLACE, question }, { kinId, tz, ...file }, io);
+}

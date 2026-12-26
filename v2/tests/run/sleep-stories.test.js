@@ -300,6 +300,19 @@ test('without a known time zone: no question about the hour, no rest, nothing in
   assert.equal(world.asks.some(({ question }) => /saved sleep/.test(question)), false);
 });
 
+test('the time zone is lost with the hour already saved: no rest until it is known again (story 58)', async () => {
+  for (const isBack of [true, false]) {
+    const world = sleeper();
+    await world.runUntil(at('00:05'));
+    world.newSends();
+    world.tz = undefined;
+    world.files.set('state.json', JSON.stringify({ ...world.state(), tz: null }));
+    assert.deepEqual([await until(world, at('00:20')), world.restUntil()], [['00:15 place outfit'], null]);
+    if (isBack) world.tz = 'America/Sao_Paulo';
+    assert.deepEqual([await until(world, at('01:20')), world.restUntil()], [['01:15 place'], isBack ? '07:30' : null]);
+  }
+});
+
 test('a night in which the clocks change: up at 07:30 of the wall clock (story 47)', async () => {
   // New York: 2027-03-14 02:00 becomes 03:00, and 2026-11-01 02:00 becomes 01:00
   for (const [play, asleep, awake] of [['2027-03-14T02:02:00.000Z', '2027-03-14T03:15:00.000Z', '2027-03-14T11:30:00.000Z'], ['2026-11-01T01:02:00.000Z', '2026-11-01T02:15:00.000Z', '2026-11-01T12:30:00.000Z']]) {

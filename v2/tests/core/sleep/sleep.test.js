@@ -23,7 +23,7 @@ function kin(entry = null, tz = TZ) {
     send(slot, said, { wakes = null } = {}) {
       const last = sleepNow(night.entry, slot);
       const after = sleepAfter(last, said, slot);
-      const { restUntil } = withRest(readState(null), restAfter(last, said, slot));
+      const { restUntil } = withRest(readState(null), restAfter(last, said, slot, tz));
       const follows = whatFollows(after, said, tz);
       night.entry = after ?? night.entry;
       if (follows === FOLLOWS.WAKE_TIME) night.entry = withWakeTime(after, wakeTime(wakes, { slot, tz, maxMin: REST_MAX }));
@@ -246,15 +246,24 @@ test('without a known time zone the hour is not asked, and there is no rest (sto
 test('a sleep that could not be saved: a yes is followed by nothing, and the rest as always (story 39)', () => {
   assert.equal(whatFollows(null, 'yes', TZ), FOLLOWS.NOTHING);
   assert.equal(whatFollows(null, 'no', TZ), FOLLOWS.OUTFIT);
-  assert.equal(restAfter(null, 'yes', at('00:15')), null);
+  assert.equal(restAfter(null, 'yes', at('00:15'), TZ), null);
 });
 
 test('only an hour that is still to come gives a rest', () => {
   const asleep = (wakeAt) => ({ ...sleepAfter(null, 'yes', at('23:15')), wakeAt });
-  assert.equal(restAfter(asleep(at('00:15')), 'yes', at('00:15')), null);
-  assert.equal(restAfter(asleep(at('00:16')), 'yes', at('00:15')), at('00:16'));
-  assert.equal(restAfter(asleep(null), 'yes', at('00:15')), null);
-  for (const said of ['no', ...UNCLEAR]) assert.equal(restAfter(asleep(at('07:30')), said, at('00:15')), null);
+  assert.equal(restAfter(asleep(at('00:15')), 'yes', at('00:15'), TZ), null);
+  assert.equal(restAfter(asleep(at('00:16')), 'yes', at('00:15'), TZ), at('00:16'));
+  assert.equal(restAfter(asleep(null), 'yes', at('00:15'), TZ), null);
+  for (const said of ['no', ...UNCLEAR]) assert.equal(restAfter(asleep(at('07:30')), said, at('00:15'), TZ), null);
+});
+
+test('without a known time zone there is no rest, also with an hour that was saved before (story 58)', () => {
+  const night = kin();
+  night.send(at('23:15'), 'yes', { wakes: '07:30' });
+  for (const tz of [null, '']) assert.equal(restAfter(night.entry, 'yes', at('00:15'), tz), null);
+  const lost = kin(night.entry, null);
+  assert.deepEqual(lost.send(at('00:15'), 'yes'), [FOLLOWS.OUTFIT, null]);
+  assert.deepEqual(kin(lost.entry).send(at('01:15'), 'yes'), [FOLLOWS.NOTHING, at('07:30')], 'the zone is back');
 });
 
 test('the outfit is noted as asked in a sleep, never while the Kin is awake', () => {

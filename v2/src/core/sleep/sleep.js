@@ -72,9 +72,9 @@ export function sleepAfter(last, said, slot) {
 
 /**
  * Until when nothing is to be asked after an answer, or null. Only a sleep that was saved before that send gives a rest:
- * one yes by mistake must not silence the app for a night.
+ * one yes by mistake must not silence the app for a night. Without a known time zone there is none.
  */
-export const restAfter = (last, said, slot) => (said === YES && last?.isAsleep ? stillToCome(last.wakeAt, slot) : null);
+export const restAfter = (last, said, slot, tz) => (tz && said === YES && last?.isAsleep ? stillToCome(last.wakeAt, slot) : null);
 
 /**
  * The one question that follows a send: one of FOLLOWS. `entry` is what was saved after the answer; null also when it could

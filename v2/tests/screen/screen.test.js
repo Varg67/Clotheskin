@@ -10,9 +10,10 @@ import { slotOf } from '../../src/core/clock/schedule.js';
 import { readPlaces } from '../../src/core/place/place.js';
 import { OFFLINE, createKindroid, failure, status } from '../helpers/fake-kindroid.js';
 import { settings as settingsOf } from '../helpers/clock.js';
+import { unreadReply, unsavedReply } from '../../src/screen/last-reply.js';
 import { describe, logLine, noticeText } from '../../src/screen/texts.js';
 import { countdownText, timesIn } from '../../src/screen/times.js';
-import { nextSend, stateNow, unreadReply, unsavedReply } from '../../src/screen/view.js';
+import { nextSend, stateNow } from '../../src/screen/view.js';
 import { CUT_OFF_MS, RUN_ENDS_MS } from '../../src/screen/config.js';
 import { RUN_MAX_MS } from '../../run/limits.js';
 

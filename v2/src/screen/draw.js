@@ -5,7 +5,8 @@ import { RESULT } from '../core/clock/records.js';
 import { LOG_LINES, QUIET_MS } from './config.js';
 import { costsText, describe, logLine, noticeText, replyNote } from './texts.js';
 import { countdownText, everyText, tickText } from './times.js';
-import { hasNoSign, isGone, isHeld, isOutsideGroup, isUnknown, kindroidTime, nextSend, unreadReply } from './view.js';
+import { unreadReply } from './last-reply.js';
+import { canPlaySooner, hasNoSign, isGone, isOutsideGroup, isUnknown, kindroidTime, nextSend } from './view.js';
 
 // The dial: how far a hand goes in one of its steps. The minute and the second hand both have 60.
 const DIAL_HOURS = 12;
@@ -83,7 +84,7 @@ function drawButtons(view) {
   const run = settings && settings.run;
   const usable = { play: Boolean(settings && kinId) && !isGone(view), pause: run === RUN.RUNNING, stop: Boolean(settings) };
   Object.entries({ play: RUN.RUNNING, pause: RUN.PAUSED, stop: RUN.STOPPED }).forEach(([id, value]) => {
-    const isPressed = run === value && !(id === 'play' && isHeld(view)); // then a Play is still of use
+    const isPressed = run === value && !(id === 'play' && canPlaySooner(view));
     setAttribute(id, 'aria-pressed', String(isPressed));
     setAttribute(id, 'aria-disabled', String(!usable[id] && !isPressed));
   });

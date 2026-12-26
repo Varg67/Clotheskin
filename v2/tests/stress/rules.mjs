@@ -4,9 +4,10 @@
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { answersOf } from './answers.mjs';
-import { EVERY, LOG_LENGTH, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
+import { EVERY, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { KINS, PRIVATE, createWorld, failure, loadApp, settingsIn } from './world.mjs';
+import { compareRecord } from './record-check.mjs';
+import { KINS, PRIVATE, createWorld, failure, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 150, days: 5, outfit: false, quiet: false });
 const app = await loadApp(part.app);
@@ -124,24 +125,6 @@ function follow(model, { leaves, alone }, t) {
   return { isDue: true, isLocked, settle, isReply: !result };
 }
 
-/** What the record holds and what the panel promises, against the model. */
-function compareRecord(world, model, state, wrong) {
-  if (state.log.length > LOG_LENGTH) wrong(`a log of ${state.log.length}`);
-  if (JSON.stringify(state.log).includes(PRIVATE)) wrong('the reply is in the log');
-  const time = (value) => (value === null ? null : Date.parse(value));
-  if (state.sending !== null || model.cut !== null) {
-    const said = [time(state.sending?.slot ?? null), state.sending?.kinId, time(state.lastSlot)];
-    const right = [model.cut, model.cutKin, model.cut];
-    if (said.join() !== right.join()) wrong(`the open send, its Kin and the last send are ${said}, the rules say ${right}`);
-    return;
-  }
-  const promised = app.nextSlot(settingsIn(app, world.files), state, new Date(world.t));
-  const said = [time(state.lastSlot), state.failures, time(promised)];
-  const right = [model.last, model.failures, model.next()];
-  if (said.join() !== right.join()) wrong(`last send, failures and next send are ${said}, the rules say ${right}`);
-  if (app.isLocked && app.isLocked(state) !== model.isLocked) wrong(`locked: ${app.isLocked(state)}, the rules say ${model.isLocked}`);
-}
-
 /** What outfit.json notes of the last question about the outfit, by Kin. */
 function compareOutfit(world, model, wrong) {
   const { lastQuestion } = app.readOutfits(world.files.get(FILES.OUTFIT) ?? null); // throws when the app wrote a damaged one
@@ -151,7 +134,7 @@ function compareOutfit(world, model, wrong) {
 
 /** The files after a start that began at `from`. */
 function compareFiles(world, model, { state, from }, wrong) {
-  if (world.files.has(FILES.STATE)) compareRecord(world, model, state, wrong);
+  if (world.files.has(FILES.STATE)) compareRecord(app, world, { model, state }, wrong);
   if (!part.outfit) return;
   compareOutfit(world, model, wrong);
   for (const answers of Object.values(world.answers)) {
@@ -304,7 +287,7 @@ function firstPlay(world, model, random) {
 async function live(seed) {
   const random = chance(seed);
   const from = YEAR + random.below(365 * DAY) * QUARTER + random.below(QUARTER);
-  const world = createWorld(app, { t: from, withOutfit: part.outfit });
+  const world = createWorld(app, { t: from, isWhole: part.outfit });
   world.answers = answersOf(seed);
   const model = new Model({ every: EVERY[seed % EVERY.length] });
   const beforeStart = firstPlay(world, model, random);

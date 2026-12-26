@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   ASK, CALL_MAX_MS, EVENT_MAX_MS, LAST_END_MS, LAST_END_TEST_MS, LAST_READ_MS, LAST_SAVE_MS, LAST_TAKE_BACK_MS, NOTE, NOTE_MARGIN_MS,
-  RETRY_AFTER_MAX_MS, RUN_MAX_MS, TAKE_BACK_MAX_MS, TEST, WATCHDOG_MS, WATCHDOG_TEST_MS,
+  RETRY_AFTER_MAX_MS, RUN_MAX_MS, SLEEP_WAIT_MS, TAKE_BACK_MAX_MS, TEST, WATCHDOG_MS, WATCHDOG_TEST_MS,
 } from '../../run/limits.js';
 import { INTERVALS, LOCKED_WAIT, SLOT_MIN, WAITS, WAITS_UPDATING } from '../../src/core/clock/config.js';
 import { NOTE_WAIT_MAX_MS } from '../../src/core/communication/config.js';
@@ -42,6 +42,7 @@ test('whatever starts at the latest moment still ends before the next one', () =
   fits(LAST_TAKE_BACK_MS, 500, ASK.UNTIL_MS - ASK.MIN_MS, 'the question after a take-back');
   fits(TAKE_BACK_MAX_MS, 0, CALL_MAX_MS, 'no call of a take-back gets more time than any other');
   fits(2 * CALL_MAX_MS + TAKE_BACK_MAX_MS, 55000, ASK.UNTIL_MS, 'a reply after a slow beginning and a take-back');
+  fits(SLEEP_WAIT_MS, 1, CALL_MAX_MS, 'sleep.json, read beside files that take the longest, is over with them');
   fits(RETRY_AFTER_MAX_MS, 0, CALL_MAX_MS, 'a wait that Kindroid asks for');
 });
 

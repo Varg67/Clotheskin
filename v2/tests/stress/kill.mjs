@@ -1,6 +1,7 @@
 // The real `node main.js`, killed at any moment, and then started again. A send: the record is whole, and the send that was
 // cut off is noted. A try of the safety lock: the lock still holds, for another hour. A test with the Kin: no file knows
-// of it. A note that is told or taken back, also right before the question of a send: what the Kin knows is written down,
+// of it. A yes to whether it sleeps, the first and the second, and a no: sleep.json is whole, and the rest is only there with what
+// makes it right. A note that is told or taken back, also right before the question of a send: what the Kin knows is written down,
 // and after the next start it knows what it should. Nothing private is ever said.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ import { Drawers } from './drawers.mjs';
 import { LOCKED_WAIT, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { DREAM, HOUR, SLEEP, wrongBelief } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
+import { NO, REST_MAX, SLEEP_FILE, YES, isSleeping, recordOf, sleepFile, sleepsIn } from './sleep-model.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 100 }); // a world here is one pair of processes
@@ -60,6 +62,27 @@ function drawersAfter(calls, { before = [], t }) {
 
 const writtenNote = ({ key, text, hours, t }) => [key, { text, until: iso(t + hours * HOUR), sure: true }];
 
+/** A record of the sleep from an hour ago, when the Kin gave an hour that is still to come. */
+function asleepBefore() {
+  const since = quarterOf(Date.now()) - HOUR;
+  const times = { checkedAt: since, since, until: null, awakeSince: null, wakeAt: quarterOf(Date.now()) + 2 * HOUR };
+  return { isAsleep: true, status: 'confirmed', ...times, wakeQuestions: 1, isOutfitAsked: false };
+}
+/** What the Kin says to every question of a run: its hour is a few hours after now, whatever the zone. */
+const sleepAnswer = (asleep) => () => JSON.stringify({
+  place: `${PRIVATE} bed`, action: 'unknown', asleep, wake_at: iso(Date.now() + 5 * HOUR).slice(11, 16), upper: 'robe', lower: 'none', shoes: 'none', accessories: 'none',
+});
+
+/** A send in which the Kin says whether it sleeps. `mayRest`: whether it was saved as asleep before, and says so again. */
+const sleepKind = ({ asleep, isAsleepBefore }) => ({
+  calls: 16,
+  isSleep: true,
+  answer: sleepAnswer(asleep),
+  sleep: isAsleepBefore ? asleepBefore : undefined,
+  mayRest: isAsleepBefore && asleep === YES,
+  says: asleep === YES,
+});
+
 /** A start with notes to tell or to take back, killed before, in and after those calls. Without a `record` it sends too. */
 const noteKind = ({ wanted, before, record }) => ({
   calls: 11,
@@ -89,6 +112,9 @@ const KINDS = {
     },
   },
   'test with the Kin': { calls: 3, record: lockedRecord, event: KIN_TEST, isTest: true },
+  'first yes': sleepKind({ asleep: YES, isAsleepBefore: false }),
+  'second yes': sleepKind({ asleep: YES, isAsleepBefore: true }),
+  'no after a sleep': sleepKind({ asleep: NO, isAsleepBefore: true }),
   note: noteKind({ wanted: { [SLEEP]: ASLEEP }, before: [], record: sentRecord }),
   'take-back': noteKind({ wanted: {}, before: [LAST_NIGHT], record: sentRecord }),
   'take-back before a question': noteKind({ wanted: {}, before: [LAST_NIGHT, { ...LAST_NIGHT, key: DREAM }] }),
@@ -112,11 +138,12 @@ function openLog(home) {
   };
 }
 
-function prepare(home, { record, scene }) {
+function prepare(home, { record, scene, sleep }) {
   mkdirSync(join(home.folder, 'files'));
   writeFileSync(join(home.folder, 'fail.json'), '{}');
   const files = { ...CHOICES };
   if (record) files[FILES.STATE] = record();
+  if (sleep) files[SLEEP_FILE] = sleepFile({ [KIN]: sleep() });
   if (scene) files[FILES.SCENE] = JSON.stringify({ v: 1, told: scene });
   for (const [path, text] of Object.entries(files)) writeFileSync(join(home.folder, 'files', path), text);
 }
@@ -128,6 +155,21 @@ function checkSecond({ isCut, second, after, check }, calls, wrong) {
   if (after.sending || after.log.length === 0) wrong(`after the second start: ${JSON.stringify({ sending: after.sending, log: after.log })}`);
   if (isCut && !after.log.some(({ result }) => result === RESULT.INTERRUPTED)) wrong('the send that was cut off is not in the log');
   if (isCut) check?.({ after, questions: calls.filter(isClockAsk).length, wrong });
+}
+
+/** Whether a rest until `end` is the one of this record: until the hour that the Kin gave, and no longer than a rest may be. */
+const isRestOf = (saved, end) => isSleeping(saved, quarterOf(Date.now())) && end === saved.wakeAt && end - Date.now() <= REST_MAX;
+
+/** What the runs so far left of the sleep: whole, as it was or as the answer makes it, and a rest only with its hour. */
+function checkSleep({ mayRest, says, sleep }, log, wrong) {
+  const { restUntil } = readState(log.file(FILES.STATE));
+  const text = log.file(SLEEP_FILE);
+  const kins = sleepsIn(text);
+  if (kins === null) { wrong(`${SLEEP_FILE} holds ${text}`); return; }
+  const saved = recordOf(kins[KIN] ?? null);
+  if (!sleep && saved && !says) wrong(`a sleep that the Kin never said: ${text}`);
+  if (sleep && !saved) wrong('the sleep of before is lost');
+  if (restUntil && !(mayRest && isRestOf(saved, Date.parse(restUntil)))) wrong(`it rests until ${restUntil}, with ${text}`);
 }
 
 const toldIn = (log) => JSON.parse(log.file(FILES.SCENE)).told; // throws when it is damaged
@@ -166,6 +208,7 @@ async function firstRun(kind, { home, env, log, random, wrong }) {
   await pause(CHILDREN_END_MS);
   if (isTest && log.file(FILES.STATE) !== state) wrong('it changed state.json');
   if (isNote) checkCutNote(kind, { log, t, wrong });
+  if (kind.isSleep) checkSleep(kind, log, wrong);
   const isCut = readState(log.file(FILES.STATE)).sending !== null; // throws when it is damaged
   const isInNote = isKilled && log.calls().some(([call]) => call === 'tell');
   return { t, said, isKilled, isCut, isCounted: (isTest && isKilled) || (isNote ? isInNote : isCut) };
@@ -178,7 +221,7 @@ async function pair(seed, home) {
   const wrong = (what) => part.note(seed, `${name}: ${what}`);
   const log = openLog(home);
   prepare(home, kind);
-  const env = { FAKE_KIN: home.folder, FAKE_ANSWER: `${PRIVATE} at home`, ...notesEnv(kind.wanted) };
+  const env = { FAKE_KIN: home.folder, FAKE_ANSWER: kind.answer?.() ?? `${PRIVATE} at home`, ...notesEnv(kind.wanted) };
 
   const { t, isCut, ...first } = await firstRun(kind, { home, env, log, random, wrong });
   totals.killed += Number(first.isKilled);
@@ -187,6 +230,7 @@ async function pair(seed, home) {
   const after = readState(log.file(FILES.STATE));
   checkSecond({ isCut, second, after, check: kind.check }, log.calls(), wrong);
   if (kind.isNote) checkNextNote(kind, { log, t, wrong });
+  if (kind.isSleep) checkSleep(kind, log, wrong);
   const ends = log.calls().filter(([call]) => call === 'end');
   if (JSON.stringify([first.said, second.said, after.log, ends]).includes(PRIVATE)) wrong('private text in a log or in kin end');
 }

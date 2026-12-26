@@ -1,0 +1,267 @@
+// Weeks in which the Kins sleep and wake up as they like, and answer well or badly, while the person presses buttons and Kindroid
+// fails: after every start the questions, their words, sleep.json, the rest, the note to the Kin and the missed sends must be what the
+// rules in sleep-model.mjs say. In many worlds the clocks change on the way. With `--zone known` a zone that
+// was known is never lost.
+import { START_DELAY_MS } from '../../src/core/kindroid.js';
+import { FILES } from '../../src/core/saved.js';
+import { EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
+import { HOUR } from './notes-model.mjs';
+import { APP, chance, iso, openPart } from './part.mjs';
+import { NOTHING_WRONG, SleepLife } from './sleep-life.mjs';
+import {
+  NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, clockAt, isCounted, isSleeping, sleepsIn,
+} from './sleep-model.mjs';
+import { STYLE_NAMES, Sleeper } from './sleeper.mjs';
+import { KINS, PRIVATE, failure, isUsable, loadApp } from './world.mjs';
+
+const part = openPart({ app: APP, seed: 1, worlds: 200, days: 7, style: ['any', ...STYLE_NAMES], zone: ['any', 'known'] });
+const app = await loadApp(part.app);
+const DAY = 24 * HOUR;
+const FULL = 60; // worlds: among so many there is everything
+const YEAR = Date.parse('2026-01-01T00:00:00Z');
+/** Zones with the days around which their clocks change in 2026, and some where they never do. Null: Kindroid does not tell it. */
+const ZONES = [
+  ['America/New_York', '2026-03-08', '2026-11-01'], ['Europe/Berlin', '2026-03-29', '2026-10-25'], ['Australia/Lord_Howe', '2026-04-04', '2026-10-03'],
+  ['America/Santiago', '2026-04-04', '2026-09-05'], ['Asia/Kathmandu'], ['America/Sao_Paulo'], ['Pacific/Kiritimati'], [undefined],
+];
+const LONGEST_GAP = 40; // quarter hours in which Kindroid does not start the app
+const NAP = 3 * HOUR;
+const CALLS_OF_A_START = 24;
+
+const OFFLINE = failure({ offline: true });
+const FAILURES = [OFFLINE, failure({ timedOut: true }), ...[403, 404, 429, 500, 503].map((status) => failure({ status }))];
+const [LATE, LATEST] = [64000, 72000]; // ms: replies after which there is little time for anything, or none
+const NO_ZONES = [undefined, '', 'Nowhere/X'];
+const LOST_FOR = 12; // starts
+const isOf = (what, file) => (call, path) => call === what && path === file;
+const [readsSleep, savesSleep, savesRecord] = [isOf('read', SLEEP_FILE), isOf('write', SLEEP_FILE), isOf('write', FILES.STATE)];
+/** Every such call goes so, or only the nth. */
+const planned = (isOne, how, nth) => ({ plan: (call, path, n) => (isOne(call, path) && (!nth || n === nth) ? how : {}) });
+const asked = (topic, how) => ({ onAsk: (one) => (one === topic ? how : {}) });
+
+const ALL_AT_ONCE = 'every call may fail or be slow';
+/** What can go wrong in a start, by its name. Each makes it anew, with the chance of the world. */
+const LATE_REPLY = 'the reply comes late';
+const TROUBLES = {
+  'the question of the clock fails': (random) => asked(PLACE, { fails: random.pick(FAILURES), ms: 1000 }),
+  [LATE_REPLY]: (random) => asked(PLACE, { ms: LATE + random.below(LATEST - LATE) }),
+  'the reply is no JSON': () => asked(PLACE, { text: `${PRIVATE} yes, asleep` }),
+  'the reply is cut': () => asked(PLACE, { text: `{"place":"unknown","action":"${PRIVATE}` }),
+  'the reply says two things': () => asked(PLACE, { text: '{"place":"unknown","asleep":"yes"} {"asleep":"no"}' }),
+  'the question about the hour fails': (random) => asked(WAKING, { fails: random.pick(FAILURES), ms: 1000 }),
+  'the hour is said twice': () => asked(WAKING, { text: '{"wake_at":"07:30"} {"wake_at":"08:30"}' }),
+  'the hour gets an empty reply': () => asked(WAKING, { text: '' }),
+  'the run ends in the question about the hour': (random) => asked(WAKING, { kill: random.pick(['before', 'after']) }),
+  'the question about the outfit fails': (random) => asked(OUTFIT, { fails: random.pick(FAILURES), ms: 1000 }),
+  'the run ends in the question about the outfit': (random) => asked(OUTFIT, { kill: random.pick(['before', 'after']) }),
+  'sleep.json is not read at first': (random) => planned(readsSleep, { fails: random.pick([OFFLINE, failure({ status: 500 })]) }, 1),
+  'sleep.json is never read': (random) => planned(readsSleep, { fails: random.pick(FAILURES) }),
+  'sleep.json comes a little late': (random) => planned(readsSleep, { ms: 400 + random.below(1800) }),
+  'sleep.json comes too late': (random) => planned(readsSleep, { ms: 2400 + random.below(5000) }),
+  'sleep.json is not saved': (random) => planned(savesSleep, { fails: random.pick(FAILURES) }),
+  'sleep.json is saved without an answer': (random) => planned(savesSleep, { fails: random.pick(FAILURES), lands: true }),
+  'the run ends at a save of sleep.json': (random) => planned(savesSleep, { kill: random.pick(['before', 'after']) }, 1 + random.below(2)),
+  'the record is not saved after the reply': (random) => planned(savesRecord, { fails: random.pick(FAILURES), lands: random.is(0.5) }, 2),
+  'the run ends at a save of the record': (random) => planned(savesRecord, { kill: random.pick(['before', 'after']) }, 1 + random.below(2)),
+  'a note fails': (random) => planned((call) => ['tell', 'takeBack'].includes(call), { fails: random.pick(FAILURES), lands: random.is(0.3) }),
+  'the buttons are not read again': () => ({ plan: (call, path, n) => (isOf('read', FILES.RUN)(call, path) && n > 1 ? { fails: OFFLINE } : {}) }),
+  [ALL_AT_ONCE]: (random) => {
+    const share = random.pick([0.1, 0.3]);
+    const failing = () => (random.is(share) ? { fails: random.pick(FAILURES), lands: random.is(0.5) } : {});
+    const anyOf = (longest) => ({ ms: 1 + random.below(longest), ...failing() });
+    return { plan: () => anyOf(1000), onAsk: () => anyOf(20000) };
+  },
+  'the run ends anywhere': (random) => {
+    let left = random.below(CALLS_OF_A_START);
+    return { plan: () => { left -= 1; return left === 0 ? { kill: random.pick(['before', 'after']) } : {}; } };
+  },
+};
+const NAMES = [...Object.keys(TROUBLES), ...Array.from({ length: 5 }, () => ALL_AT_ONCE)]; // it can be anything, so it comes more often
+const DAMAGED = ['', '{', 'null', '[]', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":{"k1":{"isAsleep":"yes"}}}'];
+
+const totals = { starts: 0, sends: 0 };
+const happened = Object.fromEntries(NAMES.map((name) => [name, 0]));
+const LOST_ZONE = 'a yes with a saved hour in a zone that is not known any more';
+const count = (what, times = 1) => { if (times) happened[what] = (happened[what] ?? 0) + Number(times); };
+
+/** What the person does, by what it is called when it ends or keeps a rest. */
+const PRESSES = {
+  Play: (life) => life.press('play'), Pause: (life) => life.press('pause'), Stop: (life) => life.press('stop'),
+  'the slider': (life, random) => life.press('slide', random.pick(EVERY)), 'another Kin': (life, random) => life.press('choose', random.pick(KINS).id),
+};
+const PRESS_NAMES = ['Play', 'Play', 'Play', 'Play', 'Pause', 'Stop', 'the slider', 'another Kin'];
+
+function press(life, random) {
+  const { clock, world } = life;
+  const name = random.pick(PRESS_NAMES);
+  const [wasResting, wasOn] = [clock.isResting(world.t), clock.isOn()];
+  PRESSES[name](life, random);
+  if (!wasResting) return;
+  if (name === 'Stop') count('a Stop in a rest', wasOn);
+  else if (clock.isResting(world.t)) count(`a rest that ${name} keeps`);
+  else count(`a rest that ${name} ends`);
+}
+
+function countNotes({ before, start: { slot, kin }, calls }) {
+  const hasTakenBack = (isOne) => calls.some(({ kinId, hours }) => isOne(kinId) && hours === 0);
+  count('notes told', calls.filter(({ hours }) => hours > 0).length);
+  count('notes taken back because the Kin sleeps again', isSleeping(before, slot) && hasTakenBack((kinId) => kinId === kin));
+  count('notes taken back after their time', before && !before.isAsleep && hasTakenBack((kinId) => kinId === kin));
+  count('notes taken back from another Kin', hasTakenBack((kinId) => kinId !== kin));
+}
+
+/** By what the reply said, to a Kin that was saved as asleep and to one that was not. */
+const COUNTS = {
+  [`${YES} true`]: ({ before }, slot) => count('still asleep after the hour', before.wakeAt !== null && before.wakeAt <= slot),
+  [`${YES} false`]: ({ before, after }) => count(before?.since && after.since === before.since ? 'the same sleep goes on' : 'a new sleep'),
+  [`${NO} true`]: ({ after }, slot) => {
+    count(after.until < slot ? 'a sleep until its hour' : 'a sleep until the send');
+    count('naps', after.until - after.since < NAP);
+  },
+  [`${UNCLEAR} true`]: () => count('no clear answer in a sleep'),
+};
+
+/** Whether the outfit was marked as asked in this start, and there was no time left to ask. */
+function isOutfitLost({ before, trace, start: { kin } }) {
+  if (before?.isOutfitAsked || trace.follows.length || trace.reads(FILES.OUTFIT).length || trace.isCut) return false;
+  return trace.saves(SLEEP_FILE).some(({ text }) => sleepsIn(text)[kin]?.isOutfitAsked);
+}
+
+/** What the reply that counts did, with the zone of the start. */
+function countZone({ before, after, start: { slot, tz } }, said) {
+  if (tz !== null) return;
+  count('a sleep in a zone that is not known', after?.isAsleep);
+  count(LOST_ZONE, said === YES && isSleeping(before, slot) && before.wakeAt > slot);
+}
+
+/** Counts what a start was, so that a rule which never came into play is seen. */
+function countStart(facts, { said, rest }) {
+  const { before, after, follow, start: { slot, isDue, missed, wasResting } } = facts;
+  totals.starts += 1;
+  totals.sends += isDue;
+  count('starts in a rest', wasResting && !isDue);
+  if (facts.wanted) countNotes(facts);
+  if (!follow) return; // no reply that counts
+  count('rests begun', rest !== null);
+  count('missed sends', missed);
+  count('an old sleep that does not count', before && !isCounted(before, slot));
+  countZone(facts, said);
+  count(`${follow} after ${said === UNCLEAR ? said : `"${said}"`}`);
+  count('an outfit that the time ran out for', isOutfitLost(facts));
+  count('the third question about an hour', follow === WAKING && after.wakeQuestions === QUESTIONS_MAX - 1);
+  count('no more questions about an hour', said === YES && after.wakeAt === null && after.wakeQuestions === QUESTIONS_MAX);
+  COUNTS[`${said} ${isSleeping(before, slot)}`]?.(facts, slot);
+}
+
+/**
+ * A start at the end of its quarter hour: the Kin says in the next one that it wakes up as that began.
+ * For the send, that hour is still to come.
+ */
+function beginsLate(slot, tz) {
+  const hour = clockAt(slot + QUARTER, tz ?? 'UTC');
+  return asked(WAKING, { text: JSON.stringify({ wake_at: hour }), hours: [hour] });
+}
+
+/** What goes wrong in a start, or null. After a question about the hour the outfit is next, and there a late reply matters most. */
+function troubleOf({ follow }, random, share) {
+  if (follow === WAKING && random.is(0.6)) return LATE_REPLY;
+  return random.is(share) ? random.pick(NAMES) : null;
+}
+
+/** One start, with a trouble in some of them, over `usual`. Returns whether a sleep began in it. */
+async function startOnce(life, random, share, usual = {}) {
+  const { world } = life;
+  const name = troubleOf(life, random, share);
+  life.trouble = name; // for what is told of a failure
+  const mayPress = random.is(0.05);
+  if (random.is(share / 20) && life.world.files.has(SLEEP_FILE)) world.files.set(SLEEP_FILE, random.pick(DAMAGED));
+  const during = (topic) => {
+    if (!mayPress) return;
+    count(`a choice during the question about the ${topic}`);
+    press(life, random);
+  };
+  const facts = await life.start({ ...NOTHING_WRONG, ...usual, ...(name && TROUBLES[name](random)), during });
+  if (name && facts.start.isDue) count(name);
+  count('damaged files that start over', facts.trace.saves(SLEEP_COPY).length);
+  life.follow = facts.follow;
+  countStart(facts, { said: life.said.said, rest: life.clock.rest });
+  return facts.after?.since === facts.start.slot; // it fell asleep now
+}
+
+/** The record is lost, as when it is damaged: the clock starts over, and what it knew of the zone is gone. */
+function loseRecord({ world, clock }) {
+  world.files.delete(FILES.STATE);
+  Object.assign(clock, { last: null, retry: null, rest: null, failures: 0, isLocked: false, cut: null });
+}
+
+/**
+ * Now and then Kindroid does not tell the zone of a life for some starts. The saved one stays, unless the record is lost too.
+ * `untold`: so many starts more. Returns how many are left.
+ */
+function loseZone(life, random, { tz, untold }) {
+  if (untold === 1) life.world.tz = tz;
+  if (untold > 0 || !random.is(0.01)) return Math.max(0, untold - 1);
+  life.world.tz = random.pick(NO_ZONES);
+  if (part.zone === 'any' && random.is(0.5)) loseRecord(life);
+  count('a zone that Kindroid stops to tell');
+  return 1 + random.below(LOST_FOR);
+}
+
+/** The clock was ahead until now, and is put back, and the record is lost: so a Kin answers before the moment at which its sleep began. */
+async function goBack(life, random) {
+  const { world, clock } = life;
+  const back = random.pick([QUARTER, QUARTER, 2 * QUARTER]); // so much a saved sleep still counts, and so much not
+  const t = quarterOf(world.t) - back + random.below(START_DELAY_MS);
+  const isChosenBefore = [...clock.since, ...clock.changed].every((time) => time < quarterOf(t));
+  const isKnown = part.zone === 'any' || isUsable(world.tz);
+  if (!clock.isOn() || !world.files.has(FILES.STATE) || !isChosenBefore || !isKnown) return;
+  world.t = t;
+  loseRecord(life);
+  await startOnce(life, random, 0);
+  count('a clock that was put back');
+}
+
+/** When a world begins, and where: in half of them just before the clocks change, when they do. */
+function whereAndWhen(random) {
+  const [tz, ...changes] = random.pick(ZONES);
+  const isChange = changes.length > 0 && random.is(0.7);
+  const change = isChange ? Date.parse(`${random.pick(changes)}T00:00:00Z`) : null;
+  const day = isChange ? change - random.below(part.days) * DAY : YEAR + random.below(365) * DAY;
+  return { tz, t: day + random.below(DAY) };
+}
+
+async function live(seed) {
+  const random = chance(seed);
+  const { tz, t } = whereAndWhen(random);
+  const style = part.style === 'any' ? STYLE_NAMES[seed % STYLE_NAMES.length] : part.style;
+  const lives = { from: t, days: part.days, tz };
+  const sleepers = Object.fromEntries(KINS.map(({ id }, i) => [id, new Sleeper(random, { ...lives, style: i ? undefined : style })]));
+  let slot = quarterOf(t) + QUARTER;
+  const wrong = (what) => part.note(seed, `${iso(life.world.t)} ${style}, ${tz}${life.trouble ? `, ${life.trouble}` : ''}: ${what}`);
+  const life = new SleepLife(app, { t, tz, every: random.pick(EVERY), random, sleepers, seed, wrong });
+  life.press('play');
+  const [share, pressing] = [random.pick([0, 0.1, 0.4]), random.pick([0, 0.02, 0.1])];
+  let untold = 0;
+  for (let missing = 0; slot < t + part.days * DAY; slot += QUARTER) {
+    if (random.is(pressing)) {
+      life.world.t = Math.max(life.world.t, slot - random.below(QUARTER));
+      press(life, random);
+    }
+    if (random.is(0.01)) missing = random.below(LONGEST_GAP);
+    missing -= 1;
+    if (missing > 0) continue; // Kindroid does not start the app
+    untold = loseZone(life, random, { tz, untold });
+    const isLate = random.is(0.03);
+    count('starts that come late', isLate);
+    life.world.t = Math.max(life.world.t, slot + (isLate ? QUARTER - 1 - random.below(MINUTE / 3) : random.below(START_DELAY_MS + 1)));
+    const hasFallenAsleep = await startOnce(life, random, share, isLate ? beginsLate(slot, tz) : {});
+    if (random.is(hasFallenAsleep ? 0.2 : 0.01)) await goBack(life, random);
+    if (random.is(0.02) && life.world.t < slot + QUARTER - MINUTE) await startOnce(life, random, 0); // twice in a quarter hour
+  }
+}
+
+for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) {
+  await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
+}
+const isFull = part.worlds >= FULL && part.style === 'any';
+part.finish({ worlds: part.worlds, ...totals, ...(isFull && happened) }, isFull ? {} : happened);

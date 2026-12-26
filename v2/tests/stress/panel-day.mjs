@@ -76,6 +76,7 @@ const system = (moments) => execFileSync('date', ['-f', '-', '+%H:%M:%S|%A %-d %
 
 function countdownTo(ms) {
   const seconds = Math.ceil(ms / 1000);
+  if (seconds >= 3600) return `in ${Math.floor(seconds / 3600)} h ${String(Math.floor(seconds / 60) % 60).padStart(2, '0')} min`;
   return seconds < 60 ? `in ${seconds} s` : `in ${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`;
 }
 

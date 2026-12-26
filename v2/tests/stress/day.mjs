@@ -14,7 +14,7 @@ export const clockOf = (t) => iso(t).slice('2026-01-01T'.length, '2026-01-01T10:
 
 /** An app after its last `sends` up to `t`, one in `every` minutes. A send that fails is tried again as the app does it. */
 export async function appAt(app, t, { onAsk = () => ({}), kins, sends = 1, every = 15, tz = 'UTC' } = {}) {
-  const world = createWorld(app, { t, tz, withOutfit: true });
+  const world = createWorld(app, { t, tz, isWhole: true });
   const choices = new Model({ every });
   choices.play(quarterOf(t) - (sends - 1) * every * MINUTE - MINUTE);
   Object.assign(world, { onAsk, ...(kins && { kins }) });
@@ -31,8 +31,8 @@ export async function appAt(app, t, { onAsk = () => ({}), kins, sends = 1, every
  * clock of the phone is off, in ms. What a part changes to make trouble: `day.world` (world.mjs), `day.panel.setTrouble`,
  * `day.delay()`, how late the next start comes in ms, or null when Kindroid does not start the app.
  */
-export async function openDay(app, folder, { t, choices, state, ahead = 0, tz = 'UTC', withOutfit = true, ...how }) {
-  const world = createWorld(app, { t, tz, withOutfit });
+export async function openDay(app, folder, { t, choices, state, ahead = 0, tz = 'UTC', isWhole = true, ...how }) {
+  const world = createWorld(app, { t, tz, isWhole });
   const waiting = []; // what the app saved, until the panel's clock is there: { at, path, text }
   world.files.set = (path, text) => {
     if (world.isStarting) waiting.push({ at: world.t, path, text });

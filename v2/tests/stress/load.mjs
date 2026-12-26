@@ -46,7 +46,7 @@ const kinsOf = (count) => Array.from({ length: count }, (_, i) => ({ id: `k${i +
 const longText = (word) => word.repeat(LONGEST).slice(0, LONGEST - 1).concat('.');
 const answerOf = (question) => JSON.stringify(question.includes('"upper"')
   ? { upper: longText('Seide'), lower: longText('スカート'), shoes: longText('ботинки '), accessories: longText('m') }
-  : { place: longText('شارع طويل '), action: longText('W') });
+  : { place: longText('شارع طويل '), action: longText('W'), asleep: 'no' });
 
 const rowsOver = ({ frame }) => frame.evaluate(() => {
   const { document, innerWidth } = globalThis;
@@ -174,7 +174,7 @@ async function heldBy(page) {
 
 /** A panel that stays open for a week, beside the app. In every sixth hour Kindroid does not answer the panel. */
 async function week() {
-  const world = createWorld(app, { t: FROM, tz: 'UTC', withOutfit: true });
+  const world = createWorld(app, { t: FROM, tz: 'UTC', isWhole: true });
   const choices = new Model({ every: 15 });
   choices.play(FROM - MINUTE);
   world.save(choices.files());

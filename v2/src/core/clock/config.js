@@ -20,6 +20,9 @@ export const WAITS_UPDATING = [30, 60]; // an update of Kindroid takes longer
 export const LOCKED_AFTER = 3;
 export const LOCKED_WAIT = 60;
 
+/** The longest rest, a time in which nothing is asked. An hour that is further ahead than this is not used. */
+export const REST_MAX = 14 * 60;
+
 /** A saved time further ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ. */
 export const AHEAD_MAX = 15;
 

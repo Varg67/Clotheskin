@@ -1,6 +1,6 @@
-// The stress battery of the clock, its connection and the notes to the Kin: about an hour, and exit code 1 when any part finds
-// something wrong.
-//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock]] [--seed <number>]
+// The stress battery of the clock, its connection, the notes to the Kin and its sleep: a little more than an hour, and exit code 1
+// when any part finds something wrong.
+//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep]] [--seed <number>]
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives
 // other days than the usual ones. The parts that need the official `kin` find it with KIN_CLI, and those in WebKit and
 // Firefox find them in the folder ENGINES_PATH, where Playwright has put them.
@@ -14,7 +14,7 @@ const seed = Number(values.seed);
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
 /** The groups of mutants.mjs. All in one would last too long, and `panel` needs the official `kin`. */
-const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'regress'];
+const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'regress'];
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
 const mutantsOf = (group) => ['mutants.mjs', '--group', group];
 const PARTS = [
@@ -24,6 +24,13 @@ const PARTS = [
   ['rules.mjs', '--quiet', '--worlds', 4, '--days', 200],
   ...Array.from({ length: CHAOS.parts }, (_, i) => ['chaos.mjs', '--worlds', CHAOS.worlds, '--seed', seed + i * CHAOS.worlds]),
   ['stories.mjs'],
+  ['sleep.mjs', '--worlds', 600, '--zone', 'known'],
+  ['sleep.mjs', '--worlds', 200], // also with a zone that is lost while a rest is due
+  ['sleep-answers.mjs', '--worlds', 600],
+  ...['usual', 'broken', 'still asleep'].map((night) => ['sleep-night.mjs', '--night', night]),
+  ['sleep-zones.mjs'],
+  ['chaos.mjs', '--sleep', '--worlds', 1000, '--zone', 'known'],
+  ['chaos.mjs', '--sleep', '--worlds', 300],
   ['notes.mjs', '--worlds', 200],
   ['notes-chaos.mjs', '--worlds', 1000],
   ['notes-chaos.mjs', '--worlds', 1000, '--clock', 'wrong'],
@@ -32,7 +39,7 @@ const PARTS = [
   ['notes-cost.mjs', '--worlds', 200, '--calls', 'usual'],
   ['notes-grid.mjs'],
   ['prompts.mjs'],
-  ['kill.mjs', '--worlds', 100],
+  ['kill.mjs', '--worlds', 130],
   ['panel-day.mjs', '--day', 'newYear'],
   ['panel-day.mjs', '--day', 'autumn'],
   ['panel-day.mjs', '--day', 'spring'],
@@ -62,7 +69,7 @@ PARTS.push(...IN_OTHERS.filter(canRun));
 /** These go by the real clock and start many processes, so they come last, and only two at a time. */
 const REAL_TIME = [['network.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-row.mjs', '--engine', engine])];
 const WITH_KIN = [
-  ...['question', 'before', 'after', 'notes', 'outfit', 'test'].map((calls) => ['faults.mjs', '--calls', calls]),
+  ...['question', 'before', 'after', 'notes', 'outfit', 'test', 'sleep', 'hour'].map((calls) => ['faults.mjs', '--calls', calls]),
   ['app-load.mjs'], ['notes-load.mjs'], ['e2e.mjs'], ['e2e.mjs', '--notes', '--worlds', 2], mutantsOf('panel'),
 ];
 if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
@@ -73,7 +80,7 @@ const ALONE = [['load.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['pane
 // These take no seed.
 const WITHOUT_CHANCE = [
   'mutants.mjs', 'grid.mjs', 'notes-grid.mjs', 'notes-load.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
-  'unused.mjs', 'load.mjs',
+  'unused.mjs', 'load.mjs', 'sleep-night.mjs',
 ];
 const nameOf = (words) => words.join(' ');
 

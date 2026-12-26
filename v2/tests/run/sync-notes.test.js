@@ -33,7 +33,7 @@ function assertNoneForgotten(world, label) {
   }
 }
 
-test('an idle start with nothing told: five reads, no write, no tell', async () => {
+test('an idle start with nothing told: six reads, no write, no tell', async () => {
   const world = createKindroid(at('10:00'));
   await world.start();
   Object.assign(world, { reads: [], writes: [] });
@@ -486,14 +486,13 @@ test('the module is asked once in a start, before the question, and only while t
     world.set(change);
     world.jumpTo(at(time));
     const { length } = world.asks;
-    let asked = 0;
-    world.wantedNotes = (...words) => {
-      asked += 1;
-      assert.deepEqual([words, world.asks.length], [[], length]);
+    const asked = [];
+    world.wantedNotes = ({ kinId, now }) => {
+      asked.push([kinId, now.toISOString(), world.asks.length]);
       return ASLEEP;
     };
     await world.start();
-    assert.equal(asked, times, `${JSON.stringify(change)} at ${time}`);
+    assert.deepEqual(asked, Array(times).fill(['k1', at(time), length]), `${JSON.stringify(change)} at ${time}`);
   }
 });
 

@@ -2,21 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROBLEM } from '../../../src/core/clock/failures.js';
 import { LOCKED_AFTER, LOCKED_WAIT, LOG_LENGTH } from '../../../src/core/clock/config.js';
-import { RESULT, closeCutOff, isLocked, personProblem, readState, withEntry, withFailure, withoutFailures } from '../../../src/core/clock/records.js';
+import { RESULT, closeCutOff, isLocked, personProblem, readState, withEntry, withFailure, withRest, withSending, withoutFailures } from '../../../src/core/clock/records.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 import { at, next, settings, state } from '../../helpers/clock.js';
 
 test('no file gives the defaults', () => {
   assert.deepEqual(readState(null), {
     v: 1, version: null, tz: null, lastStartAt: null, sending: null, lastSlot: null,
-    failures: 0, retrySlot: null, problem: null, reply: null, log: [],
+    failures: 0, retrySlot: null, problem: null, restUntil: null, reply: null, log: [],
   });
   readState(null).log.push('x');
   assert.deepEqual(readState(null).log, [], 'the defaults are never shared');
 });
 
 test('a damaged file is said to be damaged, never read as empty', () => {
-  for (const text of ['', 'x', 'null', '[]', '3', '{}', '{"v":2}', '{"v":1,', '{"v":1,"lastSlot":"2026-12-22T10:16:00.000Z"}', '{"v":1,"failures":-1}', '{"v":1,"problem":"odd"}',
+  for (const text of ['', 'x', 'null', '[]', '3', '{}', '{"v":2}', '{"v":1,', '{"v":1,"lastSlot":"2026-12-22T10:16:00.000Z"}', '{"v":1,"restUntil":"2026-12-22T10:16:00.000Z"}', '{"v":1,"failures":-1}', '{"v":1,"problem":"odd"}',
     '{"v":1,"log":{}}', '{"v":1,"log":[null]}', '{"v":1,"sending":{}}', `{"v":1,"sending":{"slot":"${at('10:15')}","at":"${at('10:16')}"}}`, '{"v":1,"reply":{"text":1}}']) {
     assert.throws(() => readState(text), DamagedFile, text);
   }
@@ -95,4 +95,29 @@ test('an open send holds the Kin that was asked, or null when none was chosen', 
     const sending = { slot: at('10:15'), at: at('10:16'), kinId };
     assert.deepEqual(readState(JSON.stringify({ v: 1, sending })).sending, sending);
   }
+});
+
+test('a record from before the rest stays valid', () => {
+  const old = { ...state({ lastSlot: at('10:00') }) };
+  delete old.restUntil;
+  assert.deepEqual(readState(JSON.stringify(old)), { ...old, restUntil: null });
+});
+
+test('a rest ends at the first quarter hour at or after the hour it is given', () => {
+  const until = (time) => withRest(state(), time).restUntil;
+  assert.equal(until(at('17:20')), at('17:30'));
+  assert.equal(until(at('17:30')), at('17:30'));
+  assert.equal(until(at('17:30:01')), at('17:45'));
+  assert.equal(until(null), null);
+  assert.equal(withRest(withRest(state(), at('17:30')), null).restUntil, null);
+});
+
+test('a send ends the rest when it goes out, whatever comes of it, and so does a new count', () => {
+  const sending = { slot: at('10:15'), at: at('10:16'), kinId: 'k1' };
+  const resting = state({ lastSlot: at('10:00'), restUntil: at('17:30') });
+  assert.deepEqual(withSending(resting, sending), { ...resting, lastSlot: at('10:15'), restUntil: null, sending });
+  const failed = withFailure(resting, { slot: at('10:15'), at: at('10:16'), ms: 1, result: PROBLEM.SLOW }, PROBLEM.SLOW);
+  assert.deepEqual([failed.restUntil, failed.retrySlot], [null, at('10:30')], 'never a rest and a retry together');
+  assert.equal(closeCutOff({ ...resting, sending }).restUntil, null);
+  assert.equal(withoutFailures(resting).restUntil, null);
 });

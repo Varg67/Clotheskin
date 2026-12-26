@@ -1,0 +1,64 @@
+// sleep.json in one start: read once beside the other files, and changed only after a send. What an answer does, how long the
+// app rests and what follows is decided in src/core/sleep/sleep.js. A send never fails because of it.
+import { REST_MAX } from '../src/core/clock/config.js';
+import { YES } from '../src/core/field.js';
+import { FILES } from '../src/core/saved.js';
+import { FOLLOWS } from '../src/core/sleep/config.js';
+import { savedSleep } from '../src/core/sleep/question.js';
+import { readSleeps, restAfter, sleepAfter, sleepNow, whatFollows, withOutfitAsked, withWakeTime } from '../src/core/sleep/sleep.js';
+import { wakeTime } from '../src/core/sleep/wake-time.js';
+import { hasTimeToAsk } from './ask-kin.js';
+import { readEarly } from './files.js';
+import { SLEEP_WAIT_MS } from './limits.js';
+import { savedByKin } from './saved-by-kin.js';
+
+const SLEEP = { path: FILES.SLEEP, damagedPath: FILES.SLEEP_DAMAGED, key: 'sleeps', read: readSleeps };
+
+/**
+ * The sleep of one Kin in one send. `slot` is the quarter hour of the send: every rule goes by it.
+ * @param {{ kinId: string, tz: string|null, slot: string }} send
+ */
+function sleepInSend({ kinId, tz, slot }, early, io) {
+  const file = savedByKin(SLEEP, { kinId, ...early }, io);
+  let last = null; // what the question knew: without the file there is no rest
+
+  return {
+    /** The sentence about the saved sleep, for the question, or null. */
+    known() {
+      last = sleepNow(file.last(), slot);
+      return savedSleep(last, tz);
+    },
+    /** Until when nothing is to be asked after this answer, or null. */
+    rest: (said) => restAfter(last, said, slot),
+    /** Saves the answer, and returns the one question that follows. An outfit that is about to be asked is saved with it. */
+    async keep(said) {
+      let follows = FOLLOWS.OUTFIT;
+      const isSaved = await file.keep((saved) => {
+        const entry = sleepAfter(sleepNow(saved, slot), said, slot);
+        follows = hasTimeToAsk(io) ? whatFollows(entry, said, tz) : FOLLOWS.NOTHING;
+        return { sleeps: follows === FOLLOWS.OUTFIT ? withOutfitAsked(entry) : entry };
+      });
+      return said === YES && !isSaved ? FOLLOWS.NOTHING : follows; // a count that is not saved would never end
+    },
+    /** Saves the hour of waking up as the Kin wrote it. One that cannot be used counts as a question too. */
+    keepWakeTime: (text) => file.keep((entry) => ({
+      sleeps: withWakeTime(entry, wakeTime(text, { slot, tz, maxMin: REST_MAX })),
+    })),
+  };
+}
+
+/** Begins to read sleep.json, beside the other files of a start. */
+export function openSleep(io) {
+  const early = readEarly(io, FILES.SLEEP);
+  return {
+    /** The file is there, or was waited for long enough. */
+    ready: () => early.ready(SLEEP_WAIT_MS),
+    /** What is saved of a Kin's sleep, or null. It throws when nobody knows: the file is late, unreadable or damaged. */
+    of(kinId) {
+      const text = early.fileText();
+      if (text === undefined) throw new Error('not read');
+      return readSleeps(text).sleeps[kinId] ?? null;
+    },
+    inSend: (send) => sleepInSend(send, early, io),
+  };
+}

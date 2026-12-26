@@ -28,7 +28,7 @@ export function isRightBlind({ title, sentence, next, countdown }, { isLocked, r
 }
 /** A group without any Kin of the app, while none was ever chosen. */
 export const [EMPTY_GROUP, EMPTY_LIST] = [
-  'Nothing is sent. No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.', 'None in this group'];
+  'Nothing is sent. No Kin of this group uses this app. Open the app from Apps to choose one.', 'None in this group'];
 export const NO_ACCESS = 'Kindroid did not let the app ask. Check what the app is allowed to do, in the app\'s settings in Kindroid.';
 /** What the light is called for a reason, where it has a name of its own. */
 export const TITLES = {
@@ -71,10 +71,14 @@ export function rightLight(facts) {
 const isMissed = ({ result }) => result === 'missed'; // never went out, so it neither failed nor worked
 const isReply = ({ result }) => ['ok', 'discarded'].includes(result);
 
-/** Whether the sends go on as usual: the app runs, nothing failed, no lock holds, and the newest send in the log got a reply. */
-export function isUsual({ isRunning, isLocked, isDamaged, isStartMissing, lastSend, log }) {
+/**
+ * Whether the sends go on as usual: the app runs, nothing failed, no lock holds, it does not rest, and the newest
+ * send in the log got a reply. */
+export function isUsual({ isRunning, isLocked, isResting, isDamaged, isStartMissing, lastSend, log }) {
   const newest = log.find((entry) => !isMissed(entry));
-  return isRunning && !isLocked && !isDamaged && !isStartMissing && (!lastSend || lastSend.ok) && newest !== undefined && isReply(newest);
+  const isHeld = isLocked || isResting;
+  const isRight = !isDamaged && !isStartMissing && (!lastSend || lastSend.ok);
+  return isRunning && !isHeld && isRight && newest !== undefined && isReply(newest);
 }
 
 /** Whether the log knows that the chosen Kin is not attached: the last of the failures in a row that only a person can mend. */

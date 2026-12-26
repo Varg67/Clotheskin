@@ -1,26 +1,31 @@
 // Everything goes wrong at once: calls fail or are cut off, files are damaged, clocks jump, buttons are pressed on phones
 // that are wrong. Only what must always hold is checked. Then all is well again: the sends must come back in time, and the
-// safety lock must let go.
+// safety lock must let go. With `--sleep` the Kins sleep, and say when they wake up. With `--zone known` the zone is never lost.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
-import { BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, withCutOff } from './model.mjs';
+import {
+  BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, REST_BLOCKED_MAX, countedAt, isLockedAt, isLockedIn, isRestingAt, quarterOf, withCutOff,
+} from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { KINS, PRIVATE, createWorld, failure, loadApp, settingsIn } from './world.mjs';
+import { PLACE, QUESTIONS_MAX, REST_MAX, SLEEP_FILE, WAKING, YES, isSleeping, recordOf as sleepOf, sleepsIn, topicOf } from './sleep-model.mjs';
+import { KINS, PRIVATE, createWorld, failure, isUsable, loadApp, settingsIn } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 250 });
+const part = openPart({ app: APP, seed: 1, worlds: 250, sleep: false, zone: ['any', 'known'] });
 const app = await loadApp(part.app);
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const FIRST = Date.parse('2026-05-01T00:00:00Z');
 const DAY_QUARTERS = DAY / QUARTER;
 const BAD_QUARTERS = 4 * DAY_QUARTERS;
-const GOOD_QUARTERS = 40;
+const GOOD_QUARTERS = part.sleep ? 100 : 40; // longer than the longest wait
 const OUTAGE_MAX = 24; // quarter hours
+const CHOSEN_SHARE = part.sleep ? 0.05 : 0.3; // a rest is over at most choices
 const LATEST_START = 2; // minutes after its quarter hour
 /** Minutes from the end of all trouble, or the first quarter hour after a choice, to the next try. More when the clock was wrong. */
 const BACK_MAX = LOCKED_WAIT + LATEST_START;
 const BACK_AFTER_WRONG_CLOCK_MAX = BLOCKED_MAX + LATEST_START;
+const BACK_AFTER_REST_MAX = REST_BLOCKED_MAX + LATEST_START;
 
 const DAMAGED = ['', '{', 'null', '[]', '0', '"x"', '{}', '{"v":1}', '{"v":2}', '\u0000\u0001', '{"v":1,"run":"running"}', '{"v":1,"log":[{}]}',
   '{"v":1,"failures":-1}', '{"v":1,"failures":1e999}', '{"v":1,"lastSlot":"x"}', '{"v":1,"lastSlot":"2026-13-45T99:00:00.000Z"}', '{"v":1,"sending":{"slot":1}}',
@@ -29,15 +34,21 @@ const DAMAGED = ['', '{', 'null', '[]', '0', '"x"', '{}', '{"v":1}', '{"v":2}', 
 const FAILURES = [{ offline: true }, { timedOut: true }, {}, ...[401, 403, 404, 500, 502, 503, 504].map((status) => ({ status })),
   ...[0, 1100, 5000].map((retryAfterMs) => ({ status: 429, retryAfterMs }))].map(failure);
 const REPLIES = ['', `${PRIVATE} ok`, `{"same_place":"yes","place":"${PRIVATE}","action":"x"}`, 'x'.repeat(1900), '\u0000\ud800', '```json\n{}\n```'];
-const ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu', 'UTC'];
+/** What a Kin that sleeps may say: most times yes, and an hour that helps. */
+const SLEEPY = ['yes', 'yes', 'yes', 'yes', 'no', 'unknown'].map((asleep) => JSON.stringify({ place: `${PRIVATE} bed`, action: 'unknown', asleep }));
+const HOURS = ['07:30', '14:20', '22:00', '03:05', '7:30 PM', 'unknown'].map((hour) => JSON.stringify({ wake_at: hour }));
+const ALL_ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu', 'UTC'];
+const ZONES = part.zone === 'known' ? ALL_ZONES.filter(isUsable) : ALL_ZONES;
 const JUMPS = [0, 0, HOUR, -HOUR, 20 * MINUTE, 3 * DAY, -3 * DAY, 400 * DAY];
+const BEDTIME = 9; // quarter hours in which it says yes twice, whatever the slider
 const CUTS = ['before', 'after'];
 const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
 const LOG_LENGTH = 24;
 const NEW_ENTRIES_MAX = 3; // of one start: a send that was cut off, the missed ones, and its own send
-const OTHERS = [FILES.SCENE, FILES.PLACE, FILES.OUTFIT];
+const OTHERS = [FILES.SCENE, FILES.PLACE, FILES.OUTFIT, ...(part.sleep ? [SLEEP_FILE] : [])];
 
 const totals = { starts: 0, questions: 0, 'starts while locked': 0, 'tries of the lock': 0, 'choices during a question': 0, 'older run.json saved late': 0, 'cut off': 0 };
+if (part.sleep) Object.assign(totals, { 'rests begun': 0, 'starts in a rest': 0, 'questions about the hour': 0, 'returns from a rest': 0 });
 let longestMs = 0;
 let slowestReturn = 0;
 let current = part.seed;
@@ -52,6 +63,11 @@ const CHOSEN = {
   [FILES.CHOSEN_KIN]: (random, t) => ({ v: 1, kinId: random.pick(KINS).id, since: iso(t) }),
 };
 
+function replyTo(question, random) {
+  if (!part.sleep || random.is(0.1)) return random.pick(REPLIES);
+  return random.pick({ [PLACE]: SLEEPY, [WAKING]: HOURS }[topicOf(question)] ?? REPLIES);
+}
+
 /**
  * Calls and questions that fail in a `share` of the cases, and now and then never come back. In an outage every question
  * fails in the same way.
@@ -62,11 +78,11 @@ function makeTrouble(world, random, share) {
     if (random.is(share)) return { fails: random.pick(FAILURES), lands: random.is(0.5), ms: random.below(CALL_MAX_MS) };
     return random.is(0.02) ? { kill: random.pick(CUTS) } : { ms: random.below(900) };
   };
-  world.onAsk = () => {
+  world.onAsk = (n, question) => {
     if (world.outage) return { fails: world.outage };
     if (random.is(share)) return { fails: random.pick(FAILURES), ms: random.below(20000) };
     if (random.is(0.03)) return { kill: random.pick(CUTS) };
-    return { text: random.pick(REPLIES), ms: random.is(0.05) ? DAY : random.below(70000) };
+    return { text: replyTo(question, random), ms: random.is(0.05) ? DAY : random.below(70000) };
   };
 }
 
@@ -101,7 +117,7 @@ function makeChoicesDuring(world, random) {
 /** What becomes of the choices before a start: one or all of them are made again, damaged or lost. */
 function disturbChoices(world, random, now) {
   const chosen = random.is(0.2) ? CHOICES : [random.pick(CHOICES)];
-  if (random.is(0.3)) for (const path of chosen) choose(world, random, path, phoneAt(random, now));
+  if (random.is(CHOSEN_SHARE)) for (const path of chosen) choose(world, random, path, phoneAt(random, now));
   if (random.is(0.03)) world.save({ [random.pick(CHOICES)]: random.pick(DAMAGED) });
   if (random.is(0.01)) world.files.delete(random.pick(CHOICES));
   if (random.is(0.03)) saveLate(world, random);
@@ -131,13 +147,14 @@ function opened(choices) {
 function recordOf(world) {
   try { return withCutOff(app.readState(world.files.get(FILES.STATE) ?? null)); } catch { return app.readState(null); }
 }
-const clockAsks = (asks) => asks.filter(({ question }) => !question.includes('What are you wearing'));
+const clockAsks = (asks) => asks.filter(({ question }) => topicOf(question) === PLACE);
 
 /** Whom it asked, and how often. */
 function checkAsks(asks, chosen, wrong) {
   if (asks.length && chosen?.run !== 'running') wrong('asked although it was not running');
   if (asks.some(({ kinId }) => kinId !== chosen?.kinId)) wrong('asked another Kin');
   if (clockAsks(asks).length > 2) wrong(`${clockAsks(asks).length} questions in one start`);
+  if (asks.length - clockAsks(asks).length > 1) wrong('more than one question after the send');
 }
 
 /** A start while the lock holds: one try at the most, an hour after the last one. */
@@ -165,14 +182,54 @@ function checkNothingLost(world, { record }, wrong) {
   if (!Array.from({ length: NEW_ENTRIES_MAX + 1 }, (_, added) => added).some(isKept)) wrong(`sends are lost from the record: ${before.slice(0, 4)} became ${after.slice(0, 4)}`);
 }
 
+/** Why a rest until `until` is not right, or undefined. `kin`: what was saved of the sleep before the start in this quarter hour. */
+function wrongRest(until, { kin, slot, reply, tz }) {
+  if (!reply.includes(`"asleep":"${YES}"`)) return 'the Kin did not say that it sleeps';
+  if (!isSleeping(kin, slot)) return 'it was not saved as asleep before';
+  if (until % QUARTER || until < kin.wakeAt || until - kin.wakeAt >= QUARTER) return `the Kin wakes up at ${kin.wakeAt && iso(kin.wakeAt)}`;
+  if (until - slot > REST_MAX) return 'that is too long';
+  return tz ? undefined : 'the time zone is not known';
+}
+
+/** What sleep.json and the log may never hold. */
+function checkWritten({ writes, lines }, wrong) {
+  for (const { text } of writes.filter(({ path }) => path === SLEEP_FILE)) {
+    const kins = Object.values(sleepsIn(text) ?? { damaged: {} });
+    const isCount = ({ wakeQuestions }) => wakeQuestions >= 0 && wakeQuestions <= QUESTIONS_MAX;
+    const isInOrder = ({ since, until }) => until === null || until >= since;
+    if (!kins.every((kin) => isCount(kin) && isInOrder(kin))) wrong(`${SLEEP_FILE} is saved as ${text}`);
+  }
+  if (/\d:\d\d/.test(lines.join())) wrong(`an hour in a log: ${lines.join()}`);
+}
+
+/** The rest before and after a start. `sleep`: what sleep.json held before it, by Kin, or null when it was damaged. */
+function checkRest(world, { record, asks, sleep, t, chosen }, wrong) {
+  const { restUntil } = recordOf(world);
+  if (isRestingAt(t, record, chosen)) {
+    totals['starts in a rest'] += 1;
+    if (asks.length) wrong(`${asks.length} questions in a rest until ${record.restUntil}`);
+  }
+  if (!restUntil || restUntil === record.restUntil) return;
+  const { kinId, text: reply = '' } = clockAsks(asks).at(-1) ?? {};
+  const kin = sleepOf(sleep?.[kinId] ?? null);
+  const what = wrongRest(Date.parse(restUntil), { kin, slot: quarterOf(t), reply, tz: isUsable(world.tz) ? world.tz : record.tz });
+  totals['rests begun'] += 1;
+  if (what) wrong(`it rests until ${restUntil}, but ${what}`);
+}
+
 /** What holds after every start, whatever went wrong. */
-function checkStart(world, { choices, record, asks, end, t }, wrong) {
+function checkStart(world, { choices, record, asks, end, sleep, t }, wrong) {
   const chosen = opened(choices);
   checkAsks(asks, chosen, wrong);
   if (isLockedAt(t, record, chosen)) {
     checkLocked(world, { record, asks, t }, wrong);
     totals['starts while locked'] += 1;
     totals['tries of the lock'] += Math.min(1, world.tries);
+  }
+  if (part.sleep) {
+    totals['questions about the hour'] += asks.filter(({ question }) => topicOf(question) === WAKING).length;
+    checkRest(world, { record, asks, sleep, t, chosen }, wrong);
+    checkWritten(world, wrong);
   }
   checkRecord(world, wrong);
   checkNothingLost(world, { record }, wrong);
@@ -195,9 +252,10 @@ async function liveBadly(world, random, wrong) {
     world.t = t;
     const before = world.asks.length;
     const record = recordOf(world);
+    const sleep = sleepsIn(world.files.get(SLEEP_FILE) ?? null);
     const end = await world.start();
     const asks = world.asks.slice(before);
-    checkStart(world, { choices, record, asks, end, t }, (what) => wrong(`${iso(t)} ${what}`));
+    checkStart(world, { choices, record, asks, end, sleep, t }, (what) => wrong(`${iso(t)} ${what}`));
     longestMs = Math.max(longestMs, world.t - t);
     totals.starts += 1;
     totals['cut off'] += end === null;
@@ -206,14 +264,32 @@ async function liveBadly(world, random, wrong) {
   return now + QUARTER;
 }
 
+/** The Kin goes to bed, by a clock that may be wrong, and nothing fails: so the good time begins in a rest. Returns when. */
+async function goToBed(world, random, from) {
+  Object.assign(world, { kins: KINS, tz: 'UTC', plan: () => ({}), during: () => {}, skew: random.pick(JUMPS) });
+  world.onAsk = (n, question) => ({ text: { [PLACE]: SLEEPY, [WAKING]: HOURS }[topicOf(question)]?.[0] });
+  for (const path of CHOICES) choose(world, random, path, from + world.skew);
+  world.save({ [FILES.RUN]: JSON.stringify({ v: 1, run: 'running', since: iso(from + world.skew), changedAt: null }) });
+  for (let n = 1; n <= BEDTIME; n += 1) {
+    world.t = from + n * QUARTER + world.skew;
+    await world.start();
+  }
+  return from + (BEDTIME + 1) * QUARTER;
+}
+
+/** How long the first send after `from` may take, in minutes. A saved time that is wrong, or a rest, may cost its wait. */
+function longestWait(chosen, { lastSlot, restUntil }, from) {
+  if (restUntil && Date.parse(restUntil) > from) return BACK_AFTER_REST_MAX;
+  const isAhead = [...chosen.since, ...chosen.changedAt, lastSlot].some((time) => time !== null && Date.parse(time) > from);
+  return isAhead ? BACK_AFTER_WRONG_CLOCK_MAX : BACK_MAX;
+}
+
 /** Nothing fails and the clock is right again. A wrong saved time may cost its wait, and then the rhythm holds. */
 async function liveWell(world, random, from, wrong) {
   const every = random.pick(EVERY);
   for (const path of CHOICES) if (DAMAGED.includes(world.files.get(path))) choose(world, random, path, from);
   const last = opened(world.files);
-  const { lastSlot } = recordOf(world);
-  const isAhead = [...last.since, ...last.changedAt, lastSlot].some((time) => time !== null && Date.parse(time) > from);
-  const longest = isAhead ? BACK_AFTER_WRONG_CLOCK_MAX : BACK_MAX;
+  const longest = longestWait(last, recordOf(world), from);
   const chosen = { [FILES.RUN]: { run: 'running' }, [FILES.INTERVAL]: { intervalMin: every }, [FILES.CHOSEN_KIN]: { kinId: KINS[0].id } };
   for (const [path, fields] of Object.entries(chosen)) world.save({ [path]: JSON.stringify({ v: 1, ...JSON.parse(world.files.get(path) ?? '{}'), ...fields }) });
   Object.assign(world, { kins: KINS, tz: 'UTC', plan: () => ({}), onAsk: () => ({}), during: () => {} });
@@ -226,6 +302,7 @@ async function liveWell(world, random, from, wrong) {
   const slots = starts.map(quarterOf);
   const possible = Math.max(from, quarterOf(countedAt(from, [...last.since, ...last.changedAt]) ?? 0) + QUARTER);
   const waited = starts.length ? Math.floor((starts[0] - possible) / MINUTE) : Infinity;
+  if (part.sleep) totals['returns from a rest'] += waited > BACK_AFTER_WRONG_CLOCK_MAX;
   slowestReturn = Math.max(slowestReturn, waited);
   if (waited > longest) wrong(`the first send came after ${waited} minutes, with ${JSON.stringify(last)}`);
   if (isLockedIn(recordOf(world))) wrong('it is still locked although all is well');
@@ -236,12 +313,14 @@ async function liveWell(world, random, from, wrong) {
 async function live(seed) {
   const random = chance(seed);
   const wrong = (what) => part.note(seed, what);
-  const world = createWorld(app, { t: FIRST + random.below(200 * DAY_QUARTERS) * QUARTER, withOutfit: random.is(0.3) });
+  const world = createWorld(app, { t: FIRST + random.below(200 * DAY_QUARTERS) * QUARTER, isWhole: part.sleep || random.is(0.3) });
   Object.assign(world, { skew: 0, runs: [] });
   for (const path of CHOICES) choose(world, random, path, world.t);
   makeTrouble(world, random, random.next() * 0.3);
   makeChoicesDuring(world, random);
-  await liveWell(world, random, await liveBadly(world, random, wrong), wrong);
+  let end = await liveBadly(world, random, wrong);
+  if (part.sleep && random.is(0.5)) end = await goToBed(world, random, end);
+  await liveWell(world, random, end, wrong);
   if (world.lines.join().includes(PRIVATE)) wrong('private text in the log lines');
 }
 

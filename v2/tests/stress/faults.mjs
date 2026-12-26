@@ -1,6 +1,6 @@
 // Every call of a run, with everything that can go wrong with it: the real `node main.js` and the official `kin`, over HTTP
 // with a platform on this computer. What is right stands in tables written by hand from docs/modules/clock.md,
-// connection.md, place.md, outfit.md and communication.md. Where they say nothing it is `OPEN`, and only what holds for every
+// connection.md, place.md, outfit.md, communication.md and sleep.md. Where they say nothing it is `OPEN`, and only what holds for every
 // run is checked.
 //
 // The calls wait in real time. Only a question that is never answered is made shorter, with CLOCK_WATCHDOG_MS: then the
@@ -12,13 +12,15 @@ import { FILES } from '../../src/core/saved.js';
 import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, officialKin, openHome } from './app-process.mjs';
 import { WANTED, checkDelay, checkNextNotes, checkNotes, noteStep, rightNotes, tellBefore } from './faults-notes.mjs';
+import { RUNS as SLEEP_RUNS, checkSleep, filesBefore, restOf, rightSleep, sleepReply, sleepStep } from './faults-sleep.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
+import { OUTFIT as OUTFIT_TOPIC, PLACE as PLACE_TOPIC, WAKING, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, createWorld, loadApp, settingsIn } from './world.mjs';
 
-const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'notes', 'outfit', 'test'], only: 'all' }, { shown: 60 });
+const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'notes', 'outfit', 'test', ...SLEEP_RUNS], only: 'all' }, { shown: 60 });
 const app = await loadApp(part.app);
 const home = openHome(officialKin());
 const AT_ONCE = 8; // most of a run is waiting
@@ -34,6 +36,7 @@ const [{ id: KIN }, { id: OTHER }] = KINS;
 const KIN_TEST = { trigger: 'action', action: 'test_kin', input: { kinId: KIN } };
 const isTest = part.calls === 'test';
 const hasNotes = part.calls === 'notes';
+const hasSleep = SLEEP_RUNS.includes(part.calls);
 const { folder: running, remove: removeCopy } = hasNotes ? await withModule(part.app) : { folder: part.app, remove: () => {} };
 
 // What is right
@@ -118,6 +121,7 @@ const RIGHT = {
   notes: rightNotes({
     GOOD, OPEN, cutOff: { ...NOT_ENDED, outfit: 'kept' }, beside: { 'state before': STATE_BEFORE, kins: KINS_LISTED }, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE,
   }),
+  ...rightSleep({ GOOD, OPEN, NOT_ENDED, NOTHING, failing, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }),
   outfit: {
     outfit: {
       ...each(UNREAD, { ...GOOD, outfit: 'kept' }), ...each(DAMAGED, { ...GOOD, outfit: 'over' }), slow: GOOD, 404: OPEN,
@@ -146,12 +150,14 @@ const RIGHT_TEST = {
 const SAID = { place: `${PRIVATE} garden`, upper: `${PRIVATE} robe` };
 const EXTRA = { slow: { ms: SLOW_MS }, 'never, to the end': FAULTS.never };
 const REPLIES = { 'says nothing': '', 'says much': 'x'.repeat(2 ** 20) };
-const isOutfit = ({ body }) => body.question.includes('What are you wearing');
+const isAbout = (topic) => ({ call, body }) => call === 'ask' && topicOf(body.question) === topic;
+const [isOutfit, isPlace] = [OUTFIT_TOPIC, PLACE_TOPIC].map(isAbout);
 
-function replyTo({ question }) {
+function replyTo({ question }, t) {
   if (question.includes('"ready"')) return '{"ready":"yes"}';
-  if (question.includes('"upper"')) return JSON.stringify({ same_outfit: 'no', upper: SAID.upper, lower: 'one piece', shoes: 'none', accessories: 'none' });
-  return JSON.stringify({ same_place: 'no', place: SAID.place, action: 'reading' });
+  if (topicOf(question) === OUTFIT_TOPIC) return JSON.stringify({ same_outfit: 'no', upper: SAID.upper, lower: 'one piece', shoes: 'none', accessories: 'none' });
+  if (topicOf(question) === WAKING) return JSON.stringify({ wake_at: sleepReply.wake_at(t) });
+  return JSON.stringify({ same_place: 'no', place: SAID.place, action: 'reading', asleep: hasSleep ? sleepReply.asleep : 'no' });
 }
 
 /** The step that a call about a file is: before the question, after it, and after the one about the outfit. */
@@ -170,7 +176,9 @@ const FILE_STEPS = {
 
 /** Which step of a run a call is, from the calls before it. */
 function nameOf({ call, path, body }, calls) {
-  if (call === 'ask') return isOutfit({ body }) ? 'outfit question' : 'question';
+  const ofSleep = hasSleep && sleepStep({ call, path, body }, calls);
+  if (ofSleep) return ofSleep;
+  if (call === 'ask') return isOutfit({ call, body }) ? 'outfit question' : 'question';
   const asked = calls.filter((one) => one.call === 'ask');
   const phase = asked.some(isOutfit) ? 2 : Math.min(1, asked.length);
   const ofNotes = hasNotes && noteStep({ call, path, body }, calls);
@@ -189,21 +197,24 @@ function filesAt(now) {
     [FILES.PLACE]: { v: 1, places: byKin({ place: `${PRIVATE} kitchen`, action: null, actionAt: null, ...seen }) },
     [FILES.OUTFIT]: { v: 1, outfits: byKin({ upper: `${PRIVATE} shirt`, lower: 'jeans', shoes: 'none', accessories: 'none', ...seen }), lastQuestion: { [OTHER]: 'failed' } },
   };
+  if (hasSleep) Object.assign(texts, filesBefore(part.calls, now));
   return Object.fromEntries(Object.entries(texts).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]));
 }
 
-/** Makes one step of the run go wrong: `where` is its name, with `once` for its first try alone. */
-function breakAt(platform, where, fault) {
+const ASKED = { [PLACE_TOPIC]: 'question', [OUTFIT_TOPIC]: 'outfit question', [WAKING]: 'hour question' };
+
+/** Makes one step of the run that begins at `t` go wrong: `where` is its name, with `once` for its first try alone. */
+function breakAt(platform, { where, fault, t }) {
   const [step, times] = where.split(', ');
   const steps = times === 'every time' ? [step, `${step} again`] : [step];
   let hits = 0;
   platform.fault = (call) => {
     const name = nameOf(call, platform.calls);
-    if (!steps.includes(name)) return name === 'question' ? REPLY_TIME : null;
+    if (!steps.includes(name)) return ['question', 'hour question'].includes(name) ? REPLY_TIME : null;
     hits += 1;
     return times === 'once' && hits > 1 ? null : EXTRA[fault] ?? FAULTS[fault];
   };
-  platform.reply = (body) => (step === (isOutfit({ body }) ? 'outfit question' : 'question') ? REPLIES[fault] : undefined) ?? replyTo(body);
+  platform.reply = (body) => (step === ASKED[topicOf(body.question)] ? REPLIES[fault] : undefined) ?? replyTo(body, t);
   return () => hits;
 }
 
@@ -256,7 +267,7 @@ const outcomes = (platform) => platform.calls
   .map(({ body }) => body.outcome);
 
 function checkRight(platform, right, before, same) {
-  const questions = platform.calls.filter((call) => call.call === 'ask' && !isOutfit(call)).length;
+  const questions = platform.calls.filter(isPlace).length;
   same('questions', questions, right.questions);
   const ends = outcomes(platform);
   if (right.end === 'any') same('ends', ends.length > 0, true);
@@ -270,7 +281,7 @@ function checkRight(platform, right, before, same) {
 /** The notes after the run, and then after the next start. */
 async function checkNotesOf(platform, right, t, same) {
   checkNotes(platform, right.notes, t, same);
-  await checkNextNotes(platform, { ...right.notes, t }, createWorld(app, { withOutfit: true }), same);
+  await checkNextNotes(platform, { ...right.notes, t }, createWorld(app, { isWhole: true }), same);
 }
 
 /** One run with a folder of its own for its temporary files. `left` are those that it left behind. */
@@ -308,7 +319,7 @@ async function asksOf(world, t) {
   const before = world.asks.length;
   world.t = t;
   await world.start();
-  return world.asks.slice(before).filter(({ question }) => !isOutfit({ body: { question } })).length;
+  return world.asks.slice(before).filter(({ question }) => topicOf(question) === PLACE_TOPIC).length;
 }
 
 /**
@@ -317,14 +328,15 @@ async function asksOf(world, t) {
  */
 async function checkClock(platform, right, t, same) {
   const slot = quarterOf(t);
-  const asked = platform.calls.some((call) => call.call === 'ask' && !isOutfit(call));
-  const world = createWorld(app, { t, withOutfit: true });
+  const asked = platform.calls.some(isPlace);
+  const world = createWorld(app, { t, isWhole: true });
   world.files = new Map(platform.files);
   const hasSent = app.readState(world.files.get(FILES.STATE)).lastSlot === iso(slot);
   if (asked && !hasSent) same('the send that went out is in the record', false, true);
   same('questions in a second start in the same quarter hour', await asksOf(world, slot + SAME_QUARTER), Number(!hasSent));
   const [settings, state] = [settingsIn(app, world.files), app.readState(world.files.get(FILES.STATE))];
-  if (!isOpen(right)) same('next send', app.nextSlot(settings, state, new Date(world.t)), iso(slot + (WAIT[right.send] ?? FIRST_WAIT) * MINUTE));
+  const next = right?.sleep?.rests ? restOf(t) : slot + (WAIT[right?.send] ?? FIRST_WAIT) * MINUTE;
+  if (!isOpen(right)) same('next send', app.nextSlot(settings, state, new Date(world.t)), iso(next));
   same('questions after a gap', await asksOf(world, slot + GAP), 1);
   same('questions in a second start after the gap', await asksOf(world, slot + GAP + SAME_QUARTER), 0);
 }
@@ -360,18 +372,21 @@ async function oneRun(where, fault, right) {
   const before = filesAt(Date.now());
   const platform = await openPlatform({ files: before, kins: KINS });
   if (hasNotes) tellBefore(platform, where);
-  const hits = breakAt(platform, where, fault);
   const startedAt = Date.now();
+  const hits = breakAt(platform, { where, fault, t: startedAt });
   try {
-    const env = { ...platform.envOf(isTest ? 'test' : 'send'), ...envFor(where, fault) };
-    const run = await runAlone(running, { env, event: isTest ? KIN_TEST : SCHEDULE });
+    const [runName, event] = isTest ? ['test', KIN_TEST] : ['send', SCHEDULE];
+    const run = await runAlone(running, { env: { ...platform.envOf(runName), ...envFor(where, fault) }, event });
     totals.runs += 1;
-    totals['faults that happened'] += Math.min(1, hits());
     checkAlways(platform, { ...run, ms: Date.now() - startedAt, isHanging: isHangingAt(where, fault) }, before, wrong);
-    if (hits() === 0) wrong('this step never came');
+    if (hits() > 0) totals['faults that happened'] += 1;
+    else wrong('this step never came');
     if (!isTest) await checkClock(platform, right, startedAt, same);
-    if (hasNotes) await checkNotesOf(platform, right, startedAt, same);
-    if (hasNotes) checkDelay(platform, where, wrong);
+    if (hasNotes) {
+      await checkNotesOf(platform, right, startedAt, same);
+      checkDelay(platform, where, wrong);
+    }
+    if (right?.sleep) checkSleep(platform, right.sleep, { t: startedAt, before, said: run.said, same });
     if (isOpen(right)) totals.open += 1;
     else await check(platform, right, before, same);
   } catch (error) {

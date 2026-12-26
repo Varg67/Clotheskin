@@ -75,8 +75,11 @@ class Answers {
     return { text, isClear: !isTwice && field === name };
   }
 
-  /** An answer: its text, what it `means`, and what is `said` in each part. Half of them name what is saved. */
-  answer(kin) {
+  /**
+   * An answer: its text, what it `means`, and what is `said` in each part. Half of them name what is saved. About the place it holds
+   * the field `asleep` too: these Kins never sleep, unless a part says otherwise.
+   */
+  answer(kin, { asleep } = { asleep: 'no' }) {
     const { random, topic, parts } = this;
     const old = random.is(0.5) ? this.byKin[kin] : null;
     const [written, said] = [{}, {}];
@@ -84,8 +87,10 @@ class Answers {
       const thing = random.is(0.15) ? null : (old?.[part]?.thing ?? random.pick(all));
       [written[part], said[part]] = this.tell(thing);
     }
-    if (topic === 'place') [written.action, said.action] = this.tell(random.is(0.2) ? null : random.pick(ACTIONS));
-    else this.dress(old, { written, said });
+    if (topic === 'place') {
+      [written.action, said.action] = this.tell(random.is(0.2) ? null : random.pick(ACTIONS));
+      written.asleep = asleep;
+    } else this.dress(old, { written, said });
     if (Object.values(said).every((part) => part === null)) written[Object.keys(said).at(-1)] = 'unknown'; // so that it can be read
     const means = random.pick(MEANINGS);
     const { text, isClear } = this.write(means, written);

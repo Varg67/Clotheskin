@@ -53,7 +53,7 @@ async function goodFiles() {
   const slot = quarterOf(Date.now());
   const choices = new Model({ every: 45 });
   choices.play(slot - 1);
-  const world = createWorld(app, { t: slot, withOutfit: true });
+  const world = createWorld(app, { t: slot, isWhole: true });
   world.save(choices.files());
   await world.start();
   return Object.fromEntries(world.files);

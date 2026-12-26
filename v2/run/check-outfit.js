@@ -6,7 +6,7 @@ import { LAST_QUESTION } from '../src/core/outfit/config.js';
 import { outfitAfter, readOutfits } from '../src/core/outfit/outfit.js';
 import { outfitQuestion } from '../src/core/outfit/question.js';
 import { FILES } from '../src/core/saved.js';
-import { ask } from './ask-kin.js';
+import { ask, hasTimeToAsk } from './ask-kin.js';
 import { hasChangedMind } from './changed-mind.js';
 import { read } from './files.js';
 import { LAST_ASK_MS } from './limits.js';
@@ -27,14 +27,12 @@ const OUTFIT = {
   howItWent,
 };
 
-const hasTime = (io) => io.elapsed() <= LAST_ASK_MS;
-
 /** Asks about the outfit when there is time, and saves the answer. It never throws: the next send asks again. */
 export async function checkOutfit({ kinId, tz }, io) {
-  if (!hasTime(io)) return;
+  if (!hasTimeToAsk(io)) return;
   try {
     const text = await read(io, FILES.OUTFIT, LAST_ASK_MS);
-    if (!hasTime(io)) return;
+    if (!hasTimeToAsk(io)) return;
     const outfit = savedAnswer(OUTFIT, { kinId, tz, fileText: () => text }, io);
     const { result, text: said } = await ask({ kinId, question: outfit.question, once: true }, io);
     const reply = result === PROBLEM.EMPTY ? '' : said; // an empty reply did get through

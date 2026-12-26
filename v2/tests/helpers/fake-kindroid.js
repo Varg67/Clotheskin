@@ -20,7 +20,7 @@ const CHOICES = {
 
 export const CHOICE_FILES = Object.keys(CHOICES);
 /** What every start reads. */
-export const IDLE_READS = [...CHOICE_FILES, 'state.json', 'scene.json'];
+export const IDLE_READS = [...CHOICE_FILES, 'state.json', 'sleep.json', 'scene.json'];
 
 /** Saves what is chosen, each kind in its own file. A time goes with the button, or else with the Kin or the slider it came with. */
 function choose(files, { run, intervalMin, kinId, since, changedAt }) {
@@ -40,7 +40,7 @@ function choose(files, { run, intervalMin, kinId, since, changedAt }) {
 
 function fakeKin(world, takes) {
   const check = async (call, path, timeoutMs = CALL_MAX_MS) => {
-    const ms = world.hangs(call, path, timeoutMs) ? Infinity : world.callMs;
+    const ms = world.hangs(call, path, timeoutMs) ? Infinity : world.callMsOf(call, path);
     await takes(Math.min(ms, timeoutMs));
     if (ms > timeoutMs) throw failure({ timedOut: true });
     fail(call, path);
@@ -90,6 +90,7 @@ export function createKindroid(startIso, { tz = 'America/Sao_Paulo' } = {}) {
     reply: () => 'At home.', // may throw a failure
     replyMs: 4000,
     callMs: 300, // every other call
+    callMsOf: () => world.callMs, // (call, path) => the same for one of them
     during: () => {}, // what the person does while the Kin is replying
     hangs: () => false, // (call, path, timeoutMs) => whether it never answers
     broken: () => null, // (call, path) => a failure, for every other call; `told` and `takenBack` fail after they worked

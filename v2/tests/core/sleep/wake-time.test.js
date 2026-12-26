@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { REST_MAX } from '../../../src/core/clock/config.js';
+import { wakeTime } from '../../../src/core/sleep/wake-time.js';
+
+const TZ = 'America/Sao_Paulo'; // 3 hours behind UTC, all year
+const SLOT = '2026-12-23T02:15:00.000Z'; // 23:15
+const from = (slot, tz) => (text) => wakeTime(text, { slot, tz, maxMin: REST_MAX });
+const tonight = from(SLOT, TZ);
+const HALF_PAST_SEVEN = '2026-12-23T10:30:00.000Z';
+
+test('an hour with minutes counts, also with AM or PM', () => {
+  for (const text of ['7:30', '07:30', '07:30 AM', '7:30am', '7:30 am', '07:30\u202fAM']) assert.equal(tonight(text), HALF_PAST_SEVEN, text);
+  assert.equal(tonight('12:15 AM'), '2026-12-23T03:15:00.000Z');
+  assert.equal(tonight('00:15'), '2026-12-23T03:15:00.000Z');
+  assert.equal(tonight('00:15 am'), '2026-12-23T03:15:00.000Z');
+  const nap = from('2026-12-22T17:15:00.000Z', TZ); // 14:15
+  for (const text of ['15:00', '3:00 PM', '03:00 pm', '15:00 PM']) assert.equal(nap(text), '2026-12-22T18:00:00.000Z', text);
+  assert.equal(from('2026-12-22T14:15:00.000Z', TZ)('12:00 PM'), '2026-12-22T15:00:00.000Z', 'noon');
+});
+
+test('anything else is not used: no guess', () => {
+  for (const text of [null, '', 'unknown', '7', '07', '7h30', '0730', '07.30', 'in the morning', 'at 07:30', '07:30.', '07:30 or 08:00', '07:30:00', '7:3', '7:60',
+    '24:00', '25:00', '99:30', '-7:30', '007:30', '07:30 a.m.', '07:30 XM', '19:30 AM', '0:30 PM', '07:30\n', '٠٧:٣٠']) assert.equal(tonight(text), null, String(text));
+});
+
+test('it is the next time that hour comes, less than 14 hours away', () => {
+  assert.equal(tonight('23:16'), '2026-12-23T02:16:00.000Z');
+  assert.equal(tonight('07:20'), '2026-12-23T10:20:00.000Z', 'not only quarter hours');
+  assert.equal(tonight('13:14'), '2026-12-23T16:14:00.000Z');
+  for (const text of ['13:15', '13:16', '23:14', '23:15']) assert.equal(tonight(text), null, `${text}: 14 hours or more, or now`);
+  assert.equal(wakeTime('07:30', { slot: SLOT, tz: TZ, maxMin: 60 }), null, 'the limit is given');
+});
+
+test('without a known time zone there is no hour', () => {
+  for (const tz of [null, '', 'Mars/Base']) assert.equal(from(SLOT, tz)('07:30'), null, String(tz));
+});
+
+test('zones that are not whole hours away', () => {
+  assert.equal(from('2026-12-22T17:30:00.000Z', 'Asia/Kathmandu')('07:30'), '2026-12-23T01:45:00.000Z');
+  assert.equal(from('2026-12-23T02:45:00.000Z', 'America/St_Johns')('07:30'), '2026-12-23T11:00:00.000Z');
+});
+
+test('a night in which the clock goes forward: the hour on the wall, one hour of sleep less', () => {
+  const lisbon = from('2026-03-28T23:15:00.000Z', 'Europe/Lisbon'); // 01:00 becomes 02:00
+  assert.equal(lisbon('07:30'), '2026-03-29T06:30:00.000Z');
+  assert.equal(lisbon('00:59'), '2026-03-29T00:59:00.000Z');
+  for (const skipped of ['01:00', '01:01', '01:30', '01:59', '02:00']) assert.equal(lisbon(skipped), '2026-03-29T01:00:00.000Z', skipped);
+  assert.equal(lisbon('02:01'), '2026-03-29T01:01:00.000Z');
+  assert.equal(lisbon('14:14'), '2026-03-29T13:14:00.000Z', 'the 14 hours are those that pass');
+  assert.equal(lisbon('14:15'), null);
+  assert.equal(from('2026-10-03T13:15:00.000Z', 'Australia/Lord_Howe')('02:15'), '2026-10-03T15:30:00.000Z', 'a change of half an hour');
+  assert.equal(from('2026-09-06T02:15:00.000Z', 'America/Santiago')('00:30'), '2026-09-06T04:00:00.000Z', 'a change at midnight');
+});
+
+test('a night in which the clock goes back: one hour of sleep more, and of an hour that comes twice the first', () => {
+  const newYork = from('2026-11-01T03:15:00.000Z', 'America/New_York'); // 02:00 becomes 01:00
+  assert.equal(newYork('07:30'), '2026-11-01T12:30:00.000Z');
+  assert.equal(newYork('01:00'), '2026-11-01T05:00:00.000Z');
+  assert.equal(newYork('01:59'), '2026-11-01T05:59:00.000Z');
+  assert.equal(newYork('02:00'), '2026-11-01T07:00:00.000Z');
+  assert.equal(newYork('12:14'), '2026-11-01T17:14:00.000Z');
+  assert.equal(newYork('12:15'), null);
+  const between = from('2026-11-01T05:45:00.000Z', 'America/New_York'); // 01:45, the first time
+  assert.equal(between('01:30'), '2026-11-01T06:30:00.000Z', 'it is still to come once more');
+});

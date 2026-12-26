@@ -23,8 +23,9 @@ export const TEST_READS = 3;
 export const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of the clock; then the button is free again
 
 // What a day of sending asks
-export const DAY_MIN = (24 * HOUR_MS) / MINUTE_MS;
-export const SEND_QUESTIONS = 2; // place and action, then the outfit (run/check-outfit.js)
+export const DAY_MS = 24 * HOUR_MS;
+export const DAY_MIN = DAY_MS / MINUTE_MS;
+export const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit or the hour of waking up
 
 export const LOG_LINES = 6; // of the list of sends
 export const MOVED_PX = 8; // a finger that moved less than this is a tap

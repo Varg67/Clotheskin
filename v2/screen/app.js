@@ -11,6 +11,24 @@ const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
 
+/**
+ * What the clock on the wall shows at a moment (a Date, an ISO string or ms) in a time zone: { weekday, time }, in English and
+ * as HH:MM. Null instead of that function when the zone is not known.
+ */
+function wallClock(tz) {
+  if (!tz) return null;
+  let format;
+  try {
+    format = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  } catch {
+    return null;
+  }
+  return (moment) => {
+    const { weekday, hour, minute } = Object.fromEntries(format.formatToParts(new Date(moment)).map(({ type, value }) => [type, value]));
+    return { weekday, time: `${hour}:${minute}` };
+  };
+}
+
 // --- core/kindroid.js
 // What Kindroid allows and answers, as its developer guide says. None of it is a choice of the app.
 
@@ -45,11 +63,13 @@ const FILES = {
   SCENE: 'scene.json', // what the Kin was told; the run writes it
   PLACE: 'place.json', // where each Kin is and what it is doing; the run writes it
   OUTFIT: 'outfit.json', // what each Kin wears; the run writes it
+  SLEEP: 'sleep.json', // whether each Kin sleeps, and since when; the run writes it
   // a copy of a file that could not be used, kept when it starts over
   STATE_DAMAGED: 'state.damaged.json',
   SCENE_DAMAGED: 'scene.damaged.json',
   PLACE_DAMAGED: 'place.damaged.json',
   OUTFIT_DAMAGED: 'outfit.damaged.json',
+  SLEEP_DAMAGED: 'sleep.damaged.json',
 };
 
 /** The file has contents, but they cannot be used. Never thrown for a file that is not there yet. */
@@ -104,6 +124,9 @@ const WAITS_UPDATING = [30, 60]; // an update of Kindroid takes longer
 /** The safety lock: it holds from this many failures in a row, and tries again after LOCKED_WAIT. No wait is longer. */
 const LOCKED_AFTER = 3;
 const LOCKED_WAIT = 60;
+
+/** The longest rest, a time in which nothing is asked. An hour that is further ahead than this is not used. */
+const REST_MAX = 14 * 60;
 
 /** A saved time further ahead was written by a clock that was wrong. A little ahead is normal: the phone and Kindroid differ. */
 const AHEAD_MAX = 15;
@@ -170,6 +193,12 @@ const plus = (iso, minutes) => new Date(new Date(iso).getTime() + minutes * MINU
 function slotOf(date) {
   return new Date(Math.floor(new Date(date).getTime() / SLOT_MS) * SLOT_MS).toISOString();
 }
+
+/** The first quarter hour at or after a moment. */
+function slotFrom(iso) {
+  const slot = slotOf(iso);
+  return slot < iso ? plus(slot, SLOT_MIN) : slot;
+}
 const slotAfter = (iso) => plus(slotOf(iso), SLOT_MIN);
 const later = (a, b) => (b !== null && b > a ? b : a);
 
@@ -190,6 +219,10 @@ function isNewCount(settings, state, now) {
   return since !== null && state.lastSlot !== null && state.lastSlot <= since;
 }
 
+/** Until when nothing is asked, or null. A new count ends a rest; a pause and the slider keep it. */
+const restOf = (settings, state, now) => (
+  isNewCount(settings, state, now) ? null : believed(state.restUntil, now, AHEAD_MAX + REST_MAX));
+
 /**
  * The quarter hour of the next send, or null when nothing is planned. In the past it is overdue. This is the only
  * rule: the run sends by it and the panel shows it. `now` (a Date) only tells which saved times cannot be right.
@@ -204,12 +237,19 @@ function nextSlot(settings, state, now) {
 
   let next;
   if (lastSlot !== null && !isNewCount(settings, state, now)) {
-    next = retrySlot ?? plus(lastSlot, settings.intervalMin);
+    next = retrySlot ?? restOf(settings, state, now) ?? plus(lastSlot, settings.intervalMin);
   } else {
     next = since === null ? slot : slotAfter(since);
     if (state.lastSlot !== lastSlot) next = later(next, slot); // when the last send is unknown, nothing is overdue
   }
   return later(next, changedAt && slotAfter(changedAt)); // what a pause or the old interval left behind is not overdue
+}
+
+/** Whether the app rests now: it runs, and asks nothing until `state.restUntil`. */
+function isResting(settings, state, now) {
+  const until = restOf(settings, state, now);
+  const next = nextSlot(settings, state, now);
+  return until !== null && next !== null && now.toISOString() < until && until <= next;
 }
 
 /** Whether a run that starts at `now` sends. */
@@ -282,6 +322,7 @@ const isState = hasShape({
   lastSlot: orNull(isSlot),
   failures: isCount,
   retrySlot: orNull(isSlot),
+  restUntil: orNull(isSlot),
   problem: orNull(isOneOf(Object.values(PROBLEM))),
   reply: orNull(hasShape({ kinId: isText, at: isIso, ms: isCount, text: isText })),
   log: (v) => Array.isArray(v) && v.every(isLogEntry),
@@ -291,7 +332,7 @@ const isState = hasShape({
 function readState(text) {
   return read(text, {
     v: 1, version: null, tz: null, lastStartAt: null, sending: null, lastSlot: null,
-    failures: 0, retrySlot: null, problem: null, reply: null, log: [],
+    failures: 0, retrySlot: null, problem: null, restUntil: null, reply: null, log: [],
   }, isState);
 }
 
@@ -311,14 +352,20 @@ const isLocked = (state) => state.failures >= LOCKED_AFTER || personProblem(stat
 /** The state with one more entry in its log. */
 const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
 
-/** The state with one more failure in a row, that `entry` tells of. */
+/** The state while a question is out: `sending` is { slot, at, kinId }. Every send ends the rest, whatever comes of it. */
+const withSending = (state, sending) => ({ ...state, lastSlot: sending.slot, restUntil: null, sending });
+
+/** The state in which nothing is asked until the quarter hour at or after this time. For null there is no rest. */
+const withRest = (state, until) => ({ ...state, restUntil: until === null ? null : slotFrom(until) });
+
+/** The state with one more failure in a row, that `entry` tells of. The next try is not held back by a rest. */
 function withFailure(state, entry, problem) {
-  const failed = withEntry({ ...state, failures: state.failures + 1, problem }, entry); // a wait depends on all of them
+  const failed = withEntry({ ...state, restUntil: null, failures: state.failures + 1, problem }, entry); // a wait depends on all of them
   return { ...failed, retrySlot: plus(entry.slot, retryAfter(personProblem(failed) ?? problem, failed.failures)) };
 }
 
-/** The state with nothing to try again: after a reply, and when a new count starts. */
-const withoutFailures = (state) => ({ ...state, failures: 0, retrySlot: null, problem: null });
+/** The state with nothing to wait for but the interval: after a reply, and when a new count starts. */
+const withoutFailures = (state) => ({ ...state, restUntil: null, failures: 0, retrySlot: null, problem: null });
 
 /** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
 function closeCutOff(state) {
@@ -638,20 +685,21 @@ function placeAfter(last, { same_place: said, place, action }, at) {
 }
 
 // --- core/place/question.js
-// The question about place and action: the one the clock sends. Its words are the owner's: a change needs a new approval.
+// The question about place, action and sleep: the one the clock sends. Its words are the owner's: a change needs a new approval.
 
 /** The question, for the directive. `saved` is the saved place, or null. */
 const placeQuestion = (saved) => ({
   topic: 'place',
   saved,
   lines: [
-    'Where are you now, and what are you doing?',
+    'Where are you now, what are you doing, and are you asleep?',
     '- In a scene: where it is now.',
     '- No scene: you decide, as your routine and the hour make likely.',
+    '- Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.',
     '- Cannot tell: unknown.',
   ],
   still: 'Still in the saved place: answer yes and copy it.',
-  fields: { place: TEXT, action: TEXT },
+  fields: { place: TEXT, action: TEXT, asleep: YES_OR_NO },
 });
 
 // --- core/outfit/config.js
@@ -1624,7 +1672,7 @@ function playText(view) {
 /** How to come to a Kin that can be asked. In a group nobody knows which others are attached. */
 function chooseText({ kins, isGroup }) {
   if (kins.length) return 'Choose a Kin below, then press Play.';
-  return isGroup ? 'No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.' : 'Attach a Kin to this app first, then press Play.';
+  return isGroup ? 'No Kin of this group uses this app. Open the app from Apps to choose one.' : 'Attach a Kin to this app first, then press Play.';
 }
 
 function idleText(view) {

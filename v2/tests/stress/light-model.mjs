@@ -28,7 +28,7 @@ export function isRightBlind({ title, sentence, next, countdown }, { isLocked, r
 }
 /** A group without any Kin of the app, while none was ever chosen. */
 export const [EMPTY_GROUP, EMPTY_LIST] = [
-  'Nothing is sent. No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.', 'None in this group'];
+  'Nothing is sent. No Kin of this group uses this app. Open the app from Apps to choose one.', 'None in this group'];
 export const NO_ACCESS = 'Kindroid did not let the app ask. Check what the app is allowed to do, in the app\'s settings in Kindroid.';
 /** What the light is called for a reason, where it has a name of its own. */
 export const TITLES = {

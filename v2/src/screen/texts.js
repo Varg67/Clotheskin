@@ -66,7 +66,7 @@ function playText(view) {
 /** How to come to a Kin that can be asked. In a group nobody knows which others are attached. */
 function chooseText({ kins, isGroup }) {
   if (kins.length) return 'Choose a Kin below, then press Play.';
-  return isGroup ? 'No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.' : 'Attach a Kin to this app first, then press Play.';
+  return isGroup ? 'No Kin of this group uses this app. Open the app from Apps to choose one.' : 'Attach a Kin to this app first, then press Play.';
 }
 
 function idleText(view) {

@@ -1350,7 +1350,7 @@ const tests = {
     for (const [shot, width, size] of [['group-empty-390', 390], ['group-empty-320', 320], ['group-empty-text200', 390, '200%']]) {
       const p = await open({ settings: null, state: null, width, host: { kins: { ok: true, kins: [], current: group } } });
       if (size) await p.frame.locator('html').evaluate((html, value) => { html.style.fontSize = value; }, size);
-      assert.equal(await p.text('sentence'), 'Nothing is sent. No Kin of this group uses this app. Open the panel from a Kin\'s chat to choose one.');
+      assert.equal(await p.text('sentence'), 'Nothing is sent. No Kin of this group uses this app. Open the app from Apps to choose one.');
       assert.equal(await p.text('kin-name'), 'None in this group');
       assert.deepEqual([await p.$('play').getAttribute('aria-disabled'), await p.$('notice').isVisible(), await p.light()], ['true', false, 'none']);
       assert.equal(await p.frame.locator('html').evaluate((html) => html.scrollWidth), width, 'nothing goes over the edge');

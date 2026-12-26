@@ -117,7 +117,7 @@ function kinOf(world, life, takes) {
       await step(one.hours ? 'tell' : 'takeBack', one.key, receive, { timeoutMs });
       one.end = 'ok';
     } catch (error) {
-      Object.assign(one, { end: 'failed', failure: error });
+      Object.assign(one, { end: 'failed', failure: error, endedAt: world.t });
       throw error;
     }
     return undefined;

@@ -88,11 +88,11 @@ function failedAgain(step, note, t) {
 
 /**
  * What scene.json must hold of a note after its step, or null when nothing. `call` is what became of the call: { end: 'ok' |
- * 'failed' | 'cut', at }, or undefined for a step without one. `until` is the first and the last time that is right, in ms.
+ * 'failed' | 'cut', at, endedAt }, or undefined for a step without one. `until` is the first and the last time that is right, in ms.
  */
 export function noteAfter(step, note, call) {
   if (step.do === FORGET || (step.do === TAKE_BACK && call.end === 'ok')) return null;
-  const failed = call.end === 'failed' ? failedAgain(step, note, call.at) : undefined;
+  const failed = call.end === 'failed' ? failedAgain(step, note, call.endedAt ?? call.at) : undefined;
   if (step.do === TAKE_BACK) return { text: note.text, until: [note.until, note.until].map(Date.parse), sure: false, failed };
   const ends = call.at + step.hours * HOUR;
   if (call.end === 'ok') return { text: step.text, until: [ends, ends + END_LATER], sure: true };

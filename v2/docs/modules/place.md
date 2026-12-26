@@ -58,7 +58,7 @@ Replace each [...] with one of its options or a short text. Answer only with the
 
 ## In the panel
 
-When the last reply says something that `place.json` does not hold after that run has ended, it could not be saved (the owner's decision): "The 10:15 reply could not be saved. This is from 09:45." It is not shown as confirmed. The panel sees it by comparing the last reply in `state.json` with the file; there is no field for it.
+When the last reply says something that `place.json` does not hold after that run has ended, it could not be saved (the owner's decision): "The 10:15 reply could not be saved. This is from 09:45." It is not shown as confirmed. The panel sees it by comparing the last reply in `state.json` with the file; there is no field for it. From the reply alone it cannot tell whether the question held the saved place, so in two rare cases without an action the sentence is wrong until the next send: it is missing when only `same` was written about a place that was not confirmed, and it is there without need when `place.json` came too late for the question and the Kin answers `same_place` all the same.
 
 One card with place and action, between the traffic light's and the outfit's: confirmed and since when, not confirmed, or changed and the new one not known yet; the action with its time. The last reply as text leaves the card of the sends, except when nothing in it could be read.
 

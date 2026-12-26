@@ -67,7 +67,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `notes-cost` | Os mesmos inícios com e sem avisos: as perguntas do relógio têm que ser as mesmas. Uma só pode sair mais tarde quando há um aviso a retirar antes dela, e no máximo 8 segundos. Com `--calls usual`, nada falha e cada chamada leva de 0,3 a 1 segundo, uma suposição: a rapidez do Kindroid real ainda não foi medida |
 | `notes-grid` | Todas as combinações do que o módulo quer com o que já foi contado |
 | `notes-load` | Mil Kins com os textos mais longos, e um Kindroid que nunca responde a um aviso. Usa o `kin` oficial |
-| `sleep` | Semanas sorteadas com dez tipos de Kin, um deles que nunca dorme, com botões, falhas, relógio que volta e inícios atrasados, comparadas com as regras de `sleep.md`, escritas de novo em `sleep-model.mjs`. O fuso também some no meio da noite; `--zone known` deixa isso de fora |
+| `sleep` | Semanas sorteadas com 14 tipos de Kin, um deles que nunca dorme, com botões, falhas, relógio que volta e inícios atrasados, comparadas com as regras de `sleep.md`, escritas de novo em `sleep-model.mjs`. O fuso também some no meio da noite; `--zone known` deixa isso de fora |
 | `sleep-night` | Três noites, com cada chamada falhando de cada jeito, lenta ou cortada no meio |
 | `sleep-answers` | Respostas estranhas ou estragadas às duas perguntas do sono |
 | `sleep-zones` | Noites em todas as mudanças de horário de 2026, nos dois sentidos |

@@ -1,15 +1,19 @@
-// The stories of docs/guides/cenarios-conexao.md on the real panel beside the real app, by their number. For each: which
-// sends went out, and what the panel says of it. Written from the guide and the approved texts, not from the code.
+// The stories of docs/guides/cenarios-conexao.md on the real panel beside the real app, by their number, and from 49 on those of
+// cenarios-sono.md that are about the panel. For each: which sends went out, and what the panel says of it. Written from the guides
+// and the approved texts, not from the code. `cards` is no story: it holds the other sentences of the card about the sleep.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
 import { GOES_ON, GONE, GROUP, LOCK, NO_ACCESS, NO_LIST, SOONER, TITLES } from './light-model.mjs';
-import { MINUTE } from './model.mjs';
+import { readChoice } from './browser.mjs';
+import { EVERY, MINUTE } from './model.mjs';
 import { AHEAD, DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './panel-story.mjs';
 import { iso } from './part.mjs';
+import { NO, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, topicOf } from './sleep-model.mjs';
 import { KINS, failure } from './world.mjs';
 
-const part = openStories(Array.from({ length: 28 }, (_, i) => String(i + 1)));
+const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'cards']);
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
 const [ISA, BO] = KINS;
 
@@ -414,6 +418,151 @@ async function wrongClock(s) {
   s.sent('10:15', '10:30', '11:00', '12:00');
 }
 
+// The sleep. The nights begin as the guide says: Play at 22:02, Isa asleep from 23:15 and awake at 07:30. Later hours count on.
+
+const AWAKE_AT = '31:30';
+const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
+
+/** What Isa says from 22:02 on. `sleeps`: of her sleep, by the time from which she does. `ways`: how a question goes, by its topic. */
+function goesToBed(s, { sleeps = { '23:15': YES, [AWAKE_AT]: NO }, ways = {} } = {}) {
+  s.kinIs((n, question) => {
+    const topic = topicOf(question);
+    const said = Object.entries(sleeps).findLast(([time]) => s.at(time) <= s.world.t)?.[1] ?? NO;
+    const texts = {
+      [PLACE]: { place: 'bedroom', action: 'resting', ...(said !== UNCLEAR && { asleep: said }) }, [WAKING]: { wake_at: '07:30' },
+      [OUTFIT]: { upper: 'shirt', lower: 'jeans', shoes: 'none', accessories: 'none' },
+    };
+    return { text: JSON.stringify(texts[topic]), ...ways[topic] };
+  });
+}
+
+/** The panel is closed until this moment, and opened then. */
+async function openAt(s, clock) {
+  await s.day.sleep();
+  await s.until(clock);
+  await s.day.wake();
+  await s.day.wait(2 * SECOND);
+}
+
+const SINCE = 'Since about 23:15.';
+const ASLEEP = `${SINCE} Wakes up at 07:30.`;
+const theSleep = (title, sentence) => ({ 'sleep-title': title, 'sleep-sentence': sentence });
+const RESTS = { title: 'Asleep', sentence: `${ISA.name} is asleep. The app asks again at 07:30. To ask sooner, press Play.` };
+const NOBODY_KNOWS = (name) => theSleep('Sleep not known', `The next send asks ${name} if they are asleep.`);
+
+const NIGHTS = {
+  async 49(s) {
+    goesToBed(s);
+    await openAt(s, '27:00');
+    await s.shows({ ...RESTS, next: '07:30', countdown: 'in 4 h 29 min', ...theSleep('Asleep', ASLEEP) });
+    await s.sees(green('07:30'));
+    s.sent('22:15', '23:15', '00:15');
+  },
+  async 50(s) {
+    goesToBed(s);
+    await openAt(s, '27:05');
+    await s.panel.tap('play');
+    await s.day.wait(SECOND);
+    s.same('saved at the tap', (await s.panel.file(FILES.RUN)).includes(iso(s.at('27:05')).slice(0, 16)), true);
+    await s.shows({ title: 'Running', next: '03:15' });
+    await s.until('27:18');
+    s.sent('22:15', '23:15', '00:15', '03:15');
+  },
+  async 51(s) {
+    goesToBed(s);
+    await openAt(s, '32:00');
+    await s.shows(theSleep('Awake', 'Slept from about 23:15 to about 07:30.'));
+  },
+  async 52(s) {
+    goesToBed(s, { sleeps: { '23:15': YES, '24:15': UNCLEAR } });
+    await openAt(s, '24:20');
+    await s.shows(theSleep('Asleep', `${ASLEEP} The last reply did not say whether ${ISA.name} is asleep. The app asks again at the next send.`));
+  },
+  async 53(s) {
+    goesToBed(s);
+    await s.until('27:00');
+    await s.panel.frame.selectOption('#kin', BO.id);
+    await s.day.wait(2 * SECOND);
+    await s.shows(NOBODY_KNOWS(BO.name));
+    await s.panel.frame.selectOption('#kin', ISA.id);
+    await s.day.wait(2 * SECOND);
+    await s.shows(theSleep('Asleep', ASLEEP));
+  },
+  async 59(s) {
+    goesToBed(s);
+    await s.until('23:50');
+    await s.tap('pause');
+    await openAt(s, '34:00');
+    await s.shows(theSleep('Asleep', `${SINCE} Was to wake up at 07:30.`));
+  },
+  async 60(s) {
+    goesToBed(s);
+    await s.until('24:00');
+    goesToBed(s, { ways: { [OUTFIT]: OFFLINE() } });
+    await openAt(s, '27:00');
+    const { 'outfit-sentence': sentence } = await s.day.texts();
+    s.same('the failure on the card of the outfit', sentence.startsWith('The last outfit question did not get through.'), true);
+    s.same('its last sentence', sentence.slice(sentence.indexOf('The app asks again')), `The app asks again when ${ISA.name} is awake.`);
+    goesToBed(s);
+    await s.until('31:33');
+    s.same('awake', (await s.day.texts())['outfit-sentence'].includes('The app asks again'), false);
+  },
+  async 61(s) {
+    goesToBed(s);
+    await openAt(s, '23:40');
+    await s.shows(RESTS);
+  },
+  /** What the table "In the panel" of docs/modules/sleep.md says beside what the stories do. */
+  async cards(s) {
+    const failToSave = (isFailing) => { s.world.plan = (call, path) => (isFailing && call === 'write' && path === SLEEP_FILE ? OFFLINE() : {}); };
+    const sees = async (clock, title, sentence) => { await s.until(clock); await s.shows(theSleep(title, sentence)); };
+    goesToBed(s);
+    await s.shows(NOBODY_KNOWS(ISA.name));
+    failToSave(true);
+    await sees('22:18', 'Sleep not known', 'The 22:15 reply could not be saved. The app asks again at the next send.');
+    failToSave(false);
+    await s.day.until(s.at('22:30'));
+    await s.tap('stop');
+    await s.tap('play');
+    await sees('22:48', 'Awake', 'No sleep is known yet.');
+    await s.until('23:47');
+    failToSave(true);
+    await sees('24:48', 'Sleep not confirmed', 'The 00:45 reply could not be saved. This is from 23:45: asleep. Since about 23:45. Wakes up at 07:30.');
+    failToSave(false);
+    await s.day.put(SLEEP_FILE, '{');
+    await openAt(s, '24:55');
+    await s.shows(theSleep('The saved sleeps are damaged', 'None can be shown. The app starts over, and asks again at the next send.'));
+  },
+};
+
+/**
+ * Story 62: a choice is not saved, for Kindroid takes 11 seconds, and the slider is back where it was. The person chooses that value,
+ * which a key cannot move any further. It is saved, or the panel tells that it was not.
+ */
+const backAgain = (hand) => async (s) => {
+  const { intervalMin: chosen } = await s.choices();
+  const [there, back] = hand(s, chosen);
+  await s.panel.setTrouble({ 'files.write': { ms: 11 * SECOND } });
+  await there();
+  await s.day.wait(9 * SECOND);
+  s.same('"was not saved" on the panel', (await s.day.texts())['notice-text'].includes('was not saved'), true);
+  await s.panel.setTrouble({});
+  await back();
+  s.same('the slider', (await readChoice(s.panel)).every, chosen);
+  await s.day.wait(2 * MINUTE);
+  const [{ intervalMin: saved }, { every: shown }, texts] = [await s.choices(), await readChoice(s.panel), await s.day.texts()];
+  const isTold = texts['notice-text'].includes('was not saved');
+  s.same(`${chosen} ${hand.name}, saved or told that it was not`, isTold || saved === chosen, true);
+  s.same('the slider shows what is saved', shown, saved);
+};
+const byKey = (s, chosen) => (chosen === 15 ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight']).map((key) => () => s.panel.slide(key));
+/** The notice moves the slider, so its place is looked up before each tap. */
+const byFinger = (s, chosen) => (chosen === 15 ? [30, 15] : [45, 60]).map((every) => async () => {
+  const THUMB = 36; // its centre runs from half its width to half its width before the end
+  const { x, y, width, height } = await s.panel.frame.locator('#track').boundingBox();
+  await s.panel.page.mouse.click(x + THUMB / 2 + ((width - THUMB) * EVERY.indexOf(every)) / (EVERY.length - 1), y + height / 2);
+});
+
 /** How the day of a story begins, where it is not as usual. */
 const HOW = { 18: { panels: 2 }, 27: { isRunning: true, trouble: { kins: { silent: true } } } };
 
@@ -421,5 +570,7 @@ const RUNS = [
   ...Object.entries({ ...LOCKS, ...PERSON, ...PANEL, ...LISTS, ...TESTS }).map(([number, tell]) => [number, tell, HOW[number] ?? {}]),
   ['7', night, { play: '00:20' }],
   ...[AHEAD.fast, AHEAD.slow].map((ahead) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead }]),
+  ...Object.entries(NIGHTS).map(([number, tell]) => [number, tell, { play: '22:02', every: OF_THE_SLEEP[number] }]),
+  ...[byKey, byFinger].flatMap((hand) => [15, 60].map((every) => ['62', backAgain(hand), { every }])),
 ];
 await tellStories(part, RUNS);

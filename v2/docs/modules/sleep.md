@@ -139,10 +139,10 @@ A card "Sleep" between place and outfit, and the status while the app rests. The
 | Nothing saved | **Sleep not known**. "The next send asks Isa if they are asleep." |
 | Awake, no sleep known | **Awake**. "No sleep is known yet." |
 | Damaged | **The saved sleeps are damaged**. "None can be shown. The app starts over, and asks again at the next send." |
-| Reply not saved, something older is | **Sleep not confirmed**. "The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Wakes up at 07:30." |
+| Reply not saved, something older is | **Sleep not confirmed**. "The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Was to wake up at 07:30." |
 | Reply not saved, nothing older | **Sleep not known**. "The 07:30 reply could not be saved. The app asks again at the next send." |
 
-- While the Kin is saved as asleep and its outfit was asked in this sleep, the card of the outfit promises no question after the next reply: wherever it would say "The app asks again after the next reply." it says "The app asks again when Isa is awake."
+- While the Kin is saved as asleep and its outfit was asked in this sleep, the card of the outfit promises no question after the next reply: wherever it would say "The app asks again after the next reply." it says "The app asks again when Isa is awake." With a damaged file: "The app starts over, and asks again when Isa is awake."
 
 ## Only the real Kin can show
 

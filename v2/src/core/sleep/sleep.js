@@ -78,7 +78,7 @@ export const restAfter = (last, said, slot) => (said === YES && last?.isAsleep ?
  * not be saved, and then a yes is followed by nothing.
  */
 export function whatFollows(entry, said, tz) {
-  if (said !== YES) return entry?.isAsleep && said !== NO ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT;
+  if (said !== YES) return entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT;
   if (entry === null) return FOLLOWS.NOTHING;
   if (tz && entry.wakeAt === null && entry.wakeQuestions < WAKE_QUESTIONS_MAX) return FOLLOWS.WAKE_TIME;
   return entry.isOutfitAsked ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT;

@@ -28,12 +28,12 @@ export function savedSleep(entry, tz) {
 /**
  * The note that the Kin should have now, as { text, hours }, or null. Only a sleep that is over is told: a word about being
  * asleep would answer the next question for the Kin.
- * @param {{ isAsleep: boolean, since: string|null, until: string|null }|null} entry
+ * @param {{ since: string, until: string|null }|null} entry `until` is null while the Kin sleeps, and when no sleep is known
  * @param {{ now: Date, tz: string|null }} when
  */
 export function sleepNote(entry, { now, tz }) {
   const clock = wallClock(tz);
-  if (!entry || entry.isAsleep || entry.since === null || entry.until === null || !clock) return null;
+  if (!entry || entry.until === null || !clock) return null;
   if (now.getTime() >= Date.parse(entry.until) + NOTE_HOURS * HOUR_MS) return null;
   return { text: `You slept from about ${clock(entry.since).time} to about ${clock(entry.until).time}.`, hours: NOTE_HOURS };
 }

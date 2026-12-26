@@ -7,6 +7,24 @@ import { twice } from './twice.js';
 export const read = (io, path, until = LAST_READ_MS) => twice(() => io.kin.read(path), io, { until, when: () => true });
 export const write = (io, path, text, until = LAST_SAVE_MS) => twice(() => io.kin.write(path, text), io, { until });
 
+/**
+ * Begins to read a file beside what the app does before its question. `fileText()` is undefined until it came. When that fails
+ * or takes too long, `readAgain()` reads it for the answer.
+ */
+export function readEarly(io, path) {
+  let text;
+  const reading = io.kin.read(path).then((found) => { text = found; }, () => io.log(`${path} could not be read`));
+  return {
+    /** The first reading is over, whatever came of it. */
+    reading,
+    fileText: () => text,
+    async readAgain() {
+      if (io.elapsed() > LAST_READ_MS) throw new Error('no time');
+      return read(io, path);
+    },
+  };
+}
+
 /** The contents of a file, or null when it is damaged. */
 export function openFile(readFile, text) {
   try {

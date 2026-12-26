@@ -34,7 +34,12 @@ function lived(random) {
     problem = SENT[result] ? result : null;
     log.unshift({ slot: iso(slot), at: iso(slot + 20000), ms: 4000, result });
   }
-  if (!problem && random.is(0.6)) model.rest = model.last + QUARTER * (1 + random.below(LONGEST_REST));
+  if (random.is(0.3)) { // the last one began a rest
+    model.replied();
+    model.rest = model.last + QUARTER * (1 + random.below(LONGEST_REST));
+    log[0].result = 'ok';
+    problem = null;
+  }
   return { model, log, problem };
 }
 

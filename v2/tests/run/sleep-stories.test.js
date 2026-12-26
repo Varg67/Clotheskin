@@ -136,6 +136,17 @@ test('yes beside another place and an action that is no sleep: the yes counts (s
   assert.deepEqual([world.slept(), world.restUntil()], [['22:15', null], '07:30']);
 });
 
+test('a full stop after an option, and brackets that are left from the template (stories 55 and 56)', async () => {
+  const world = sleeper();
+  world.replies.place = () => '{"same_place":"unknown","place":"[my bedroom]","action":"sleeping","asleep":"[yes]"}';
+  await world.runUntil(at('22:20'));
+  const place = () => JSON.parse(world.files.get('place.json')).places.k1.place;
+  assert.deepEqual([world.sleep().isAsleep, place()], [true, 'my bedroom']);
+  world.replies.place = () => '{"same_place":"No.","place":"kitchen","action":"cooking","asleep":"No."}';
+  await world.runUntil(at('23:20'));
+  assert.deepEqual([world.sleep().isAsleep, place()], [false, 'kitchen']);
+});
+
 test('Play in the rest: a send at the next quarter hour, and it rests again at once (stories 23 and 24)', async () => {
   const world = await resting();
   await world.runUntil(at('03:05'));

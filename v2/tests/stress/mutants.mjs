@@ -35,11 +35,11 @@ const KIN_TEST = 'run/test-kin.js';
 const [BRIDGE, CHOICE, DRAW, STORE] = ['bridge', 'choice', 'draw', 'store'].map((name) => `src/screen/${name}.js`);
 
 /** A file, what stands there once, and what it becomes. This one breaks nothing, so nobody may object to it. */
-const NONE = [SCHEDULE, 'retrySlot ?? plus', 'retrySlot ?? plus'];
+const NONE = [SCHEDULE, 'retrySlot ??', 'retrySlot ??'];
 const OF_THE_CLOCK = [
   [SCHEDULE, 'state.lastSlot <= since', 'state.lastSlot < since'],
   [SCHEDULE, 'if (settings.run !== RUN.RUNNING) return null;', 'if (settings.run === RUN.STOPPED) return null;'],
-  [SCHEDULE, 'retrySlot ?? plus', 'null ?? plus'],
+  [SCHEDULE, 'retrySlot ??', 'null ??'],
   [SCHEDULE, 'return later(next, changedAt && slotAfter(changedAt));', 'return next;'],
   [SCHEDULE, 'next <= slot && state', 'next < slot && state'],
   [SCHEDULE, '&& state.lastSlot !== slot', ''],

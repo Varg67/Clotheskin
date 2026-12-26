@@ -96,11 +96,18 @@ function compareLooks(trace, from, wrong) {
   for (const path of [FILES.RUN, FILES.CHOSEN_KIN]) if (!trace.reads(path).some(({ at }) => at >= from)) wrong(`${path} was not read again after a question`);
 }
 
+/** A start without a send: it only saves the record when it closes a send that was cut off, and ends when it cannot. */
+function idleOf(trace) {
+  const saves = trace.saves(FILES.STATE);
+  if (!saves.length) return { how: 'idle' };
+  return saves.some(({ isDone }) => isDone) ? { how: 'idle', goesOn: didWork(saves.at(-1)) } : { how: 'nothing' };
+}
+
 /** What the send was: 'nothing' saved, 'cut' off, a kind of failure, 'discarded', 'reply', or null when no question went out. */
 function sendOf(start, trace) {
   const isStarted = [...CHOICES, FILES.STATE].every((path) => trace.reads(path).some(didWork));
   if (!isStarted) return { how: 'nothing' };
-  if (!start.isDue) return { how: 'idle' };
+  if (!start.isDue) return idleOf(trace);
   const save = saveBefore(start, trace);
   if (save !== 'done') return { how: save === 'open' ? 'cut' : 'nothing' };
   const reply = replyOf(start, trace);
@@ -221,6 +228,9 @@ function compareCopy(start, trace, { isRead, isDamaged }, wrong) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const marked = (record) => record && { ...record, isOutfitAsked: true };
 
+/** Whether the run went on to its save. A damaged file that could not be copied is not saved over. */
+const canSave = (trace) => !trace.isCut && (!trace.saves(SLEEP_COPY).length || trace.saves(SLEEP_COPY).some(didWork));
+
 /** The saves of the answer itself, before anything else is asked. Returns whether it is saved. */
 function compareAnswer(start, trace, { known, right, follow }, wrong) {
   const next = trace.follows[0]?.at ?? Infinity;
@@ -229,7 +239,7 @@ function compareAnswer(start, trace, { known, right, follow }, wrong) {
   const rights = follow === OUTFIT && right?.isAsleep ? [right, marked(right)] : [right];
   for (const save of saves) compareSave(start, save, rights, wrong);
   const isNeeded = right !== null && !same(right, known.before);
-  if (!saves.length && isNeeded && !trace.isCut) wrong(`the answer is not saved in ${SLEEP_FILE}`);
+  if (!saves.length && isNeeded && canSave(trace)) wrong(`the answer is not saved in ${SLEEP_FILE}`);
   return saves.length ? didWork(saves.at(-1)) : !isNeeded;
 }
 

@@ -34,6 +34,7 @@ const [readsSleep, savesSleep, savesRecord] = [isOf('read', SLEEP_FILE), isOf('w
 const planned = (isOne, how, nth) => ({ plan: (call, path, n) => (isOne(call, path) && (!nth || n === nth) ? how : {}) });
 const asked = (topic, how) => ({ onAsk: (one) => (one === topic ? how : {}) });
 
+const ALL_AT_ONCE = 'every call may fail or be slow';
 /** What can go wrong in a start, by its name. Each makes it anew, with the chance of the world. */
 const TROUBLES = {
   'the question of the clock fails': (random) => asked(PLACE, { fails: random.pick(FAILURES), ms: 1000 }),
@@ -58,12 +59,18 @@ const TROUBLES = {
   'the run ends at a save of the record': (random) => planned(savesRecord, { kill: random.pick(['before', 'after']) }, 1 + random.below(2)),
   'a note fails': (random) => planned((call) => ['tell', 'takeBack'].includes(call), { fails: random.pick(FAILURES), lands: random.is(0.3) }),
   'the buttons are not read again': () => ({ plan: (call, path, n) => (isOf('read', FILES.RUN)(call, path) && n > 1 ? { fails: OFFLINE } : {}) }),
+  [ALL_AT_ONCE]: (random) => {
+    const share = random.pick([0.1, 0.3]);
+    const failing = () => (random.is(share) ? { fails: random.pick(FAILURES), lands: random.is(0.5) } : {});
+    const anyOf = (longest) => ({ ms: 1 + random.below(longest), ...failing() });
+    return { plan: () => anyOf(1000), onAsk: () => anyOf(20000) };
+  },
   'the run ends anywhere': (random) => {
     let left = random.below(CALLS_OF_A_START);
     return { plan: () => { left -= 1; return left === 0 ? { kill: random.pick(['before', 'after']) } : {}; } };
   },
 };
-const NAMES = Object.keys(TROUBLES);
+const NAMES = [...Object.keys(TROUBLES), ...Array.from({ length: 5 }, () => ALL_AT_ONCE)]; // it can be anything, so it comes more often
 const DAMAGED = ['', '{', 'null', '[]', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":{"k1":{"isAsleep":"yes"}}}'];
 
 const totals = { starts: 0, sends: 0 };

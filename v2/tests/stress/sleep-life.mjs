@@ -96,7 +96,9 @@ export class SleepLife {
     const what = wrongIn();
     if (!what || saves.some(({ isDone }) => isDone)) { if (what) this.wrong(what); return; }
     answers.byKin = old;
-    const isExcused = saves.length > 0 || !goesOn || trace.isCut || !reads.length;
+    const isAgain = ({ at }) => at >= trace.last?.endedAt; // the reply is over, and the file came too late or not at all before
+    const isLost = trace.reads(PLACE_FILE).some(isAgain) && !reads.some(isAgain);
+    const isExcused = saves.length > 0 || !goesOn || trace.isCut || !reads.length || isLost;
     if (!isExcused || wrongIn()) this.wrong(what);
   }
 }

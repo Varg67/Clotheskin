@@ -52,7 +52,7 @@ test('a normal night (stories 1 to 6)', () => {
     isAsleep: false, status: 'confirmed', checkedAt: at('07:30'), since: at('23:15'), until: at('07:30'),
     wakeAt: at('07:30'), wakeQuestions: 1, isOutfitAsked: true,
   });
-  assert.equal(night.told(at('07:45')), 'You slept from about 23:15 to about 07:30.');
+  assert.equal(night.told(at('07:45')), 'Your last sleep was from about 23:15 to about 07:30.');
   assert.deepEqual(night.send(at('08:30'), 'no'), [FOLLOWS.OUTFIT, null], 'awake it is asked every time');
   assert.deepEqual(slept(night), [at('23:15'), at('07:30')]);
   assert.notEqual(night.told(at('19:15', 23)), null);
@@ -81,7 +81,7 @@ test('awake in the night, and asleep again soon: the same sleep (stories 10 and 
   night.send(at('23:15'), 'yes', { wakes: '07:30' });
   assert.deepEqual(night.send(at('00:15'), 'no'), [FOLLOWS.OUTFIT, null]);
   assert.deepEqual(slept(night), [at('23:15'), at('00:15')]);
-  assert.equal(night.told(at('00:30')), 'You slept from about 23:15 to about 00:15.');
+  assert.equal(night.told(at('00:30')), 'Your last sleep was from about 23:15 to about 00:15.');
   assert.deepEqual(night.send(at('01:15'), 'yes'), [FOLLOWS.OUTFIT, null], 'the hour is known, and there was a no before this yes');
   assert.deepEqual([slept(night), night.entry.wakeAt, night.entry.wakeQuestions], [[at('23:15'), null], at('07:30'), 1]);
   assert.equal(night.told(at('01:30')), null);

@@ -35,5 +35,5 @@ export function sleepNote(entry, { now, tz }) {
   const clock = wallClock(tz);
   if (!entry || entry.until === null || !clock) return null;
   if (now.getTime() >= Date.parse(entry.until) + NOTE_HOURS * HOUR_MS) return null;
-  return { text: `You slept from about ${clock(entry.since).time} to about ${clock(entry.until).time}.`, hours: NOTE_HOURS };
+  return { text: `Your last sleep was from about ${clock(entry.since).time} to about ${clock(entry.until).time}.`, hours: NOTE_HOURS };
 }

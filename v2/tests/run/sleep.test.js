@@ -7,7 +7,7 @@ import { OFFLINE, failure, status } from '../helpers/fake-kindroid.js';
 import { at, resting, sleeper } from '../helpers/sleeper.js';
 
 const FILE = 'sleep.json';
-const NIGHT = 'You slept from about 23:15 to about 07:30.';
+const NIGHT = 'Your last sleep was from about 23:15 to about 07:30.';
 /** Fails every `call` of sleep.json, or its first `times`. */
 const failing = (world, wanted, { times = Infinity, error = OFFLINE } = {}) => {
   let left = times;

@@ -168,7 +168,7 @@ test('the sleep from the real entry: the hour is asked after a yes, and a sleep 
   const awake = run({ sleep: JSON.stringify({ v: 1, sleeps: { k1: over } }), env: { FAKE_ANSWER: '{"place":"bed","asleep":"no"}' } });
   const [told, ...others] = awake.calls.filter((c) => c[0] === 'tell');
   assert.deepEqual([told.slice(0, -1), others], [['tell', '--kin', 'k1', '--key', 'clotheskin.sleep', '--ttl', '12'], []]);
-  assert.match(told.at(-1), /^You slept from about \d\d:\d\d to about \d\d:\d\d\.$/);
+  assert.match(told.at(-1), /^Your last sleep was from about \d\d:\d\d to about \d\d:\d\d\.$/);
 });
 
 test('the manifest asks for what the app uses and nothing else', () => {

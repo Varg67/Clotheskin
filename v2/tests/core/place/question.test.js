@@ -18,7 +18,7 @@ Where are you now, what are you doing, and are you asleep?
 - No scene: you decide, as your routine and the hour make likely.
 - Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.
 - Cannot tell: unknown.
-Still in the saved place: answer yes and copy it.
+Still in the saved place: answer yes in same_place and copy it.
 Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.
 {"same_place":"[yes|no|unknown]","place":"[...]","action":"[...]","asleep":"[yes|no|unknown]"}`);
 });

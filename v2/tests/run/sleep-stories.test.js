@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { OFFLINE } from '../helpers/fake-kindroid.js';
 import { at, resting, sleeper } from '../helpers/sleeper.js';
 
-const NIGHT = 'You slept from about 23:15 to about 07:30.';
+const NIGHT = 'Your last sleep was from about 23:15 to about 07:30.';
 /** Goes on until a time, and gives the sends of that span. */
 const until = async (world, iso, options) => { await world.runUntil(iso, options); return world.newSends(); };
 
@@ -47,7 +47,7 @@ test('awake in the night, and asleep again soon: the same sleep, and the note is
   await world.runUntil(at('00:20'));
   assert.deepEqual([world.newSends().at(-1), world.slept(), world.restUntil()], ['00:15 place outfit', ['23:15', '00:15'], null]);
   await world.runUntil(at('00:35'));
-  assert.equal(world.told(), 'You slept from about 23:15 to about 00:15.');
+  assert.equal(world.told(), 'Your last sleep was from about 23:15 to about 00:15.');
   assert.deepEqual(await until(world, at('01:20')), ['01:15 place outfit']);
   assert.deepEqual([world.slept(), world.restUntil()], [['23:15', null], null]);
   await world.runUntil(at('01:35'));
@@ -90,7 +90,7 @@ test('a nap (story 15), and a single yes by mistake (story 20)', async () => {
   assert.deepEqual(nap.slept(), ['14:15', '15:00']);
   const mistake = sleeper({ says: [[day('15:15'), 'yes'], [day('16:15'), 'no']], wakes: '23:00', from: day('14:02') });
   assert.deepEqual(await until(mistake, day('16:35')), ['14:15 place outfit', '15:15 place hour', '16:15 place outfit']);
-  assert.deepEqual([mistake.slept(), mistake.told()], [['15:15', '16:15'], 'You slept from about 15:15 to about 16:15.']);
+  assert.deepEqual([mistake.slept(), mistake.told()], [['15:15', '16:15'], 'Your last sleep was from about 15:15 to about 16:15.']);
 });
 
 test('what counts as an hour, and what is too far (stories 17 and 18)', async () => {
@@ -321,7 +321,7 @@ test('a night in which the clocks change: up at 07:30 of the wall clock (story 4
     assert.equal(world.state().restUntil, awake);
     await world.runUntil(new Date(Date.parse(awake) + 20 * 60000).toISOString());
     assert.equal(world.sleep().until, awake);
-    assert.match(world.told(), /^You slept from about 2\d:15 to about 07:30\.$/);
+    assert.match(world.told(), /^Your last sleep was from about 2\d:15 to about 07:30\.$/);
   }
 });
 

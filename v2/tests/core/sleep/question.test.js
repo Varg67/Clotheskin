@@ -41,7 +41,7 @@ Where are you now, what are you doing, and are you asleep?
 - No scene: you decide, as your routine and the hour make likely.
 - Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.
 - Cannot tell: unknown.
-Still in the saved place: answer yes and copy it.
+Still in the saved place: answer yes in same_place and copy it.
 Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.
 {"same_place":"[yes|no|unknown]","place":"[...]","action":"[...]","asleep":"[yes|no|unknown]"}`);
 });
@@ -68,7 +68,7 @@ test('the hours are those of the person, also in odd zones and across a clock ch
 
 test('the note is told after the sleep, until 12 hours after its end', () => {
   const at = (hours, ms = 0) => ({ now: new Date(Date.parse(WOKE) + hours * HOUR_MS + ms), tz: TZ });
-  const note = { text: 'You slept from about 23:15 to about 07:30.', hours: 12 };
+  const note = { text: 'Your last sleep was from about 23:15 to about 07:30.', hours: 12 };
   assert.deepEqual(sleepNote(AWAKE, at(0.25)), note);
   assert.deepEqual(sleepNote({ ...AWAKE, status: 'unconfirmed' }, at(0.25)), note, 'as it was');
   assert.deepEqual(sleepNote(AWAKE, at(12, -1)), note);

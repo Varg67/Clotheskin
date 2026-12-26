@@ -31,11 +31,11 @@ export function isLockedIn({ failures, log }) {
 /** A record as the next start finds it: a send that was cut off is one more failure. */
 export function withCutOff(state) {
   if (!state.sending) return state;
-  return { ...state, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
+  return { ...state, restUntil: null, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
 }
 
 /** Whether the rest of a record holds at `t`: a Play or another Kin after the last send has ended it. */
-function isRestingAt(t, { restUntil, lastSlot }, settings) {
+export function isRestingAt(t, { restUntil, lastSlot }, settings) {
   if (!restUntil || Date.parse(restUntil) <= t) return false;
   const since = countedAt(t, settings?.since ?? []);
   return since === null || Date.parse(lastSlot) > since;

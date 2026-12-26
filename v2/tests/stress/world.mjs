@@ -59,7 +59,7 @@ export const failure = (fields) => Object.assign(new Error(`${PRIVATE} raw error
 /** Notes a call of a start in `world.calls`, and finds the plan that the part has for it. */
 function noted(world, { call, path, text }) {
   const n = world.calls.filter((one) => one.call === call && one.path === path).length + 1;
-  const plan = { ms: world.callMs, ...world.plan(call, path, n) };
+  const plan = { ms: world.callMs, extra: 0, ...world.plan(call, path, n) };
   const one = { call, path, text, at: world.t, endedAt: Infinity, end: 'cut', isDone: false };
   world.calls.push(one);
   return { one, plan };
@@ -72,10 +72,10 @@ function kinOf(world, life, takes) {
 
   async function step(call, path, effect, { timeoutMs = CALL_MAX_MS, text } = {}) {
     if (life.isOver) return never();
-    const { one, plan: { kill, ms, fails, lands, gives } } = noted(world, { call, path, text });
+    const { one, plan: { kill, ms, fails, lands, gives, extra } } = noted(world, { call, path, text });
     if (kill === 'before') return die();
     const wrong = ms > timeoutMs ? failure({ timedOut: true }) : fails;
-    await takes(Math.min(ms, timeoutMs));
+    await takes(Math.min(ms, timeoutMs) + extra);
     Object.assign(one, { endedAt: world.t, ...(wrong && { end: 'failed', failure: wrong }) });
     if (wrong && !lands) throw wrong;
     const result = gives ?? effect();
@@ -137,7 +137,7 @@ function kinOf(world, life, takes) {
 /**
  * A world at the moment `t`. What a part changes to make trouble:
  * `plan(call, path, n)` for the nth such call of a start: { fails, lands (fails after it worked), kill: 'before'|'after', ms,
- *   gives (what it returns instead) }.
+ *   gives (what it returns instead), extra (ms that it takes longer, whatever came of it) }.
  *   With more `ms` than the call may take it fails too, as one that got no answer
  * `onAsk(n, question)` for the nth question of a start: { text, ms, fails, kill }
  * `during(question)` is what the person does while the Kin replies.

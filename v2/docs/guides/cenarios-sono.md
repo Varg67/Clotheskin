@@ -33,7 +33,7 @@ O que o app tem que fazer quando o Kin dorme, escrito a partir do contrato em [s
 
 | | O que acontece | O que tem que acontecer |
 |---|---|---|
-| 16 | A hora vem como "unknown", "7", "in the morning", "around 07:30", "tomorrow 07:30" ou "25:00" | Não é usada. Sem descanso. No próximo "sim" o app pergunta de novo, até 3 vezes |
+| 16 | A hora vem como "unknown", "7", "in the morning", "07:00-07:30", "7 or 07:30" ou "25:00" | Não é usada. Sem descanso. No próximo "sim" o app pergunta de novo, até 3 vezes |
 | 17 | A hora vem como "7:30", "07:30", "07:30 AM", "7:30 a.m.", "07:30.", "07:30:00", "07h30" ou "[07:30]" | Vale 07:30. "7 AM" vale 07:00 |
 | 18 | A hora fica a 12 horas ou mais | Não é usada |
 | 19 | Às 00:15 o campo falta, ou diz "unknown" | Continua dormindo, não confirmado. Nada segue o envio, e não há descanso. Às 01:15 um "sim" inicia o descanso |
@@ -96,7 +96,7 @@ Todos partem do descanso iniciado às 00:15.
 
 ## O que o teste às cegas achou
 
-Do 54 ao 58 são do app, do 59 ao 62 são da tela.
+Do 54 ao 58 e do 63 ao 70 são do app, do 59 ao 62 são da tela.
 
 | | O que acontece | O que tem que acontecer |
 |---|---|---|
@@ -109,6 +109,14 @@ Do 54 ao 58 são do app, do 59 ao 62 são da tela.
 | 60 | A pergunta da roupa das 00:15 falha, tela aberta às 03:00 | O cartão da roupa diz "The app asks again when Isa is awake." |
 | 61 | Régua em 15 minutos, tela aberta às 23:40, no descanso | "The app asks again at 07:30.", sem o dia |
 | 62 | Régua em 15 minutos. Pelo teclado, muda para 30, o Kindroid demora 11 segundos, e a tela diz que não salvou. Seta para a esquerda, com a régua já no 15 | O 15 é salvo, ou a tela avisa que não foi |
+| 63 | O Kin sempre explica: `"asleep":"yes, sleeping"`, `"yes (deeply)"` e, de manhã, `"no, just resting"` | A noite é igual à normal: descansa, e depois recebe o aviso |
+| 64 | `"same_place":"no, I moved"` com `"place":"garden"` | Vale o lugar novo |
+| 65 | `"asleep":"yes, no longer awake"`, `"yes, no, unknown"`, `"yes sleeping"` ou `"no-one"` | Sem resposta clara: continua como estava, não confirmado |
+| 66 | A hora vem como "about 07:30", "tomorrow 07:30", "07:30 (alarm)", "Wednesday, 07:30" ou "07:30 (7:30 AM)" | Vale 07:30, e o app descansa como sempre |
+| 67 | Camisa, jeans e tênis salvos. A resposta diz "no", com `"upper":"same"`, `"lower":"black skirt"`, `"shoes":"Same."` e `"accessories":"none"` | Fica a camisa, a saia preta e o tênis. A palavra "same" não é salva nem volta na pergunta |
+| 68 | A resposta diz `"same_place":"no"` com `"place":"same"`. Outra vez, isso vem sem nenhum lugar salvo | O lugar salvo continua, a contar de agora. Sem lugar salvo, o lugar não é conhecido |
+| 69 | A resposta usa `same\_place` e `same\_outfit`, com a barra. Ou `Place`, `ASLEEP` e `Wake_At` | Tudo é lido como sempre |
+| 70 | A resposta traz `"place":"[my bedroom]."`, e a hora `"[07:30]."` | "my bedroom" e 07:30 |
 
 ## Sempre
 

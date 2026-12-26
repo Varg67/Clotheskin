@@ -55,6 +55,11 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 26/12/2026 | O aviso do sono passa a ser "Your last sleep was from about ... to about ...": depois de um cochilo, o Kin não acha que só dormiu aquilo |
 | 26/12/2026 | Aprovadas as frases que faltavam na tela do sono e da roupa |
 | 26/12/2026 | Aceitos os cinco limites do segundo teste às cegas do sono. Estão na lista abaixo |
+| 26/12/2026 | "yes" e "no" valem também com uma explicação depois de vírgula, parêntese ou traço |
+| 26/12/2026 | A hora de acordar vale com palavras em volta, quando há uma única hora no texto |
+| 26/12/2026 | "same" numa peça da roupa ou no lugar quer dizer o que estava salvo ali |
+| 26/12/2026 | Os nomes dos campos são lidos também com barra ou com maiúsculas, e os colchetes saem também com ponto final depois |
+| 26/12/2026 | Sem um terceiro teste às cegas do sono: depois destas correções, os casos dos dois são repetidos |
 
 ## Limites conhecidos, deixados como estão
 

@@ -8,19 +8,19 @@ import { PRIVATE } from './world.mjs';
 const LEFT_OUT = 'left out';
 /** What stands in the field "same", by what it means. */
 const SAME = {
-  yes: ['yes', 'Yes', true], no: ['no', 'NO', false], [LEFT_OUT]: [undefined],
-  unclear: ['unknown', '[yes|no|unknown]', 'mostly', '', null, ['yes']],
+  yes: ['yes', 'Yes', true, 'Yes.', '[yes]'], no: ['no', 'NO', false, 'No.', '[no]'], [LEFT_OUT]: [undefined],
+  unclear: ['unknown', '[yes|no|unknown]', '[unknown]', 'yes, still there', 'mostly', '', null, ['yes']],
 };
 /** The field "same" in another spelling: it was not left out, and it is no clear answer. */
 const MISSPELT = [(topic) => `same ${topic}`, (topic) => `same-${topic}`, (topic) => `same${topic}`, (topic) => `Same  ${topic.toUpperCase()}`];
 const MEANINGS = ['yes', 'no', 'unclear', LEFT_OUT, LEFT_OUT];
-const NOT_TOLD = ['unknown', 'Unknown.', '[...]', '', undefined];
+const NOT_TOLD = ['unknown', 'Unknown.', '[unknown]', '[...]', '', undefined];
 /** One and the same thing: only capitals, spaces and full stops differ. */
 const WAYS = [(thing) => thing, (thing) => thing.toUpperCase(), (thing) => `${thing}.`, (thing) => ` ${thing.replaceAll(' ', '  ')} `];
 
 const ONE_PIECE = 'one piece';
 /** A dress, in each way that outfit.md reads as one piece. */
-const AS_ONE_PIECE = [(dress) => [dress, 'One-Piece'], (dress) => ['one piece', dress], (dress) => [dress, dress]];
+const AS_ONE_PIECE = [(dress) => [dress, 'One-Piece'], (dress) => ['one piece', dress], (dress) => [dress, '[one piece]'], (dress) => [dress, dress]];
 const DRESSES = ['red dress', 'long robe'];
 
 const things = (...names) => names.map((name) => `${PRIVATE} ${name}`);
@@ -55,11 +55,11 @@ class Answers {
     return isAsked === (this.isAsked(kin) && !isUnread) ? null : `the question ${isAsked ? 'asks' : 'does not ask'} whether the ${this.topic} is the same`;
   }
 
-  /** A part as the Kin writes it, and as it is read: { thing, text }, or null when the Kin does not tell. */
+  /** A part as the Kin writes it, also in the brackets of the question, and as it is read: { thing, text }, or null when it is not told. */
   tell(thing) {
     if (thing === null) return [this.random.pick(NOT_TOLD), null];
     const written = this.random.pick(WAYS)(thing);
-    return [written, { thing, text: written.trim() }];
+    return [this.random.is(0.1) ? `[${written}]` : written, { thing, text: written.trim() }];
   }
 
   /**

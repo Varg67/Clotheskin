@@ -16,17 +16,18 @@ const HUGE = 1000000;
 const OPTIONS = [['yes', 'no', 'unknown'], ['low', 'medium', 'high'], ['Red', 'BLUE', 'unknown'], ['asleep', 'awake', 'dreaming', 'unknown']];
 const NAMES = ['same_place', 'place', 'action', 'mood', 'upper', 'state', 'x1'];
 const TEXTS = [
-  'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', '[x]', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
-  'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
+  'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
+  '[a] and [b]', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
 ];
-const NOT_KNOWN = ['unknown', 'Unknown', 'unknown.', 'null', null];
+const NOT_KNOWN = ['unknown', 'Unknown', 'unknown.', '[unknown]', 'null', null];
 const BEFORE = ['', '', '', 'Sure! ', '```json\n', '*smiles* ', 'Here it is:\n\n', '(smiles) ', 'I {smile} at you. ', '👗 ', '\n\n  ', 'My answer: '];
 const AFTER = ['', '', '', '\n```', ' Anything else?', '\n\n*waits*', ' {winks}', '  ', '.'];
 
 const same = (value) => value;
 const upper = (value) => value.toUpperCase();
 /** How a Kin may write an option that stands in the question. */
-const WAYS = [same, same, upper, (value) => value.toLowerCase(), (value) => ` ${value} `, (value) => ({ yes: true, no: false }[value] ?? value)];
+const WAYS = [same, same, upper, (value) => value.toLowerCase(), (value) => ` ${value} `, (value) => ({ yes: true, no: false }[value] ?? value),
+  (value) => `${value}.`, (value) => `[${value}]`, (value) => ` [${value}.] `];
 
 function newFields() {
   const names = NAMES.filter(() => random.is(0.5));
@@ -37,8 +38,10 @@ function newFields() {
 function fill(field) {
   if (field === 'text') {
     if (random.is(0.15)) return { written: random.pick(NOT_KNOWN), says: null };
-    const written = random.pick(TEXTS);
-    return { written: random.is(0.1) ? `  ${written} ` : written, says: [...written].slice(0, TEXT_MAX).join('') };
+    const text = random.pick(TEXTS);
+    const says = [...text].slice(0, TEXT_MAX).join('');
+    if (random.is(0.1) && !/[[\]]/.test(text)) return { written: `[${text}]`, says }; // the brackets of the template
+    return { written: random.is(0.1) ? `  ${text} ` : text, says };
   }
   const option = random.pick(field);
   return { written: random.pick(WAYS)(option), says: option === 'unknown' ? null : option };
@@ -67,7 +70,7 @@ const WHOLE = {
   'the same twice': ({ all, says }) => ({ text: `${spaced(all)}\n${spaced(all)}`, says }),
   'with an option that is none': ({ all, says, fields }) => {
     const name = Object.keys(fields).find((one) => fields[one] !== 'text');
-    return name ? { text: spaced({ ...all, [name]: random.pick(['mostly', 'yes and no', '', 7, [], {}, 'y']) }), says: { ...says, [name]: null } } : { text: spaced(all), says };
+    return name ? { text: spaced({ ...all, [name]: random.pick(['mostly', 'yes and no', 'yes, sleeping', 'no!', '[yes or no]', '', 7, [], {}, 'y']) }), says: { ...says, [name]: null } } : { text: spaced(all), says };
   },
   'in curly quotes': ({ all, says }) => {
     // the documents say nothing of these quotes: with a brace, a quote or a line break in a text it is left out here
@@ -119,7 +122,7 @@ const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/[ 
 /** Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. */
 function saysOption(text, field, option) {
   const words = { yes: 'yes|true', no: 'no|false' }[option] ?? option;
-  return new RegExp(`${field}["”]\\s*:\\s*["“]?\\s*(?:${words})\\s*["”,}\\n]`, 'i').test(text);
+  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})[\\s.\\]]*["”,}\\n]`, 'i').test(text);
 }
 
 /** Every field filled in once: what is written, and what it says. */

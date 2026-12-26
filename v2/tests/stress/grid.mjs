@@ -6,7 +6,7 @@ import { loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP });
 const app = await loadApp(part.app);
-const REST_MAX = 14 * 60; // minutes
+const REST_MAX = 12 * 60; // minutes
 const AHEAD = 15;
 const NOON = Date.parse('2026-08-01T12:00:00Z');
 const quarter = (n) => NOON + n * QUARTER;

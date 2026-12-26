@@ -7,7 +7,7 @@ export const LOG_LENGTH = 24;
 /** A saved time in the future blocks sending no longer than this, in minutes. */
 export const BLOCKED_MAX = 75;
 /** But for a rest, that a saved time can hold for so long. */
-export const REST_BLOCKED_MAX = 14.25 * 60;
+export const REST_BLOCKED_MAX = 12.25 * 60;
 
 /** Failures in a row that lock, whatever they were. One of `person` locks at once: only the person can mend it. */
 const LOCKED_AFTER = 3;

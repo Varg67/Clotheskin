@@ -65,7 +65,7 @@ const writtenNote = ({ key, text, hours, t }) => [key, { text, until: iso(t + ho
 /** A record of the sleep from an hour ago, when the Kin gave an hour that is still to come. */
 function asleepBefore() {
   const since = quarterOf(Date.now()) - HOUR;
-  const times = { checkedAt: since, since, until: null, awakeSince: null, wakeAt: quarterOf(Date.now()) + 2 * HOUR };
+  const times = { checkedAt: since, since, until: null, wakeAt: quarterOf(Date.now()) + 2 * HOUR };
   return { isAsleep: true, status: 'confirmed', ...times, wakeQuestions: 1, isOutfitAsked: false };
 }
 /** What the Kin says to every question of a run: its hour is a few hours after now, whatever the zone. */

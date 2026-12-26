@@ -40,7 +40,7 @@ const longName = [{ id: 'k1', name: 'Maximiliana Wolkenstein-Trostburg von und z
 const resting = (files) => {
   const [slot, until] = [AT - (AT % QUARTER), AT + 6 * HOUR].map((t) => iso(t - (t % QUARTER)));
   const sleep = {
-    isAsleep: true, status: 'unconfirmed', checkedAt: slot, since: iso(AT - 20 * HOUR), until: null, awakeSince: null, wakeAt: until,
+    isAsleep: true, status: 'unconfirmed', checkedAt: slot, since: iso(AT - 20 * HOUR), until: null, wakeAt: until,
     wakeQuestions: 1, isOutfitAsked: true,
   };
   const state = { ...JSON.parse(files[FILES.STATE]), restUntil: until };

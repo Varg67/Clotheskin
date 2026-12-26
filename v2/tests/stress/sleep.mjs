@@ -1,7 +1,7 @@
 // Weeks in which the Kins sleep and wake up as they like, and answer well or badly, while the person presses buttons and Kindroid
 // fails: after every start the questions, their words, sleep.json, the rest, the note to the Kin and the missed sends must be what the
-// rules in sleep-model.mjs say. In many worlds the clocks change on the way. With `--zone known` a zone that
-// was known is never lost.
+// rules in sleep-model.mjs say. 
+// In many worlds the clocks change on the way.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
@@ -9,14 +9,16 @@ import { HOUR } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { NOTHING_WRONG, SleepLife } from './sleep-life.mjs';
 import {
-  NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, clockAt, isCounted, isSleeping, sleepsIn,
+  NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, clockAt, hourIn, isCounted, isSleeping, recordOf,
+  sleepsIn,
 } from './sleep-model.mjs';
 import { STYLE_NAMES, Sleeper } from './sleeper.mjs';
-import { KINS, PRIVATE, failure, isUsable, loadApp } from './world.mjs';
+import { KINS, PRIVATE, failure, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 200, days: 7, style: ['any', ...STYLE_NAMES], zone: ['any', 'known'] });
+const part = openPart({ app: APP, seed: 1, worlds: 200, days: 7, style: ['any', ...STYLE_NAMES] });
 const app = await loadApp(part.app);
 const DAY = 24 * HOUR;
+const HALF_DAY = 12 * HOUR;
 const FULL = 60; // worlds: among so many there is everything
 const YEAR = Date.parse('2026-01-01T00:00:00Z');
 /** Zones with the days around which their clocks change in 2026, and some where they never do. Null: Kindroid does not tell it. */
@@ -26,6 +28,7 @@ const ZONES = [
 ];
 const LONGEST_GAP = 40; // quarter hours in which Kindroid does not start the app
 const NAP = 3 * HOUR;
+const SAME_SLEEP = 90 * MINUTE; // after its end
 const CALLS_OF_A_START = 24;
 
 const OFFLINE = failure({ offline: true });
@@ -134,8 +137,15 @@ function countZone({ before, after, start: { slot, tz } }, said) {
   count(LOST_ZONE, said === YES && isSleeping(before, slot) && before.wakeAt > slot);
 }
 
-/** Counts what a start was, so that a rule which never came into play is seen. */
-function countStart(facts, { said, rest }) {
+/** A yes soon after the first no, when the sleep itself ended long before it: another sleep, though it looks like the same. */
+function countNap({ before, start: { slot, kin } }, said, { firstNo }) {
+  if (said === NO && isSleeping(before, slot)) firstNo[kin] = slot;
+  const isAwake = said === YES && isCounted(before, slot) && !before.isAsleep && before.until !== null;
+  count('a nap soon after the first no, long after the sleep', isAwake && slot - firstNo[kin] <= SAME_SLEEP && slot - before.until > SAME_SLEEP);
+}
+
+/** Counts what a start was, so that a rule which never came into play is seen. `hour`: what the Kin wrote as the hour. */
+function countStart(facts, { said, hour, rest }) {
   const { before, after, follow, start: { slot, isDue, missed, wasResting } } = facts;
   totals.starts += 1;
   totals.sends += isDue;
@@ -148,6 +158,7 @@ function countStart(facts, { said, rest }) {
   countZone(facts, said);
   count(`${follow} after ${said === UNCLEAR ? said : `"${said}"`}`);
   count('an outfit that the time ran out for', isOutfitLost(facts));
+  count('an hour that is 12 hours away or more', follow === WAKING && after.wakeAt === null && hourIn(hour) !== null);
   count('the third question about an hour', follow === WAKING && after.wakeQuestions === QUESTIONS_MAX - 1);
   count('no more questions about an hour', said === YES && after.wakeAt === null && after.wakeQuestions === QUESTIONS_MAX);
   COUNTS[`${said} ${isSleeping(before, slot)}`]?.(facts, slot);
@@ -184,7 +195,8 @@ async function startOnce(life, random, share, usual = {}) {
   if (name && facts.start.isDue) count(name);
   count('damaged files that start over', facts.trace.saves(SLEEP_COPY).length);
   life.follow = facts.follow;
-  countStart(facts, { said: life.said.said, rest: life.clock.rest });
+  countStart(facts, { said: life.said.said, hour: life.said.hours[0], rest: life.clock.rest });
+  if (facts.follow) countNap(facts, life.said.said, life);
   return facts.after?.since === facts.start.slot; // it fell asleep now
 }
 
@@ -202,7 +214,7 @@ function loseZone(life, random, { tz, untold }) {
   if (untold === 1) life.world.tz = tz;
   if (untold > 0 || !random.is(0.01)) return Math.max(0, untold - 1);
   life.world.tz = random.pick(NO_ZONES);
-  if (part.zone === 'any' && random.is(0.5)) loseRecord(life);
+  if (random.is(0.5)) loseRecord(life);
   count('a zone that Kindroid stops to tell');
   return 1 + random.below(LOST_FOR);
 }
@@ -213,12 +225,37 @@ async function goBack(life, random) {
   const back = random.pick([QUARTER, QUARTER, 2 * QUARTER]); // so much a saved sleep still counts, and so much not
   const t = quarterOf(world.t) - back + random.below(START_DELAY_MS);
   const isChosenBefore = [...clock.since, ...clock.changed].every((time) => time < quarterOf(t));
-  const isKnown = part.zone === 'any' || isUsable(world.tz);
-  if (!clock.isOn() || !world.files.has(FILES.STATE) || !isChosenBefore || !isKnown) return;
+  if (!clock.isOn() || !world.files.has(FILES.STATE) || !isChosenBefore) return;
   world.t = t;
   loseRecord(life);
   await startOnce(life, random, 0);
   count('a clock that was put back');
+}
+
+/**
+ * Now and then the person pauses a rest, and plays again shortly before the next nap: so the app hears of the end of the night only
+ * then.
+ */
+function pauseUntilNap(life, random) {
+  const { clock, world, sleepers } = life;
+  const saved = recordOf(sleepsIn(world.files.get(SLEEP_FILE) ?? null)?.[clock.kin] ?? null);
+  if (!clock.isOn() || !clock.isResting(world.t) || !saved?.isAsleep || !random.is(0.05)) return;
+  const nap = sleepers[clock.kin].sleeps.find(({ from }) => from > saved.wakeAt + SAME_SLEEP);
+  if (!nap || nap.from > saved.wakeAt + HALF_DAY) return;
+  life.press('pause');
+  life.playAt = nap.from - random.below(HOUR);
+}
+
+/** What the person does before the start at `slot`. */
+function pressBefore(slot, life, { random, pressing }) {
+  if (random.is(pressing)) {
+    life.world.t = Math.max(life.world.t, slot - random.below(QUARTER));
+    press(life, random);
+  }
+  if (life.playAt > slot) return;
+  life.world.t = Math.max(life.world.t, life.playAt);
+  life.press('play');
+  life.playAt = Infinity;
 }
 
 /** When a world begins, and where: in half of them just before the clocks change, when they do. */
@@ -241,12 +278,10 @@ async function live(seed) {
   const life = new SleepLife(app, { t, tz, every: random.pick(EVERY), random, sleepers, seed, wrong });
   life.press('play');
   const [share, pressing] = [random.pick([0, 0.1, 0.4]), random.pick([0, 0.02, 0.1])];
+  Object.assign(life, { firstNo: {}, playAt: Infinity }); // the first no by Kin, for countNap(), and the end of a Pause
   let untold = 0;
   for (let missing = 0; slot < t + part.days * DAY; slot += QUARTER) {
-    if (random.is(pressing)) {
-      life.world.t = Math.max(life.world.t, slot - random.below(QUARTER));
-      press(life, random);
-    }
+    pressBefore(slot, life, { random, pressing });
     if (random.is(0.01)) missing = random.below(LONGEST_GAP);
     missing -= 1;
     if (missing > 0) continue; // Kindroid does not start the app
@@ -255,6 +290,7 @@ async function live(seed) {
     count('starts that come late', isLate);
     life.world.t = Math.max(life.world.t, slot + (isLate ? QUARTER - 1 - random.below(MINUTE / 3) : random.below(START_DELAY_MS + 1)));
     const hasFallenAsleep = await startOnce(life, random, share, isLate ? beginsLate(slot, tz) : {});
+    if (life.playAt === Infinity) pauseUntilNap(life, random);
     if (random.is(hasFallenAsleep ? 0.2 : 0.01)) await goBack(life, random);
     if (random.is(0.02) && life.world.t < slot + QUARTER - MINUTE) await startOnce(life, random, 0); // twice in a quarter hour
   }

@@ -37,7 +37,7 @@ export function lateReading() {
 /** What sleep.json holds before the run: the other Kin, and with `--calls sleep` the chosen one, asleep for an hour. */
 export function filesBefore(calls, now) {
   const since = quarterOf(now) - HOUR;
-  const record = { status: 'confirmed', checkedAt: since, since, until: null, awakeSince: null, wakeQuestions: 1, isOutfitAsked: false, isAsleep: true, wakeAt: wakesAt(now) };
+  const record = { status: 'confirmed', checkedAt: since, since, until: null, wakeQuestions: 1, isOutfitAsked: false, isAsleep: true, wakeAt: wakesAt(now) };
   return { [SLEEP_FILE]: sleepFile({ [OTHER]: record, ...(calls === 'sleep' && { [KIN]: record }) }) };
 }
 

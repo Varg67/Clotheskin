@@ -5,13 +5,14 @@
 // the moment of the reply, goes everything that is "now" or "still to come".
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
+import { unwrapped, withoutStop } from './reading.mjs';
 
 export const SLEEP_FILE = 'sleep.json';
 export const SLEEP_COPY = 'sleep.damaged.json';
 /** What a start waits for sleep.json, longer than for its other files. */
 export const WAIT_MAX = 2000;
 /** A rest is never longer, and an hour of waking up that is as far away or further is not used. */
-export const REST_MAX = 14 * HOUR;
+export const REST_MAX = 12 * HOUR;
 export const QUESTIONS_MAX = 3;
 
 const COUNTS_FOR = 12 * HOUR;
@@ -20,7 +21,7 @@ const SAME_SLEEP = 90 * MINUTE;
 const AHEAD = QUARTER;
 const DAY = 24 * HOUR;
 const HALF_DAY = DAY / 2;
-const TIMES = ['checkedAt', 'since', 'until', 'awakeSince', 'wakeAt'];
+const TIMES = ['checkedAt', 'since', 'until', 'wakeAt'];
 const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked'].sort();
 
 export const [YES, NO, UNCLEAR] = ['yes', 'no', 'no clear answer'];
@@ -66,17 +67,26 @@ function nextShown(t, minutes, tz) {
   }
 }
 
-/** The hour of the day that this one is with AM or PM behind it, or null when they contradict each other. */
+/** The hour of the day that this one is with AM or PM behind it, "A" or "P", or null when they contradict each other. */
 function halfDay(hour, half) {
-  if (hour >= 1 && hour <= 12) return (hour % 12) + (half === 'PM' ? 12 : 0);
-  return (hour > 12) === (half === 'PM') ? hour : null;
+  if (hour >= 1 && hour <= 12) return (hour % 12) + (half === 'P' ? 12 : 0);
+  return (hour > 12) === (half === 'P') ? hour : null;
 }
 
-/** The hour that a text says: minutes of the day, or null when it says none. AM or PM must not contradict it. */
-function hourIn(text) {
-  const [, hour, minute, half] = /^(\d{1,2}):([0-5]\d)(?: ?([AP]M))?$/i.exec(typeof text === 'string' ? text.trim() : '') ?? [];
+/** The hour alone, which counts only with AM or PM behind it, and the hour with its minutes. */
+const HOURS = [/^(?<hour>\d{1,2}) ?(?<half>am|pm|a\.m\.|p\.m\.)$/i, /^(?<hour>\d{1,2})[:h](?<minute>[0-5]\d)(:[0-5]\d)?( ?(?<half>am|pm|a\.m\.|p\.m\.))?$/i];
+
+/**
+ * The hour that a text says: minutes of the day, or null when it says none. AM or PM must not contradict it. A full stop at the end
+ * does no harm.
+ */
+export function hourIn(text) {
+  if (typeof text !== 'string') return null;
+  const all = unwrapped(text);
+  const ways = [all, withoutStop(all)]; // the last full stop may belong to "a.m."
+  const { hour, minute = 0, half } = ways.flatMap((way) => HOURS.map((form) => form.exec(way))).find(Boolean)?.groups ?? {};
   if (hour === undefined || Number(hour) >= 24) return null;
-  const said = half ? halfDay(Number(hour), half.toUpperCase()) : Number(hour);
+  const said = half ? halfDay(Number(hour), half[0].toUpperCase()) : Number(hour);
   return said === null ? null : minutesOf(said, minute);
 }
 
@@ -101,20 +111,20 @@ export function isCounted(record, slot) {
 
 const counted = (record, slot) => (isCounted(record, slot) ? record : null);
 export const isSleeping = (record, slot) => Boolean(counted(record, slot)?.isAsleep);
-const NEVER_SLEPT = { since: null, until: null, awakeSince: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+const NEVER_SLEPT = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
 
 function fellAsleep(last, slot) {
   const now = { isAsleep: true, status: 'confirmed', checkedAt: slot };
-  const goesOn = Boolean(last?.since) && slot - last.awakeSince <= SAME_SLEEP;
+  const goesOn = Boolean(last?.since) && slot - last.until <= SAME_SLEEP;
   if (!goesOn) return { ...now, ...NEVER_SLEPT, since: slot };
-  return { ...last, ...now, until: null, awakeSince: null, wakeAt: stillToCome(last.wakeAt, slot) };
+  return { ...last, ...now, until: null, wakeAt: stillToCome(last.wakeAt, slot) };
 }
 
 function wokeUp(last, slot) {
   const now = { isAsleep: false, status: 'confirmed', checkedAt: slot };
   if (!last?.isAsleep) return { ...NEVER_SLEPT, ...last, ...now };
   const hasWoken = last.wakeAt > last.checkedAt && last.wakeAt <= slot;
-  return { ...last, ...now, until: Math.max(last.since, hasWoken ? last.wakeAt : slot), awakeSince: slot };
+  return { ...last, ...now, until: Math.max(last.since, hasWoken ? last.wakeAt : slot) };
 }
 
 /** An hour of waking up that is over when the Kin still sleeps was wrong. */
@@ -157,7 +167,7 @@ export function noteAt(saved, { t, tz }) {
   const record = counted(saved, t);
   if (!record || record.isAsleep || record.since === null || record.until === null || tz === null) return null;
   if (t >= record.until + NOTE_HOURS * HOUR) return null;
-  return { text: `You slept from about ${clockAt(record.since, tz)} to about ${clockAt(record.until, tz)}.`, hours: NOTE_HOURS };
+  return { text: `Your last sleep was from about ${clockAt(record.since, tz)} to about ${clockAt(record.until, tz)}.`, hours: NOTE_HOURS };
 }
 
 // The questions, word for word
@@ -189,7 +199,7 @@ export function placeQuestion({ name, place, sentence }, t, tz) {
     '- No scene: you decide, as your routine and the hour make likely.',
     '- Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.',
     '- Cannot tell: unknown.',
-    ...(place ? ['Still in the saved place: answer yes and copy it.'] : []),
+    ...(place ? ['Still in the saved place: answer yes in same_place and copy it.'] : []),
     'Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.',
     `{${place ? '"same_place":"[yes|no|unknown]",' : ''}"place":"[...]","action":"[...]","asleep":"[yes|no|unknown]"}`,
   ].join('\n');
@@ -239,7 +249,6 @@ function isRight(name, found, right, slot) {
   const [is, should] = [found[name], right[name]];
   if (is === should) return true;
   if (name === 'wakeAt') return is === null && should <= slot && !right.isAsleep;
-  if (name === 'awakeSince') return right.isAsleep || right.since === null;
   return right.since === null && ['wakeQuestions', 'isOutfitAsked'].includes(name);
 }
 

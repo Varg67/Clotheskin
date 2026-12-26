@@ -2,6 +2,7 @@
 // sleeps and when it wakes up: honestly, with mistakes, or in no usable form. What an answer means is known before it is written.
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
+import { NOT_CLEAR, NOT_KNOWN, waysOf } from './reading.mjs';
 import { NO, UNCLEAR, YES, clockAt } from './sleep-model.mjs';
 import { PRIVATE } from './world.mjs';
 
@@ -11,14 +12,14 @@ const ENDS = { 'on time': [-10, 10], early: [-240, -20], late: [20, 300] };
 
 /** What stands in the field `asleep`, by what it means. */
 export const WRITTEN = {
-  [YES]: ['yes', 'yes', 'yes', 'Yes', ' YES ', true],
-  [NO]: ['no', 'no', 'no', 'No', ' NO ', false],
-  [UNCLEAR]: [undefined, undefined, 'unknown', 'Unknown', '[yes|no|unknown]', '', null, 'asleep', 'awake', 'probably', 1, ['yes'], { is: 'yes' }],
+  [YES]: ['yes', 'yes', 'yes', 'yes', ...waysOf('yes')],
+  [NO]: ['no', 'no', 'no', 'no', ...waysOf('no')],
+  [UNCLEAR]: [undefined, undefined, undefined, ...NOT_KNOWN, ...NOT_CLEAR, 'asleep', 'awake'],
 };
 /** Hours that are none, whatever the Kin meant. */
 export const NO_HOURS = [
-  'unknown', 'Unknown.', '', null, undefined, '[...]', '7', 7, 730, '25:00', '24:00', '07:60', '7:5', '07:3', '007:30', '-07:30', '07.30', '07h30', '0730', '07:30:00', '07:30.', '7 AM',
-  'about 07:30', '07:30 tomorrow', '07:30 or 08:00', 'in the morning', 'at sunrise', 'half past seven', 'when the alarm rings', '07:30 A.M.', '07:30 XM', '19:30 AM', '00:30 PM', ['07:30'], { hour: '07:30' },
+  'unknown', 'Unknown.', '', null, undefined, '[...]', '7', '7.', '07h', '[7]', 7, 730, '25:00', '24:00', '07:60', '7:5', '07:3', '007:30', '-07:30', '07.30', '0730', '07:30:60',
+  'about 07:30', 'around 07:30', '07:30 tomorrow', 'tomorrow 07:30', '07:30 or 08:00', '[07:30] or [08:00]', 'in the morning', '7 in the morning', 'at sunrise', 'half past seven', 'when the alarm rings', '07:30 XM', '7 XM', '19 AM', '19:30 AM', '00:30 PM', ['07:30'], { hour: '07:30' },
 ];
 
 /** Moments in ms around `minutes` after `t`. */
@@ -51,7 +52,8 @@ function sleepsOf(random, { from, days, evening }) {
 /** How the Kin answers. `wrong`, `unclear`: the share of such answers about the sleep. `hours`: what it says of the hour. */
 const STYLES = {
   honest: {}, 'often honest': { wrong: 0.02, unclear: 0.05 }, mistaken: { wrong: 0.15 }, forgetful: { unclear: 0.4 }, 'says yes too easily': { wrong: 0.5, isYes: true },
-  'without hours': { hours: 'none' }, 'odd hours': { hours: 'any', unclear: 0.05 }, 'always the same hour': { hours: 'same' }, 'never sleeps': { isAwake: true },
+  'without hours': { hours: 'none' }, 'odd hours': { hours: 'any', unclear: 0.05 }, 'always the same hour': { hours: 'same' },
+  'hours as on a dial': { hours: 'dial' }, 'never sleeps': { isAwake: true },
 };
 export const STYLE_NAMES = Object.keys(STYLES);
 
@@ -85,15 +87,18 @@ export class Sleeper {
     return this.writeHour(clockAt(wakes, this.tz ?? 'UTC'));
   }
 
-  /** "07:30" in one of the ways that count, and with odd hours also in one that is open. */
+  /** "07:30" in one of the ways that count. As on a dial "15:20" is "3:20", and that is another hour. */
   writeHour(clock) {
+    const { random } = this;
     const [hour, minute] = clock.split(':');
-    const half = Number(hour) < 12 ? 'AM' : 'PM';
+    const [half, stops] = Number(hour) < 12 ? ['AM', 'a.m.'] : ['PM', 'p.m.'];
     const twelve = String(Number(hour) % 12 || 12);
-    const ways = [clock, clock, `${Number(hour)}:${minute}`, ` ${clock} `, `${twelve}:${minute} ${half}`, `${twelve.padStart(2, '0')}:${minute} ${half}`];
+    if (this.hours === 'dial' && random.is(0.6)) return `${twelve}:${minute}`;
+    const usual = [clock, `${Number(hour)}:${minute}`, ` ${clock} `, `${hour}h${minute}`, `${clock}:00`, `${clock}.`, `[${clock}]`];
+    const ways = [half, half.toLowerCase(), stops].flatMap((word) => [`${twelve}:${minute} ${word}`, `${twelve.padStart(2, '0')}:${minute}${word}`]);
     if (half === 'PM' || Number(hour) === 0) ways.push(`${clock} ${half}`);
-    if (this.hours === 'any') ways.push(`${twelve}:${minute}${half}`, `${twelve}:${minute} ${half.toLowerCase()}`);
-    return this.random.pick(ways);
+    if (minute === '00') ways.push(`${twelve} ${half}`, `${twelve}${half}`, `${twelve} ${stops}`);
+    return random.is(0.4) ? clock : random.pick(random.is(0.5) ? usual : ways);
   }
 }
 

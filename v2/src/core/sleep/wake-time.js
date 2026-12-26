@@ -9,8 +9,8 @@ const minuteOf = (hour, minute) => Number(hour) * HOUR_M + Number(minute);
 /** The minutes from one time of day forward to another. */
 const forward = (from, to) => (to - from + DAY_M) % DAY_M;
 
-/** H:MM or HH:MM, or with an h for the colon; seconds, which are not used; AM or PM, also with full stops. Nothing joined to it. */
-const TIME = /(?<![\p{L}\p{N}])(\d{1,2})(?:[:h]([0-5]\d)(?::[0-5]\d)?)?(?:\s*([AaPp])\.?\s?[Mm]\.?)?(?![\p{L}\p{N}])/gu;
+/** H:MM or HH:MM, or with an h for the colon or after it; seconds, not used; AM or PM, also with full stops. Nothing else joined to it. */
+const TIME = /(?<![\p{L}\p{N}])(\d{1,2})(?:[:hH]([0-5]\d)(?::[0-5]\d)?[hH]?)?(?:\s*([AaPp])\.?\s?[Mm]\.?)?(?![\p{L}\p{N}])/gu;
 
 /** The minute of the day of one match of TIME, or null. Without the minutes only with AM or PM, and never with one that contradicts it. */
 function minuteIn([, hourText, minuteText, half]) {

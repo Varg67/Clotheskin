@@ -86,13 +86,13 @@ const AFTER_OPTION = /^(?:$|\s*[,(]|\s*(?![-‐‑])\p{Pd}|\s+[-‐‑]|[-‐‑
 /** The words of a text, each with a space around it. What a hyphen joins is one word. */
 const wordsOf = (text) => ` ${(text.match(/[\p{L}\p{M}\p{N}]+(?:[-‐‑][\p{L}\p{M}\p{N}]+)*/gu) ?? []).join(' ')} `;
 
-/** The option that a value (in lower case) says, or null. With one in the explanation too, nothing is clear. */
+/** The option that a value (in lower case) says, or null. With another one in the explanation, nothing is clear. */
 function optionOf(value, options) {
   const names = options.map((option) => option.toLowerCase());
   const said = names.findIndex((name) => value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length)));
   if (said < 0) return null;
   const explanation = wordsOf(value.slice(names[said].length));
-  return names.some((name) => explanation.includes(wordsOf(name))) || names[said] === 'unknown' ? null : options[said];
+  return names.some((name, i) => i !== said && explanation.includes(wordsOf(name))) || names[said] === 'unknown' ? null : options[said];
 }
 
 /** What one value says, or null when it says nothing that can be used. */

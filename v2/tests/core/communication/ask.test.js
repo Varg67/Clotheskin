@@ -104,8 +104,8 @@ test('a full stop at the end of an option does no harm, inside or outside the br
 test('an explanation after an option does no harm: after a comma, a parenthesis or a dash (stories 63 and 64)', () => {
   const said = (value) => readAnswer(JSON.stringify({ same: value }), FIELDS).same;
   for (const value of ['yes, sleeping', 'yes, sleeping.', '[yes, sleeping]', '[yes, sleeping].', 'yes (deeply)', 'yes(deeply)', 'Yes - in bed', 'yes – in bed', 'yes—in bed', 'yes- in bed', 'yes -in bed',
-    'yes , mostly', 'yes, mostly', 'YES,mostly', 'yes,', 'true, sleeping', 'yes, nobody else', 'yes, I know', 'yes, no-one is here', 'yes, dormindo não']) assert.equal(said(value), 'yes', value);
-  for (const value of ['no, just resting', 'no, I moved', 'No (awake).', 'no - yesterday I was', 'false, awake']) assert.equal(said(value), 'no', value);
+    'yes , mostly', 'yes, mostly', 'YES,mostly', 'yes,', 'true, sleeping', 'yes, nobody else', 'yes, I know', 'yes, no-one is here', 'yes, dormindo não', 'yes, yes I am', 'yes, that is true']) assert.equal(said(value), 'yes', value);
+  for (const value of ['no, just resting', 'no, I moved', 'No (awake).', 'no, no longer there', 'no, no', 'No - no.', 'no - yesterday I was', 'false, awake']) assert.equal(said(value), 'no', value);
   assert.equal(readCheck('{"same":"no, just resting"}', FIELDS).same, 'no');
   assert.equal(readAnswer('{"mood":"sad, a little"}', { mood: ['Happy', 'Sad', 'Unknown'] }).mood, 'Sad');
   assert.equal(readAnswer('{"clothes":"no, just jeans"}', FIELDS).clothes, 'no, just jeans', 'a text stays as it is');
@@ -119,7 +119,8 @@ test('an option that stands in the explanation as a word, or anything else after
   }
   const fields = { fit: ['one piece', 'Two', 'unknown'] };
   assert.equal(readAnswer('{"fit":"two, not One  Piece"}', fields).fit, null, 'an option of more than one word');
-  assert.equal(readAnswer('{"fit":"two, not one"}', fields).fit, 'Two');
+  for (const value of ['two, not one', 'two, two']) assert.equal(readAnswer(JSON.stringify({ fit: value }), fields).fit, 'Two', value);
+  assert.equal(readAnswer('{"fit":"one piece, one  piece"}', fields).fit, 'one piece');
 });
 
 test('a field counts in any capitals, and with a backslash before the underscore (story 69)', () => {

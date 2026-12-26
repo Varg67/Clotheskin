@@ -7,7 +7,7 @@ import { EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { NOTHING_WRONG, SleepLife } from './sleep-life.mjs';
-import { NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, isCounted, isSleeping } from './sleep-model.mjs';
+import { NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, clockAt, isCounted, isSleeping } from './sleep-model.mjs';
 import { STYLE_NAMES, Sleeper } from './sleeper.mjs';
 import { KINS, PRIVATE, failure, loadApp } from './world.mjs';
 
@@ -132,8 +132,17 @@ function countStart(facts, { said, rest }) {
   COUNTS[`${said} ${isSleeping(before, slot)}`]?.(facts, slot);
 }
 
-/** One start, with a trouble in some of them. Returns whether a sleep began in it. */
-async function startOnce(life, random, share) {
+/**
+ * A start at the end of its quarter hour: the Kin says in the next one that it wakes up as that began.
+ * For the send, that hour is still to come.
+ */
+function beginsLate(slot, tz) {
+  const hour = clockAt(slot + QUARTER, tz ?? 'UTC');
+  return asked(WAKING, { text: JSON.stringify({ wake_at: hour }), hours: [hour] });
+}
+
+/** One start, with a trouble in some of them, over `usual`. Returns whether a sleep began in it. */
+async function startOnce(life, random, share, usual = {}) {
   const { world } = life;
   const name = random.is(share) ? random.pick(NAMES) : null;
   life.trouble = name; // for what is told of a failure
@@ -144,7 +153,7 @@ async function startOnce(life, random, share) {
     count(`a choice during the question about the ${topic}`);
     press(life, random);
   };
-  const facts = await life.start({ ...NOTHING_WRONG, ...(name && TROUBLES[name](random)), during });
+  const facts = await life.start({ ...NOTHING_WRONG, ...usual, ...(name && TROUBLES[name](random)), during });
   if (name && facts.start.isDue) count(name);
   count('damaged files that start over', facts.trace.saves(SLEEP_COPY).length);
   countStart(facts, { said: life.said.said, rest: life.clock.rest });
@@ -193,8 +202,10 @@ async function live(seed) {
     if (random.is(0.01)) missing = random.below(LONGEST_GAP);
     missing -= 1;
     if (missing > 0) continue; // Kindroid does not start the app
-    life.world.t = Math.max(life.world.t, slot + random.below(START_DELAY_MS + 1));
-    const hasFallenAsleep = await startOnce(life, random, share);
+    const isLate = random.is(0.03);
+    count('starts that come late', isLate);
+    life.world.t = Math.max(life.world.t, slot + (isLate ? QUARTER - 1 - random.below(MINUTE / 3) : random.below(START_DELAY_MS + 1)));
+    const hasFallenAsleep = await startOnce(life, random, share, isLate ? beginsLate(slot, tz) : {});
     if (random.is(hasFallenAsleep ? 0.2 : 0.01)) await goBack(life, random);
     if (random.is(0.02) && life.world.t < slot + QUARTER - MINUTE) await startOnce(life, random, 0); // twice in a quarter hour
   }

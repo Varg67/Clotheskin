@@ -370,7 +370,7 @@ const JUDGES = {
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [
     judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16), judge('notes-chaos.mjs', '--worlds', 40),
-    judge('notes-cost.mjs', '--worlds', 60), judge('notes-grid.mjs'), judge('kill.mjs', '--worlds', 60), // fewer can miss the moment on a busy machine
+    judge('notes-cost.mjs', '--worlds', 60), judge('notes-grid.mjs'), judge('kill.mjs', '--worlds', 130), // fewer can miss the moment on a busy machine
     ownTests('run/sync-notes'), // what goes wrong only when a call begins in the very ms in which the time is over
   ],
   sleep: [

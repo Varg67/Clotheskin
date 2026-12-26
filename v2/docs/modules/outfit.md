@@ -53,6 +53,7 @@ Only the whole text `one piece` counts: a "one-piece swimsuit" is a garment. The
 
 - Left out means the same as for the [place](place.md).
 
+- A part that says only `same` is the saved part (see [communication](communication.md)), before one piece is read: `same` in `lower` under a saved dress is `one piece`. So with a no and `same` in `upper`, only what the Kin named is new.
 - An answer holds an outfit when `upper` or `lower` is known. The parts that are unknown are saved as unknown, never filled in from the old outfit.
 - Texts stay as the Kin wrote them.
 - The outfit belongs to a Kin: another Kin has its own, and the first one's is still there when it is chosen again. Pause and Stop keep it. Nothing is told to the Kin.

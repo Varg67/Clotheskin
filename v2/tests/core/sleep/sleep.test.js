@@ -49,7 +49,7 @@ test('a normal night (stories 1 to 6)', () => {
   assert.equal(night.told(at('07:15')), null, 'nothing is told of a sleep that goes on');
   assert.deepEqual(night.send(at('07:30'), 'no'), [FOLLOWS.OUTFIT, null]);
   assert.deepEqual(night.entry, {
-    isAsleep: false, status: 'confirmed', checkedAt: at('07:30'), since: at('23:15'), until: at('07:30'), awakeSince: at('07:30'),
+    isAsleep: false, status: 'confirmed', checkedAt: at('07:30'), since: at('23:15'), until: at('07:30'),
     wakeAt: at('07:30'), wakeQuestions: 1, isOutfitAsked: true,
   });
   assert.equal(night.told(at('07:45')), 'You slept from about 23:15 to about 07:30.');
@@ -61,7 +61,7 @@ test('a normal night (stories 1 to 6)', () => {
 
 test('a first yes: asleep since that send', () => {
   const asleep = {
-    isAsleep: true, status: 'confirmed', checkedAt: at('23:15'), since: at('23:15'), until: null, awakeSince: null,
+    isAsleep: true, status: 'confirmed', checkedAt: at('23:15'), since: at('23:15'), until: null,
     wakeAt: null, wakeQuestions: 0, isOutfitAsked: false,
   };
   assert.deepEqual(sleepAfter(null, 'yes', at('23:15')), asleep);
@@ -83,19 +83,33 @@ test('awake in the night, and asleep again soon: the same sleep (stories 10 and 
   assert.deepEqual(slept(night), [at('23:15'), at('00:15')]);
   assert.equal(night.told(at('00:30')), 'You slept from about 23:15 to about 00:15.');
   assert.deepEqual(night.send(at('01:15'), 'yes'), [FOLLOWS.OUTFIT, null], 'the hour is known, and there was a no before this yes');
-  assert.deepEqual([slept(night), night.entry.wakeAt, night.entry.wakeQuestions, night.entry.awakeSince], [[at('23:15'), null], at('07:30'), 1, null]);
+  assert.deepEqual([slept(night), night.entry.wakeAt, night.entry.wakeQuestions], [[at('23:15'), null], at('07:30'), 1]);
   assert.equal(night.told(at('01:30')), null);
   assert.deepEqual(night.send(at('02:15'), 'yes'), [FOLLOWS.NOTHING, at('07:30')]);
 });
 
-test('90 minutes after the first no it is the same sleep, and later another one (story 12)', () => {
+test('90 minutes after its end it is the same sleep, and later another one (story 12)', () => {
   const awake = sleepAfter(sleepAfter(null, 'yes', at('23:15')), 'no', at('00:15'));
   const again = sleepAfter(awake, 'no', at('01:15'));
-  assert.equal(again.awakeSince, at('00:15'), 'the first no counts');
   for (const last of [awake, again]) {
     assert.equal(sleepAfter(last, 'yes', at('01:45')).since, at('23:15'));
     assert.deepEqual(sleepAfter(last, 'yes', at('02:00')), sleepAfter(null, 'yes', at('02:00')), 'nothing of the old one stays');
   }
+});
+
+test('the 90 minutes count from the hour of waking up, not from the no that came later (story 57)', () => {
+  const night = resting();
+  night.send(at('13:45', 23), 'no');
+  assert.deepEqual(slept(night), [at('23:15'), at('07:30')]);
+  assert.deepEqual(sleepAfter(night.entry, 'yes', at('14:45', 23)), sleepAfter(null, 'yes', at('14:45', 23)));
+  const early = sleepAfter({ ...sleepAfter(null, 'yes', at('06:15')), wakeAt: at('07:20') }, 'no', at('07:30'));
+  assert.equal(early.until, at('07:20'));
+  assert.deepEqual([at('08:45'), at('09:00')].map((slot) => sleepAfter(early, 'yes', slot).since), [at('06:15'), at('09:00')]);
+});
+
+test('after a no without a known sleep, a yes always begins one', () => {
+  const awake = sleepAfter(null, 'no', at('23:00'));
+  assert.deepEqual(sleepAfter(awake, 'yes', at('23:15')), sleepAfter(null, 'yes', at('23:15')));
 });
 
 test('still asleep at the hour: it is asked again, and the next yes makes a new rest (story 13)', () => {
@@ -173,7 +187,7 @@ test('a Kin that never says that it sleeps: the outfit every time, and nothing i
     assert.deepEqual(day.send(at(time), said), [FOLLOWS.OUTFIT, null]);
     assert.equal(day.told(at(time)), null);
   }
-  assert.deepEqual(day.entry, { ...sleepAfter(null, 'no', at('15:15')), since: null, until: null, awakeSince: null, isOutfitAsked: false });
+  assert.deepEqual(day.entry, { ...sleepAfter(null, 'no', at('15:15')), since: null, until: null, isOutfitAsked: false });
 });
 
 test('Play in the night, and the Kin still sleeps: it rests again at once, without the outfit (story 24)', () => {
@@ -267,9 +281,9 @@ test('sleep.json: missing is none, damaged is said to be damaged', () => {
   const again = sleepAfter(asleep, null, at('07:30'));
   night.send(at('07:30'), 'no');
   for (const good of [asleep, again, night.entry, sleepAfter(null, 'no', at('12:15'))]) assert.deepEqual(readSleeps(file(good)).sleeps.k1, good);
-  const wrong = [{ isAsleep: 'yes' }, { status: 'changed' }, { checkedAt: null }, { since: null }, { since: 'soon' }, { until: at('07:30') }, { awakeSince: at('07:30') },
+  const wrong = [{ isAsleep: 'yes' }, { status: 'changed' }, { checkedAt: null }, { since: null }, { since: 'soon' }, { until: at('07:30') },
     { wakeAt: '07:30' }, { wakeQuestions: -1 }, { wakeQuestions: null }, { isOutfitAsked: undefined }].map((fields) => ({ ...asleep, ...fields }));
-  const wrongAwake = [{ since: null }, { until: null }, { awakeSince: null }].map((fields) => ({ ...night.entry, ...fields }));
+  const wrongAwake = [{ since: null }, { until: null }].map((fields) => ({ ...night.entry, ...fields }));
   for (const text of ['', '{"v":1,', '{}', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":[]}', file(null), ...[...wrong, ...wrongAwake].map(file)]) {
     assert.throws(() => readSleeps(text), DamagedFile, text);
   }

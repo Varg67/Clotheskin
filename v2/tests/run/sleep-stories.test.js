@@ -172,6 +172,17 @@ test('Pause and the slider keep the rest; Play after its end sends at the next q
   assert.deepEqual(await until(slid, at('07:50')), ['07:30 place outfit', '07:45 place outfit']);
 });
 
+test('awake at 07:30 but only asked at 13:45: a nap an hour later is another sleep (story 57)', async () => {
+  const day = (time) => at(time, 23);
+  const world = await resting({ says: [[at('23:15'), 'yes'], [at('07:30'), 'no'], [day('14:45'), 'yes']], intervalMin: 30 });
+  world.set({ run: 'paused' });
+  await world.runUntil(day('13:40'));
+  world.resume();
+  world.newSends();
+  assert.deepEqual([await until(world, day('13:50')), world.slept()], [['13:45 place outfit'], ['23:15', '07:30']]);
+  assert.deepEqual([(await until(world, day('14:50'))).at(-1), world.slept()], ['14:45 place hour', ['14:45', null]]);
+});
+
 test('Stop and Play ends the rest, and the question holds the saved sleep (story 28)', async () => {
   const world = await resting();
   await world.runUntil(at('03:05'));

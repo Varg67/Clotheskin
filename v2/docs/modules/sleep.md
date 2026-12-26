@@ -89,6 +89,7 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 - Without a known time zone the app does not rest, also when the hour was saved before.
 - Without a usable hour the app never rests: it keeps the rhythm and asks only the place question.
 - Known limit: a start has about 78 seconds for its two replies. A Kin that always takes 39 seconds or more never gets its hour through, so the app never rests for it. The question goes out again after each yes for which there is time, since one without a reply does not count.
+- Known limit: a sleep of more than about 12 and a half hours (15 minutes interval), 13 (30 minutes) or 14 (1 hour) can use up its three questions with hours that are too far, and then the app does not rest in it.
 - Known limit: when `sleep.json` cannot be saved right at a no, that no is lost. The next yes then counts as the second one, and the rest lasts at most until the hour that the Kin gave.
 - Known limit: who talks with the Kin in the night still sees "Asleep" until the hour, or until Play is pressed. The talk itself is not changed, since nothing was told.
 

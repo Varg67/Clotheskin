@@ -2611,6 +2611,31 @@ const tests = {
     assert.equal((await slow.sleep())[1], 'Since about 23:15. Was to wake up at 07:30.', 'a phone that is behind');
     await slow.close();
   },
+  async 'story 60: in a sleep in which the outfit was asked, its card promises the next question when the Kin is awake'() {
+    const awake = 'The app asks again when Isa is awake.';
+    const usual = 'The app asks again after the next reply.';
+    const shown = async (outfits, { shot = null, ...rest } = {}) => {
+      const p = await open({ ...NIGHT, outfits, ...rest });
+      const [, sentence] = await p.outfit();
+      if (shot) await p.shot(shot);
+      await p.close();
+      return sentence;
+    };
+    const old = { ...OUTFIT, status: 'unconfirmed', since: EVE, checkedAt: EVE };
+    const failed = { v: 1, outfits: { k1: old }, lastQuestion: { k1: 'failed' } };
+    const from = 'The last outfit question did not get through. Last confirmed at 21 Dec, 23:15.';
+    assert.equal(await shown(failed, { shot: 'story-60' }), `${from} ${awake}`);
+    assert.equal(await shown(outfitsOf({ k1: old })), `The last question had no clear answer. Last confirmed at 21 Dec, 23:15. ${awake}`);
+    assert.ok((await shown(outfitsOf({ k1: { ...old, status: 'changed' } }))).endsWith(awake));
+    assert.ok((await shown({ v: 1, outfits: {}, lastQuestion: { k1: 'unreadable' } })).endsWith(awake));
+    assert.equal(await shown('{'), 'None can be shown. The app starts over, and asks again when Isa is awake.');
+    assert.ok((await shown(failed, { kins: null })).endsWith('The app asks again when the Kin is awake.'));
+    assert.equal(await shown(outfitsOf({ k1: PYJAMAS })), 'Confirmed at 00:15.');
+    const others = { 'not asked yet': { ...ASLEEP, isOutfitAsked: false }, awake: { ...AWAKE, checkedAt: at('02:15') } };
+    for (const [name, sleep] of Object.entries(others)) assert.equal(await shown(failed, { sleeps: sleepsOf({ k1: sleep }) }), `${from} ${usual}`, name);
+    assert.ok((await shown(failed, { sleeps: null })).endsWith(usual), 'nothing is known of the sleep');
+    assert.ok((await shown(failed, { now: '2026-12-22T19:30:00Z' })).endsWith(usual), 'a sleep that counts no more');
+  },
   async 'a sleep that could not be saved is not shown as true now, once its run is over'() {
     const after = async (sleep, asleep, shot) => {
       const p = await open({ ...NIGHT, now: at('07:30:30'), state: sentAt('07:30', asleep), sleeps: sleep && sleepsOf({ k1: sleep }) });

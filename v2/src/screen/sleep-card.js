@@ -46,9 +46,13 @@ function unsavedSleepText(file, saved, view) {
   return unsavedText(SLEEP_CARD, reply, { at: saved.checkedAt, said: `${title.toLowerCase()}. ${sentence}` }, view);
 }
 
-/** Shows only a sleep that still counts, by Kindroid's time. Every hour in this card goes without its day while it is near. */
+/**
+ * Shows only a sleep that still counts, by Kindroid's time, and returns it, or null. Every hour in this card goes without
+ * its day while it is near.
+ */
 export function drawSleep(view, file) {
   const { times, now } = view;
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
   drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
+  return saved;
 }

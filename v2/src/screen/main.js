@@ -152,8 +152,7 @@ export function start() {
     draw(view, held);
     drawLight(view);
     drawPlace(view, places);
-    drawSleep(view, sleeps);
-    drawOutfit(view, outfits);
+    drawOutfit(view, outfits, drawSleep(view, sleeps));
     drawTests(view, tester);
   };
   const fileOf = (path, key, read) => new KinFile({ path, key, read, bridge, now: Date.now, changed: redraw });

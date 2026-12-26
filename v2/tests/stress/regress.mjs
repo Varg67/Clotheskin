@@ -9,9 +9,12 @@
 //   lock   that, and the changes from the safety lock on: the lock, a 404 that blames no Kin, the Kin in an open send, and
 //          the note of the last question in outfit.json. Tried from 31035ca, f6fde8c, 864a8a9 and 5f401f6: before all of
 //          them, between them and after them
+//   sleep  the Kin is asked whether it sleeps too, says no every time, and that is saved. It never sleeps, so all else is the same:
+//          the sends, the questions about the outfit and the notes. In the question of the clock only the words about the sleep are
+//          new. Tried from af24983
 // A rule is given to the older version, which then makes the same start again, or what it explains is worked out from the
 // rule. All the rest of the start must be the same: a change that comes along with an explained one is wrong.
-//   node v2/tests/stress/regress.mjs --against <git revision> [--explain notes|files|lock]
+//   node v2/tests/stress/regress.mjs --against <git revision> [--explain notes|files|lock|sleep]
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,10 +23,14 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { EVERY, LOCKED_WAIT, LOG_LENGTH, MINUTE, Model, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, usualWait, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
+import { NO, SLEEP_FILE } from './sleep-model.mjs';
 import { SAME_ALONE, isOutfit, openTrouble } from './trouble.mjs';
 import { KINS, createWorld, failure, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'notes', 'files', 'lock'] });
+const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'notes', 'files', 'lock', 'sleep'] });
+const isSleep = part.explain === 'sleep';
+/** Whether the older version reads scene.json only after the question of the clock. */
+const readsSceneLate = ['notes', 'files', 'lock'].includes(part.explain);
 
 /** The app as it was at a git revision, in a folder of its own. */
 function checkOut(revision) {
@@ -102,22 +109,37 @@ const withFirstReading = (trouble) => (call, path, nth) => {
 /** What a version noted in outfit.json, or nothing. */
 const outfitsOf = ({ files }) => JSON.parse(files.get(FILES.OUTFIT) ?? '{"v":1,"outfits":{}}');
 
+/** The question about the place as it was before it asked for the sleep. */
+const ASLEEP = [
+  [', what are you doing, and are you asleep?', ', and what are you doing?'],
+  ['- Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.\n', ''],
+  ['with one of its options or a short text', 'with a short text'], [',"asleep":"[yes|no|unknown]"', ''],
+];
+const withoutSleep = (question) => ASLEEP.reduce((text, [now, then]) => text.replace(now, then), question);
+
+/** The older version has no sleep.json. Nothing goes wrong with it here, and it takes no time. */
+const withoutSleepFile = (plan) => (call, path, nth) => (path === SLEEP_FILE ? { ms: 0 } : plan(call, path, nth));
+const AWAKE = JSON.stringify({ place: 'garden', action: 'reading', asleep: NO });
+
 /** One start of a version: what it told, asked and saved. */
 async function startOf(world) {
-  const [before, saves] = [world.asks.length, world.writes.length];
+  const [before, savedBefore] = [world.asks.length, world.writes.length];
   const end = await world.start();
   const all = world.asks.slice(before);
   const ofTheClock = all.filter(({ question }) => !isOutfit(question));
-  const asks = ofTheClock.map(({ kinId, at, timeoutMs }) => [kinId, iso(at), timeoutMs]);
+  const asks = ofTheClock.map(({ kinId, at, timeoutMs, question }) => [kinId, iso(at), timeoutMs, isSleep && withoutSleep(question)]);
   const aboutOutfit = all.filter(({ question }) => isOutfit(question))
     .map(({ kinId, at, timeoutMs, question }) => [kinId, iso(at), timeoutMs, question]);
-  const state = { ...recordOf(world), version: null };
-  const saved = world.writes.slice(saves).map(({ path }) => path);
+  const { restUntil, ...record } = recordOf(world);
+  const state = { ...record, version: null, ...(restUntil && { restUntil }) };
+  const saved = world.writes.slice(savedBefore).map(({ path }) => path);
+  const sleepSaves = saved.filter((path) => path === SLEEP_FILE).length;
   const outfit = { asks: aboutOutfit, saves: saved.filter((path) => path === FILES.OUTFIT).length, file: outfitsOf(world) };
-  return { tries: Math.max(world.tries, asks.length), end, asks, state, saves: saved.filter((path) => path !== FILES.OUTFIT), outfit };
+  const saves = saved.filter((path) => ![FILES.OUTFIT, SLEEP_FILE].includes(path));
+  return { tries: Math.max(world.tries, asks.length), end, asks, state, saves, notes: world.notes.length, outfit, sleepSaves };
 }
 
-const told = ({ tries, end, asks, state, saves, outfit }) => JSON.stringify([tries, end, asks, state, saves, outfit]);
+const told = ({ tries, end, asks, state, saves, notes, outfit }) => JSON.stringify([tries, end, asks, state, saves, notes, outfit]);
 const withoutRetry = (start) => told({ ...start, state: { ...start.state, retrySlot: null } });
 
 const without = (value, name) => value && Object.fromEntries(Object.entries(value).filter(([key]) => key !== name));
@@ -223,6 +245,7 @@ function withoutBlame({ end, state, ...start }) {
 }
 
 const totals = { starts: 0, questions: 0 };
+let awakeSaves = 0;
 const explained = {};
 
 /** One start of both versions, from the files of this one. Compared after the rules that `--explain` names are given to the older. */
@@ -243,7 +266,7 @@ async function startBoth({ now, then }, trouble, { choices, t, kins }) {
   const { outfitAnswered } = trouble;
   let oneFile = choices.oneFile();
   let older = await olderStart(oneFile);
-  if (part.explain !== 'nothing' && !trouble.isFirstLost && told(newer) !== told(older)) {
+  if (readsSceneLate && !trouble.isFirstLost && told(newer) !== told(older)) {
     readsScene = false; // it has the file from the start
     const again = await olderStart(oneFile);
     if (told(again) !== told(older)) names.push('the outfit does not wait for scene.json');
@@ -270,8 +293,11 @@ async function live(apps, seed) {
   const random = chance(seed);
   const from = FIRST + random.below(100 * 96) * QUARTER;
   const trouble = openTrouble(seed, random.next() * 0.25);
-  const { onAsk } = trouble;
-  const plan = part.explain === 'nothing' ? trouble.plan : withFirstReading(trouble);
+  const plan = withoutSleepFile(readsSceneLate ? withFirstReading(trouble) : trouble.plan);
+  const onAsk = (n, question) => {
+    const answer = trouble.onAsk(n, question);
+    return isSleep && !isOutfit(question) ? { ...answer, text: AWAKE } : answer;
+  };
   const [now, then] = apps.map((app) => Object.assign(createWorld(app, { t: from, isWhole: true }), { plan, onAsk }));
   const choices = openChoices(random, from);
   for (let n = 0; n < QUARTERS; n += 1) {
@@ -302,6 +328,7 @@ function compare(start, seed) {
   const { now, then, t, names, isNotFound } = start;
   totals.starts += 1;
   totals.questions += now.asks.length;
+  awakeSaves += now.sleepSaves;
   const isLock = part.explain === 'lock';
   const { plain, names: added } = isLock ? addedOf(start) : { plain: start, names: [] };
   const isSame = told(plain.now) === told(plain.then);
@@ -314,7 +341,8 @@ const folder = checkOut(part.against);
 try {
   const apps = [await loadApp(part.app), await loadApp(join(folder, 'v2'))];
   for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) await live(apps, seed);
-  const isExplained = part.explain !== 'nothing';
+  if (isSleep) totals['starts in which the sleep was saved'] = awakeSaves;
+  const isExplained = part.explain !== 'nothing' && !isSleep;
   const differences = Object.values(explained).reduce((sum, times) => sum + times, 0);
   part.finish({ worlds: part.worlds, ...totals, ...(isExplained && { [`differences that the ${part.explain} explains`]: differences }) }, explained);
 } finally {

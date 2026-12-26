@@ -1,6 +1,6 @@
 // The three files of the choices and state.json with random changes: each is valid or said to be damaged, and a valid one, however odd,
 // gives a next send that is a quarter hour and not far away.
-import { BLOCKED_MAX, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
+import { MINUTE, Model, QUARTER, REST_BLOCKED_MAX, BLOCKED_MAX, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { loadApp } from './world.mjs';
 
@@ -10,7 +10,8 @@ const random = chance(part.seed);
 const NOW = Date.parse('2026-08-01T10:00:00Z');
 
 const FAR = ['+010000-01-01T00:00:00.000Z', '+275760-09-13T00:00:00.000Z', '-000001-01-01T00:00:00.000Z', '9999-01-01T00:00:00.000Z'];
-const TIMES = [null, ...FAR, ...[-7 * 24 * 60, -60, -15, 0, 15, 30, 60, 75, 90, 7 * 24 * 60].map((minutes) => iso(NOW + minutes * MINUTE))];
+const AROUND = [-7 * 24 * 60, -60, -15, 0, 15, 30, 60, 75, 90, 14 * 60, 15 * 60, 7 * 24 * 60]; // minutes from now
+const TIMES = [null, ...FAR, ...AROUND.map((minutes) => iso(NOW + minutes * MINUTE))];
 /** New ones every time: a later change may go into the list or the object. */
 const odd = () => [null, undefined, NaN, 0, -1, 1, 1.5, 1e21, '', 'x', 'running', 'stopped', 'ok', 'offline', 'connection', true, [], {},
   '2026-08-01', '2026-08-01T10:00:00+03:00', iso(NOW + 1)];
@@ -18,10 +19,10 @@ const BROKEN = ['', '"', '}', '\\', '\u0000'];
 
 const CHOICES = Object.values(new Model({ run: 'running', since: NOW - 60 * MINUTE }).files()).map((text) => JSON.parse(text));
 const STATE = {
-  v: 1, version: '2', tz: 'UTC', lastStartAt: iso(NOW), sending: null, lastSlot: iso(NOW - 30 * MINUTE), failures: 1, retrySlot: iso(NOW + QUARTER), problem: 'connection',
+  v: 1, version: '2', tz: 'UTC', lastStartAt: iso(NOW), sending: null, lastSlot: iso(NOW - 30 * MINUTE), failures: 1, retrySlot: iso(NOW + QUARTER), restUntil: iso(NOW + 7 * 60 * MINUTE), problem: 'connection',
   reply: { kinId: 'k1', at: iso(NOW), ms: 5, text: 'a' }, log: [{ slot: iso(NOW), at: iso(NOW), ms: 3, result: 'ok' }],
 };
-const HOLDS_TIME = new Set(['since', 'changedAt', 'lastStartAt', 'lastSlot', 'retrySlot', 'slot', 'at']);
+const HOLDS_TIME = new Set(['since', 'changedAt', 'lastStartAt', 'lastSlot', 'retrySlot', 'restUntil', 'slot', 'at']);
 
 /** Changes one value of an object, or of one inside it; most times to another time where a time belongs. */
 function changeOne(value) {
@@ -65,7 +66,8 @@ function check(settings, state) {
   if (next === null) return settings.run === 'running' ? 'nothing is planned' : null;
   if (iso(Date.parse(next)) !== next || Date.parse(next) % QUARTER !== 0) return `the next send is at ${next}`;
   const minutes = (Date.parse(next) - now) / MINUTE;
-  return minutes > BLOCKED_MAX ? `the next send is ${minutes} minutes away` : null;
+  const isResting = next === closed.restUntil;
+  return minutes > (isResting ? REST_BLOCKED_MAX : BLOCKED_MAX) ? `the next send is ${minutes} minutes away` : null;
 }
 
 let valid = 0;

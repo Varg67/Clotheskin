@@ -1,17 +1,19 @@
 // Every combination of saved times near a quarter hour: the app and the model must say the same next send. And every
 // order of results: they must agree on whether the safety lock holds.
-import { EVERY, MINUTE, Model, QUARTER } from './model.mjs';
+import { EVERY, MINUTE, Model, QUARTER, REST_BLOCKED_MAX } from './model.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP });
 const app = await loadApp(part.app);
+const REST_MAX = 14 * 60; // minutes
 const NOON = Date.parse('2026-08-01T12:00:00Z');
 const quarter = (n) => NOON + n * QUARTER;
 const near = (n) => [quarter(n), quarter(n) + 1, quarter(n) + 7 * MINUTE, quarter(n + 1) - 1];
 
 const LAST = [null, ...[-5, -4, -3, -2, -1, 0].map(quarter)];
-const WAITS = [null, 15, 30, 60];
+/** What the last send left, in minutes from it: a wait, or a rest. There never are both. */
+const LEFT_BEHIND = [null, ...[15, 30, 60].map((wait) => ({ wait })), ...[15, 60, 435, REST_MAX, REST_MAX + 90].map((rest) => ({ rest }))];
 const SINCE = [-5, -3, -2, -1, 0].flatMap(near);
 const CHANGED = [null, ...[-4, -2, -1, 0].flatMap(near)];
 const NOW = [quarter(0), quarter(0) + 1, quarter(0) + 2 * MINUTE, quarter(1) - 1, quarter(1), quarter(2) + 5];
@@ -24,12 +26,27 @@ const tooFarAhead = (now) => now + QUARTER + 1;
 const HELD = [(time) => [time, null], (time) => [null, time], (time) => [time, time - 1], (time) => [time - QUARTER, time],
   (time, now) => [time, tooFarAhead(now)], (time, now) => [now + 365 * 96 * QUARTER, time]];
 
+/**
+ * The rest as it is believed at `now`: null when only a wrong clock can have written it. Undefined when that is open, for the
+ * documents say both 14 hours and half an hour more.
+ */
+function believed(rest, now) {
+  const ahead = rest === null ? 0 : (rest - now) / MINUTE;
+  if (ahead > REST_BLOCKED_MAX) return null;
+  return ahead > REST_MAX ? undefined : rest;
+}
+
 let compared = 0;
-for (const [every, last, wait, since, changed, now] of mix(EVERY, LAST, WAITS, SINCE, CHANGED, NOW)) {
-  if (since > now || changed > now || (last === null && wait !== null)) continue;
-  const retry = wait === null ? null : last + wait * MINUTE;
-  const model = new Model({ run: 'running', every, since, changed, last, retry });
-  const state = { ...app.readState(null), lastSlot: last && iso(last), retrySlot: retry && iso(retry), failures: wait ? 1 : 0 };
+let rests = 0;
+for (const [every, last, left, since, changed, now] of mix(EVERY, LAST, LEFT_BEHIND, SINCE, CHANGED, NOW)) {
+  if (since > now || changed > now || (last === null && left !== null)) continue;
+  const [retry, saved] = [left?.wait, left?.rest].map((minutes) => (minutes ? last + minutes * MINUTE : null));
+  const rest = believed(saved, now);
+  if (rest === undefined) continue;
+  rests += saved !== null;
+  const model = new Model({ run: 'running', every, since, changed, last, retry, rest });
+  const [lastSlot, retrySlot, restUntil] = [last, retry, saved].map((time) => time && iso(time));
+  const state = { ...app.readState(null), lastSlot, retrySlot, restUntil, failures: retry ? 1 : 0 };
   const right = [iso(model.next()), model.isDue(now)].join();
   for (const held of HELD) {
     const files = new Model({ run: 'running', every, since: held(since, now), changed: changed === null ? [null, tooFarAhead(now)] : held(changed, now) }).files();
@@ -69,4 +86,4 @@ for (let length = 1; length <= LONGEST_ORDER && app.isLocked; length += 1) {
   }
 }
 if (!app.isLocked) part.note(null, 'the app has no isLocked() in src/core/clock/');
-part.finish({ combinations: compared, 'orders of results': orders });
+part.finish({ combinations: compared, 'with a rest': rests, 'orders of results': orders });

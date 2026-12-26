@@ -74,8 +74,8 @@ One question at most, after a send with a reply that counts:
 | everything else | the outfit, as always |
 
 - A question about the hour counts when it got a reply, whatever that says, also an empty one. One that is thrown away (Pause, Stop or another Kin) does not count.
-- The outfit counts as asked when it is about to be asked, also when it then fails or when `outfit.json` cannot be read.
-- When `sleep.json` could not be read or saved, a yes is followed by nothing. Any other reply is followed by the outfit.
+- The outfit counts as asked when it is about to be asked, also when it then fails, when `outfit.json` cannot be read, or when the time of the start runs out just before it (a first reply that took more than about a minute).
+- When `sleep.json` could not be read or saved, a yes is followed by nothing. When it could not be read, any other reply is followed by the outfit; when only the save failed, the table holds for it.
 
 ## The rest
 
@@ -86,6 +86,7 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 - The clock keeps the rest: `restUntil` in `state.json`, saved with that reply. It knows a time and nothing of sleep. See [the clock](clock.md).
 - **It ends early** with a new count: one tap on Play, another Kin, or Stop and Play. Pause and the slider keep it. If the Kin still says yes then, the app rests again: that sleep was saved already.
 - **Still asleep at the hour**: the hour is asked again, as the table says, and the next yes makes a new rest.
+- Without a known time zone the app does not rest, also when the hour was saved before.
 - Without a usable hour the app never rests: it keeps the rhythm and asks only the place question.
 - Known limit: a Kin that always takes more than about a minute to reply leaves no time for the question about the hour, so the app never rests for it.
 - Known limit: when `sleep.json` cannot be saved right at a no, that no is lost. The next yes then counts as the second one, and the rest lasts at most until the hour that the Kin gave.
@@ -108,7 +109,7 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 
 ## In the run
 
-1. `sleep.json` is read beside the other files of a start. A start waits for it at most 2 seconds longer than for the others. When it comes later, but before the question is written, the question still uses it. A send never fails because of it.
+1. `sleep.json` is read beside the other files of a start. A start waits for it at most 2 seconds longer than for the others. When it comes later, but before the question is written, the question still uses it. When it comes after the question, this send gives no rest: the next yes does. A send never fails because of it.
 2. A file that could not be read is read again for the answer, as `place.json` is. One that still cannot be read is not overwritten, and that answer is lost.
 3. After the reply: `state.json` first, with the rest, then place and sleep side by side, then the notes, then the one question that follows.
 4. The hour of waking up is saved only when Play and the Kin still hold, read again, as for the outfit. A question that fails is not repeated in the same run and never fails it.

@@ -1904,7 +1904,7 @@ function plannedText(view) {
     return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
   }
   if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to ${minutesText(START_DELAY_MS)} to start it.`);
-  if (isAtRest(view)) return said('ok', 'Asleep', `${kin ? kin.name : 'Your Kin'} is asleep. The app asks again at ${slot}. To ask sooner, press Play.`);
+  if (isAtRest(view)) return said('ok', 'Asleep', `${kin ? kin.name : 'Your Kin'} is asleep. The app asks again at ${times.near(next, now)}. To ask sooner, press Play.`);
   return said('ok', 'Running', `Asks ${kin ? kin.name : 'your Kin'} at ${slot}, then every ${everyText(settings.intervalMin)}.`);
 }
 

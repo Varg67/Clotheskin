@@ -2636,6 +2636,19 @@ const tests = {
     assert.ok((await shown(failed, { sleeps: null })).endsWith(usual), 'nothing is known of the sleep');
     assert.ok((await shown(failed, { now: '2026-12-22T19:30:00Z' })).endsWith(usual), 'a sleep that counts no more');
   },
+  async 'story 61: the rest before midnight says the hour without its day'() {
+    const sent = '2026-12-21T23:30:00.000Z';
+    const p = await open({
+      ...NIGHT, now: '2026-12-21T23:40:00Z', settings: { ...NIGHT.settings, intervalMin: 15 },
+      state: { ...NIGHT.state, lastStartAt: sent, lastSlot: sent, reply: null, log: [{ ...LOG[0], slot: sent, at: sent }] },
+      sleeps: sleepsOf({ k1: { ...ASLEEP, checkedAt: sent } }), places: placesOf({ k1: { ...BEDROOM, checkedAt: EVE, actionAt: EVE } }),
+      outfits: outfitsOf({ k1: { ...PYJAMAS, since: EVE, checkedAt: EVE } }),
+    });
+    assert.equal(await p.text('sentence'), 'Isa is asleep. The app asks again at 07:30. To ask sooner, press Play.');
+    assert.deepEqual([await p.text('next'), await p.sleep()], ['22 Dec, 07:30', ['Asleep', 'Since about 23:15. Wakes up at 07:30.']]);
+    await p.shot('story-61');
+    await p.close();
+  },
   async 'a sleep that could not be saved is not shown as true now, once its run is over'() {
     const after = async (sleep, asleep, shot) => {
       const p = await open({ ...NIGHT, now: at('07:30:30'), state: sentAt('07:30', asleep), sleeps: sleep && sleepsOf({ k1: sleep }) });

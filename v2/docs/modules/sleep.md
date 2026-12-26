@@ -40,7 +40,7 @@ You slept from about 23:15 to about 07:30.
 
 ## The hour of waking up
 
-- `H:MM` or `HH:MM`, also with AM or PM after it, and nothing else: no list of words, no guess from "7" or "in the morning".
+- `H:MM` or `HH:MM`, also with an AM or PM after it that does not contradict it, and nothing else: no list of words, no guess from "7" or "in the morning".
 - It is the next time that the clock of the person shows that hour. An hour that the clock skips that night (daylight saving) is the moment after the gap; one that it shows twice is the first.
 - It is used only when it is less than 14 hours after `T`, the quarter hour of the send. Anything else is not known. The clock has that number, `REST_MAX`, because it is also the longest rest; `run/` hands it to the module.
 
@@ -53,10 +53,11 @@ A sleep belongs to a Kin. What is saved of it still **counts** until 12 hours af
 | Answer | Nothing saved, or awake | Asleep |
 |---|---|---|
 | yes | asleep since `T` | goes on, confirmed |
-| no | awake, confirmed | awake. The sleep lasted until the hour of waking up when that lies after the last yes and not after now, otherwise until `T` |
+| no | awake, confirmed | awake. The sleep lasted until the hour of waking up when that lies after the last yes and not after `T`, otherwise until `T`. It never ends before it began |
 | unknown, no clear answer, or the field left out | as it was, not confirmed; nothing when nothing is saved | as it was, not confirmed |
 
 - **The same sleep goes on** when a yes comes 90 minutes or less after the first no: it keeps its beginning, its count of questions and whether the outfit was asked. An hour of waking up that is still to come stays.
+- An hour that is over when the Kin says yes was wrong, and is forgotten.
 - "No" when nothing counts: awake, and no sleep is known. Nothing is told.
 - A nap follows the same rules.
 
@@ -69,7 +70,7 @@ One question at most, after a send with a reply that counts:
 | yes, no usable hour of waking up, fewer than 3 questions for it in this sleep, time zone known | the hour of waking up |
 | yes, and the outfit was not asked in this sleep | the outfit, this once |
 | yes, otherwise | nothing |
-| no clear answer, while a sleep counts | nothing |
+| no clear answer, and the Kin is saved as asleep | nothing |
 | everything else | the outfit, as always |
 
 - A question about the hour counts when it got a reply, whatever that says.

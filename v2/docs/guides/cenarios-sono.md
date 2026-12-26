@@ -26,7 +26,7 @@ O que o app tem que fazer quando o Kin dorme, escrito a partir do contrato em [s
 | 11 | O mesmo, e à 01:15 dorme de novo | É o mesmo sono, desde as 23:15, com a hora 07:30. O aviso, contado às 00:30, é retirado à 01:30. Descansa a partir das 02:15 |
 | 12 | O mesmo, mas só dorme de novo às 02:15 | Passaram 120 minutos: é outro sono, desde as 02:15. O app pergunta a hora de novo |
 | 13 | Às 07:30 ainda dorme | O app pergunta a hora de novo. Ele diz 09:00. Às 08:30 confirma, e o app descansa até as 09:00 |
-| 14 | Ainda dorme sempre, e dá sempre uma hora que já passou | No máximo 3 perguntas de hora nesse sono. Depois só a pergunta do lugar, no ritmo |
+| 14 | Ainda dorme sempre, e dá sempre uma hora que já passou | No máximo 3 perguntas de hora nesse sono. No "sim" seguinte, a roupa, uma vez. Depois só a pergunta do lugar, no ritmo |
 | 15 | Cochilo: dorme às 14:15, diz 15:00, acorda às 15:15 | Uma pergunta de hora. O sono foi das 14:15 às 15:00 |
 
 ## Respostas que não ajudam

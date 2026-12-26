@@ -383,7 +383,7 @@ const JUDGES = {
     ownTests('run/sync-notes'), // what goes wrong only when a call begins in the very ms in which the time is over
   ],
   sleep: [
-    judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60, '--zone', 'known'), judge('sleep-answers.mjs', '--worlds', 30),
+    judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), judge('sleep-answers.mjs', '--worlds', 30),
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
   prompts: [judge('prompts.mjs', '--replies', 40000)],

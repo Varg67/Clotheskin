@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readChoice } from './browser.mjs';
+import { countdownTo } from './day.mjs';
 import { EVERY, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { createWorld, loadApp } from './world.mjs';
@@ -73,12 +74,6 @@ async function press() {
 const system = (moments) => execFileSync('date', ['-f', '-', '+%H:%M:%S|%A %-d %B|%H:%M|%-d %b'], {
   input: moments.map((moment) => `@${Math.floor(moment / 1000)}`).join('\n'), env: { ...process.env, TZ: tz, LC_ALL: 'C' }, encoding: 'utf8',
 }).trim().split('\n').map((line) => line.split('|'));
-
-function countdownTo(ms) {
-  const seconds = Math.ceil(ms / 1000);
-  if (seconds >= 3600) return `in ${Math.floor(seconds / 3600)} h ${String(Math.floor(seconds / 60) % 60).padStart(2, '0')} min`;
-  return seconds < 60 ? `in ${seconds} s` : `in ${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`;
-}
 
 /** The hands, in degrees, for a time as hh:mm:ss. */
 function handsAt(clock) {

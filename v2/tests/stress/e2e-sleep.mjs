@@ -1,0 +1,259 @@
+// The sleep in e2e.mjs: a Kin that goes to bed twice, and what the official `kin` was asked and told, what sleep.json holds and what
+// the panel says, by the rules in sleep-model.mjs. Nothing is replaced here: the app tells its own note.
+import { countdownTo } from './day.mjs';
+import { NOTE_COUNTS, NOTES, NotesOfDay } from './e2e-notes.mjs';
+import { MINUTE, QUARTER, quarterOf } from './model.mjs';
+import { HOUR, SLEEP } from './notes-model.mjs';
+import { chance } from './part.mjs';
+import {
+  NO, NOTHING, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, afterWaking, clockAt, followsAfter, isCounted, noteAt,
+  restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
+} from './sleep-model.mjs';
+
+const SECOND = 1000;
+const DAY = 24 * HOUR;
+const FIRST = Date.parse('2026-09-01T00:02:00Z');
+const ZONES = ['America/Sao_Paulo', 'Europe/Lisbon', 'Asia/Kolkata'];
+const BEDTIME = 21; // of the first night, on the wall
+const NO_TROUBLE = 1000; // quarter hours, more than the nights have
+const MOST_STARTS = 60; // until what a night waits for has happened
+
+/** What the Kin writes in the field `asleep`. */
+const WRITTEN = { [YES]: 'yes', [NO]: 'no', [UNCLEAR]: undefined };
+const DASH = '\u2014';
+
+const [RESTS, IN_REST, STATUSES] = ['rests', 'starts in a rest', 'statuses of a rest'];
+const FOLLOWED = { [WAKING]: 'questions about the hour', [OUTFIT]: 'questions about the outfit' };
+const [ENDED, STILL] = ['rests that Play ended', 'times still asleep at the hour'];
+const KEPT = { slide: 'rests that the slider kept', pause: 'rests that a Pause kept' };
+/** What must have happened in the nights. */
+export const NIGHT_COUNTS = Object.fromEntries(
+  ['nights', RESTS, IN_REST, STATUSES, ...Object.values(FOLLOWED), ENDED, ...Object.values(KEPT), STILL, NOTES.TOLD, NOTES.TAKEN_BACK].map((name) => [name, 0]),
+);
+
+/** The zone of a life with nights, and the evening in which it begins. */
+export function eveningOf(seed) {
+  const random = chance(~seed);
+  const tz = random.pick(ZONES);
+  let t = FIRST;
+  while (Number.parseInt(clockAt(t, tz), 10) !== BEDTIME) t += QUARTER;
+  return { tz, t: t + random.below(6) * QUARTER };
+}
+
+export class SleepOfDay {
+  /** `says`: what the Kin says now, in the field `asleep` and as the hour. `record`: what must be saved. */
+  constructor(day) {
+    Object.assign(this, { day, says: { asleep: NO, hour: 'unknown' }, record: null, before: null, follow: NOTHING, knownDays: 0 });
+    this.noted = { ...NOTE_COUNTS };
+    const module = { wishes: () => this.wishes() };
+    this.notes = new NotesOfDay(day.random, { totals: this.noted, wrong: (what) => day.wrong(what), module });
+  }
+
+  get start() { return { slot: quarterOf(this.day.t), tz: this.day.tz }; }
+
+  get name() { return this.day.platform.kins.find(({ id }) => id === this.day.model.kin).name; }
+
+  wishes() {
+    const note = noteAt(this.before, this.day);
+    return note ? { [SLEEP]: note } : {};
+  }
+
+  // A start
+
+  begin() {
+    Object.assign(this, { before: this.record, follow: NOTHING });
+    this.notes.before(this.day.platform);
+  }
+
+  /** The question about the place names the sleep that was saved. Returns what the Kin says of it, for its answer about the place. */
+  asleep(question) {
+    const right = sleepSentence(this.before, this.start);
+    this.day.same('the sleep in the question', /Your saved sleep[^.]*\./.exec(question)?.[0] ?? '', right);
+    return { asleep: WRITTEN[this.says.asleep] };
+  }
+
+  /** The question about the hour. */
+  wakingUp(question) {
+    const { name, day: { t, tz, platform } } = this;
+    const minutes = [t, platform.now()]; // the start may have passed a minute since
+    const isRight = minutes.some((minute) => wakingQuestion({ name }, minute, tz) === question);
+    if (!isRight) this.day.wrong(`the question about the hour is ${JSON.stringify(question)}`);
+    return JSON.stringify({ wake_at: this.says.hour });
+  }
+
+  /** The send got its reply. */
+  replied() {
+    const { before, says, start, day: { model, totals } } = this;
+    model.rest = restAfter(before, says.asleep, start);
+    totals[RESTS] += model.rest !== null;
+    this.record = afterAnswer(before, says.asleep, start.slot);
+    this.follow = followsAfter(this.record, says.asleep, start);
+    if (this.follow === WAKING) this.record = afterWaking(this.record, says.hour, start);
+    if (this.follow === OUTFIT && this.record?.isAsleep) this.record = { ...this.record, isOutfitAsked: true };
+  }
+
+  /** The start is over, with these calls. */
+  end(calls) {
+    const { day, record, follow, noted } = this;
+    const topics = calls.filter(({ call }) => call === 'ask').map(({ body }) => topicOf(body.question));
+    day.same('what follows the send', topics.filter((topic) => topic !== PLACE).join() || NOTHING, follow);
+    if (follow in FOLLOWED) day.totals[FOLLOWED[follow]] += 1;
+    if (day.model.isResting(day.t) && !topics.length) day.totals[IN_REST] += 1;
+    const what = wrongRecord(sleepsIn(day.platform.files.get(SLEEP_FILE) ?? null)?.[day.model.kin], [record], this.start.slot);
+    if (what) day.wrong(what);
+    this.notes.check(day.platform, day.model, calls);
+    for (const name of [NOTES.TOLD, NOTES.TAKEN_BACK]) day.totals[name] = noted[name];
+  }
+
+  // The panel
+
+  /** "07:30", and with its day "2 Sept, 07:30". */
+  hourOf(at, isWithDay = Math.abs(at - this.day.t) >= DAY) {
+    const { tz } = this.day;
+    const day = new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short' }).format(at);
+    return `${isWithDay ? `${day}, ` : ''}${clockAt(at, tz)}`;
+  }
+
+  /** Whether this moment is on another day than now. */
+  isOtherDay(at) { return this.hourOf(at, true).split(',')[0] !== this.hourOf(this.day.t, true).split(',')[0]; }
+
+  checkPanel(texts) {
+    this.checkCard(texts);
+    this.checkNext(texts);
+    this.checkStatus(texts);
+  }
+
+  checkCard(texts) {
+    const { record, day } = this;
+    if (!isCounted(record, day.t) || record.since === null) {
+      if (texts['sleep-title'] === 'Asleep') day.wrong('the card says "Asleep", and no sleep is known');
+      return;
+    }
+    const { isAsleep, since, until, wakeAt } = record;
+    const hour = (at) => this.hourOf(at);
+    const waking = wakeAt === null ? 'The time to wake up is not known.' : `Wakes up at ${hour(wakeAt)}.`;
+    const known = isAsleep ? `Since about ${hour(since)}. ${waking}` : `Slept from about ${hour(since)} to about ${hour(until)}.`;
+    const unsaid = ` The last reply did not say whether ${this.name} is asleep. The app asks again at the next send.`;
+    const right = `${known}${record.status === 'confirmed' ? '' : unsaid}`;
+    day.same('the card of the sleep', [texts['sleep-title'], texts['sleep-sentence']], [isAsleep ? 'Asleep' : 'Awake', right]);
+  }
+
+  checkNext(texts) {
+    const { day, day: { model, t } } = this;
+    const next = model.next();
+    day.same('next send with its day', texts.next, next === null ? DASH : this.hourOf(next, this.isOtherDay(next)));
+    if (next !== null && next > t) day.same('countdown', texts.countdown, countdownTo(next - t));
+  }
+
+  /** The status of a rest. Before midnight it still shows the day of the hour: that is known, and counted apart. */
+  checkStatus(texts) {
+    const { day, day: { model, t, totals } } = this;
+    if (model.run !== 'running' || !model.isResting(t)) {
+      if (texts.title === 'Asleep') day.wrong(`the status says "${texts.sentence}", and the app does not rest`);
+      return;
+    }
+    const sentence = (hour) => `${this.name} is asleep. The app asks again at ${hour}. To ask sooner, press Play.`;
+    const next = model.next();
+    const isKnown = this.isOtherDay(next) && texts.sentence === sentence(this.hourOf(next, true));
+    this.knownDays += isKnown;
+    totals[STATUSES] += 1;
+    day.same('the status of a rest', [texts.title, isKnown ? sentence(this.hourOf(next)) : texts.sentence], ['Asleep', sentence(this.hourOf(next))]);
+  }
+}
+
+// What happens in the nights
+
+/** Starts until `hasHappened()`. */
+async function startUntil(life, hasHappened) {
+  for (let n = 0; !hasHappened(); n += 1) {
+    if (n === MOST_STARTS) throw new Error(`it did not come in ${MOST_STARTS} starts`);
+    await life.start();
+  }
+}
+
+async function send(life) {
+  const { model, model: { last } } = life;
+  await startUntil(life, () => model.last !== last);
+}
+
+/** What the Kin says from now on, with an hour that is so many hours away, or none. */
+function say(life, asleep, hours = null) {
+  const { sleep, random, t, tz } = life;
+  sleep.says = { asleep, hour: hours === null ? 'unknown' : clockAt(t + hours * HOUR + random.below(60) * MINUTE, tz) };
+}
+
+/** Starts in the rest, until its last quarter hour or for `quarters`. The app must still be at rest one second before the hour. */
+async function restOn(life, quarters = MOST_STARTS) {
+  const { model } = life;
+  if (!model.isResting(life.t)) throw new Error('it should rest now');
+  for (let n = 0; n < quarters && model.rest - life.t > QUARTER; n += 1) await life.start();
+  if (quarters < MOST_STARTS) return;
+  await life.pass(model.rest - SECOND);
+  await life.check();
+}
+
+/** A press in the middle of a rest, which must keep it or end it. */
+async function pressInRest(life, what, name) {
+  await life.press(what);
+  life.totals[name] += 1;
+}
+
+async function wakeUp(life) {
+  say(life, NO);
+  await startUntil(life, () => life.sleep.record?.isAsleep === false);
+  await life.start(); // the Kin is told
+  life.totals.nights += 1;
+}
+
+/** It says no hour, then nothing clear. Play in the middle of its rest, and the first send at the hour fails. */
+async function firstNight(life) {
+  say(life, YES);
+  await send(life);
+  say(life, UNCLEAR);
+  await send(life);
+  say(life, YES, 6);
+  await send(life);
+  await send(life);
+  await restOn(life, 4 + life.random.below(8));
+  await pressInRest(life, 'play', ENDED);
+  await send(life);
+  await restOn(life);
+  await life.begin('connection', 2);
+  await life.start();
+  await life.begin('none', NO_TROUBLE);
+  await wakeUp(life);
+}
+
+/** The slider and a Pause in its rest, and it still sleeps at the hour. */
+async function secondNight(life) {
+  say(life, YES, 7);
+  await send(life);
+  await send(life);
+  await restOn(life, 2);
+  await pressInRest(life, 'slide', KEPT.slide);
+  await restOn(life, 2);
+  await pressInRest(life, 'pause', KEPT.pause);
+  await life.start();
+  await life.press('play');
+  await restOn(life);
+  say(life, YES, 2);
+  await send(life);
+  life.totals[STILL] += 1;
+  await send(life);
+  await restOn(life);
+  await wakeUp(life);
+}
+
+const AWAKE = 10 * HOUR; // between the nights: the Kin still knows its note
+
+export async function liveNights(life) {
+  const from = life.t;
+  await life.begin('none', NO_TROUBLE);
+  await life.press('play');
+  await life.start();
+  await firstNight(life);
+  const until = life.t + AWAKE;
+  await startUntil(life, () => life.t > until);
+  await secondNight(life);
+  life.totals.hours += Math.round((life.t - from) / HOUR);
+}

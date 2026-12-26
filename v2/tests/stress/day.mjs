@@ -12,6 +12,13 @@ const FINE = 70000; // before the end of a wait every second passes, long enough
 /** "10:15", in UTC. */
 export const clockOf = (t) => iso(t).slice('2026-01-01T'.length, '2026-01-01T10:15'.length);
 
+/** How the panel writes the time that is left. */
+export function countdownTo(ms) {
+  const seconds = Math.ceil(ms / 1000);
+  if (seconds >= 3600) return `in ${Math.floor(seconds / 3600)} h ${String(Math.floor(seconds / 60) % 60).padStart(2, '0')} min`;
+  return seconds < 60 ? `in ${seconds} s` : `in ${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`;
+}
+
 /** An app after its last `sends` up to `t`, one in `every` minutes. A send that fails is tried again as the app does it. */
 export async function appAt(app, t, { onAsk = () => ({}), kins, sends = 1, every = 15, tz = 'UTC' } = {}) {
   const world = createWorld(app, { t, tz, isWhole: true });

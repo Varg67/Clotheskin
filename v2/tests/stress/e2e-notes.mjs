@@ -18,10 +18,13 @@ const AFTER = { stopped: 'notes taken back after a Stop', paused: 'notes that a 
 const MOVED = 'notes that moved to another Kin';
 const FIRST = 'notes taken back before a question';
 const LEFT = 'notes that a failing module left alone';
+/** The two of them that a part may count by themselves. */
+export const NOTES = { TOLD, TAKEN_BACK: AFTER.running };
 export const NOTE_COUNTS = Object.fromEntries([TOLD, ...Object.values(AFTER), MOVED, FIRST, LEFT].map((name) => [name, 0]));
 
 export class NotesOfDay {
-  constructor(random, { totals, wrong }) { Object.assign(this, { random, totals, wrong, module: new PretendModule(random) }); }
+  /** `module`: whose notes these are. Its `wishes()` are what it wants in the start that is judged. */
+  constructor(random, { totals, wrong, module = new PretendModule(random) }) { Object.assign(this, { random, totals, wrong, module }); }
 
   /** The module changes its mind now and then. */
   mayChange() { if (this.random.is(0.25)) this.module.change(); }

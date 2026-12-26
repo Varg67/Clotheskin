@@ -70,7 +70,7 @@ PARTS.push(...IN_OTHERS.filter(canRun));
 const REAL_TIME = [['network.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-row.mjs', '--engine', engine])];
 const WITH_KIN = [
   ...['question', 'before', 'after', 'notes', 'outfit', 'test', 'sleep', 'hour'].map((calls) => ['faults.mjs', '--calls', calls]),
-  ['app-load.mjs'], ['notes-load.mjs'], ['e2e.mjs'], ['e2e.mjs', '--notes', '--worlds', 2], mutantsOf('panel'),
+  ['app-load.mjs'], ['notes-load.mjs'], ['e2e.mjs'], ['e2e.mjs', '--notes', '--worlds', 2], ['e2e.mjs', '--sleep', '--worlds', 2], mutantsOf('panel'),
 ];
 if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
 

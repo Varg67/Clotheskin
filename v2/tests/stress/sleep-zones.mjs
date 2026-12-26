@@ -7,7 +7,7 @@ import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { SleepLife, scripted } from './sleep-life.mjs';
-import { NO, REST_MAX, YES, clockAt, wakingTimes } from './sleep-model.mjs';
+import { NO, REST_MAX, YES, clockAt, wakingTime } from './sleep-model.mjs';
 import { KINS, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, year: 2026 });
@@ -68,7 +68,7 @@ function compareHours(tz, { at }, random) {
   for (let n = 0; n < HOURS_ASKED; n += 1) {
     const clock = hourNear(random, at, tz);
     const right = seen(slot, clock, shown);
-    const [said] = wakingTimes(clock, slot, tz);
+    const said = wakingTime(clock, slot, tz);
     totals['hours of waking up'] += 1;
     totals['hours that the clock skips'] += Boolean(right?.isSkipped);
     totals['hours that it shows twice'] += shown.lastIndexOf(clock) > shown.indexOf(clock);

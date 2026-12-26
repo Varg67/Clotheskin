@@ -2,8 +2,7 @@
 // word. It imports nothing of the app, not even a name of a file or a limit.
 //
 // A record here is what sleep.json holds of one Kin, with its times in ms. `slot` is the quarter hour of a send: by it, and not by
-// the moment of the reply, goes everything that is "now" or "still to come". Where the documents leave something open there is a
-// list with every reading of them, and the app may do any of these.
+// the moment of the reply, goes everything that is "now" or "still to come".
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 
@@ -21,7 +20,6 @@ const SAME_SLEEP = 90 * MINUTE;
 const AHEAD = QUARTER;
 const DAY = 24 * HOUR;
 const HALF_DAY = DAY / 2;
-const TWICE_WITHIN = 3 * HOUR; // an hour that the clock shows again so soon is one that daylight saving repeats
 const TIMES = ['checkedAt', 'since', 'until', 'awakeSince', 'wakeAt'];
 const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked'].sort();
 
@@ -74,31 +72,23 @@ function halfDay(hour, half) {
   return (hour > 12) === (half === 'PM') ? hour : null;
 }
 
-/**
- * The hour that a text says: minutes of the day, or null when it says none. AM or PM must not contradict it. A list, for it is open
- * whether AM and PM count in small letters or without a space before them.
- */
-function hoursIn(text) {
-  const [, hour, minute, space, half] = /^(\d{1,2}):([0-5]\d)(?:(\s*)([AP]M))?$/i.exec(typeof text === 'string' ? text.trim() : '') ?? [];
-  if (hour === undefined || Number(hour) >= 24) return [null];
-  if (!half) return [minutesOf(hour, minute)];
-  const said = halfDay(Number(hour), half.toUpperCase());
-  const minutes = said === null ? null : minutesOf(said, minute);
-  return space === ' ' && half === half.toUpperCase() ? [minutes] : [minutes, null];
+/** The hour that a text says: minutes of the day, or null when it says none. AM or PM must not contradict it. */
+function hourIn(text) {
+  const [, hour, minute, half] = /^(\d{1,2}):([0-5]\d)(?: ?([AP]M))?$/i.exec(typeof text === 'string' ? text.trim() : '') ?? [];
+  if (hour === undefined || Number(hour) >= 24) return null;
+  const said = half ? halfDay(Number(hour), half.toUpperCase()) : Number(hour);
+  return said === null ? null : minutesOf(said, minute);
 }
 
 /**
- * When the Kin wakes up by what it wrote: the time in ms, or null when it cannot be used. More than one when it is open. That is
- * also an hour which daylight saving shows twice, when the first of the two is over.
+ * When the Kin wakes up by what it wrote: the time in ms, or null when it cannot be used. Of an hour that daylight saving shows
+ * twice it is the first that is still to come.
  */
-export function wakingTimes(text, slot, tz) {
-  const times = hoursIn(text).flatMap((minutes) => {
-    if (minutes === null) return [null];
-    const at = nextShown(slot, minutes, tz);
-    const isSecond = nextShown(at - TWICE_WITHIN, minutes, tz) < at;
-    return [at - slot < REST_MAX ? at : null, ...(isSecond ? [null] : [])];
-  });
-  return [...new Set(times)];
+export function wakingTime(text, slot, tz) {
+  const minutes = hourIn(text);
+  if (minutes === null) return null;
+  const at = nextShown(slot, minutes, tz);
+  return at - slot < REST_MAX ? at : null;
 }
 
 // What is saved
@@ -139,15 +129,9 @@ export function afterAnswer(saved, said, slot) {
   return last && { ...last, status: 'unconfirmed' };
 }
 
-/**
- * After the question about the hour of waking up, which got the reply `written`. An empty reply may count or not. A reply that is
- * `thrownAway` changes the hour in no case, and whether it counts is open.
- */
-export function afterWaking(record, written, { slot, tz, isEmpty, isThrownAway }) {
-  const asked = { ...record, wakeQuestions: record.wakeQuestions + 1 };
-  if (isEmpty || isThrownAway) return [record, asked];
-  return wakingTimes(written, slot, tz).map((wakeAt) => ({ ...asked, wakeAt }));
-}
+/** After the question about the hour of waking up, which got the reply `written`: it counts, whatever it says, also when it is empty. */
+export const afterWaking = (record, written, { slot, tz }) => (
+  { ...record, wakeQuestions: record.wakeQuestions + 1, wakeAt: wakingTime(written, slot, tz) });
 
 const hasHour = (record, slot) => record.wakeAt !== null && record.wakeAt > slot;
 
@@ -165,14 +149,14 @@ export function followsAfter(record, said, { slot, tz }) {
   return record.isOutfitAsked ? NOTHING : OUTFIT;
 }
 
-/** The same when sleep.json could not be read. Without a clear answer it is open: nobody knows whether the Kin is saved as asleep. */
-export const followsUnread = (said) => ({ [YES]: [NOTHING], [NO]: [OUTFIT], [UNCLEAR]: [NOTHING, OUTFIT] })[said];
+/** The same when sleep.json could not be read. */
+export const followsUnread = (said) => (said === YES ? NOTHING : OUTFIT);
 
-/** What the Kin should know now, or null. */
-export function noteAt(saved, { slot, tz }) {
-  const record = counted(saved, slot);
+/** What the Kin should know at `t`, or null: a note belongs to a moment and to no send, so it does not go by a quarter hour. */
+export function noteAt(saved, { t, tz }) {
+  const record = counted(saved, t);
   if (!record || record.isAsleep || record.since === null || record.until === null || tz === null) return null;
-  if (slot >= record.until + NOTE_HOURS * HOUR) return null;
+  if (t >= record.until + NOTE_HOURS * HOUR) return null;
   return { text: `You slept from about ${clockAt(record.since, tz)} to about ${clockAt(record.until, tz)}.`, hours: NOTE_HOURS };
 }
 
@@ -251,25 +235,24 @@ export function sleepFile(records) {
  * Whether one field is right. What no rule needs any more is open: the hour of waking up of a sleep that is over, and what belongs
  * to a sleep that is not known.
  */
-function isRight(name, found, right, { slot, end }) {
+function isRight(name, found, right, slot) {
   const [is, should] = [found[name], right[name]];
   if (is === should) return true;
-  if (name === 'checkedAt') return should === slot && is >= slot && is <= end; // the send or the reply: it is not said
   if (name === 'wakeAt') return is === null && should <= slot && !right.isAsleep;
   if (name === 'awakeSince') return right.isAsleep || right.since === null;
   return right.since === null && ['wakeQuestions', 'isOutfitAsked'].includes(name);
 }
 
 /**
- * What is wrong with what is `written` of a Kin after a send in this quarter hour that was over at `end`, or null. `rights`: the
+ * What is wrong with what is `written` of a Kin after a send in this quarter hour, or null. `rights`: the
  * records that are right. One that does not count is like none.
  */
-export function wrongRecord(written, rights, { slot, end }) {
+export function wrongRecord(written, rights, slot) {
   const found = recordOf(written ?? null);
   const isSame = (right) => {
     if (!isCounted(right, slot)) return !isCounted(found, slot);
     if (Object.keys(found ?? {}).sort().join() !== FIELDS.join()) return false;
-    return FIELDS.every((name) => isRight(name, found, right, { slot, end }));
+    return FIELDS.every((name) => isRight(name, found, right, slot));
   };
   if (rights.some(isSame)) return null;
   const said = rights.map((right) => JSON.stringify(right && JSON.parse(sleepFile({ right })).sleeps.right)).join(' or ');

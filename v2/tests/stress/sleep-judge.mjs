@@ -10,17 +10,18 @@ import {
   NOTHING, OUTFIT, PLACE, SLEEP_COPY, SLEEP_FILE, WAIT_MAX, WAKING, YES, afterAnswer, afterWaking, followsAfter, followsUnread, noteAt,
   placeQuestion, recordOf, restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
 } from './sleep-model.mjs';
-import { PRIVATE } from './world.mjs';
+import { PRIVATE, isUsable } from './world.mjs';
 
-/** A reply that is there so long after the start leaves time for all that follows it, and one after that for nothing. */
-const [IN_TIME, TOO_LATE] = [45000, 72000];
+/** A reply that is there so long after the start leaves time for all that follows it, whatever each file takes. */
+const IN_TIME = 45000;
+/** About 70 seconds after the start there is no time for one more question. Between these two it may go either way. */
+const [CAN_ASK, CANNOT_ASK] = [69000, 71000];
+const CALL_MAX = 8000; // no call of a file takes longer
 const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
 /** What the record is made of, in a Model. */
 const OF_THE_RECORD = ['last', 'retry', 'rest', 'failures', 'isLocked', 'cut', 'cutKin'];
 const UPDATING = [502, 503];
 const REFUSED = [401, 403];
-
-const isUsable = (tz) => { try { return Boolean(tz && new Intl.DateTimeFormat('en', { timeZone: tz })); } catch { return false; } };
 
 /** What a failure of the way to the Kin is to model.mjs. */
 function kindOf({ status }) {
@@ -122,6 +123,9 @@ function sendOf(start, trace) {
   return { how, repliedAt, saveAt, savedAt: saves.at(-1).endedAt, goesOn: didWork(saves.at(-1)) };
 }
 
+/** Until when the app rests after a reply. That is saved before sleep.json is read again, so without it there is no rest. */
+const restOf = (known, said, start) => (known?.isInTime ? restAfter(known.before, said, start) : null);
+
 /** Brings the clock to where the send leaves it. `rest` is that of a reply that counts. */
 function settleClock(clock, start, { how }, rest) {
   if (how === 'nothing') Object.assign(clock, start.before);
@@ -195,22 +199,25 @@ function compareWaking(start, ask, wrong) {
 
 // The sleep
 
-/** What is known of the sleep for the answer: { isRead, isDamaged, before }, by the readings of sleep.json that were over by then. */
-function knownSleep(start, trace, { saveAt, repliedAt }, wrong) {
+/**
+ * What is known of the sleep for the answer: { isRead, isInTime, isDamaged, before }. `isInTime`: sleep.json was there for the question.
+ * When it was not, it is read again after the reply.
+ */
+function knownSleep(start, trace, { goesOn, repliedAt }, wrong) {
   const reads = trace.reads(SLEEP_FILE);
-  if (!reads.some((read) => didWork(read) && isOver(saveAt)(read))) {
-    if (!reads.some(({ at }) => at >= repliedAt) && repliedAt - start.t < IN_TIME) wrong(`${SLEEP_FILE} was not read again for the answer`);
-    return { isRead: false, before: null };
-  }
+  const isInTime = reads.some((read) => didWork(read) && isOver(trace.asked)(read));
+  const again = reads.filter(({ at }) => at >= repliedAt);
+  if (!isInTime && !again.length && goesOn && repliedAt - start.t < IN_TIME) wrong(`${SLEEP_FILE} was not read again for the answer`);
+  if (!isInTime && !again.some(didWork)) return { isRead: false, isInTime, before: null };
   const sleeps = sleepsIn(start.sleepText);
-  return { isRead: true, isDamaged: sleeps === null, before: recordOf(sleeps?.[start.kin] ?? null) };
+  return { isRead: true, isInTime, isDamaged: sleeps === null, before: recordOf(sleeps?.[start.kin] ?? null) };
 }
 
 /** That a save of sleep.json holds one of these records, and all that it held of other Kins. */
 function compareSave(start, save, rights, wrong) {
   const [now, last] = [sleepsIn(save.text), sleepsIn(start.sleepText) ?? {}];
   if (now === null) { wrong(`${SLEEP_FILE} is saved as ${save.text}`); return; }
-  const what = wrongRecord(now[start.kin], rights, { slot: start.slot, end: save.at });
+  const what = wrongRecord(now[start.kin], rights, start.slot);
   if (what) wrong(what);
   for (const kin of Object.keys({ ...now, ...last })) {
     if (kin !== start.kin && JSON.stringify(now[kin]) !== JSON.stringify(last[kin])) wrong(`the sleep of ${kin} became ${JSON.stringify(now[kin])}`);
@@ -234,13 +241,18 @@ const isNews = (right, before) => right !== null && !isDeepStrictEqual(right, be
 /** Whether the run went on to its save. A damaged file that could not be copied is not saved over. */
 const canSave = (trace) => !trace.isCut && (!trace.saves(SLEEP_COPY).length || trace.saves(SLEEP_COPY).some(didWork));
 
+/** What a save of the answer may hold. The outfit counts as asked when there is time to ask about it. */
+function rightsAt(took, { right, follow }) {
+  if (follow !== OUTFIT || !right?.isAsleep) return [right];
+  return [took <= CANNOT_ASK && marked(right), took > CAN_ASK && right].filter(Boolean);
+}
+
 /** The saves of the answer itself, before anything else is asked. Returns whether it is saved. */
 function compareAnswer(start, trace, { known, right, follow }, wrong) {
   const next = trace.follows[0]?.at ?? Infinity;
   const all = trace.saves(SLEEP_FILE);
   const saves = all.filter(({ at }) => at < next);
-  const rights = follow === OUTFIT && right?.isAsleep ? [right, marked(right)] : [right];
-  for (const save of saves) compareSave(start, save, rights, wrong);
+  for (const save of saves) compareSave(start, save, rightsAt(save.at - start.t, { right, follow }), wrong);
   const isNeeded = isNews(right, known.before);
   if (!saves.length && isNeeded && canSave(trace)) wrong(`the answer is not saved in ${SLEEP_FILE}`);
   return saves.length ? didWork(saves.at(-1)) : !isNeeded;
@@ -248,10 +260,10 @@ function compareAnswer(start, trace, { known, right, follow }, wrong) {
 
 /** What may follow this reply: one of these. When the run ended meanwhile it may also be nothing. */
 function followsOf(start, trace, { known, right, said, isSaved, from }) {
-  if (from - start.t > TOO_LATE) return [NOTHING];
-  const all = known.isRead ? [said === YES && !isSaved ? NOTHING : followsAfter(right, said, start)] : followsUnread(said);
+  if (from - start.t > CANNOT_ASK) return [NOTHING];
+  const all = known.isRead ? [said === YES && !isSaved ? NOTHING : followsAfter(right, said, start)] : [followsUnread(said)];
   const canAsk = !trace.reads(FILES.OUTFIT).length || trace.reads(FILES.OUTFIT).some(didWork); // else there is nothing to compare with
-  return from - start.t > IN_TIME || trace.isCut || !canAsk ? [...all, NOTHING] : all;
+  return from - start.t > CAN_ASK - CALL_MAX || trace.isCut || !canAsk ? [...all, NOTHING] : all;
 }
 
 /** The answer about the hour: what may be saved after it, and what must be. */
@@ -263,10 +275,12 @@ function compareHour(start, trace, { ask, right, hour }, wrong) {
     return;
   }
   if (!trace.isCut) compareLooks(trace, ask.endedAt, wrong);
-  const isThrownAway = foundAnother(start, trace, { from: ask.endedAt, until: Infinity });
-  const rights = afterWaking(right, hour, { slot: start.slot, tz: start.tz, isEmpty: !ask.text, isThrownAway });
-  for (const save of saves) compareSave(start, save, rights, wrong);
-  if (!saves.length && !trace.isCut && !isThrownAway && ask.text) wrong('the answer about the hour is not saved');
+  if (foundAnother(start, trace, { from: ask.endedAt, until: Infinity })) {
+    if (saves.length) wrong(`an answer that is thrown away changed ${SLEEP_FILE}`);
+    return;
+  }
+  for (const save of saves) compareSave(start, save, [afterWaking(right, hour, start)], wrong);
+  if (!saves.length && !trace.isCut) wrong('the answer about the hour is not saved');
 }
 
 /** When the start made its last call before the question that follows, or its last of all without one. */
@@ -285,15 +299,16 @@ function compareSleep(start, trace, { known, said, hour }, wrong) {
   const rights = followsOf(start, trace, { known, right, said, isSaved, from: lastCallBefore(start, trace, ask) });
   if (trace.follows.length > 1) wrong(`${trace.follows.length} questions follow the send`);
   if (!rights.includes(is)) wrong(`after "${said}" follows: ${is}, right is ${rights.join(' or ')}`);
-  if (is === OUTFIT && said === YES) compareMark(start, trace, ask, wrong);
+  if (follow === OUTFIT && said === YES && isSaved) compareMark(start, trace, ask, wrong);
   if (is === WAKING && follow === WAKING) compareHour(start, trace, { ask, right, hour }, wrong);
   return { after: right, follow: is };
 }
 
-/** The outfit counts as asked before its question goes out. */
+/** The outfit counts as asked before its question goes out, and also when outfit.json could not be read for it. */
 function compareMark(start, trace, ask, wrong) {
-  const saved = trace.saves(SLEEP_FILE).findLast((save) => save.isDone && isOver(ask.at)(save))?.text ?? start.sleepText;
-  if (!sleepsIn(saved)?.[start.kin]?.isOutfitAsked) wrong('the outfit is asked, and that is not saved');
+  if (!ask && !trace.reads(FILES.OUTFIT).length) return; // there was no time for it, or the run ended
+  const saved = trace.saves(SLEEP_FILE).findLast((save) => save.isDone && isOver(ask?.at ?? Infinity)(save))?.text ?? start.sleepText;
+  if (!sleepsIn(saved)?.[start.kin]?.isOutfitAsked) wrong('the outfit is asked, or was about to be, and that is not saved');
 }
 
 /** The order: the record, then the sleep beside the place, then the notes, then the one question. */
@@ -303,7 +318,7 @@ function compareOrder(start, trace, { send: { savedAt }, known, said }, wrong) {
   if (saves.some(({ at }) => at < savedAt)) wrong(`${SLEEP_FILE} was saved before the record`);
   const [place] = trace.saves(FILES.PLACE);
   const isAnswer = isNews(afterAnswer(known.before, said, start.slot), known.before); // else the first save is of what follows
-  if (isAnswer && !trace.saves(SLEEP_COPY).length && place && saves[0]?.at > place.at) wrong('the sleep is not saved beside the place');
+  if (isAnswer && known.isInTime && !trace.saves(SLEEP_COPY).length && place && saves[0]?.at > place.at) wrong('the sleep is not saved beside the place');
   if (ask && start.world.notes.slice(start.notesBefore).some(({ at }) => at >= ask.at)) wrong('a note goes after the question that follows the send');
 }
 
@@ -311,10 +326,10 @@ function compareOrder(start, trace, { send: { savedAt }, known, said }, wrong) {
 
 /** The steps that the rules want of this start: `first` before the question, and `steps` in all. */
 function notesOf(start, { isKnown, openedAt }) {
-  const { run, kin, slot, tz, told, t, world } = start;
+  const { run, kin, tz, told, t, world } = start;
   const record = recordOf(sleepsIn(start.sleepText)?.[kin] ?? null);
   const isClear = isKnown && sleepsIn(start.sleepText) !== null;
-  const note = isClear ? noteAt(record, { slot, tz }) : null;
+  const note = isClear ? noteAt(record, { t, tz }) : null;
   const wanted = isClear ? { ...(note && { [SLEEP]: note }) } : null;
   const stepsAt = (at) => stepsOf({ run, kin, wanted, told, t: at });
   const first = start.isDue ? stepsAt(t + world.callMs).filter((step) => isBeforeQuestion(step, kin)) : [];
@@ -394,7 +409,7 @@ export function judgeStart(start, { clock: pressed, end, said, hour }) {
   if (send.how === null) wrong('a send was due, and no question went out');
   if (!start.isDue && trace.asks.length) wrong(`${trace.asks.length} questions, and none is due`);
   const known = send.how === 'reply' ? knownSleep(start, trace, send, wrong) : null;
-  settleClock(clock, start, send, known && restAfter(known.before, said, start));
+  settleClock(clock, start, send, restOf(known, said, start));
   const notes = notesOf(start, { isKnown: reading.isRead, openedAt: send.savedAt ?? start.t });
   if (trace.places.length) {
     comparePlace(start, trace, reading, wrong);

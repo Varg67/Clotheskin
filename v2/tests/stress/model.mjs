@@ -7,7 +7,7 @@ export const LOG_LENGTH = 24;
 /** A saved time in the future blocks sending no longer than this, in minutes. */
 export const BLOCKED_MAX = 75;
 /** But for a rest, that a saved time can hold for so long. */
-export const REST_BLOCKED_MAX = 14.5 * 60;
+export const REST_BLOCKED_MAX = 14.25 * 60;
 
 /** Failures in a row that lock, whatever they were. One of `person` locks at once: only the person can mend it. */
 const LOCKED_AFTER = 3;
@@ -34,9 +34,13 @@ export function withCutOff(state) {
   return { ...state, restUntil: null, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
 }
 
-/** Whether the rest of a record holds at `t`: a Play or another Kin after the last send has ended it. */
+/**
+ * Whether the rest of a record holds at `t`: a Play or another Kin after the last send has ended it. One that is too far ahead, or
+ * that belongs to a last send which is, was written by a wrong clock.
+ */
 export function isRestingAt(t, { restUntil, lastSlot }, settings) {
-  if (!restUntil || Date.parse(restUntil) <= t) return false;
+  const minutes = restUntil ? (Date.parse(restUntil) - t) / MINUTE : 0;
+  if (minutes <= 0 || minutes > REST_BLOCKED_MAX || Date.parse(lastSlot) > t + QUARTER) return false;
   const since = countedAt(t, settings?.since ?? []);
   return since === null || Date.parse(lastSlot) > since;
 }

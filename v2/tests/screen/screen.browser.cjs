@@ -2480,7 +2480,7 @@ const tests = {
       assert.deepEqual([await p.text('title'), await p.text('sentence')], ['Asleep', 'Isa is asleep. The app asks again at 07:30. To ask sooner, press Play.']);
       assert.deepEqual([await p.text('next'), await p.text('countdown')], ['07:30', 'in 4 h 29 min']);
       assert.deepEqual([await p.light(), await p.text('light-title')], ['green', 'Connection good']);
-      assert.deepEqual(await p.sleep(), ['Asleep', 'Since about 21 Dec, 23:15. Wakes up at 07:30.']);
+      assert.deepEqual(await p.sleep(), ['Asleep', 'Since about 23:15. Wakes up at 07:30.']);
       assert.deepEqual([await p.$('notice').isVisible(), await p.$('reply').isVisible()], [false, false]);
       assert.equal(await p.frame.locator('html').evaluate((html) => html.scrollWidth), width, 'nothing goes over the edge');
       await p.shot(shot);
@@ -2569,14 +2569,16 @@ const tests = {
     };
     const nothing = ['Sleep not known', 'The next send asks Isa if they are asleep.'];
     const unclear = 'The last reply did not say whether Isa is asleep. The app asks again at the next send.';
-    assert.deepEqual(await shown(AWAKE, { shot: 'awake' }), ['Awake', 'Slept from about 21 Dec, 23:15 to about 07:30.'], 'story 51');
+    assert.deepEqual(await shown(AWAKE, { shot: 'awake' }), ['Awake', 'Slept from about 23:15 to about 07:30.'], 'story 51');
     assert.deepEqual(await shown({ ...AWAKE, since: at('02:15') }), ['Awake', 'Slept from about 02:15 to about 07:30.']);
+    assert.deepEqual(await shown({ ...AWAKE, checkedAt: at('22:15') }, { now: at('23:14:50') }), ['Awake', 'Slept from about 23:15 to about 07:30.'], 'less than 24 hours after it');
+    assert.deepEqual(await shown({ ...AWAKE, checkedAt: at('23:15') }, { now: at('23:15:30') }), ['Awake', 'Slept from about 21 Dec, 23:15 to about 07:30.']);
     assert.deepEqual(await shown(NO_SLEEP, { shot: 'awake-no-sleep' }), ['Awake', 'No sleep is known yet.']);
     assert.deepEqual(await shown({ ...ASLEEP, wakeAt: null, checkedAt: at('07:30') }, { state: sentAt('07:30', 'yes') }),
-      ['Asleep', 'Since about 21 Dec, 23:15. The time to wake up is not known.']);
+      ['Asleep', 'Since about 23:15. The time to wake up is not known.']);
     assert.deepEqual(await shown({ ...ASLEEP, status: 'unconfirmed', wakeAt: at('09:00') }, { shot: 'sleep-not-confirmed', state: sentAt('07:30', null) }),
-      ['Asleep', `Since about 21 Dec, 23:15. Wakes up at 09:00. ${unclear}`], 'story 52');
-    assert.deepEqual(await shown({ ...AWAKE, status: 'unconfirmed' }, { state: sentAt('07:45', 'unknown') }), ['Awake', `Slept from about 21 Dec, 23:15 to about 07:30. ${unclear}`]);
+      ['Asleep', `Since about 23:15. Wakes up at 09:00. ${unclear}`], 'story 52');
+    assert.deepEqual(await shown({ ...AWAKE, status: 'unconfirmed' }, { state: sentAt('07:45', 'unknown') }), ['Awake', `Slept from about 23:15 to about 07:30. ${unclear}`]);
     assert.deepEqual(await shown(null, { shot: 'sleep-nothing-yet', settings: null, state: null, places: null, outfits: null }), nothing);
     assert.equal((await shown(null, { settings: null, state: null, kins: [] }))[1], 'The next send asks the Kin if they are asleep.');
     assert.deepEqual(await shown(ASLEEP, { now: '2026-12-24T03:20:00Z', settings: { ...SETTINGS, run: 'stopped' }, state: sentAt('00:15', 'yes') }), nothing, 'story 31: a sleep of two days ago');
@@ -2596,7 +2598,7 @@ const tests = {
       return [before, ...card];
     };
     assert.deepEqual(await after(ASLEEP, 'no', 'sleep-not-saved'),
-      ['Asleep', 'Sleep not confirmed', 'The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 21 Dec, 23:15. Wakes up at 07:30.']);
+      ['Asleep', 'Sleep not confirmed', 'The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Wakes up at 07:30.']);
     assert.deepEqual(await after(null, 'no', 'sleep-never-saved'), ['Sleep not known', 'Sleep not known', 'The 07:30 reply could not be saved. The app asks again at the next send.']);
     assert.equal((await after(AWAKE, 'no'))[1], 'Awake', 'checkedAt is the quarter hour, before the moment of the reply');
   },

@@ -918,7 +918,8 @@ const TEST_READS = 3;
 const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of the clock; then the button is free again
 
 // What a day of sending asks
-const DAY_MIN = (24 * HOUR_MS) / MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const DAY_MIN = DAY_MS / MINUTE_MS;
 const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit or the hour of waking up
 
 const LOG_LINES = 6; // of the list of sends
@@ -1732,6 +1733,7 @@ function timesIn(zone) {
   const clock = format({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
   const seconds = (at) => clock.format(new Date(at));
   const time = (at) => seconds(at).slice(0, 'HH:MM'.length);
+  const withDay = (at) => `${day.format(new Date(at))}, ${time(at)}`;
   return {
     asked: zone,
     zone: clock.resolvedOptions().timeZone,
@@ -1739,7 +1741,9 @@ function timesIn(zone) {
     seconds,
     time,
     /** 10:15 today, "21 Dec, 10:15" on another day. */
-    when: (at, now) => (day.format(new Date(at)) === day.format(new Date(now)) ? time(at) : `${day.format(new Date(at))}, ${time(at)}`),
+    when: (at, now) => (day.format(new Date(at)) === day.format(new Date(now)) ? time(at) : withDay(at)),
+    /** The same, but the day is left out while the time is less than 24 hours away: for a night, that is always on two days. */
+    near: (at, now) => (Math.abs(new Date(at).getTime() - new Date(now).getTime()) < DAY_MS ? time(at) : withDay(at)),
   };
 }
 
@@ -2485,9 +2489,11 @@ function unsavedSleepText(file, saved, view) {
   return unsavedText(SLEEP_CARD, reply, { at: saved.checkedAt, said: `${title.toLowerCase()}. ${sentence}` }, view);
 }
 
-/** Shows only a sleep that still counts, by Kindroid's time. */
+/** Shows only a sleep that still counts, by Kindroid's time. Every hour in this card goes without its day while it is near. */
 function drawSleep(view, file) {
-  drawCard(SLEEP_CARD, file, sleepNow(savedIn(file, view), kindroidTime(view.now, view)), view);
+  const { times, now } = view;
+  const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
+  drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
 }
 
 // --- screen/tester.js

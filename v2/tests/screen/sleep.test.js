@@ -109,6 +109,15 @@ test('whether the sleep of the last reply was saved goes by the quarter hour of 
   assert.equal(unsavedSleep(view(at('01:16')), { byKin: { k1: newer }, readAt: Date.parse(at('01:16')) }), null, 'the file was read after a newer reply');
 });
 
+test('an hour of the sleep goes without its day for less than 24 hours, before and after it', () => {
+  const { near } = timesIn('America/New_York');
+  const hour = '2026-10-31T23:30:00.000Z'; // 19:30 there
+  const after = (minutes) => near(hour, Date.parse(hour) + minutes * 60000);
+  for (const minutes of [0, 1439, -1439]) assert.equal(after(minutes), '19:30', `${minutes} minutes later`);
+  for (const minutes of [1440, -1440]) assert.equal(after(minutes), '31 Oct, 19:30', `${minutes} minutes later`);
+  assert.equal(near('2026-11-01T04:10:00.000Z', '2026-11-02T04:30:00.000Z'), '1 Nov, 00:10', 'also within the one day of 25 hours');
+});
+
 test('the countdown of a night has hours, and seconds only within the last one', () => {
   assert.equal(countdownText(4.5 * 3600000 - 1000), 'in 4 h 29 min');
   assert.equal(countdownText(3600000), 'in 1 h 00 min');

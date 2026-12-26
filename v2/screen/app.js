@@ -487,6 +487,15 @@ const plain = (text) => text.toLowerCase().replace(/[\s.]+/g, ' ').trim();
 /** Whether two texts of the Kin say the same, apart from capitals, spaces and full stops. One that is unknown (null) says nothing. */
 const isSameText = (one, other) => one !== null && other !== null && plain(one) === plain(other);
 
+/**
+ * What the Kin wrote in a field, with the saved text in place of the word `same`. That is unknown when nothing is saved
+ * there (null), or when the question went without what is saved: then nobody asked whether it is still so (`asked` undefined).
+ */
+function inFull(text, saved, asked) {
+  if (!isSameText(text, 'same')) return text;
+  return asked === undefined ? null : saved;
+}
+
 /** How sure a saved answer is: its `status`. `since` is when the Kin gave it, `checkedAt` when it last confirmed it. */
 const ANSWER_STATUS = {
   CONFIRMED: 'confirmed',
@@ -564,9 +573,11 @@ function objectAt(text, start) {
   return null;
 }
 
-/** The two slips that leave no doubt: a real line break or tab inside a text, and a comma after the last field. */
+/** What JSON has for a real line break or tab, and for the backslash that Markdown puts before an underscore. */
+const mendedChar = (part) => (part.startsWith('\\') ? part.replace('\\_', '_') : JSON.stringify(part).slice(1, -1));
+/** The three slips that leave no doubt: those inside a text or a name, and a comma after the last field. */
 const mended = (text) => text.replace(/"(?:\\.|[^"\\])*"|,(?=\s*\})/g, (part) => (
-  part === ',' ? '' : part.replace(/[\n\r\t]/g, (char) => JSON.stringify(char).slice(1, -1))));
+  part === ',' ? '' : part.replace(/\\.|[\n\r\t]/g, mendedChar)));
 
 /** An object as JSON, also with the curly quotes that a phone or a model may put. */
 function parse(text) {
@@ -576,7 +587,7 @@ function parse(text) {
   return null;
 }
 
-const LOOKS_LIKE_JSON = /^\{\s*(["“”']|\w+\s*:)/;
+const LOOKS_LIKE_JSON = /^\{\s*(["“”']|[\w\\]+\s*:)/;
 const BEGINNING = 100; // characters that tell
 
 /** The objects of a reply. One that is broken or cut off is passed over whole: what is nested in it is not an answer. */
@@ -594,12 +605,27 @@ function objectsIn(text) {
 }
 
 const compact = (text) => text.toLowerCase().replace(/\s/g, '');
-const isUnfilled = (value, field) => typeof value === 'string' &&
-  (field === TEXT ? /^([\s[\].…]*|\[a short text\])$/i.test(value.trim()) : compact(value) === compact(slot(field)));
+const withoutStop = (value) => value.trim().replace(/\.$/, '').trim();
+const isUnfilled = (value, field) => typeof value === 'string' && (field === TEXT
+  ? /^([\s[\].…]*|\[a short text\])$/i.test(withoutStop(value))
+  : compact(withoutStop(value)) === compact(slot(field)));
 
-/** A value without the pair of brackets around the whole of it, that the Kin left from the template. */
-const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*)\]$/, '$1').trim();
-const withoutStop = (value) => value.trim().replace(/\.$/, '');
+/** A value without the pair of brackets around the whole of it, that the Kin left from the template, or a full stop after them. */
+const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*)\]\s*\.?$/, '$1').trim();
+
+/** What may follow an option: nothing, or a comma, a parenthesis or a dash, and its explanation. A hyphen is a dash only beside a space. */
+const AFTER_OPTION = /^(?:$|\s*[,(]|\s*(?![-‐‑])\p{Pd}|\s+[-‐‑]|[-‐‑]\s)/u;
+/** The words of a text, each with a space around it. What a hyphen joins is one word. */
+const wordsOf = (text) => ` ${(text.match(/[\p{L}\p{M}\p{N}]+(?:[-‐‑][\p{L}\p{M}\p{N}]+)*/gu) ?? []).join(' ')} `;
+
+/** The option that a value (in lower case) says, or null. With one in the explanation too, nothing is clear. */
+function optionOf(value, options) {
+  const names = options.map((option) => option.toLowerCase());
+  const said = names.findIndex((name) => value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length)));
+  if (said < 0) return null;
+  const explanation = wordsOf(value.slice(names[said].length));
+  return names.some((name) => explanation.includes(wordsOf(name))) || names[said] === 'unknown' ? null : options[said];
+}
 
 /** What one value says, or null when it says nothing that can be used. */
 function understood(value, field) {
@@ -608,18 +634,22 @@ function understood(value, field) {
     return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
-  const said = withoutStop(withoutSlot(withoutStop(String(value)))).trim().toLowerCase();
-  const wanted = { true: 'yes', false: 'no' }[said] ?? said;
-  return wanted === 'unknown' ? null : field.find((option) => option.toLowerCase() === wanted) ?? null;
+  const said = withoutStop(withoutSlot(String(value))).toLowerCase().replace(/^true\b/, 'yes').replace(/^false\b/, 'no');
+  return optionOf(said, field);
 }
+
+/** A name in one form: the Kin may write it in other capitals, or with the backslash of Markdown. */
+const plainName = (name) => name.replaceAll('\\_', '_').toLowerCase();
+/** The pattern of a name in the text of a reply, where JSON writes that backslash twice. */
+const nameIn = (name) => name.replaceAll('_', '\\\\{0,2}_');
 
 /** What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is broken. */
 function saidIn(reply, fields) {
   const text = reply.slice(0, REPLY_LENGTH);
   const objects = objectsIn(text);
   return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
-    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
-    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
+    const said = objects.flatMap(Object.entries).filter(([key]) => plainName(key) === plainName(name)).map(([, value]) => value);
+    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${nameIn(name)}["“”]\\s*:`, 'gi'))].length;
     const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
     const filled = said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field));
     return [name, isClear ? [...new Set(filled)] : []];
@@ -636,8 +666,8 @@ function readAnswer(reply, fields) {
   return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
 }
 
-/** Whether a reply names a field anywhere, also with a space, a hyphen or nothing between its words. */
-const isNamed = (name, reply) => new RegExp(name.replaceAll('_', '[\\s_\\p{Pd}]*'), 'iu').test(reply);
+/** Whether a reply names a field anywhere, also with a space, a hyphen, a backslash or nothing between its words. */
+const isNamed = (name, reply) => new RegExp(name.replaceAll('_', '[\\s_\\\\\\p{Pd}]*'), 'iu').test(reply);
 
 /**
  * readAnswer for a question about something saved: a field with options that the reply names nowhere, also not in a part
@@ -679,10 +709,11 @@ function samePlace(saved, same, place) {
  * Without `same_place` in what was said (undefined) the question went without the saved place, so nothing says that it
  * still holds. LEFT_OUT is another thing: it was asked, and the Kin did not name it.
  */
-function placeAfter(last, { same_place: said, place, action }, at) {
+function placeAfter(last, { same_place: said, place: written, action }, at) {
+  const saved = isCurrent(last) ? last.place : null;
+  const place = inFull(written, saved, said);
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
-  const saved = isCurrent(last) ? last.place : null;
   const same = samePlace(saved, said, place);
   if (place !== null && (saved === null || same === NO || same === undefined)) return { place, ...confirmedNow(at), ...now };
   return { ...(last ?? NO_PLACE), ...(saved !== null && checkedAgain(last, same, at)), ...now };
@@ -720,6 +751,7 @@ const LAST_QUESTION = {
 // --- core/outfit/outfit.js
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
 
+const PARTS = ['upper', 'lower', 'shoes', 'accessories'];
 const hasClothes = ({ upper, lower }) => upper !== null || lower !== null;
 
 const isInShape = hasShape({
@@ -769,7 +801,9 @@ function sameOutfit(saved, same, worn) {
 }
 
 /** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
-function outfitAfter(last, { same_outfit: said, upper, lower, shoes, accessories }, at) {
+function outfitAfter(last, { same_outfit: said, ...written }, at) {
+  const saved = isCurrent(last) ? last : null;
+  const [upper, lower, shoes, accessories] = PARTS.map((part) => inFull(written[part], saved && saved[part], said));
   const clothes = clothesOf({ upper, lower });
   const worn = { ...clothes, shoes, accessories };
   const same = isCurrent(last) ? sameOutfit(last, said, worn) : NO; // without one that can be the same, any other is new
@@ -1228,7 +1262,9 @@ function unsavedReply(view, file) {
   const { reply, said } = last;
   const saved = file.byKin[view.kinId] ?? null;
   if (saved && [saved.checkedAt, saved.actionAt].some((at) => at !== null && at >= reply.at)) return null;
-  return isSaved(placeAfter(saved, said, reply.at), saved) ? null : reply;
+  // LEFT_OUT may also mean that the question went without the saved place. Then `same` names nothing, and the run saved that.
+  const readings = said.same_place === LEFT_OUT ? [said, { ...said, same_place: undefined }] : [said];
+  return readings.some((one) => isSaved(placeAfter(saved, one, reply.at), saved)) ? null : reply;
 }
 
 /** The same for sleep.json. Its times are the quarter hour of the send, never the moment of the reply. */

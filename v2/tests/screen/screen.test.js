@@ -255,6 +255,8 @@ test('whether the last reply was saved: the panel comes to the same place as the
     '{"place":"office"}', '{"place":"Kitchen."}', '{"place":"office","action":"reading"}', '{"action":"reading"}', '{"same_place":"yes"}', '{"same_place":"no"}',
     '{"same_place":"no","place":"office"}', '{"same_place":"unknown","place":"office"}', '{"same_place":"[yes|no|unknown]","place":"office"}',
     '{"same place":"yes","place":"office"}', '{"samePlace":"no","place":"office","action":"reading"}',
+    '{"place":"same"}', '{"place":"Same.","action":"reading"}', '{"same_place":"yes","place":"same"}', '{"same_place":"no","place":"[same]."}', '{"same_place":"unknown","place":"same"}',
+    '{"SAME_PLACE":"no, I moved","Place":"office"}', '{"same\\_place":"yes (still)","action":"reading"}', '{"Same_Place":"yes, no","PLACE":"office"}',
   ];
   for (const [name, before] of Object.entries(befores)) for (const reply of replies) {
     const world = createKindroid(at('09:20'));
@@ -271,34 +273,50 @@ test('whether the last reply was saved: the panel comes to the same place as the
     const shown = view('10:05', { state: world.state() });
     const unsaved = (byKin) => unsavedReply(shown, { byKin, readAt: ms('10:05') });
     assert.equal(unsaved(now), null, `${name}, ${reply}: it was saved`);
-    assert.equal(unsaved(old) !== null, JSON.stringify(now) !== JSON.stringify(old), `${name}, ${reply}: when it was not`);
+    // A place that was not confirmed, and nothing but `same`: a question without the saved place leaves the same file behind.
+    if (name === 'not confirmed' && reply === '{"place":"same"}') assert.equal(unsaved(old), null, 'the panel cannot tell, and says nothing');
+    else assert.equal(unsaved(old) !== null, JSON.stringify(now) !== JSON.stringify(old), `${name}, ${reply}: when it was not`);
   }
 });
 
+const kitchen = (fields) => ({ place: 'kitchen', since: at('08:00'), checkedAt: at('08:00'), status: 'confirmed', action: null, actionAt: null, ...fields });
+const KITCHENS = [kitchen(), kitchen({ status: 'unconfirmed' }), kitchen({ status: 'changed' }), kitchen({ action: 'cooking', actionAt: at('08:00') })];
+/** A send for which place.json could not be read, so its question went without the saved place: what is saved, and what the panel says. */
+async function askedWithout(old, text) {
+  const world = createKindroid(at('09:50'));
+  world.play({ intervalMin: 15 });
+  world.files.set('place.json', JSON.stringify({ v: 1, places: { k1: old } }));
+  let isFirst = true;
+  world.broken = (call, path) => {
+    if (call !== 'read' || path !== 'place.json' || !isFirst) return null;
+    isFirst = false;
+    return OFFLINE;
+  };
+  world.reply = () => text;
+  world.jumpTo(at('10:00'));
+  await world.start();
+  assert.doesNotMatch(world.asks[0].question, /same_place/);
+  const { places } = readPlaces(world.files.get('place.json'));
+  return { places, unsaved: unsavedReply(view('10:05', { state: world.state() }), { byKin: places, readAt: ms('10:05') }) };
+}
+
 test('a question that went without the saved place, because place.json could not be read: its answer is not said to be unsaved', async () => {
-  const kitchen = (fields) => ({ place: 'kitchen', since: at('08:00'), checkedAt: at('08:00'), status: 'confirmed', action: null, actionAt: null, ...fields });
-  const olds = [kitchen(), kitchen({ status: 'unconfirmed' }), kitchen({ status: 'changed' }), kitchen({ action: 'cooking', actionAt: at('08:00') })];
   const replies = [
     '{"place":"office"}', '{"place":"Kitchen."}', '{"place":"kitchen","action":"reading"}', '{"place":"unknown","action":"reading"}', '{"action":"reading"}',
     '{"same_place":"yes","place":"kitchen"}', '{"same_place":"unknown","place":"office"}',
   ];
-  for (const old of olds) for (const text of replies) {
-    const world = createKindroid(at('09:50'));
-    world.play({ intervalMin: 15 });
-    world.files.set('place.json', JSON.stringify({ v: 1, places: { k1: old } }));
-    let isFirst = true;
-    world.broken = (call, path) => {
-      if (call !== 'read' || path !== 'place.json' || !isFirst) return null;
-      isFirst = false;
-      return OFFLINE;
-    };
-    world.reply = () => text;
-    world.jumpTo(at('10:00'));
-    await world.start();
-    assert.doesNotMatch(world.asks[0].question, /same_place/);
-    const { places } = readPlaces(world.files.get('place.json'));
+  for (const old of KITCHENS) for (const text of replies) {
+    const { places, unsaved } = await askedWithout(old, text);
     assert.notDeepEqual(places.k1, old, 'the answer was saved');
-    assert.equal(unsavedReply(view('10:05', { state: world.state() }), { byKin: places, readAt: ms('10:05') }), null, `${old.status}, ${text}`);
+    assert.equal(unsaved, null, `${old.status}, ${text}`);
+  }
+});
+
+test('and when such an answer names the saved place with same, which that question did not hold', async () => {
+  for (const old of KITCHENS) for (const text of ['{"place":"same"}', '{"place":"Same.","action":"reading"}', '{"Place":"[same].","action":"unknown"}', '{"SAME_PLACE":"yes, still","Place":"kitchen"}']) {
+    const { places, unsaved } = await askedWithout(old, text);
+    assert.equal(places.k1.place, 'kitchen');
+    assert.equal(unsaved, null, `${old.status}, ${text}`);
   }
 });
 

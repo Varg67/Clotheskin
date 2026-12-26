@@ -9,17 +9,22 @@ const minuteOf = (hour, minute) => Number(hour) * HOUR_M + Number(minute);
 /** The minutes from one time of day forward to another. */
 const forward = (from, to) => (to - from + DAY_M) % DAY_M;
 
-/** H:MM or HH:MM, or with an h for the colon; seconds, which are not used; AM or PM, also with full stops; a full stop at the end. */
-const TIME = /^(\d{1,2})(?:[:h]([0-5]\d)(?::[0-5]\d)?)?(?:\s*([AaPp])\.?[Mm]\.?)?\.?$/;
+/** H:MM or HH:MM, or with an h for the colon; seconds, which are not used; AM or PM, also with full stops. Nothing joined to it. */
+const TIME = /(?<![\p{L}\p{N}])(\d{1,2})(?:[:h]([0-5]\d)(?::[0-5]\d)?)?(?:\s*([AaPp])\.?\s?[Mm]\.?)?(?![\p{L}\p{N}])/gu;
 
-/** The minute of the day that a text names, or null. Without the minutes only with AM or PM, and never with one that contradicts it. */
-function readTime(text) {
-  const [, hourText, minuteText, half] = TIME.exec(text ?? '') ?? [];
+/** The minute of the day of one match of TIME, or null. Without the minutes only with AM or PM, and never with one that contradicts it. */
+function minuteIn([, hourText, minuteText, half]) {
   if (minuteText === undefined && half === undefined) return null;
   const said = Number(hourText);
   const hour = half === undefined ? said : (said % HALF_DAY_H) + (half.toLowerCase() === 'p' ? HALF_DAY_H : 0);
   const isHour = said === hour || said === (hour % HALF_DAY_H || HALF_DAY_H);
   return isHour && minuteOf(hour, 0) < DAY_M ? minuteOf(hour, minuteText ?? 0) : null;
+}
+
+/** The minute of the day that a text names, or null. The words around it are not read, so another number or time is a doubt. */
+function readTime(text) {
+  const [minute = null, ...others] = new Set([...text.matchAll(TIME)].map(minuteIn));
+  return others.length > 0 || /\p{N}/u.test(text.replace(TIME, '')) ? null : minute;
 }
 
 /**
@@ -30,7 +35,7 @@ function readTime(text) {
  *   minutes after it from which on an hour is too far
  */
 export function wakeTime(text, { slot, tz, maxMin }) {
-  const wanted = readTime(text);
+  const wanted = readTime(text ?? '');
   const clock = wallClock(tz);
   if (wanted === null || !clock) return null;
   const shownAt = (ms) => {

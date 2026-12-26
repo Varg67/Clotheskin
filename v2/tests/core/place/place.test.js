@@ -83,3 +83,20 @@ test('left out with nothing to compare with: as when it was not asked', () => {
     }
   }
 });
+
+test('same as the whole text is the saved place, before anything is decided (story 68)', () => {
+  const none = { place: null, since: null, checkedAt: null, status: UNCONFIRMED, action: 'cooking', actionAt: BEFORE };
+  for (const word of ['same', 'Same.', ' SAME ']) {
+    for (const same of ['yes', 'no', null, LEFT_OUT]) {
+      assert.deepEqual(placeAfter(HOME, answer(same, word), NOW), placeAfter(HOME, answer(same, HOME.place), NOW), `${same}, ${word}`);
+      for (const last of [null, none, { ...HOME, status: CHANGED }]) {
+        assert.deepEqual(placeAfter(last, answer(same, word), NOW), placeAfter(last, answer(same, null), NOW), `${same}, ${word}: nothing is saved`);
+      }
+    }
+    assert.deepEqual(placeAfter(HOME, answer(undefined, word), NOW), { ...HOME, status: UNCONFIRMED, ...READS }, 'the question went without it');
+    assert.equal(placeAfter(null, answer('no', word, null), NOW), null, 'nothing is known');
+  }
+  assert.deepEqual(placeAfter(HOME, answer('no', 'same'), NOW), { place: HOME.place, since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
+  assert.equal(placeAfter(HOME, answer('no', 'same room'), NOW).place, 'same room', 'more than the word is a text');
+  assert.equal(placeAfter(HOME, answer('yes', 'same', 'same'), NOW).action, 'same', 'an action is not asked about again');
+});

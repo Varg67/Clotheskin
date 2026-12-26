@@ -41,9 +41,11 @@ function objectAt(text, start) {
   return null;
 }
 
-/** The two slips that leave no doubt: a real line break or tab inside a text, and a comma after the last field. */
+/** What JSON has for a real line break or tab, and for the backslash that Markdown puts before an underscore. */
+const mendedChar = (part) => (part.startsWith('\\') ? part.replace('\\_', '_') : JSON.stringify(part).slice(1, -1));
+/** The three slips that leave no doubt: those inside a text or a name, and a comma after the last field. */
 const mended = (text) => text.replace(/"(?:\\.|[^"\\])*"|,(?=\s*\})/g, (part) => (
-  part === ',' ? '' : part.replace(/[\n\r\t]/g, (char) => JSON.stringify(char).slice(1, -1))));
+  part === ',' ? '' : part.replace(/\\.|[\n\r\t]/g, mendedChar)));
 
 /** An object as JSON, also with the curly quotes that a phone or a model may put. */
 function parse(text) {
@@ -53,7 +55,7 @@ function parse(text) {
   return null;
 }
 
-const LOOKS_LIKE_JSON = /^\{\s*(["“”']|\w+\s*:)/;
+const LOOKS_LIKE_JSON = /^\{\s*(["“”']|[\w\\]+\s*:)/;
 const BEGINNING = 100; // characters that tell
 
 /** The objects of a reply. One that is broken or cut off is passed over whole: what is nested in it is not an answer. */
@@ -71,12 +73,27 @@ function objectsIn(text) {
 }
 
 const compact = (text) => text.toLowerCase().replace(/\s/g, '');
-const isUnfilled = (value, field) => typeof value === 'string' &&
-  (field === TEXT ? /^([\s[\].…]*|\[a short text\])$/i.test(value.trim()) : compact(value) === compact(slot(field)));
+const withoutStop = (value) => value.trim().replace(/\.$/, '').trim();
+const isUnfilled = (value, field) => typeof value === 'string' && (field === TEXT
+  ? /^([\s[\].…]*|\[a short text\])$/i.test(withoutStop(value))
+  : compact(withoutStop(value)) === compact(slot(field)));
 
-/** A value without the pair of brackets around the whole of it, that the Kin left from the template. */
-const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*)\]$/, '$1').trim();
-const withoutStop = (value) => value.trim().replace(/\.$/, '');
+/** A value without the pair of brackets around the whole of it, that the Kin left from the template, or a full stop after them. */
+const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*)\]\s*\.?$/, '$1').trim();
+
+/** What may follow an option: nothing, or a comma, a parenthesis or a dash, and its explanation. A hyphen is a dash only beside a space. */
+const AFTER_OPTION = /^(?:$|\s*[,(]|\s*(?![-‐‑])\p{Pd}|\s+[-‐‑]|[-‐‑]\s)/u;
+/** The words of a text, each with a space around it. What a hyphen joins is one word. */
+const wordsOf = (text) => ` ${(text.match(/[\p{L}\p{M}\p{N}]+(?:[-‐‑][\p{L}\p{M}\p{N}]+)*/gu) ?? []).join(' ')} `;
+
+/** The option that a value (in lower case) says, or null. With one in the explanation too, nothing is clear. */
+function optionOf(value, options) {
+  const names = options.map((option) => option.toLowerCase());
+  const said = names.findIndex((name) => value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length)));
+  if (said < 0) return null;
+  const explanation = wordsOf(value.slice(names[said].length));
+  return names.some((name) => explanation.includes(wordsOf(name))) || names[said] === 'unknown' ? null : options[said];
+}
 
 /** What one value says, or null when it says nothing that can be used. */
 function understood(value, field) {
@@ -85,18 +102,22 @@ function understood(value, field) {
     return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
-  const said = withoutStop(withoutSlot(withoutStop(String(value)))).trim().toLowerCase();
-  const wanted = { true: 'yes', false: 'no' }[said] ?? said;
-  return wanted === 'unknown' ? null : field.find((option) => option.toLowerCase() === wanted) ?? null;
+  const said = withoutStop(withoutSlot(String(value))).toLowerCase().replace(/^true\b/, 'yes').replace(/^false\b/, 'no');
+  return optionOf(said, field);
 }
+
+/** A name in one form: the Kin may write it in other capitals, or with the backslash of Markdown. */
+const plainName = (name) => name.replaceAll('\\_', '_').toLowerCase();
+/** The pattern of a name in the text of a reply, where JSON writes that backslash twice. */
+const nameIn = (name) => name.replaceAll('_', '\\\\{0,2}_');
 
 /** What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is broken. */
 function saidIn(reply, fields) {
   const text = reply.slice(0, REPLY_LENGTH);
   const objects = objectsIn(text);
   return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
-    const said = objects.filter((object) => Object.hasOwn(object, name)).map((object) => object[name]);
-    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${name}["“”]\\s*:`, 'g'))].length;
+    const said = objects.flatMap(Object.entries).filter(([key]) => plainName(key) === plainName(name)).map(([, value]) => value);
+    const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${nameIn(name)}["“”]\\s*:`, 'gi'))].length;
     const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
     const filled = said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field));
     return [name, isClear ? [...new Set(filled)] : []];
@@ -113,8 +134,8 @@ export function readAnswer(reply, fields) {
   return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
 }
 
-/** Whether a reply names a field anywhere, also with a space, a hyphen or nothing between its words. */
-const isNamed = (name, reply) => new RegExp(name.replaceAll('_', '[\\s_\\p{Pd}]*'), 'iu').test(reply);
+/** Whether a reply names a field anywhere, also with a space, a hyphen, a backslash or nothing between its words. */
+const isNamed = (name, reply) => new RegExp(name.replaceAll('_', '[\\s_\\\\\\p{Pd}]*'), 'iu').test(reply);
 
 /**
  * readAnswer for a question about something saved: a field with options that the reply names nowhere, also not in a part

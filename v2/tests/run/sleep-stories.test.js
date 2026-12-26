@@ -9,6 +9,20 @@ const NIGHT = 'Your last sleep was from about 23:15 to about 07:30.';
 /** Goes on until a time, and gives the sends of that span. */
 const until = async (world, iso, options) => { await world.runUntil(iso, options); return world.newSends(); };
 
+const KITCHEN = '{"place":"kitchen","action":"cooking","asleep":"no"}';
+/** Awake at 22:15, where it says `place` and wears `outfit`, and then one hour for each of `replies` about the place. */
+async function living(replies, { place = KITCHEN, outfit = undefined } = {}) {
+  const world = sleeper();
+  world.replies = { place: () => place, ...(outfit && { outfit: () => outfit }) };
+  world.place = () => JSON.parse(world.files.get('place.json')).places.k1;
+  await world.runUntil(at('22:20'));
+  for (const [i, reply] of replies.entries()) {
+    world.replies.place = () => reply;
+    await world.runUntil(at(`${23 + i}:20`));
+  }
+  return world;
+}
+
 test('a normal night: who follows a send, the rest, the end and the note (stories 1 to 7)', async () => {
   const world = sleeper();
   assert.deepEqual(await until(world, at('23:20')), ['22:15 place outfit', '23:15 place hour']);
@@ -71,7 +85,7 @@ test('still asleep at the hour: it is asked again, and the next yes gives a new 
 });
 
 test('never a usable hour: three questions, the outfit once, then only the place, and no rest (stories 14 and 16)', async () => {
-  for (const wakes of ['unknown', '7', 'in the morning', 'around 07:30', 'tomorrow 07:30', '25:00']) {
+  for (const wakes of ['unknown', '7', 'in the morning', '07:00-07:30', '7 or 07:30', '25:00']) {
     const world = sleeper({ says: [[at('23:15'), 'yes']], wakes });
     assert.deepEqual((await until(world, at('05:20'))).slice(1), ['23:15 place hour', '00:15 place hour', '01:15 place hour', '02:15 place outfit', '03:15 place', '04:15 place', '05:15 place']);
     assert.deepEqual([world.sleep().wakeQuestions, world.known()], [3, 'Your saved sleep: asleep since 23:15.']);
@@ -93,8 +107,9 @@ test('a nap (story 15), and a single yes by mistake (story 20)', async () => {
   assert.deepEqual([mistake.slept(), mistake.told()], [['15:15', '16:15'], 'Your last sleep was from about 15:15 to about 16:15.']);
 });
 
-test('what counts as an hour, and what is too far (stories 17 and 18)', async () => {
-  for (const [wakes, hour] of [...['7:30', '07:30', '07:30 AM', '7:30 a.m.', '07:30.', '07:30:00', '07h30', '[07:30]', '[07:30.]'].map((text) => [text, '07:30']), ['7 AM', '07:00'], ['11:14', '11:15'], ['11:15', null]]) {
+test('what counts as an hour, and what is too far (stories 17, 18, 66 and 70)', async () => {
+  for (const [wakes, hour] of [...['7:30', '07:30', '07:30 AM', '7:30 a.m.', '07:30.', '07:30:00', '07h30', '[07:30]', '[07:30.]',
+    'about 07:30', 'tomorrow 07:30', '07:30 (alarm)', 'Wednesday, 07:30', '07:30 (7:30 AM)', '[07:30].'].map((text) => [text, '07:30']), ['7 AM', '07:00'], ['11:14', '11:15'], ['11:15', null]]) {
     const world = await resting({ says: [[at('23:15'), 'yes']], wakes });
     assert.equal(world.restUntil(), hour, wakes);
   }
@@ -338,4 +353,59 @@ test('the server is 3 days ahead for a while, and comes back: no long rest, and 
   world.newSends();
   await world.runUntil(at('23:05'));
   assert.deepEqual([world.newSends(), world.known(), world.slept()], [['23:00 place hour'], null, ['23:00', null]]);
+});
+
+test('an explanation after yes or no does no harm (stories 63 and 64)', async () => {
+  for (const [yes, no] of [['yes, sleeping', 'no, just resting'], ['yes (deeply)', 'No - awake']]) {
+    const world = sleeper({ says: [[at('23:15'), yes], [at('07:30'), no]] });
+    await world.runUntil(at('07:20'));
+    assert.equal(world.restUntil(), '07:30', yes);
+    await world.runUntil(at('07:50'));
+    assert.deepEqual([world.slept(), world.told()], [['23:15', '07:30'], NIGHT], no);
+  }
+  const world = await living(['{"same_place":"no, I moved","place":"garden","action":"reading","asleep":"no"}']);
+  assert.deepEqual([world.place().place, world.place().status], ['garden', 'confirmed']);
+});
+
+test('what is no clear answer leaves the sleep as it was, not confirmed (story 65)', async () => {
+  for (const unclear of ['yes, no longer awake', 'yes, no, unknown', 'yes sleeping', 'no-one']) {
+    const world = sleeper({ says: [[at('23:15'), 'yes'], [at('00:15'), unclear]] });
+    await world.runUntil(at('00:20'));
+    assert.deepEqual([world.sleep().status, world.sleep().isAsleep, world.restUntil()], ['unconfirmed', true, null], unclear);
+  }
+});
+
+test('same for a part of the outfit is the saved part (story 67)', async () => {
+  const world = await living([], { outfit: '{"upper":"shirt","lower":"jeans","shoes":"sneakers","accessories":"none"}' });
+  world.replies.outfit = () => '{"same_outfit":"no","upper":"same","lower":"black skirt","shoes":"Same.","accessories":"none"}';
+  await world.runUntil(at('23:20'));
+  const { upper, lower, shoes, accessories } = JSON.parse(world.files.get('outfit.json')).outfits.k1;
+  assert.deepEqual([upper, lower, shoes, accessories], ['shirt', 'black skirt', 'sneakers', 'none']);
+  await world.runUntil(at('00:20'));
+  assert.match(world.asks.at(-1).question, /Your saved outfit: shirt, black skirt, sneakers\./);
+});
+
+test('same for the place is the saved place, and without one it is not known (story 68)', async () => {
+  const same = '{"same_place":"no","place":"same","action":"reading","asleep":"no"}';
+  const world = await living([same]);
+  const { place, since, checkedAt, status } = world.place();
+  assert.deepEqual([place, status, since === checkedAt, since > at('23:15')], ['kitchen', 'confirmed', true, true]);
+  const none = await living([], { place: same });
+  assert.equal(none.place().place, null);
+  none.newSends();
+  await none.runUntil(at('23:20'));
+  assert.doesNotMatch(none.asks.find(({ at: time }) => time > at('23:15')).question, /same_place|Your saved place/);
+});
+
+test('field names with a backslash or in other capitals, and a full stop after the brackets (stories 69 and 70)', async () => {
+  for (const second of ['{"same\\_place":"no","Place":"[my bedroom].","action":"sleeping","ASLEEP":"yes"}', '{"Same\\\\_Place":"no","PLACE":"my bedroom","Action":"sleeping","Asleep":"yes"}']) {
+    const world = await living([], { outfit: '{"upper":"shirt","lower":"jeans"}' });
+    world.replies.place = () => second;
+    world.replies.hour = () => '{"Wake\\_At":"[07:30]."}';
+    world.replies.outfit = () => '{"same\\_outfit":"yes"}';
+    await world.runUntil(at('00:20'));
+    assert.deepEqual([world.place().place, world.restUntil()], ['my bedroom', '07:30'], second);
+    const { status, since, checkedAt } = JSON.parse(world.files.get('outfit.json')).outfits.k1;
+    assert.deepEqual([status, checkedAt > since], ['confirmed', true]);
+  }
 });

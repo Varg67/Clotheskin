@@ -1,8 +1,9 @@
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
-import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, confirmedNow, isCurrent, isSameText } from '../field.js';
+import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, confirmedNow, inFull, isCurrent, isSameText } from '../field.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
 import { LAST_QUESTION, ONE_PIECE } from './config.js';
 
+const PARTS = ['upper', 'lower', 'shoes', 'accessories'];
 const hasClothes = ({ upper, lower }) => upper !== null || lower !== null;
 
 const isInShape = hasShape({
@@ -52,7 +53,9 @@ function sameOutfit(saved, same, worn) {
 }
 
 /** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
-export function outfitAfter(last, { same_outfit: said, upper, lower, shoes, accessories }, at) {
+export function outfitAfter(last, { same_outfit: said, ...written }, at) {
+  const saved = isCurrent(last) ? last : null;
+  const [upper, lower, shoes, accessories] = PARTS.map((part) => inFull(written[part], saved && saved[part], said));
   const clothes = clothesOf({ upper, lower });
   const worn = { ...clothes, shoes, accessories };
   const same = isCurrent(last) ? sameOutfit(last, said, worn) : NO; // without one that can be the same, any other is new

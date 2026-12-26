@@ -36,8 +36,30 @@ test('with AM or PM the minutes may be missing', () => {
 });
 
 test('anything else is not used: no guess', () => {
-  for (const text of [null, '', 'unknown', '7', '07', '0730', '7 30', '07-30', '07H30', '07h', '730 AM', '07.30', 'in the morning', 'at 07:30', '07:30 or 08:00', 'around 07:30', 'tomorrow 07:30', '07:30 tomorrow', '~07:30', '07:30..', '07:30:60', '07:30:0', '07:30:00:00', '07:30h', '7:3', '7:60',
-    '24:00', '25:00', '99:30', '-7:30', '007:30', '07:30 XM', '07:30 a', '07:30 m', '07:30 a m', '7:30 in the morning', '[07:30]', '19:30 a.m.', '19:30 AM', '0:30 PM', '07:30\n', '٠٧:٣٠']) assert.equal(tonight(text), null, String(text));
+  for (const text of [null, '', 'unknown', '7', '07', '0730', '7 30', '07-30', '07H30', '07h', '730 AM', '07.30', 'in the morning', '07:30 or 08:00', '07:30:60', '07:30:0', '07:30:00:00', '07:30h', '7:3', '7:60',
+    '24:00', '25:00', '99:30', '007:30', '19:30 a.m.', '19:30 AM', '0:30 PM', '٠٧:٣٠']) assert.equal(tonight(text), null, String(text));
+});
+
+test('words around the hour do no harm (story 66)', () => {
+  for (const text of ['about 07:30', 'around 07:30', 'at 07:30', '~07:30', 'tomorrow 07:30', '07:30 tomorrow', '07:30 (alarm)', 'Wednesday, 07:30', '07:30, alarm', 'alarm: 07:30!', '[07:30]', '07:30..', '-7:30', '07:30\n',
+    '07:30 XM', '07:30 a', '07:30 m', '7:30 in the morning', 'I am up at 7:30 am.', '7:30 a.m. tomorrow', '7:30am, I think', 'às 07:30', 'about 7h30.', '07:30 amazing', '07:30 a m', '7:30 a. m.']) {
+    assert.equal(tonight(text), HALF_PAST_SEVEN, text);
+  }
+  assert.equal(tonight('about 7 AM, alarm'), '2026-12-23T10:00:00.000Z');
+  assert.equal(from('2026-12-22T17:15:00.000Z', TZ)('until 3:20 p. m.'), '2026-12-22T18:20:00.000Z', 'never the morning');
+});
+
+test('the same time in more than one form is one time', () => {
+  for (const text of ['07:30 (7:30 AM)', '7:30 AM = 07:30', '07:30, 7h30, 07:30:00']) assert.equal(tonight(text), HALF_PAST_SEVEN, text);
+  assert.equal(tonight('07:00 (7 AM)'), '2026-12-23T10:00:00.000Z');
+});
+
+test('two times, another number, or a time that no clock shows: no guess', () => {
+  for (const text of ['07:00-07:30', '07:00 - 07:30', 'between 07:00 and 07:30', '7 or 07:30', '07:30 or 8', 'in 8 hours', '8 hours, 07:30', '5 to 07:00', '7.30', '07.30 (07:30)', '2026-12-23 07:30', '23/12 07:30', '07:30 on the 23rd',
+    '25:00 or 07:30', '07:30 (19:30 AM)', '07:30 (7:30 PM)', '07:30 (0730)', '07:30.15', '7 amazing', 'x07:30', '07:30x', '07:30+01:00', '07:30 ½', '07:30 AM 7', 'at 7']) assert.equal(tonight(text), null, text);
+  const startedAt = performance.now();
+  for (const part of ['7', '7 ', '07:30 ', '07:30:', '7 a.', '7' + ' '.repeat(50), ':']) tonight(part.repeat(4000).slice(0, 4000));
+  assert.ok(performance.now() - startedAt < 1000);
 });
 
 test('it is the next time that hour comes, less than 12 hours away', () => {

@@ -1,5 +1,5 @@
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
-import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, confirmedNow, isCurrent, isSameText } from '../field.js';
+import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, confirmedNow, inFull, isCurrent, isSameText } from '../field.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
 
 const NO_PLACE = { place: null, since: null, checkedAt: null, status: ANSWER_STATUS.UNCONFIRMED };
@@ -27,10 +27,11 @@ function samePlace(saved, same, place) {
  * Without `same_place` in what was said (undefined) the question went without the saved place, so nothing says that it
  * still holds. LEFT_OUT is another thing: it was asked, and the Kin did not name it.
  */
-export function placeAfter(last, { same_place: said, place, action }, at) {
+export function placeAfter(last, { same_place: said, place: written, action }, at) {
+  const saved = isCurrent(last) ? last.place : null;
+  const place = inFull(written, saved, said);
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
-  const saved = isCurrent(last) ? last.place : null;
   const same = samePlace(saved, said, place);
   if (place !== null && (saved === null || same === NO || same === undefined)) return { place, ...confirmedNow(at), ...now };
   return { ...(last ?? NO_PLACE), ...(saved !== null && checkedAgain(last, same, at)), ...now };

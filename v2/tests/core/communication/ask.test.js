@@ -42,8 +42,8 @@ test('a good answer is found with anything around it', () => {
 test('what is not an answer is unknown, never guessed', () => {
   for (const reply of [
     '', 'Yes, the same clothes.', TEMPLATE, '{"same":"yes","clothes":"a white sh', '{"same":"yes"', '[]', 'null', '"yes"', '["yes"]', '{}', '{{{{', '}{',
-    '{"answer":{"same":"yes"}}', '{same: yes}', "{'same':'yes'}", '"same": "yes"', '{"same":"sim"}', '{"same":"yes, mostly"}', '{"same":"[yes|no]"}', '{"same":"[yes] [no]"}', '{"same":"[yes, sleeping]"}', '{"same":"yes, sleeping."}', '{"same":"[]"}', '{"same":"."}', '{"same":"yes|no"}',
-    '{"same":1}', '{"same":null}', '{"same":["yes"]}', '{"same":{"value":"yes"}}', '{"same":"unknown","clothes":"unknown"}', '{"Same":"yes"}',
+    '{"answer":{"same":"yes"}}', '{same: yes}', "{'same':'yes'}", '"same": "yes"', '{"same":"sim"}', '{"same":"[yes|no]"}', '{"same":"[yes] [no]"}', '{"same":"[]"}', '{"same":"."}', '{"same":"yes|no"}',
+    '{"same":1}', '{"same":null}', '{"same":["yes"]}', '{"same":{"value":"yes"}}', '{"same":"unknown","clothes":"unknown"}',
     '{"clothes":""}', '{"clothes":"  "}', '{"clothes":"[...]"}', '{"clothes":"…"}', '{"clothes":["shirt"]}', '{"clothes":true}', '<b>same</b>: yes', '{&quot;same&quot;:&quot;yes&quot;}',
   ]) assert.deepEqual(readAnswer(reply, FIELDS), NOTHING, reply);
 });
@@ -101,6 +101,58 @@ test('a full stop at the end of an option does no harm, inside or outside the br
   assert.equal(readCheck('{"same":"[No.]"}', FIELDS).same, 'no');
 });
 
+test('an explanation after an option does no harm: after a comma, a parenthesis or a dash (stories 63 and 64)', () => {
+  const said = (value) => readAnswer(JSON.stringify({ same: value }), FIELDS).same;
+  for (const value of ['yes, sleeping', 'yes, sleeping.', '[yes, sleeping]', '[yes, sleeping].', 'yes (deeply)', 'yes(deeply)', 'Yes - in bed', 'yes – in bed', 'yes—in bed', 'yes- in bed', 'yes -in bed',
+    'yes , mostly', 'yes, mostly', 'YES,mostly', 'yes,', 'true, sleeping', 'yes, nobody else', 'yes, I know', 'yes, no-one is here', 'yes, dormindo não']) assert.equal(said(value), 'yes', value);
+  for (const value of ['no, just resting', 'no, I moved', 'No (awake).', 'no - yesterday I was', 'false, awake']) assert.equal(said(value), 'no', value);
+  assert.equal(readCheck('{"same":"no, just resting"}', FIELDS).same, 'no');
+  assert.equal(readAnswer('{"mood":"sad, a little"}', { mood: ['Happy', 'Sad', 'Unknown'] }).mood, 'Sad');
+  assert.equal(readAnswer('{"clothes":"no, just jeans"}', FIELDS).clothes, 'no, just jeans', 'a text stays as it is');
+  assert.equal(readAnswer('{"same":"yes, sleeping"} {"same":"yes"}', FIELDS).same, 'yes', 'the same answer twice');
+});
+
+test('an option that stands in the explanation as a word, or anything else after the first one, is no clear answer (story 65)', () => {
+  for (const value of ['yes, no longer awake', 'yes, no, unknown', 'yes (No)', 'no, _yes_', 'yes — no', 'yes—no', 'no, unknown', 'unknown, yes', 'unknown, I think', 'yes sleeping', 'yes. Sleeping', 'yes: sleeping', 'yes/no', 'yes|no', 'yes; no', 'no-one',
+    'no-one, really', 'no‑one', 'yes-ish', 'yesterday, all day', 'not sure', 'not, yes', 'sim', 'sim, yes', ', yes', '(yes)', 'none, yes', 'yesé, sim']) {
+    assert.equal(readAnswer(JSON.stringify({ same: value }), FIELDS).same, null, value);
+  }
+  const fields = { fit: ['one piece', 'Two', 'unknown'] };
+  assert.equal(readAnswer('{"fit":"two, not One  Piece"}', fields).fit, null, 'an option of more than one word');
+  assert.equal(readAnswer('{"fit":"two, not one"}', fields).fit, 'Two');
+});
+
+test('a field counts in any capitals, and with a backslash before the underscore (story 69)', () => {
+  const fields = { same_thing: YES_OR_NO, thing: TEXT };
+  for (const name of ['same_thing', 'Same_Thing', 'SAME_THING', 'same\\_thing', 'same\\\\_thing', 'Same\\_Thing']) {
+    for (const reply of [`{"${name}":"no","THING":"office"}`, `{“${name}”:“no”,“Thing”:“office”}`, `{"${name}":"no",\n"thing":"office",}`]) {
+      assert.deepEqual(readCheck(reply, fields), { same_thing: 'no', thing: 'office' }, reply);
+      assert.equal(isReadable(reply, fields), true, reply);
+    }
+    for (const broken of [`{"${name}":"yes",,}`, `{"${name}":"ye`, `{'${name}': 'yes'}`, `{${name}: yes}`]) {
+      assert.equal(readCheck(`${broken} {"thing":"office"}`, fields).same_thing, null, `${broken}: named, but no answer`);
+    }
+    assert.equal(readCheck(`{"same_thing":"yes"} {"${name}":"yes`, fields).same_thing, null, `${name}: once more in a part that is cut off`);
+    assert.equal(readCheck(`{${name}: 1, "before": {"same_thing":"yes"}, oops} {"thing":"office"}`, fields).same_thing, null, `${name}: what is nested in a broken one`);
+    assert.equal(readCheck(`{"same_thing":"yes","${name}":"no"}`, fields).same_thing, null, `${name}: a field said twice`);
+  }
+  assert.deepEqual(readAnswer('{"Place":"park","place":"office"}', { place: TEXT }), { place: null }, 'two values');
+  assert.deepEqual(readAnswer('{"Place":"park","place":"park"}', { place: TEXT }), { place: 'park' }, 'the same one twice');
+  assert.deepEqual(readAnswer('{"Place":"[...]","place":"park"}', { place: TEXT }), { place: 'park' }, 'the template says nothing');
+  assert.deepEqual(readAnswer('{"Place":"park"}', { Place: TEXT }), { Place: 'park' }, 'by its name in the question');
+  assert.equal(readAnswer('{"thing":"living\\_room","same\\_thing":"no"}', fields).thing, 'living_room', 'a text cannot cost the answer');
+  assert.equal(readAnswer('{"thing":"C:\\\\_x"}', fields).thing, 'C:\\_x', 'a backslash that is in the text stays');
+  for (const name of ['same\\\\\\\\_thing', 'same\\\\ thing', 'thi_ng']) assert.equal(readAnswer(`{"${name}":"no"}`, fields).same_thing, null, name);
+});
+
+test('brackets go away with a full stop after them too (story 70)', () => {
+  const said = (value) => readAnswer(JSON.stringify({ clothes: value }), FIELDS).clothes;
+  for (const [value, text] of [['[my bedroom].', 'my bedroom'], [' [ my bedroom ] . ', 'my bedroom'], ['[my bedroom.].', 'my bedroom.'], ['[a [new] shirt].', 'a [new] shirt'], ['[07:30].', '07:30']]) assert.equal(said(value), text, value);
+  for (const value of ['[a] and [b].', '[a]..', '[a] b.', 'a [b].']) assert.equal(said(value), value);
+  for (const value of ['[unknown].', '[...].', '[…].', '[a short text].', '[].']) assert.equal(said(value), null, value);
+  assert.deepEqual(readAnswer(`{"same":"[yes|no|unknown].","clothes":"[...]."} ${GOOD}`, FIELDS), ANSWER, 'the template says nothing');
+});
+
 test('options match whatever their case in the question', () => {
   const fields = { mood: ['Happy', 'Sad', 'Unknown'] };
   assert.equal(readAnswer('{"mood":"happy"}', fields).mood, 'Happy');
@@ -135,6 +187,8 @@ test('a text stays as the Kin wrote it, at most 300 characters', () => {
 test('a very long or strange reply is read quickly', () => {
   const startedAt = performance.now();
   for (const reply of ['{'.repeat(200000), '{"'.repeat(100000), `${'{}'.repeat(100000)}`, '{"a":'.repeat(50000)]) assert.deepEqual(readAnswer(reply, FIELDS), NOTHING);
+  const values = ['yes,', 'yes, ', 'yes, a-', 'yes -', 'yes ', '[', '[]', '\\\\_', '_'].map((part) => part.repeat(4000));
+  for (const value of values) for (const reply of [`{"same":"yes, ${value}`, `{"same":"${value.slice(0, 3900)}"}`, `{"clothes":"${value.slice(0, 3900)}"}`, `{"same${value}`, `{same${value}`, `same${value}`]) readCheck(reply, FIELDS);
   assert.ok(performance.now() - startedAt < 2000);
 });
 
@@ -156,7 +210,7 @@ test('of a question about something saved: a field with options that the reply n
   for (const reply of [thing, more, `Sure! ${thing} The same.`, '{"thing":"off', '{"thing":"[...]"}', '', 'It is the same sort of thing.']) assert.equal(left(reply), LEFT_OUT, reply);
   for (const reply of [
     '{"same_thing":"unknown","thing":"office"}', '{"same_thing":"[yes|no|unknown]","thing":"office"}', '{"same_thing":"mostly","thing":"office"}',
-    '{"same_thing":"","thing":"office"}', '{"same_thing":null,"thing":"office"}', '{"Same_Thing":"yes","thing":"office"}', '{“same_thing”:“sim”,“thing”:“office”}',
+    '{"same_thing":"","thing":"office"}', '{"same_thing":null,"thing":"office"}', '{“same_thing”:“sim”,“thing”:“office”}',
     `${thing} {"same_thing":"no`, `{"same_thing":"yes",,} ${thing}`, `{same_thing: yes} ${thing}`, `{'same_thing': 'yes'} ${thing}`, `same_thing: yes ${thing}`,
     '{"before":{"same_thing":"no"},"thing":"office"}', `{"same_thing":"yes"} {"same_thing":"no"} ${thing}`, `${thing}${' '.repeat(5000)}{"same_thing":"no"}`,
   ]) assert.equal(left(reply), null, reply);

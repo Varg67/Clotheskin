@@ -128,3 +128,27 @@ test('left out with nothing to compare with: as when it was not asked', () => {
     assert.deepEqual(outfitAfter(last, answer(LEFT_OUT, ...said), NOW), outfitAfter(last, parts(...said), NOW));
   }
 });
+
+test('same as the whole text of a part is the saved part, before one piece is read (story 67)', () => {
+  const dress = { ...WORN, upper: 'Red dress', lower: ONE_PIECE, accessories: null };
+  const after = (last, ...said) => outfitAfter(last, answer(...said), NOW);
+  assert.deepEqual(after(WORN, 'no', 'same', 'black skirt', 'Same.', 'none'), { ...parts(WORN.upper, 'black skirt', 'boots', 'none'), ...NEW });
+  assert.deepEqual(after(WORN, 'no', 'top', ' SAME ', 'heels', 'same'), { ...parts('top', 'jeans', 'heels', 'none'), ...NEW });
+  assert.deepEqual(after(dress, 'no', 'blue dress', 'same', 'same', 'same'), { ...parts('blue dress', ONE_PIECE, 'boots', null), ...NEW });
+  assert.deepEqual(after(dress, 'no', 'same', 'same', 'heels'), { ...parts('Red dress', ONE_PIECE, 'heels', null), ...NEW });
+  for (const same of ['yes', LEFT_OUT]) {
+    assert.deepEqual(after(WORN, same, 'same', 'same', 'same', 'same'), { ...WORN, checkedAt: NOW }, same);
+    assert.deepEqual(after(dress, same, 'same', 'same', 'same'), { ...dress, checkedAt: NOW }, same);
+  }
+  assert.deepEqual(after(WORN, LEFT_OUT, 'same', 'skirt'), { ...parts(WORN.upper, 'skirt'), ...NEW });
+  assert.equal(after(dress, 'yes', 'same', 'same', 'same', 'same').accessories, null, 'a part that was never known stays unknown');
+});
+
+test('same with nothing saved, or when the question went without it, is unknown', () => {
+  assert.equal(outfitAfter(null, answer('no', 'same', 'same', 'same', 'same'), NOW), null);
+  assert.deepEqual(outfitAfter(null, answer('no', 'same', 'skirt', 'same'), NOW), { ...parts(null, 'skirt'), ...NEW });
+  const changed = { ...WORN, status: CHANGED };
+  assert.deepEqual(outfitAfter(changed, answer(undefined, 'same', 'same', 'same'), NOW), changed);
+  for (const same of [undefined, 'no', LEFT_OUT]) assert.deepEqual(outfitAfter(changed, answer(same, 'top', 'same', 'same'), NOW), { ...parts('top', null), ...NEW });
+  assert.deepEqual(outfitAfter(WORN, answer(undefined, 'same', 'same'), NOW), { ...WORN, status: UNCONFIRMED });
+});

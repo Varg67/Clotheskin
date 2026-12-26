@@ -167,6 +167,7 @@ const MOMENTS = [
   { saved: { onAsk: said(), sends: 4 }, act: lose(2 * MINUTE) },
   { files: damage(FILES.PLACE, FILES.SLEEP, FILES.OUTFIT) },
   { files: both(asleep({}), rests) }, { files: both(asleep({}), rests), kins: [] }, { files: asleep({ wakeAt: null, status: 'unconfirmed' }) },
+  { files: asleep({ wakeAt: iso(slot - HOUR) }) }, { files: both(asleep({}), outfit({ status: 'unconfirmed' }), asked('failed')) },
   { files: asleep(isAwake) }, { files: asleep({ ...isAwake, since: null, until: null }) },
   { saved: { onAsk: said() }, files: asleep({ checkedAt: iso(slot - QUARTER) }), act: wait(5 * MINUTE) },
   { trouble: { kins: LOST }, files: both(asleep({}), rests) },

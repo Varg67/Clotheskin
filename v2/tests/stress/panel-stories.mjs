@@ -496,13 +496,16 @@ const NIGHTS = {
     await s.shows(theSleep('Asleep', `${SINCE} Was to wake up at 07:30.`));
   },
   async 60(s) {
-    goesToBed(s);
-    await s.until('24:00');
+    const says = async (last) => {
+      const { 'outfit-sentence': sentence } = await s.day.texts();
+      s.same('the failure on the card of the outfit', sentence.startsWith('The last outfit question did not get through.'), true);
+      s.same('its last sentence', sentence.slice(sentence.indexOf('The app asks again')), last);
+    };
     goesToBed(s, { ways: { [OUTFIT]: OFFLINE() } });
+    await s.until('23:18');
+    await says('The app asks again after the next reply.'); // it sleeps, and was not asked yet in this sleep
     await openAt(s, '27:00');
-    const { 'outfit-sentence': sentence } = await s.day.texts();
-    s.same('the failure on the card of the outfit', sentence.startsWith('The last outfit question did not get through.'), true);
-    s.same('its last sentence', sentence.slice(sentence.indexOf('The app asks again')), `The app asks again when ${ISA.name} is awake.`);
+    await says(`The app asks again when ${ISA.name} is awake.`);
     goesToBed(s);
     await s.until('31:33');
     s.same('awake', (await s.day.texts())['outfit-sentence'].includes('The app asks again'), false);

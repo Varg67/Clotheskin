@@ -1,0 +1,91 @@
+// The sleep of each Kin, what an answer does to it, and what follows it. Whether it sleeps is what the Kin says, with yes
+// or no: nothing is read from its other words.
+//
+// `slot` is the quarter hour of the send, an ISO string: it is the "now" of an answer, not the moment of the reply.
+import { ANSWER_STATUS, NO, YES } from '../field.js';
+import { hasShape, isCount, isIso, isOneOf, orNull, readByKin } from '../saved.js';
+import { ANSWER_AHEAD_MAX_MS, COUNTS_MS, FOLLOWS, SAME_SLEEP_MS, WAKE_QUESTIONS_MAX } from './config.js';
+
+const isYesNo = isOneOf([true, false]);
+const isInShape = hasShape({
+  isAsleep: isYesNo,
+  status: isOneOf([ANSWER_STATUS.CONFIRMED, ANSWER_STATUS.UNCONFIRMED]),
+  checkedAt: isIso, // the last clear answer
+  since: orNull(isIso), // the last sleep; null when none is known
+  until: orNull(isIso), // null while it goes on
+  awakeSince: orNull(isIso), // the first no after it
+  wakeAt: orNull(isIso), // the hour of waking up, as the Kin gave it
+  wakeQuestions: isCount, // the ones about that hour that got a reply in this sleep
+  isOutfitAsked: isYesNo, // in this sleep
+});
+
+/** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has all three. */
+const isWhole = ({ isAsleep, since, until, awakeSince }) => (isAsleep
+  ? since !== null && until === null && awakeSince === null
+  : [until, awakeSince].every((time) => (time === null) === (since === null)));
+
+/** sleep.json as text (null: no file yet), as { v, sleeps }: a sleep by the id of its Kin. Throws DamagedFile. */
+export const readSleeps = (text) => readByKin(text, { sleeps: (sleep) => isInShape(sleep) && isWhole(sleep) });
+
+/** What is saved of a Kin's sleep (or null) while it still counts, else null: too old, or written by a clock that was ahead. */
+export function sleepNow(saved, now) {
+  if (!saved) return null;
+  const checked = Date.parse(saved.checkedAt);
+  const last = saved.wakeAt === null ? checked : Math.max(checked, Date.parse(saved.wakeAt));
+  const at = new Date(now).getTime();
+  return at < last + COUNTS_MS && checked <= at + ANSWER_AHEAD_MAX_MS ? saved : null;
+}
+
+// What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
+// else that is no clear answer.
+
+const NO_SLEEP = { since: null, until: null, awakeSince: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+
+const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
+
+/** Whether a yes goes on with the last sleep: the Kin sleeps already, or was awake only for a while. */
+const isSameSleep = ({ isAsleep, awakeSince }, slot) => (
+  isAsleep || (awakeSince !== null && Date.parse(slot) - Date.parse(awakeSince) <= SAME_SLEEP_MS));
+
+/** The end of a sleep at the first no: the hour of waking up, when it came after the last yes, or the send itself. */
+const endOf = ({ checkedAt, wakeAt }, slot) => (wakeAt !== null && wakeAt > checkedAt && wakeAt <= slot ? wakeAt : slot);
+
+/** What a yes goes on with: the last sleep, or a new one. An hour of waking up that is over was wrong. */
+function sleepOf(last, slot) {
+  if (last === null || !isSameSleep(last, slot)) return { ...NO_SLEEP, since: slot };
+  return { ...last, until: null, awakeSince: null, wakeAt: stillToCome(last.wakeAt, slot) };
+}
+
+/** What is known of the sleep after an answer, or null when nothing is. */
+export function sleepAfter(last, said, slot) {
+  const checked = { status: ANSWER_STATUS.CONFIRMED, checkedAt: slot };
+  if (said === YES) return { ...sleepOf(last, slot), isAsleep: true, ...checked };
+  if (said === NO) {
+    const end = last?.isAsleep ? { until: endOf(last, slot), awakeSince: slot } : {};
+    return { ...(last ?? NO_SLEEP), ...end, isAsleep: false, ...checked };
+  }
+  return last && { ...last, status: ANSWER_STATUS.UNCONFIRMED };
+}
+
+/**
+ * Until when nothing is to be asked after an answer, or null. Only a sleep that was saved before that send gives a rest:
+ * one yes by mistake must not silence the app for a night.
+ */
+export const restAfter = (last, said, slot) => (said === YES && last?.isAsleep ? stillToCome(last.wakeAt, slot) : null);
+
+/**
+ * The one question that follows a send: one of FOLLOWS. `entry` is what was saved after the answer; null also when it could
+ * not be saved, and then a yes is followed by nothing.
+ */
+export function whatFollows(entry, said, tz) {
+  if (said !== YES) return entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT;
+  if (entry === null) return FOLLOWS.NOTHING;
+  if (tz && entry.wakeAt === null && entry.wakeQuestions < WAKE_QUESTIONS_MAX) return FOLLOWS.WAKE_TIME;
+  return entry.isOutfitAsked ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT;
+}
+
+/** The sleep after a reply to the question about the hour of waking up. `wakeAt` null: the reply held no usable one. */
+export const withWakeTime = (entry, wakeAt) => ({ ...entry, wakeAt, wakeQuestions: entry.wakeQuestions + 1 });
+
+/** The sleep when the outfit is about to be asked: that counts, also when the question then fails. Awake it is always asked. */
+export const withOutfitAsked = (entry) => (entry?.isAsleep ? { ...entry, isOutfitAsked: true } : entry);

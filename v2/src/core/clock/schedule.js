@@ -4,13 +4,19 @@
 // Every time is an ISO string in UTC, exactly as Date.toISOString() writes it, so times compare as text. A quarter
 // hour is the same instant in every time zone of today, so daylight saving changes nothing here.
 import { MINUTE_MS } from '../time.js';
-import { AHEAD_MAX, LOCKED_WAIT, RUN, SLOT_MIN, SLOT_MS } from './config.js';
+import { AHEAD_MAX, LOCKED_WAIT, REST_MAX, RUN, SLOT_MIN, SLOT_MS } from './config.js';
 
 export const plus = (iso, minutes) => new Date(new Date(iso).getTime() + minutes * MINUTE_MS).toISOString();
 
 /** The quarter hour a moment (a Date or an ISO string) belongs to, as an ISO string. */
 export function slotOf(date) {
   return new Date(Math.floor(new Date(date).getTime() / SLOT_MS) * SLOT_MS).toISOString();
+}
+
+/** The first quarter hour at or after a moment. */
+export function slotFrom(iso) {
+  const slot = slotOf(iso);
+  return slot < iso ? plus(slot, SLOT_MIN) : slot;
 }
 const slotAfter = (iso) => plus(slotOf(iso), SLOT_MIN);
 const later = (a, b) => (b !== null && b > a ? b : a);
@@ -32,6 +38,10 @@ export function isNewCount(settings, state, now) {
   return since !== null && state.lastSlot !== null && state.lastSlot <= since;
 }
 
+/** Until when nothing is asked, or null. A new count ends a rest; a pause and the slider keep it. */
+const restOf = (settings, state, now) => (
+  isNewCount(settings, state, now) ? null : believed(state.restUntil, now, AHEAD_MAX + REST_MAX));
+
 /**
  * The quarter hour of the next send, or null when nothing is planned. In the past it is overdue. This is the only
  * rule: the run sends by it and the panel shows it. `now` (a Date) only tells which saved times cannot be right.
@@ -46,12 +56,19 @@ export function nextSlot(settings, state, now) {
 
   let next;
   if (lastSlot !== null && !isNewCount(settings, state, now)) {
-    next = retrySlot ?? plus(lastSlot, settings.intervalMin);
+    next = retrySlot ?? restOf(settings, state, now) ?? plus(lastSlot, settings.intervalMin);
   } else {
     next = since === null ? slot : slotAfter(since);
     if (state.lastSlot !== lastSlot) next = later(next, slot); // when the last send is unknown, nothing is overdue
   }
   return later(next, changedAt && slotAfter(changedAt)); // what a pause or the old interval left behind is not overdue
+}
+
+/** Whether the app rests now: it runs, and asks nothing until `state.restUntil`. */
+export function isResting(settings, state, now) {
+  const until = restOf(settings, state, now);
+  const next = nextSlot(settings, state, now);
+  return until !== null && next !== null && now.toISOString() < until && until <= next;
 }
 
 /** Whether a run that starts at `now` sends. */

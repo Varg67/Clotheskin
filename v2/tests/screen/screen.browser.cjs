@@ -2597,6 +2597,111 @@ const tests = {
         ['The saved sleeps are damaged', 'None can be shown. The app starts over, and asks again at the next send.']);
     }
   },
+  async 'story 59: an hour of waking up that is over is no promise, by the time of Kindroid'() {
+    const p = await open({ ...NIGHT, now: at('10:00'), settings: { ...NIGHT.settings, run: 'paused' } });
+    assert.deepEqual(await p.sleep(), ['Asleep', 'Since about 23:15. Was to wake up at 07:30.']);
+    await p.shot('story-59');
+    await p.close();
+    const last = await open({ ...NIGHT, now: at('07:29:30') });
+    assert.equal((await last.sleep())[1], 'Since about 23:15. Wakes up at 07:30.');
+    await last.pass(30);
+    assert.equal((await last.sleep())[1], 'Since about 23:15. Was to wake up at 07:30.', 'from the hour itself on');
+    await last.close();
+    const slow = await open({ ...NIGHT, now: at('07:15'), state: { ...NIGHT.state, lastStartAt: at('07:30:20') } });
+    assert.equal((await slow.sleep())[1], 'Since about 23:15. Was to wake up at 07:30.', 'a phone that is behind');
+    await slow.close();
+  },
+  async 'story 60: in a sleep in which the outfit was asked, its card promises the next question when the Kin is awake'() {
+    const awake = 'The app asks again when Isa is awake.';
+    const usual = 'The app asks again after the next reply.';
+    const shown = async (outfits, { shot = null, ...rest } = {}) => {
+      const p = await open({ ...NIGHT, outfits, ...rest });
+      const [, sentence] = await p.outfit();
+      if (shot) await p.shot(shot);
+      await p.close();
+      return sentence;
+    };
+    const old = { ...OUTFIT, status: 'unconfirmed', since: EVE, checkedAt: EVE };
+    const failed = { v: 1, outfits: { k1: old }, lastQuestion: { k1: 'failed' } };
+    const from = 'The last outfit question did not get through. Last confirmed at 21 Dec, 23:15.';
+    assert.equal(await shown(failed, { shot: 'story-60' }), `${from} ${awake}`);
+    assert.equal(await shown(outfitsOf({ k1: old })), `The last question had no clear answer. Last confirmed at 21 Dec, 23:15. ${awake}`);
+    assert.ok((await shown(outfitsOf({ k1: { ...old, status: 'changed' } }))).endsWith(awake));
+    assert.ok((await shown({ v: 1, outfits: {}, lastQuestion: { k1: 'unreadable' } })).endsWith(awake));
+    assert.equal(await shown('{'), 'None can be shown. The app starts over, and asks again when Isa is awake.');
+    assert.ok((await shown(failed, { kins: null })).endsWith('The app asks again when the Kin is awake.'));
+    assert.equal(await shown(outfitsOf({ k1: PYJAMAS })), 'Confirmed at 00:15.');
+    const others = { 'not asked yet': { ...ASLEEP, isOutfitAsked: false }, awake: { ...AWAKE, checkedAt: at('02:15') } };
+    for (const [name, sleep] of Object.entries(others)) assert.equal(await shown(failed, { sleeps: sleepsOf({ k1: sleep }) }), `${from} ${usual}`, name);
+    assert.ok((await shown(failed, { sleeps: null })).endsWith(usual), 'nothing is known of the sleep');
+    assert.ok((await shown(failed, { now: '2026-12-22T19:30:00Z' })).endsWith(usual), 'a sleep that counts no more');
+  },
+  async 'story 61: the rest before midnight says the hour without its day'() {
+    const sent = '2026-12-21T23:30:00.000Z';
+    const p = await open({
+      ...NIGHT, now: '2026-12-21T23:40:00Z', settings: { ...NIGHT.settings, intervalMin: 15 },
+      state: { ...NIGHT.state, lastStartAt: sent, lastSlot: sent, reply: null, log: [{ ...LOG[0], slot: sent, at: sent }] },
+      sleeps: sleepsOf({ k1: { ...ASLEEP, checkedAt: sent } }), places: placesOf({ k1: { ...BEDROOM, checkedAt: EVE, actionAt: EVE } }),
+      outfits: outfitsOf({ k1: { ...PYJAMAS, since: EVE, checkedAt: EVE } }),
+    });
+    assert.equal(await p.text('sentence'), 'Isa is asleep. The app asks again at 07:30. To ask sooner, press Play.');
+    assert.deepEqual([await p.text('next'), await p.sleep()], ['22 Dec, 07:30', ['Asleep', 'Since about 23:15. Wakes up at 07:30.']]);
+    await p.shot('story-61');
+    await p.close();
+  },
+  async 'story 62: after an interval that was not saved, a key at the end of the slider chooses what it shows, once'() {
+    const kept = async ({ at: intervalMin, away, keys }) => {
+      for (const key of keys) {
+        const p = await open({ settings: { ...SETTINGS, intervalMin }, host: { save: 11000 } });
+        await slideTo(p, away);
+        await p.pass(9);
+        assert.match(await p.text('notice-text'), /^Every (30|45) minutes was not saved/);
+        assert.equal(await p.$('interval').inputValue(), String(intervalMin));
+        await p.host(() => { window.host.save = 'ok'; });
+        for (const other of ['Tab', 'Shift+Tab', 'a', 'Enter', 'Escape']) await p.page.keyboard.press(other);
+        assert.equal((await p.sent('intervalMin')).length, 1, 'no slider key');
+        await p.$('interval').focus();
+        await p.page.keyboard.press(key);
+        await p.pass(0);
+        assert.deepEqual([(await p.sent('intervalMin')).slice(1), await p.$('notice').isVisible()], [[intervalMin], false], key);
+        await p.page.keyboard.press(key);
+        await p.steps(20);
+        assert.equal((await p.saved()).intervalMin, intervalMin, `${key}: the older one that lands late does not stay`);
+        await p.close();
+      }
+    };
+    await kept({ at: 15, away: 'ArrowRight', keys: ['ArrowLeft', 'ArrowDown', 'PageDown', 'Home'] });
+    await kept({ at: 60, away: 'ArrowLeft', keys: ['ArrowRight', 'ArrowUp', 'PageUp', 'End'] });
+  },
+  async 'a key that moves the slider saves once, also after an interval that was not saved, and at its end nothing without one'() {
+    const p = await open({ settings: { ...SETTINGS, intervalMin: 45 }, host: { save: 'never' } });
+    await slideTo(p, 'ArrowRight');
+    await p.pass(9);
+    assert.match(await p.text('notice-text'), /^Every 1 hour was not saved/);
+    const before = (await p.sent('intervalMin')).length;
+    await p.host(() => { window.host.save = 'ok'; });
+    await slideTo(p, 'End');
+    await p.pass(2);
+    assert.deepEqual((await p.sent('intervalMin')).slice(before), [60]);
+    for (const key of ['End', 'ArrowRight', 'ArrowUp']) await p.page.keyboard.press(key);
+    await p.pass(3);
+    assert.equal((await p.sent('intervalMin')).length, before + 1);
+    await p.close();
+  },
+  async 'a key that is still down when its interval was not saved chooses nothing when it goes up'() {
+    const p = await open({ settings: { ...SETTINGS, intervalMin: 45 }, host: { save: 'never' } });
+    await slideTo(p, 'ArrowRight');
+    for (const where of ['at the end, before the save failed', 'moved the slider, after an earlier one failed']) {
+      await p.page.keyboard.down('ArrowRight');
+      await p.pass(9);
+      const before = await p.sent('intervalMin');
+      await p.page.keyboard.up('ArrowRight');
+      await p.pass(0);
+      assert.deepEqual([await p.sent('intervalMin'), await p.$('interval').inputValue()], [before, '45'], where);
+      assert.match(await p.text('notice-text'), /^Every 1 hour was not saved/, where);
+    }
+    await p.close();
+  },
   async 'a sleep that could not be saved is not shown as true now, once its run is over'() {
     const after = async (sleep, asleep, shot) => {
       const p = await open({ ...NIGHT, now: at('07:30:30'), state: sentAt('07:30', asleep), sleeps: sleep && sleepsOf({ k1: sleep }) });
@@ -2608,7 +2713,7 @@ const tests = {
       return [before, ...card];
     };
     assert.deepEqual(await after(ASLEEP, 'no', 'sleep-not-saved'),
-      ['Asleep', 'Sleep not confirmed', 'The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Wakes up at 07:30.']);
+      ['Asleep', 'Sleep not confirmed', 'The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Was to wake up at 07:30.']);
     assert.deepEqual(await after(null, 'no', 'sleep-never-saved'), ['Sleep not known', 'Sleep not known', 'The 07:30 reply could not be saved. The app asks again at the next send.']);
     assert.equal((await after(AWAKE, 'no'))[1], 'Awake', 'checkedAt is the quarter hour, before the moment of the reply');
   },

@@ -17,10 +17,17 @@ const SLEEP_CARD = {
   unsaved: unsavedSleepText,
 };
 
+/** The hour of waking up. Once it is over, by Kindroid's time, it is only what the Kin had said. */
+function wakeText(wakeAt, view) {
+  const { times, now } = view;
+  if (wakeAt === null) return 'The time to wake up is not known.';
+  return `${kindroidTime(now, view) < Date.parse(wakeAt) ? 'Wakes up' : 'Was to wake up'} at ${times.when(wakeAt, now)}.`;
+}
+
 /** What is saved, as [title, sentence]. */
-function sleepText({ isAsleep, since, until, wakeAt }, { now, times }) {
-  const when = (at) => times.when(at, now);
-  if (isAsleep) return ['Asleep', `Since about ${when(since)}. ${wakeAt === null ? 'The time to wake up is not known.' : `Wakes up at ${when(wakeAt)}.`}`];
+function sleepText({ isAsleep, since, until, wakeAt }, view) {
+  const when = (at) => view.times.when(at, view.now);
+  if (isAsleep) return ['Asleep', `Since about ${when(since)}. ${wakeText(wakeAt, view)}`];
   return ['Awake', since === null ? 'No sleep is known yet.' : `Slept from about ${when(since)} to about ${when(until)}.`];
 }
 
@@ -39,9 +46,13 @@ function unsavedSleepText(file, saved, view) {
   return unsavedText(SLEEP_CARD, reply, { at: saved.checkedAt, said: `${title.toLowerCase()}. ${sentence}` }, view);
 }
 
-/** Shows only a sleep that still counts, by Kindroid's time. Every hour in this card goes without its day while it is near. */
+/**
+ * Shows only a sleep that still counts, by Kindroid's time, and returns it, or null. Every hour in this card goes without
+ * its day while it is near.
+ */
 export function drawSleep(view, file) {
   const { times, now } = view;
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
   drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
+  return saved;
 }

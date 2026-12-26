@@ -924,6 +924,7 @@ const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit o
 
 const LOG_LINES = 6; // of the list of sends
 const MOVED_PX = 8; // a finger that moved less than this is a tap
+const SLIDER_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']; // the browser's own
 
 // --- screen/bridge.js
 // The panel's side of the Workshop frame: messages to the page around it (Kindroid guide, "A screen").
@@ -1904,7 +1905,7 @@ function plannedText(view) {
     return said('problem', title, `${sentence} ${now < due ? `Tries again at ${slot}.` : `Trying again now, planned for ${slot}.`}`);
   }
   if (now >= due) return said('wait', 'Starting', `The ${slot} send is about to go out. Kindroid may take up to ${minutesText(START_DELAY_MS)} to start it.`);
-  if (isAtRest(view)) return said('ok', 'Asleep', `${kin ? kin.name : 'Your Kin'} is asleep. The app asks again at ${slot}. To ask sooner, press Play.`);
+  if (isAtRest(view)) return said('ok', 'Asleep', `${kin ? kin.name : 'Your Kin'} is asleep. The app asks again at ${times.near(next, now)}. To ask sooner, press Play.`);
   return said('ok', 'Running', `Asks ${kin ? kin.name : 'your Kin'} at ${slot}, then every ${everyText(settings.intervalMin)}.`);
 }
 
@@ -2441,8 +2442,11 @@ function drawPlace(view, file) {
   setText('action-note', saved.actionAt ? `at ${view.times.when(saved.actionAt, view.now)}` : '');
 }
 
-function drawOutfit(view, file) {
-  const saved = drawWithParts(OUTFIT_CARD, file, view);
+/** `sleep`: the one that still counts, or null. The outfit is asked once in a sleep, so after that the next time is when it ends. */
+function drawOutfit(view, file, sleep) {
+  const isLeftAlone = sleep !== null && sleep.isAsleep && sleep.isOutfitAsked;
+  const card = isLeftAlone ? { ...OUTFIT_CARD, again: `when ${view.kin ? view.kin.name : 'the Kin'} is awake` } : OUTFIT_CARD;
+  const saved = drawWithParts(card, file, view);
   if (!saved) return;
   const isOnePiece = saved.lower === ONE_PIECE; // it stands in `upper`
   $('lower').parentElement.hidden = isOnePiece;
@@ -2467,10 +2471,17 @@ const SLEEP_CARD = {
   unsaved: unsavedSleepText,
 };
 
+/** The hour of waking up. Once it is over, by Kindroid's time, it is only what the Kin had said. */
+function wakeText(wakeAt, view) {
+  const { times, now } = view;
+  if (wakeAt === null) return 'The time to wake up is not known.';
+  return `${kindroidTime(now, view) < Date.parse(wakeAt) ? 'Wakes up' : 'Was to wake up'} at ${times.when(wakeAt, now)}.`;
+}
+
 /** What is saved, as [title, sentence]. */
-function sleepText({ isAsleep, since, until, wakeAt }, { now, times }) {
-  const when = (at) => times.when(at, now);
-  if (isAsleep) return ['Asleep', `Since about ${when(since)}. ${wakeAt === null ? 'The time to wake up is not known.' : `Wakes up at ${when(wakeAt)}.`}`];
+function sleepText({ isAsleep, since, until, wakeAt }, view) {
+  const when = (at) => view.times.when(at, view.now);
+  if (isAsleep) return ['Asleep', `Since about ${when(since)}. ${wakeText(wakeAt, view)}`];
   return ['Awake', since === null ? 'No sleep is known yet.' : `Slept from about ${when(since)} to about ${when(until)}.`];
 }
 
@@ -2489,11 +2500,15 @@ function unsavedSleepText(file, saved, view) {
   return unsavedText(SLEEP_CARD, reply, { at: saved.checkedAt, said: `${title.toLowerCase()}. ${sentence}` }, view);
 }
 
-/** Shows only a sleep that still counts, by Kindroid's time. Every hour in this card goes without its day while it is near. */
+/**
+ * Shows only a sleep that still counts, by Kindroid's time, and returns it, or null. Every hour in this card goes without
+ * its day while it is near.
+ */
 function drawSleep(view, file) {
   const { times, now } = view;
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
   drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
+  return saved;
 }
 
 // --- screen/tester.js
@@ -2725,9 +2740,16 @@ function listenToSlider(store, hold) {
     showInterval(store.settings.intervalMin);
   };
   listenToFinger({ hold, choose, giveUp });
-  // The keyboard and a screen reader use the slider itself.
-  slider.addEventListener('input', () => { hold(true); drawInterval(); });
+  // The keyboard and a screen reader use the slider itself. After a save that failed, a key that cannot move it any further
+  // gives no `change`, but it chooses what the slider shows, like a tap there.
+  let still = null; // that key, from when it goes down until the slider moves
+  slider.addEventListener('keydown', ({ key }) => { still = store.interval.failed && SLIDER_KEYS.includes(key) ? key : null; });
+  slider.addEventListener('input', () => { still = null; hold(true); drawInterval(); });
   slider.addEventListener('change', choose);
+  slider.addEventListener('keyup', ({ key }) => {
+    if (key === still) choose();
+    still = null;
+  });
 }
 
 function start() {
@@ -2747,8 +2769,7 @@ function start() {
     draw(view, held);
     drawLight(view);
     drawPlace(view, places);
-    drawSleep(view, sleeps);
-    drawOutfit(view, outfits);
+    drawOutfit(view, outfits, drawSleep(view, sleeps));
     drawTests(view, tester);
   };
   const fileOf = (path, key, read) => new KinFile({ path, key, read, bridge, now: Date.now, changed: redraw });

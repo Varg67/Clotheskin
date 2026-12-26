@@ -1,21 +1,22 @@
 // Play on the real panel for records of every kind: after failures of each sort, after a reply, with a send that was cut off,
 // running, paused or stopped. Which button looks pressed, how often a tap saves, what the file holds then and the next send
-// must be the ones of model.mjs: during the safety lock one tap begins a new count, else it changes nothing there.
+// must be the ones of model.mjs: during the safety lock or a rest one tap begins a new count, else it changes nothing there.
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES, openPanel, readTexts } from './browser.mjs';
 import { clockOf } from './day.mjs';
 import { LOCK } from './light-model.mjs';
-import { EVERY, MINUTE, Model } from './model.mjs';
+import { EVERY, MINUTE, Model, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 150, engine: ENGINES });
 const PLAYED = Date.parse('2026-08-01T06:00:30Z');
+const LONGEST_REST = 56; // quarter hours
 const TOGETHER = 8;
 const GAPS = [0, 0, 300, 1300]; // between two taps on Play
 const SENT = { ok: null, slow: 'other', connection: 'other', updating: 'updating', denied: 'person', no_kin: 'person' };
 
-const total = { panels: 0, 'with a lock': 0, 'ended by a tap': 0, 'without a change': 0, 'a second tap': 0 };
+const total = { panels: 0, 'with a lock': 0, 'with a rest': 0, 'ended by a tap': 0, 'without a change': 0, 'a second tap': 0 };
 const isoOrNull = (t) => (t === null ? null : iso(t));
 
 /** A model after some sends, and the log that the app would have of them. */
@@ -33,6 +34,7 @@ function lived(random) {
     problem = SENT[result] ? result : null;
     log.unshift({ slot: iso(slot), at: iso(slot + 20000), ms: 4000, result });
   }
+  if (!problem && random.is(0.6)) model.rest = model.last + QUARTER * (1 + random.below(LONGEST_REST));
   return { model, log, problem };
 }
 
@@ -40,7 +42,7 @@ function lived(random) {
 function recordOf({ model, log, problem }, sending) {
   return JSON.stringify({
     v: 1, tz: 'UTC', lastStartAt: iso(model.last + 20000), sending, lastSlot: iso(sending ? model.cut : model.last), failures: model.failures,
-    retrySlot: isoOrNull(model.retry), problem, reply: null, log,
+    retrySlot: isoOrNull(model.retry), restUntil: sending ? null : isoOrNull(model.rest), problem, reply: null, log,
   });
 }
 
@@ -79,7 +81,12 @@ class Taps {
   async pass(ms) { await this.panel.pass(ms); this.t += ms; }
 
   /** Whether the model runs in a count that the lock holds. */
-  get isHeld() { return this.model.run === 'running' && this.model.lockHolds(); }
+  get isLocked() { return this.model.run === 'running' && this.model.lockHolds(); }
+
+  get isResting() { return this.model.run === 'running' && this.model.isResting(this.t); }
+
+  /** Whether a tap on Play alone begins a new count. */
+  get isHeld() { return this.isLocked || this.isResting; }
 
   async checkPlay(when) {
     const read = (name) => this.panel.frame.getAttribute('#play', name);
@@ -114,7 +121,7 @@ class Taps {
 
   async checkTexts() {
     const { title, sentence, next: said } = await readTexts(this.panel);
-    if ((title === LOCK) !== this.isHeld) this.wrong(`the lock holds: ${this.isHeld}, and it says ${title}: ${sentence}`);
+    if ((title === LOCK) !== this.isLocked) this.wrong(`the lock holds: ${this.isLocked}, and it says ${title}: ${sentence}`);
     const next = this.model.next();
     if (next > this.t && !said.endsWith(clockOf(next))) this.wrong(`next send: ${said}, right is ${clockOf(next)}`);
   }
@@ -124,7 +131,7 @@ class Taps {
     this.panel = await openPanel(part.app, { t: this.t, files: this.files, engine: part.engine, onError });
     await this.pass(3000);
     await this.checkPlay('before');
-    const { isHeld } = this;
+    const { isLocked, isResting, isHeld } = this;
     await this.panel.heard();
     const times = 1 + this.random.below(2);
     const changes = await this.tap(times);
@@ -132,7 +139,8 @@ class Taps {
     await this.checkTexts();
     await this.panel.close();
     total.panels += 1;
-    total['with a lock'] += isHeld;
+    total['with a lock'] += isLocked;
+    total['with a rest'] += isResting;
     total['ended by a tap'] += isHeld && !this.isHeld;
     total['without a change'] += changes === 0;
     total['a second tap'] += times - 1;

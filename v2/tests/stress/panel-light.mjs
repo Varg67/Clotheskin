@@ -1,12 +1,12 @@
 // The real panel beside the real app for hours in which everything changes at random: reads that are lost, refused or slow,
 // Kins that go and come, a list of a group or none at all, lists that do not tell the chat, sends that fail, starts that do
-// not come, damaged files, a phone that is locked. The light, its title, the next send and the notice about the Kins must be
-// the ones of light-model.mjs. Then all is well again, and the light must turn green.
+// not come, damaged files, a phone that is locked, a Kin that sleeps. The light, its title, the next send and the notice about
+// the Kins must be the ones of light-model.mjs. Then all is well again, and the light must turn green.
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES } from './browser.mjs';
 import { clockOf, openDay } from './day.mjs';
 import { GOES_ON, GONE, GROUP, LOCK, NEXT_START, NO_LIST, SOONER, TITLES, countedSends, isKnownGone, isRightBlind, isUsual, rightLight } from './light-model.mjs';
-import { EVERY, MINUTE, Model, QUARTER, countedAt, isLockedAt, quarterOf } from './model.mjs';
+import { EVERY, MINUTE, Model, QUARTER, countedAt, isLockedAt, isRestingAt, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { KINS, failure, loadApp, settingsIn } from './world.mjs';
@@ -22,7 +22,12 @@ const RUN_OVER = START_IS_LATE + READING; // after a quarter hour: its start, it
 const BACK_WITHIN = 5; // quarter hours until a send works again
 
 const fails = (fields) => () => ({ fails: failure(fields) });
+/** A Kin that sleeps, and wakes up within the hour. */
+const asleep = (question, t) => ({
+  text: JSON.stringify(question.includes('wake_at') ? { wake_at: clockOf(t + 45 * MINUTE) } : { place: 'bed', action: 'unknown', asleep: 'yes' }),
+});
 const KIN = {
+  asleep,
   good: () => ({}), offline: fails({ offline: true }), updating: fails({ status: 503 }), denied: fails({ status: 403 }),
   notFound: fails({ status: 404 }), broken: fails({ status: 500 }), slow: () => ({ ms: 45000 }), silent: () => ({ ms: 10 * MINUTE }), empty: () => ({ text: '' }),
 };
@@ -35,11 +40,12 @@ const GROUPS = [[KINS[1]], [KINS[1]], KINS, []]; // which of the Kins are in it
 
 /** What must not be left to chance: what is counted, and the trouble for it. */
 const CERTAIN = [
+  ['in a rest, outside the group', { kin: 'asleep' }],
   ['gone in a group', { kins: [KINS[1]] }], ['past sends nobody can tell of', { reads: LOST[0] }], ['missing starts', { isAway: true }],
 ];
-const CERTAIN_WITHIN = 8; // quarter hours: longer than the lock waits
+const CERTAIN_WITHIN = 10; // quarter hours: longer than the lock waits, and than two sends take
 
-const total = { readings: 0, 'outside the group': 0, 'gone in a group': 0, 'without a list': 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0,
+const total = { readings: 0, 'outside the group': 0, 'gone in a group': 0, 'in a rest, outside the group': 0, 'without a list': 0, 'with a lock': 0, 'without the panel': 0, 'missing starts': 0,
   'past sends nobody can tell of': 0, 'green again': 0,
 };
 const more = { 'wrong about a lock': 0, 'left open': 0, 'quarter hours until green': 0 };
@@ -105,13 +111,13 @@ class Life {
       this.isDamaged = false; // the app starts a new record
       return this.random.below(2 * MINUTE);
     };
-    this.day.world.onAsk = () => KIN[this.kin]();
+    this.day.world.onAsk = (_, question) => KIN[this.kin](question, this.day.world.t);
   }
 
   /** What changes until the next quarter hour. */
   async disturb() {
     const { random, day } = this;
-    if (random.is(0.5)) this.kin = random.pick(['good', 'good', ...Object.keys(KIN)]);
+    if (random.is(0.5)) this.kin = random.pick(['good', 'good', 'asleep', 'asleep', ...Object.keys(KIN)]);
     this.isAway = random.is(0.15);
     if (random.is(0.4)) this.reads = random.pick(READS);
     if (random.is(0.2)) this.kins = random.pick([KINS, KINS, [KINS[1]], []]);
@@ -145,10 +151,11 @@ class Life {
     const { panel, t } = this.day;
     const settings = settingsIn(app, new Map(Object.entries(await panel.choices())));
     const text = await panel.file(FILES.STATE);
-    const state = this.isDamaged ? null : { failures: 0, lastSlot: null, retrySlot: null, log: [], ...parsed(text ?? '{}') };
+    const state = this.isDamaged ? null : { failures: 0, lastSlot: null, retrySlot: null, restUntil: null, log: [], ...parsed(text ?? '{}') };
     const { run, intervalMin: every, since, changedAt } = settings;
     const next = state && new Model({
       run, every, since: since.map(timeOf), changed: changedAt.map(timeOf), last: timeOf(state.lastSlot), retry: timeOf(state.retrySlot),
+      rest: timeOf(state.restUntil),
     }).next();
     const [last] = state ? countedSends({ since: isoOf(countedAt(t, since)) }, state) : [];
     return {
@@ -161,6 +168,7 @@ class Life {
       log: state?.log ?? [],
       isStartMissing: next !== null && next + START_IS_LATE < t,
       isLocked: state !== null && isLockedAt(t, state, settings),
+      isResting: state !== null && isRestingAt(t, state, settings),
       lastSend: last ? sendIn(last) : null,
     };
   }
@@ -202,6 +210,7 @@ class Life {
     const right = !this.hasList ? NO_LIST : isOutside ? GROUP + (isUsual(facts) ? GOES_ON : '') : '';
     total['without a list'] += !this.hasList;
     total['outside the group'] += isOutside;
+    total['in a rest, outside the group'] += isOutside && facts.isRunning && facts.isResting;
     return text + rest === right ? null : `the notice is "${text}${rest}", right is "${right}"`;
   }
 

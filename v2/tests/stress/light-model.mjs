@@ -71,10 +71,14 @@ export function rightLight(facts) {
 const isMissed = ({ result }) => result === 'missed'; // never went out, so it neither failed nor worked
 const isReply = ({ result }) => ['ok', 'discarded'].includes(result);
 
-/** Whether the sends go on as usual: the app runs, nothing failed, no lock holds, and the newest send in the log got a reply. */
-export function isUsual({ isRunning, isLocked, isDamaged, isStartMissing, lastSend, log }) {
+/**
+ * Whether the sends go on as usual: the app runs, nothing failed, no lock holds, it does not rest, and the newest
+ * send in the log got a reply. */
+export function isUsual({ isRunning, isLocked, isResting, isDamaged, isStartMissing, lastSend, log }) {
   const newest = log.find((entry) => !isMissed(entry));
-  return isRunning && !isLocked && !isDamaged && !isStartMissing && (!lastSend || lastSend.ok) && newest !== undefined && isReply(newest);
+  const isHeld = isLocked || isResting;
+  const isRight = !isDamaged && !isStartMissing && (!lastSend || lastSend.ok);
+  return isRunning && !isHeld && isRight && newest !== undefined && isReply(newest);
 }
 
 /** Whether the log knows that the chosen Kin is not attached: the last of the failures in a row that only a person can mend. */

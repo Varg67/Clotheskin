@@ -12,7 +12,7 @@ import { FILES } from '../../src/core/saved.js';
 import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, officialKin, openHome } from './app-process.mjs';
 import { WANTED, checkDelay, checkNextNotes, checkNotes, noteStep, rightNotes, tellBefore } from './faults-notes.mjs';
-import { RUNS as SLEEP_RUNS, checkSleep, filesBefore, restOf, rightSleep, sleepReply, sleepStep } from './faults-sleep.mjs';
+import { RUNS as SLEEP_RUNS, checkSleep, filesBefore, lateReading, restOf, rightSleep, sleepReply, sleepStep } from './faults-sleep.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
@@ -207,12 +207,14 @@ const ASKED = { [PLACE_TOPIC]: 'question', [OUTFIT_TOPIC]: 'outfit question', [W
 function breakAt(platform, { where, fault, t }) {
   const [step, times] = where.split(', ');
   const steps = times === 'every time' ? [step, `${step} again`] : [step];
+  const late = lateReading();
   let hits = 0;
   platform.fault = (call) => {
     const name = nameOf(call, platform.calls);
+    late.came(name);
     if (!steps.includes(name)) return ['question', 'hour question'].includes(name) ? REPLY_TIME : null;
     hits += 1;
-    return times === 'once' && hits > 1 ? null : EXTRA[fault] ?? FAULTS[fault];
+    return times === 'once' && hits > 1 ? null : EXTRA[fault] ?? late.faults[fault] ?? FAULTS[fault];
   };
   platform.reply = (body) => (step === ASKED[topicOf(body.question)] ? REPLIES[fault] : undefined) ?? replyTo(body, t);
   return () => hits;

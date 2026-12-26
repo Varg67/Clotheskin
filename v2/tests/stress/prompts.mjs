@@ -43,6 +43,9 @@ function fill(field) {
   return { written: random.pick(waysOf(option)), says: option === 'unknown' ? null : option };
 }
 
+/** How often a reply that is broken, or said twice, has its names in another spelling. */
+const ELSEWHERE = 0.3;
+const named = (json) => (random.is(ELSEWHERE) ? renamed(random, json) : json);
 const spaced = (value) => JSON.stringify(value, null, random.pick([0, 0, 0, 2]));
 /** The slips that leave no doubt, by docs/modules/communication.md and its tests: a comma too many, or a real line break in a text. */
 const SLIPS = [same, same, same, same, (json) => json.replace(/\}$/, ',}'), (json) => json.replace(/\\n/g, '\n')];
@@ -108,7 +111,7 @@ let slowest = 0;
 const wrong = (name, what, text) => part.note(part.seed, `${name}: ${what}, in ${JSON.stringify(text).slice(0, 500)}`);
 
 /** A reply with every name in it as the question has them. */
-const namesOf = (text) => text.replaceAll('\\_', '_').toLowerCase();
+const namesOf = (text) => text.replace(/\\{1,2}_/g, '_').toLowerCase();
 
 /** Reads a reply and measures it. */
 function readIn(name, text, fields) {
@@ -131,7 +134,7 @@ const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/[ 
 /** Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. */
 function saysOption(text, field, option) {
   const words = { yes: 'yes|true', no: 'no|false' }[option] ?? option;
-  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(text.replaceAll('\\_', '_'));
+  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(namesOf(text));
 }
 
 /** Every field filled in once: what is written, and what it says. */
@@ -153,7 +156,7 @@ function checkWhole(name, reply) {
 }
 
 function checkBroken(name, reply) {
-  const text = BROKEN[name](random.pick(BEFORE) + spaced(reply.all) + random.pick(AFTER));
+  const text = BROKEN[name](random.pick(BEFORE) + named(spaced(reply.all)) + random.pick(AFTER));
   const answer = readIn(name, text, reply.fields);
   for (const [field, kind] of Object.entries(reply.fields)) {
     const said = answer[field];
@@ -167,14 +170,14 @@ function checkBroken(name, reply) {
 /** Two answers in one reply, the second whole or cut off: choosing one of them would be a guess. */
 function checkDoubled(name, reply) {
   const second = fillAll(reply.fields);
-  const whole = spaced(second.all);
+  const whole = named(spaced(second.all));
   const isCut = name === CUT_DOUBLE;
   const last = isCut ? whole.slice(0, at(whole)) : whole;
-  const text = `${spaced(reply.all)} ${random.pick(['No, wait: ', '', 'or '])}${last}`;
+  const text = `${named(spaced(reply.all))} ${random.pick(['No, wait: ', '', 'or '])}${last}`;
   const answer = readIn(name, text, reply.fields);
   for (const field of Object.keys(reply.fields)) {
     const [one, two] = [reply.says[field], second.says[field]].map((value) => value?.trim() ?? null);
-    const isSaidAgain = new RegExp(`"${field}"\\s*:`).test(last);
+    const isSaidAgain = new RegExp(`"${field}"\\s*:`).test(namesOf(last));
     const right = isSaidAgain && one !== two ? null : one;
     const isRight = answer[field] === right || (isCut && answer[field] === null); // what is broken may cost the rest
     if (!isRight) wrong(name, `${field} is read as ${JSON.stringify(answer[field])}, right is ${JSON.stringify(right)}`, text);

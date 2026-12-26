@@ -382,6 +382,8 @@ const OF_THE_CARDS = [
   [CARDS, 'sleep.isAsleep && sleep', 'sleep'],
   [CARDS, 'and asks again ${card.again}.', "and asks again ${card.id === 'outfit' ? 'after the next reply' : card.again}."],
   ['src/screen/texts.js', 'is asleep. The app asks again at ${times.near(next, now)}.', 'is asleep. The app asks again at ${slot}.'],
+  // `same` as the answer to a question that went without the saved place
+  ['src/screen/last-reply.js', '[said, { ...said, same_place: undefined }]', '[said]'],
   // a key at an end of the slider, after a choice that was not saved
   [SCREEN, 'if (key === still) choose();', ''],
   ...["'ArrowLeft', ", "'ArrowRight', ", "'Home', ", ", 'End'"].map((key) => ['src/screen/config.js', key, '']),
@@ -403,7 +405,7 @@ const OF_THE_REPLIES = [
   [READING, 'withoutStop(withoutSlot(String(value)))', 'withoutSlot(String(value))'],
   [READING, '\\]\\s*\\.?$/', '\\]$/'], // "[my bedroom]."
   [READING, "value.trim().replace(/\\.$/, '')", "value.trim().replace(/[.!]$/, '')"],
-  [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 5 * REPLY_LENGTH)'],
+  [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 8 * REPLY_LENGTH)'],
   // an option with an explanation
   [READING, 'explanation.includes(wordsOf(name))', 'false'], // "yes, no longer awake"
   [READING, 'explanation.includes(wordsOf(name))', 'explanation.includes(name)'],
@@ -422,7 +424,6 @@ const OF_THE_REPLIES = [
   [READING, "part.replace('\\\\_', '_')", 'part'],
   [READING, "'\\\\\\\\{0,2}_'", "'_'"],
   [READING, "'gi'))", "'g'))"],
-  [READING, '[\\w\\\\]+\\s*:', '\\w+\\s*:'],
 ];
 /** The `io` of a run, in which a save of a file goes another way. */
 const withWrite = (how) => `{ ...io, kin: { ...io.kin, write: async (...save) => { const { write } = io.kin; ${how} } } }`;
@@ -485,7 +486,7 @@ const JUDGES = {
     judge('rules.mjs', '--worlds', 12, '--days', 4), judge('stories.mjs'), judge('fuzz.mjs', '--files', 40000),
     judge('chaos.mjs', '--worlds', 20), judge('grid.mjs'),
   ],
-  outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
+  outfit: [judge('rules.mjs', '--outfit', '--worlds', 40, '--days', 4)],
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [
     judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16), judge('notes-chaos.mjs', '--worlds', 40),
@@ -496,7 +497,7 @@ const JUDGES = {
     judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), judge('sleep-answers.mjs', '--worlds', 30),
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
-  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
+  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'same', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [

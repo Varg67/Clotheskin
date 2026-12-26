@@ -1,5 +1,6 @@
 // One start of the app, judged by what came of its calls: the sends by model.mjs, the sleep by sleep-model.mjs and the note by
 // notes-model.mjs. The calls may have gone wrong in any way. What came of each is seen, and never what the app should have done.
+import { isDeepStrictEqual } from 'node:util';
 import { FILES } from '../../src/core/saved.js';
 import { MINUTE, Model, quarterOf } from './model.mjs';
 import { callsOf, compareCalls, compareScene, toldIn } from './notes-check.mjs';
@@ -225,8 +226,10 @@ function compareCopy(start, trace, { isRead, isDamaged }, wrong) {
   if (isDamaged && saves.some(({ at }) => !(at >= copied?.endedAt))) wrong(`a damaged ${SLEEP_FILE} was saved over without a copy`);
 }
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const marked = (record) => record && { ...record, isOutfitAsked: true };
+
+/** Whether an answer leaves something to save: not when it says once more, in the same quarter hour, what is there. */
+const isNews = (right, before) => right !== null && !isDeepStrictEqual(right, before);
 
 /** Whether the run went on to its save. A damaged file that could not be copied is not saved over. */
 const canSave = (trace) => !trace.isCut && (!trace.saves(SLEEP_COPY).length || trace.saves(SLEEP_COPY).some(didWork));
@@ -238,7 +241,7 @@ function compareAnswer(start, trace, { known, right, follow }, wrong) {
   const saves = all.filter(({ at }) => at < next);
   const rights = follow === OUTFIT && right?.isAsleep ? [right, marked(right)] : [right];
   for (const save of saves) compareSave(start, save, rights, wrong);
-  const isNeeded = right !== null && !same(right, known.before);
+  const isNeeded = isNews(right, known.before);
   if (!saves.length && isNeeded && canSave(trace)) wrong(`the answer is not saved in ${SLEEP_FILE}`);
   return saves.length ? didWork(saves.at(-1)) : !isNeeded;
 }
@@ -294,12 +297,13 @@ function compareMark(start, trace, ask, wrong) {
 }
 
 /** The order: the record, then the sleep beside the place, then the notes, then the one question. */
-function compareOrder(start, trace, { savedAt }, wrong) {
+function compareOrder(start, trace, { send: { savedAt }, known, said }, wrong) {
   const [ask] = trace.follows;
   const saves = trace.saves(SLEEP_FILE);
   if (saves.some(({ at }) => at < savedAt)) wrong(`${SLEEP_FILE} was saved before the record`);
   const [place] = trace.saves(FILES.PLACE);
-  if (saves.length && place && saves[0].at > place.at && !trace.saves(SLEEP_COPY).length) wrong('the sleep is not saved beside the place');
+  const isAnswer = isNews(afterAnswer(known.before, said, start.slot), known.before); // else the first save is of what follows
+  if (isAnswer && !trace.saves(SLEEP_COPY).length && place && saves[0]?.at > place.at) wrong('the sleep is not saved beside the place');
   if (ask && start.world.notes.slice(start.notesBefore).some(({ at }) => at >= ask.at)) wrong('a note goes after the question that follows the send');
 }
 
@@ -370,7 +374,7 @@ function compareReply(start, trace, reply, wrong) {
     if (trace.follows.length || trace.saves(SLEEP_FILE).length) wrong(`after a send that is "${send.how}" the sleep changed, or a question followed`);
     return {};
   }
-  compareOrder(start, trace, send, wrong);
+  compareOrder(start, trace, reply, wrong);
   compareCopy(start, trace, reply.known, wrong);
   return compareSleep(start, trace, reply, wrong);
 }

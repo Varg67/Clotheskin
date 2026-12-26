@@ -132,7 +132,7 @@ function countStart(facts, { said, rest }) {
   COUNTS[`${said} ${isSleeping(before, slot)}`]?.(facts, slot);
 }
 
-/** One start, with a trouble in some of them. */
+/** One start, with a trouble in some of them. Returns whether a sleep began in it. */
 async function startOnce(life, random, share) {
   const { world } = life;
   const name = random.is(share) ? random.pick(NAMES) : null;
@@ -148,6 +148,21 @@ async function startOnce(life, random, share) {
   if (name && facts.start.isDue) count(name);
   count('damaged files that start over', facts.trace.saves(SLEEP_COPY).length);
   countStart(facts, { said: life.said.said, rest: life.clock.rest });
+  return facts.after?.since === facts.start.slot; // it fell asleep now
+}
+
+/** The clock was ahead until now, and is put back, and the record is lost: so a Kin answers before the moment at which its sleep began. */
+async function goBack(life, random) {
+  const { world, clock } = life;
+  const back = random.pick([QUARTER, QUARTER, 2 * QUARTER]); // so much a saved sleep still counts, and so much not
+  const t = quarterOf(world.t) - back + random.below(START_DELAY_MS);
+  const isChosenBefore = [...clock.since, ...clock.changed].every((time) => time < quarterOf(t));
+  if (!clock.isOn() || !world.files.has(FILES.STATE) || !isChosenBefore) return;
+  world.t = t;
+  world.files.delete(FILES.STATE);
+  Object.assign(clock, { last: null, retry: null, rest: null, failures: 0, isLocked: false, cut: null });
+  await startOnce(life, random, 0);
+  count('a clock that was put back');
 }
 
 /** When a world begins, and where: in half of them just before the clocks change, when they do. */
@@ -179,7 +194,8 @@ async function live(seed) {
     missing -= 1;
     if (missing > 0) continue; // Kindroid does not start the app
     life.world.t = Math.max(life.world.t, slot + random.below(START_DELAY_MS + 1));
-    await startOnce(life, random, share);
+    const hasFallenAsleep = await startOnce(life, random, share);
+    if (random.is(hasFallenAsleep ? 0.2 : 0.01)) await goBack(life, random);
     if (random.is(0.02) && life.world.t < slot + QUARTER - MINUTE) await startOnce(life, random, 0); // twice in a quarter hour
   }
 }

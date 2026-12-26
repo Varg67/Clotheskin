@@ -5,7 +5,7 @@ import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { APP, chance, openPart } from './part.mjs';
 import { NOTHING_WRONG, SleepLife, scripted } from './sleep-life.mjs';
-import { NO, PLACE, UNCLEAR, WAKING, YES } from './sleep-model.mjs';
+import { NO, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES } from './sleep-model.mjs';
 import { NO_HOURS, WRITTEN } from './sleeper.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
@@ -59,7 +59,14 @@ function spotsIn(text, value) {
 }
 
 const twoDigits = (n) => String(n).padStart(2, '0');
-const hourOf = (random) => (random.is(0.3) ? random.pick(NO_HOURS) : `${twoDigits(random.below(24))}:${twoDigits(random.below(60))}${random.is(0.2) ? random.pick([' AM', ' PM']) : ''}`);
+/** Around midnight and noon, where AM and PM go wrong. */
+const AROUND_TWELVE = ['12:00 AM', '12:30 AM', '12:00 PM', '12:30 PM', '00:30 AM', '00:00', '12:00', '11:59 PM', '13:00 PM'];
+
+function hourOf(random) {
+  if (random.is(0.3)) return random.pick(NO_HOURS);
+  if (random.is(0.2)) return random.pick(AROUND_TWELVE);
+  return `${twoDigits(random.below(24))}:${twoDigits(random.below(60))}${random.is(0.2) ? random.pick([' AM', ' PM']) : ''}`;
+}
 
 /** A reply about the sleep, with what it `means`: a list when it is damaged. */
 function aboutSleep(random) {
@@ -90,6 +97,7 @@ async function live(seed) {
     life.world.t = Math.max(life.world.t, slot - MINUTE);
     if (life.clock.isResting(slot) || !life.clock.isOn()) life.press('play'); // so that every start sends
     life.world.t = slot;
+    if (random.is(0.6)) life.world.files.delete(SLEEP_FILE); // so that the hour is asked often
     const about = aboutSleep(random);
     const { means: meant } = about;
     const replies = { [PLACE]: () => about, [WAKING]: () => aboutHour(random) };

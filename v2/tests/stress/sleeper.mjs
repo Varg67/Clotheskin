@@ -1,0 +1,102 @@
+// A Kin that sleeps: it goes to bed, wakes up early, late or on time, naps, and has broken nights. And how it answers whether it
+// sleeps and when it wakes up: honestly, with mistakes, or in no usable form. What an answer means is known before it is written.
+import { MINUTE, QUARTER } from './model.mjs';
+import { HOUR } from './notes-model.mjs';
+import { NO, UNCLEAR, YES, clockAt } from './sleep-model.mjs';
+import { PRIVATE } from './world.mjs';
+
+const DAY = 24 * HOUR;
+/** How a night ends, against the hour that the Kin has in mind, in minutes: the least and the most. */
+const ENDS = { 'on time': [-10, 10], early: [-240, -20], late: [20, 300] };
+
+/** What stands in the field `asleep`, by what it means. */
+const WRITTEN = {
+  [YES]: ['yes', 'yes', 'yes', 'Yes', ' YES ', true],
+  [NO]: ['no', 'no', 'no', 'No', ' NO ', false],
+  [UNCLEAR]: [undefined, undefined, 'unknown', 'Unknown', '[yes|no|unknown]', '', null, 'asleep', 'awake', 'probably', 1, ['yes'], { is: 'yes' }],
+};
+/** Hours that are none, whatever the Kin meant. */
+export const NO_HOURS = [
+  'unknown', 'Unknown.', '', null, undefined, '[...]', '7', 7, 730, '25:00', '24:00', '07:60', '7:5', '07:3', '007:30', '-07:30', '07.30', '07h30', '0730', '07:30:00', '07:30.', '7 AM',
+  'about 07:30', '07:30 tomorrow', '07:30 or 08:00', 'in the morning', 'at sunrise', 'half past seven', 'when the alarm rings', '07:30 A.M.', '07:30 XM', '19:30 AM', '00:30 PM', ['07:30'], { hour: '07:30' },
+];
+
+/** Moments in ms around `minutes` after `t`. */
+const about = (random, t, [least, most]) => t + (least + random.below(most - least + 1)) * MINUTE;
+
+/** The sleeps of a life that begins at `from`, as { from, to, wakes }, with the hour in mind at which the Kin wakes up. */
+function sleepsOf(random, { from, days, evening }) {
+  const sleeps = [];
+  const sleep = (start, wakes, to) => { if (to > start) sleeps.push({ from: start, to, wakes }); };
+  for (let day = -1; day < days; day += 1) {
+    const night = from + day * DAY + evening;
+    if (random.is(0.35)) { // a nap in the afternoon before
+      const start = about(random, night - 8 * HOUR, [0, 3 * 60]);
+      const wakes = about(random, start, [20, 120]);
+      sleep(start, wakes, about(random, wakes, [-15, 45]));
+    }
+    if (random.is(0.06)) continue; // up all night
+    const start = about(random, night, [0, 5 * 60]);
+    const wakes = about(random, start, random.is(0.05) ? [15 * 60, 22 * 60] : [5 * 60, 10 * 60]); // now and then a very long one
+    const end = about(random, wakes, ENDS[random.pick(['on time', 'on time', 'early', 'late'])]);
+    if (random.is(0.3)) { // up in the middle of it, for a while
+      const middle = about(random, start, [30, 4 * 60]);
+      sleep(start, wakes, middle);
+      sleep(about(random, middle, [15, 170]), wakes, end);
+    } else sleep(start, wakes, end);
+  }
+  return sleeps;
+}
+
+/** How the Kin answers. `wrong`, `unclear`: the share of such answers about the sleep. `hours`: what it says of the hour. */
+const STYLES = {
+  honest: {}, 'often honest': { wrong: 0.02, unclear: 0.05 }, mistaken: { wrong: 0.15 }, forgetful: { unclear: 0.4 }, 'says yes too easily': { wrong: 0.5, isYes: true },
+  'without hours': { hours: 'none' }, 'odd hours': { hours: 'any', unclear: 0.05 }, 'always the same hour': { hours: 'same' }, 'never sleeps': { isAwake: true },
+};
+export const STYLE_NAMES = Object.keys(STYLES);
+
+export class Sleeper {
+  /** A life from `from` for so many `days`. `tz` is the zone in which it tells the hour. */
+  constructor(random, { from, days, tz, style = random.pick(STYLE_NAMES) }) {
+    Object.assign(this, { random, tz, style, ...{ wrong: 0, unclear: 0, hours: 'good', ...STYLES[style] } });
+    const evening = random.below(DAY / QUARTER) * QUARTER; // at any hour of the wall: each life has its own
+    this.sleeps = this.isAwake ? [] : sleepsOf(random, { from, days: days + 1, evening });
+    this.sameHour = `${String(random.below(24)).padStart(2, '0')}:${random.pick(['00', '15', '20', '30'])}`;
+  }
+
+  sleepAt(t) { return this.sleeps.findLast(({ from, to }) => from <= t && t < to); }
+
+  /** What it says of its sleep at `t`: { means, written }, the last for the field `asleep`. */
+  answer(t) {
+    const { random } = this;
+    const isWrong = random.is(this.wrong);
+    const is = Boolean(this.sleepAt(t));
+    const says = (this.isYes ? is || isWrong : is !== isWrong) ? YES : NO;
+    const means = random.is(this.unclear) ? UNCLEAR : says;
+    return { means, written: random.pick(WRITTEN[means]) };
+  }
+
+  /** What it writes as the hour of waking up at `t`: a text, or anything else. */
+  hour(t) {
+    const { random, hours } = this;
+    if (hours === 'none' || (hours === 'any' && random.is(0.5))) return random.pick(NO_HOURS);
+    if (hours === 'same') return this.sameHour;
+    const wakes = this.sleepAt(t)?.wakes ?? t + random.below(DAY / MINUTE) * MINUTE;
+    return this.writeHour(clockAt(wakes, this.tz ?? 'UTC'));
+  }
+
+  /** "07:30" in one of the ways that count, and with odd hours also in one that is open. */
+  writeHour(clock) {
+    const [hour, minute] = clock.split(':');
+    const half = Number(hour) < 12 ? 'AM' : 'PM';
+    const twelve = String(Number(hour) % 12 || 12);
+    const ways = [clock, clock, `${Number(hour)}:${minute}`, ` ${clock} `, `${twelve}:${minute} ${half}`, `${twelve.padStart(2, '0')}:${minute} ${half}`];
+    if (half === 'PM' || Number(hour) === 0) ways.push(`${clock} ${half}`);
+    if (this.hours === 'any') ways.push(`${twelve}:${minute}${half}`, `${twelve}:${minute} ${half.toLowerCase()}`);
+    return this.random.pick(ways);
+  }
+}
+
+const PROSE = ['', '', '', 'Sure! ', '*yawns* ', 'Here it is:\n', '```json\n', `${PRIVATE} says: `];
+/** Around the JSON, words that say nothing of its fields. */
+export const inWords = (random, json) => `${random.pick(PROSE)}${json}${random.pick(['', '', '\n```', ' Good night!', '  '])}`;

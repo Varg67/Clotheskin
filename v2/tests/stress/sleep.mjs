@@ -1,0 +1,182 @@
+// Weeks in which the Kins sleep and wake up as they like, and answer well or badly, while the person presses buttons and Kindroid
+// fails: after every start the questions, their words, sleep.json, the rest, the note to the Kin and the missed sends must be what the
+// rules in sleep-model.mjs say. In many worlds the clocks change on the way.
+import { START_DELAY_MS } from '../../src/core/kindroid.js';
+import { FILES } from '../../src/core/saved.js';
+import { EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
+import { HOUR } from './notes-model.mjs';
+import { APP, chance, iso, openPart } from './part.mjs';
+import { NOTHING_WRONG, SleepLife } from './sleep-life.mjs';
+import { NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, isCounted, isSleeping } from './sleep-model.mjs';
+import { STYLE_NAMES, Sleeper } from './sleeper.mjs';
+import { KINS, PRIVATE, failure, loadApp } from './world.mjs';
+
+const part = openPart({ app: APP, seed: 1, worlds: 200, days: 7, style: ['any', ...STYLE_NAMES] });
+const app = await loadApp(part.app);
+const DAY = 24 * HOUR;
+const FULL = 60; // worlds: among so many there is everything
+const YEAR = Date.parse('2026-01-01T00:00:00Z');
+/** Zones with the days around which their clocks change in 2026, and some where they never do. Null: Kindroid does not tell it. */
+const ZONES = [
+  ['America/New_York', '2026-03-08', '2026-11-01'], ['Europe/Berlin', '2026-03-29', '2026-10-25'], ['Australia/Lord_Howe', '2026-04-04', '2026-10-03'],
+  ['America/Santiago', '2026-04-04', '2026-09-05'], ['Asia/Kathmandu'], ['America/Sao_Paulo'], ['Pacific/Kiritimati'], [undefined],
+];
+const LONGEST_GAP = 40; // quarter hours in which Kindroid does not start the app
+const NAP = 3 * HOUR;
+const CALLS_OF_A_START = 24;
+
+const OFFLINE = failure({ offline: true });
+const FAILURES = [OFFLINE, failure({ timedOut: true }), ...[403, 404, 429, 500, 503].map((status) => failure({ status }))];
+const LATE = 74000; // a reply that leaves no time for anything after it
+const isOf = (what, file) => (call, path) => call === what && path === file;
+const [readsSleep, savesSleep, savesRecord] = [isOf('read', SLEEP_FILE), isOf('write', SLEEP_FILE), isOf('write', FILES.STATE)];
+/** Every such call goes so, or only the nth. */
+const planned = (isOne, how, nth) => ({ plan: (call, path, n) => (isOne(call, path) && (!nth || n === nth) ? how : {}) });
+const asked = (topic, how) => ({ onAsk: (one) => (one === topic ? how : {}) });
+
+/** What can go wrong in a start, by its name. Each makes it anew, with the chance of the world. */
+const TROUBLES = {
+  'the question of the clock fails': (random) => asked(PLACE, { fails: random.pick(FAILURES), ms: 1000 }),
+  'the reply comes late': () => asked(PLACE, { ms: LATE }),
+  'the reply is no JSON': () => asked(PLACE, { text: `${PRIVATE} yes, asleep` }),
+  'the reply is cut': () => asked(PLACE, { text: `{"place":"unknown","action":"${PRIVATE}` }),
+  'the reply says two things': () => asked(PLACE, { text: '{"place":"unknown","asleep":"yes"} {"asleep":"no"}' }),
+  'the question about the hour fails': (random) => asked(WAKING, { fails: random.pick(FAILURES), ms: 1000 }),
+  'the hour is said twice': () => asked(WAKING, { text: '{"wake_at":"07:30"} {"wake_at":"08:30"}' }),
+  'the hour gets an empty reply': () => asked(WAKING, { text: '' }),
+  'the run ends in the question about the hour': (random) => asked(WAKING, { kill: random.pick(['before', 'after']) }),
+  'the question about the outfit fails': (random) => asked(OUTFIT, { fails: random.pick(FAILURES), ms: 1000 }),
+  'the run ends in the question about the outfit': (random) => asked(OUTFIT, { kill: random.pick(['before', 'after']) }),
+  'sleep.json is not read at first': (random) => planned(readsSleep, { fails: random.pick([OFFLINE, failure({ status: 500 })]) }, 1),
+  'sleep.json is never read': (random) => planned(readsSleep, { fails: random.pick(FAILURES) }),
+  'sleep.json comes a little late': (random) => planned(readsSleep, { ms: 400 + random.below(1800) }),
+  'sleep.json comes too late': (random) => planned(readsSleep, { ms: 2400 + random.below(5000) }),
+  'sleep.json is not saved': (random) => planned(savesSleep, { fails: random.pick(FAILURES) }),
+  'sleep.json is saved without an answer': (random) => planned(savesSleep, { fails: random.pick(FAILURES), lands: true }),
+  'the run ends at a save of sleep.json': (random) => planned(savesSleep, { kill: random.pick(['before', 'after']) }, 1 + random.below(2)),
+  'the record is not saved after the reply': (random) => planned(savesRecord, { fails: random.pick(FAILURES), lands: random.is(0.5) }, 2),
+  'the run ends at a save of the record': (random) => planned(savesRecord, { kill: random.pick(['before', 'after']) }, 1 + random.below(2)),
+  'a note fails': (random) => planned((call) => ['tell', 'takeBack'].includes(call), { fails: random.pick(FAILURES), lands: random.is(0.3) }),
+  'the buttons are not read again': () => ({ plan: (call, path, n) => (isOf('read', FILES.RUN)(call, path) && n > 1 ? { fails: OFFLINE } : {}) }),
+  'the run ends anywhere': (random) => {
+    let left = random.below(CALLS_OF_A_START);
+    return { plan: () => { left -= 1; return left === 0 ? { kill: random.pick(['before', 'after']) } : {}; } };
+  },
+};
+const NAMES = Object.keys(TROUBLES);
+const DAMAGED = ['', '{', 'null', '[]', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":{"k1":{"isAsleep":"yes"}}}'];
+
+const totals = { starts: 0, sends: 0 };
+const happened = Object.fromEntries(NAMES.map((name) => [name, 0]));
+const count = (what, times = 1) => { if (times) happened[what] = (happened[what] ?? 0) + Number(times); };
+
+/** What the person does, by what it is called when it ends or keeps a rest. */
+const PRESSES = {
+  Play: (life) => life.press('play'), Pause: (life) => life.press('pause'), Stop: (life) => life.press('stop'),
+  'the slider': (life, random) => life.press('slide', random.pick(EVERY)), 'another Kin': (life, random) => life.press('choose', random.pick(KINS).id),
+};
+const PRESS_NAMES = ['Play', 'Play', 'Play', 'Play', 'Pause', 'Stop', 'the slider', 'another Kin'];
+
+function press(life, random) {
+  const { clock, world } = life;
+  const name = random.pick(PRESS_NAMES);
+  const [wasResting, wasOn] = [clock.isResting(world.t), clock.isOn()];
+  PRESSES[name](life, random);
+  if (!wasResting) return;
+  if (name === 'Stop') count('a Stop in a rest', wasOn);
+  else if (clock.isResting(world.t)) count(`a rest that ${name} keeps`);
+  else count(`a rest that ${name} ends`);
+}
+
+function countNotes({ before, start: { slot, kin }, calls }) {
+  const hasTakenBack = (isOne) => calls.some(({ kinId, hours }) => isOne(kinId) && hours === 0);
+  count('notes told', calls.filter(({ hours }) => hours > 0).length);
+  count('notes taken back because the Kin sleeps again', isSleeping(before, slot) && hasTakenBack((kinId) => kinId === kin));
+  count('notes taken back after their time', before && !before.isAsleep && hasTakenBack((kinId) => kinId === kin));
+  count('notes taken back from another Kin', hasTakenBack((kinId) => kinId !== kin));
+}
+
+/** By what the reply said, to a Kin that was saved as asleep and to one that was not. */
+const COUNTS = {
+  [`${YES} true`]: ({ before }, slot) => count('still asleep after the hour', before.wakeAt !== null && before.wakeAt <= slot),
+  [`${YES} false`]: ({ before, after }) => count(before?.since && after.since === before.since ? 'the same sleep goes on' : 'a new sleep'),
+  [`${NO} true`]: ({ after }, slot) => {
+    count(after.until < slot ? 'a sleep until its hour' : 'a sleep until the send');
+    count('naps', after.until - after.since < NAP);
+  },
+  [`${UNCLEAR} true`]: () => count('no clear answer in a sleep'),
+};
+
+/** Counts what a start was, so that a rule which never came into play is seen. */
+function countStart(facts, { said, rest }) {
+  const { before, after, follow, start: { slot, isDue, missed, tz, wasResting } } = facts;
+  totals.starts += 1;
+  totals.sends += isDue;
+  count('starts in a rest', wasResting && !isDue);
+  if (facts.wanted) countNotes(facts);
+  if (!follow) return; // no reply that counts
+  count('rests begun', rest !== null);
+  count('missed sends', missed);
+  count('an old sleep that does not count', before && !isCounted(before, slot));
+  count('a sleep in a zone that is not known', tz === null && after?.isAsleep);
+  count(`${follow} after ${said === UNCLEAR ? said : `"${said}"`}`);
+  count('the third question about an hour', follow === WAKING && after.wakeQuestions === QUESTIONS_MAX - 1);
+  count('no more questions about an hour', said === YES && after.wakeAt === null && after.wakeQuestions === QUESTIONS_MAX);
+  COUNTS[`${said} ${isSleeping(before, slot)}`]?.(facts, slot);
+}
+
+/** One start, with a trouble in some of them. */
+async function startOnce(life, random, share) {
+  const { world } = life;
+  const name = random.is(share) ? random.pick(NAMES) : null;
+  life.trouble = name; // for what is told of a failure
+  const mayPress = random.is(0.05);
+  if (random.is(share / 20) && life.world.files.has(SLEEP_FILE)) world.files.set(SLEEP_FILE, random.pick(DAMAGED));
+  const during = (topic) => {
+    if (!mayPress) return;
+    count(`a choice during the question about the ${topic}`);
+    press(life, random);
+  };
+  const facts = await life.start({ ...NOTHING_WRONG, ...(name && TROUBLES[name](random)), during });
+  if (name && facts.start.isDue) count(name);
+  count('damaged files that start over', facts.trace.saves(SLEEP_COPY).length);
+  countStart(facts, { said: life.said.said, rest: life.clock.rest });
+}
+
+/** When a world begins, and where: in half of them just before the clocks change, when they do. */
+function whereAndWhen(random) {
+  const [tz, ...changes] = random.pick(ZONES);
+  const isChange = changes.length > 0 && random.is(0.7);
+  const day = isChange ? Date.parse(`${random.pick(changes)}T00:00:00Z`) - random.below(part.days) * DAY : YEAR + random.below(365) * DAY;
+  return { tz, t: day + random.below(DAY) };
+}
+
+async function live(seed) {
+  const random = chance(seed);
+  const { tz, t } = whereAndWhen(random);
+  const style = part.style === 'any' ? STYLE_NAMES[seed % STYLE_NAMES.length] : part.style;
+  const sleepers = Object.fromEntries(KINS.map(({ id }, i) => [id, new Sleeper(random, { from: t, days: part.days, tz, style: i ? undefined : style })]));
+  let slot = quarterOf(t) + QUARTER;
+  const wrong = (what) => part.note(seed, `${iso(life.world.t)} ${style}, ${tz}${life.trouble ? `, ${life.trouble}` : ''}: ${what}`);
+  const life = new SleepLife(app, { t, tz, every: random.pick(EVERY), random, sleepers, seed, wrong });
+  life.press('play');
+  const [share, pressing] = [random.pick([0, 0.1, 0.4]), random.pick([0, 0.02, 0.1])];
+  for (let missing = 0; slot < t + part.days * DAY; slot += QUARTER) {
+    if (random.is(pressing)) {
+      life.world.t = Math.max(life.world.t, slot - random.below(QUARTER));
+      press(life, random);
+    }
+    if (random.is(0.01)) missing = random.below(LONGEST_GAP);
+    missing -= 1;
+    if (missing > 0) continue; // Kindroid does not start the app
+    life.world.t = Math.max(life.world.t, slot + random.below(START_DELAY_MS + 1));
+    await startOnce(life, random, share);
+    if (random.is(0.02) && life.world.t < slot + QUARTER - MINUTE) await startOnce(life, random, 0); // twice in a quarter hour
+  }
+}
+
+for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) {
+  await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
+}
+const isFull = part.worlds >= FULL && part.style === 'any';
+part.finish({ worlds: part.worlds, ...totals, ...(isFull && happened) }, isFull ? {} : happened);

@@ -146,6 +146,13 @@ test('the end is the hour of waking up only when it is after the last yes and no
     [at('08:30'), at('08:30'), at('06:31'), at('08:30'), at('08:30'), at('08:30')]);
 });
 
+test('a clock that steps back between a yes and a no: the sleep never ends before it began', () => {
+  const asleep = sleepAfter(null, 'yes', at('23:15'));
+  assert.deepEqual(slept({ entry: sleepAfter(asleep, 'no', at('23:00')) }), [at('23:15'), at('23:15')]);
+  const confirmed = { ...asleep, checkedAt: at('22:45'), wakeAt: at('23:00') }; // it stepped back before the last yes too
+  assert.deepEqual(slept({ entry: sleepAfter(confirmed, 'no', at('23:00')) }), [at('23:15'), at('23:15')]);
+});
+
 test('no clear answer: as it was, not confirmed; the next yes begins the rest (story 19)', () => {
   for (const said of UNCLEAR) {
     const night = kin();

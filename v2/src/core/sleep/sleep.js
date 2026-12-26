@@ -47,8 +47,14 @@ const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt
 const isSameSleep = ({ isAsleep, awakeSince }, slot) => (
   isAsleep || (awakeSince !== null && Date.parse(slot) - Date.parse(awakeSince) <= SAME_SLEEP_MS));
 
-/** The end of a sleep at the first no: the hour of waking up, when it came after the last yes, or the send itself. */
-const endOf = ({ checkedAt, wakeAt }, slot) => (wakeAt !== null && wakeAt > checkedAt && wakeAt <= slot ? wakeAt : slot);
+/**
+ * The end of a sleep at the first no: the hour of waking up, when it came after the last yes, or the send itself. Never before
+ * its beginning: a clock can step back between two answers.
+ */
+function endOf({ since, checkedAt, wakeAt }, slot) {
+  const end = wakeAt !== null && wakeAt > checkedAt && wakeAt <= slot ? wakeAt : slot;
+  return end < since ? since : end;
+}
 
 /** What a yes goes on with: the last sleep, or a new one. An hour of waking up that is over was wrong. */
 function sleepOf(last, slot) {

@@ -44,3 +44,19 @@ test('the time is the one of the person: 24 hours, midnight, another day, daylig
   assert.equal(third('America/New_York', '2026-11-01T05:30:00.000Z'), 'It is Sunday, 01:30.');
   assert.equal(third('America/New_York', '2026-11-01T06:30:00.000Z'), 'It is Sunday, 01:30.');
 });
+
+test('what else is known stands beside the saved one, and asks for no answer of its own', () => {
+  const asked = (fields, who) => closedPrompt(directed({ ...QUESTION, ...fields }, { name: 'Isa', tz: 'America/Sao_Paulo', now: NOW, ...who })).split('\n');
+  const known = ['You are tired.', null, 'It rains.'];
+  assert.equal(asked({ saved: 'kitchen', known })[2], 'It is Tuesday, 14:30. Your saved thing: kitchen. You are tired. It rains.');
+  assert.deepEqual(asked({ known }).slice(2), [
+    'It is Tuesday, 14:30. You are tired. It rains.', 'Q?', 'Replace each [...] with one of its options. Answer only with the JSON on one line.', '{"a":"[yes|no]"}',
+  ]);
+  assert.equal(asked({ known }, { tz: null })[2], 'You are tired. It rains.');
+  assert.deepEqual(asked({ known: [null] }).slice(2, 4), ['It is Tuesday, 14:30.', 'Q?']);
+});
+
+test('a question without anything saved needs no topic', () => {
+  const { lines, fields } = directed({ lines: ['Q?'], fields: QUESTION.fields }, { name: 'Isa', tz: null, now: NOW });
+  assert.deepEqual([lines, fields], [[`You are Isa. ${MANNER}`, 'Q?'], QUESTION.fields]);
+});

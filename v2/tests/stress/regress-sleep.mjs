@@ -43,7 +43,7 @@ function replyOf(own) {
   if (own.is(0.2)) return own.pick(NO_JSON);
   const json = JSON.stringify({
     same_place: own.pick([own.pick(waysOf('yes')), own.pick(waysOf('no')), own.pick([...NOT_KNOWN, ...NOT_CLEAR]), undefined]),
-    place: own.pick(['garden', 'kitchen', 'garden', 'kitchen', wrapped('garden'), wrappedAndStopped('kitchen'), own.pick(SAME_WAYS), 'unknown']),
+    place: own.pick(['garden', 'kitchen', 'garden', 'kitchen', 'home_office', wrapped('garden'), wrappedAndStopped('kitchen'), own.pick(SAME_WAYS), 'unknown']),
     action: own.pick(['reading', 'unknown']), asleep: own.pick(NOT_ASLEEP),
   });
   return own.is(0.2) ? renamed(own, json) : json;
@@ -74,7 +74,7 @@ const KEEPS = ['place', 'upper', 'lower', 'shoes', 'accessories'];
  * leaves any other as it is. `held`: what the question held, by the names of its fields.
  */
 export const READINGS = {
-  'a field with its name in another spelling counts': withUsualNames,
+  'a name in another spelling counts, and a backslash before an underscore goes': withUsualNames,
   'an answer in brackets counts': (json) => withValues(json, (value) => (value.trim().endsWith(']') ? unwrapped(value) : value)),
   'a full stop after the brackets does no harm': (json) => withValues(json, (value) => (value.trim().endsWith('].') ? unwrapped(value) : value)),
   'an option with an explanation counts': (json) => (

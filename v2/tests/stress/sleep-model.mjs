@@ -73,8 +73,8 @@ function halfDay(hour, half) {
   return (hour > 12) === (half === 'P') ? hour : null;
 }
 
-/** Every number in a text that may be a time: with its minutes and seconds, and AM or PM behind it. */
-const NUMBERS = /(?<![\d:.])(\d{1,2})(?:[:h](\d\d)(?::(\d\d))?)?(?: ?(am|pm|a\.m\.|p\.m\.)(?!\p{L}))?(?![\d:])/giu;
+/** Every number in a text that may be a time: with its minutes and seconds, and AM or PM behind it. Nothing else is joined to it. */
+const NUMBERS = /(?<![\p{L}\d:.])(\d{1,2})(?:[:h](\d\d)(?::(\d\d))?h?)?(?: ?(am|pm|[ap]\. ?m\.))?(?![\p{L}\d:])/giu;
 
 /** One of these as minutes of the day, or null when no clock shows that. The hour alone counts only with AM or PM behind it. */
 function minutesIn([, hour, minute, second = '0', half]) {

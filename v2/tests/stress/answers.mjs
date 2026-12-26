@@ -29,10 +29,10 @@ const DRESSES = ['red dress', 'long robe'];
 const things = (...names) => names.map((name) => `${PRIVATE} ${name}`);
 /** `parts`: what the Kin may say in each field. `needs`: without any of these an answer names nothing new. */
 const TOPICS = {
-  place: { path: FILES.PLACE, key: 'places', needs: ['place'], parts: { place: things('kitchen', 'office', 'garden') } },
+  place: { path: FILES.PLACE, key: 'places', needs: ['place'], parts: { place: things('kitchen', 'home_office', 'garden') } },
   outfit: {
     path: FILES.OUTFIT, key: 'outfits', needs: ['upper', 'lower'],
-    parts: { upper: things('shirt', 'jacket'), lower: things('jeans', 'skirt'), shoes: things('boots', 'heels'), accessories: ['none', 'ring'] },
+    parts: { upper: things('shirt', 'jacket'), lower: things('jeans', 'skirt'), shoes: things('boots', 'heels'), accessories: ['none', 'same ring'] },
   },
 };
 const ACTIONS = ['reading', 'cooking'];

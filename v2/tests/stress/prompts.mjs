@@ -3,7 +3,7 @@
 // anything that the Kin did not write. And no reply, however odd or long, may take long to read.
 import { LEFT_OUT } from '../../src/core/field.js';
 import { APP, chance, openPart } from './part.mjs';
-import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, explainedWaysOf, renamed, unwrapped, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
+import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, renamed, unwrapped, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
 import { loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, replies: 300000 });
@@ -18,7 +18,7 @@ const OPTIONS = [['yes', 'no', 'unknown'], ['low', 'medium', 'high'], ['Red', 'B
 const NAMES = ['same_place', 'place', 'action', 'mood', 'upper', 'state', 'x1'];
 const TEXTS = [
   'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
-  '[a] and [b]', 'the [red] room', 'in bed.', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
+  '[a] and [b]', '[a] and [b].', 'in bed [now].', 'same as before', 'home_office', 'the [red] room', 'in bed.', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
 ];
 const NOT_KNOWN = [...UNKNOWN, 'null', null];
 const BEFORE = ['', '', '', 'Sure! ', '```json\n', '*smiles* ', 'Here it is:\n\n', '(smiles) ', 'I {smile} at you. ', '👗 ', '\n\n  ', 'My answer: '];
@@ -67,7 +67,9 @@ const WHOLE = {
   'with two options, one in the explanation': ({ all, says, fields }) => {
     const name = Object.keys(fields).find((one) => fields[one] !== 'text');
     if (!name) return { text: spaced(all), says };
-    const written = `${random.pick(explainedWaysOf(random.pick(fields[name])))}, ${random.pick(fields[name])} at first`;
+    const option = random.pick(fields[name]);
+    const other = random.pick(fields[name].filter((one) => one !== option));
+    const written = `${option}${random.pick([', ', ' (', ' - ', '—'])}${random.pick(['', 'a little ', `${option} or `])}${other} at first`;
     return { text: spaced({ ...all, [name]: written }), says: { ...says, [name]: null } };
   },
   'the same twice': ({ all, says }) => ({ text: `${spaced(all)}\n${spaced(all)}`, says }),
@@ -129,7 +131,7 @@ const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/[ 
 /** Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. */
 function saysOption(text, field, option) {
   const words = { yes: 'yes|true', no: 'no|false' }[option] ?? option;
-  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(text);
+  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(text.replaceAll('\\_', '_'));
 }
 
 /** Every field filled in once: what is written, and what it says. */

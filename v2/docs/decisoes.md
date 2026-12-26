@@ -76,6 +76,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Com um arquivo dos botões ou o registro estragado, os avisos não mudam até ele voltar ao normal.
 - Com o Kindroid muito lento, os avisos podem tomar o tempo da pergunta da roupa. A roupa de antes continua salva, e o próximo envio pergunta.
 - À noite, se você conversar com o Kin, a tela continua em "Asleep" até a hora de acordar ou até um toque no Play. A conversa não muda.
+- Um Kin que sempre leva mais de 1 minuto para responder não chega a ser perguntado sobre a hora de acordar, e o app não para à noite.
+- Se o Kindroid falhar duas vezes ao salvar um "acordei", o app ainda acha que o Kin dorme até a resposta seguinte.
 - Se o Kin não der uma hora de acordar que o app entenda, ele não para à noite: segue no ritmo, só com a pergunta do lugar.
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.
 

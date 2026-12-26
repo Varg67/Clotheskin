@@ -87,6 +87,8 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 - **It ends early** with a new count: one tap on Play, another Kin, or Stop and Play. Pause and the slider keep it. If the Kin still says yes then, the app rests again: that sleep was saved already.
 - **Still asleep at the hour**: the hour is asked again, as the table says, and the next yes makes a new rest.
 - Without a usable hour the app never rests: it keeps the rhythm and asks only the place question.
+- Known limit: a Kin that always takes more than about a minute to reply leaves no time for the question about the hour, so the app never rests for it.
+- Known limit: when `sleep.json` cannot be saved right at a no, that no is lost. The next yes then counts as the second one, and the rest lasts at most until the hour that the Kin gave.
 - Known limit: who talks with the Kin in the night still sees "Asleep" until the hour, or until Play is pressed. The talk itself is not changed, since nothing was told.
 
 ## Told to the Kin
@@ -124,6 +126,7 @@ A card "Sleep" between place and outfit, and the status while the app rests. The
 | Card, awake after a known sleep | **Awake**. "Slept from about 23:15 to about 07:30." |
 | Card, not confirmed | the title and sentence as they were, then "The last reply did not say whether Isa is asleep. The app asks again at the next send." |
 
+- In this card and in the status of a rest, an hour less than 24 hours away goes without its day; any other shows the day.
 - While the app rests, Play does not look pressed and can be pressed, as during the safety lock: one tap, one save, a new `since`. "Next send" shows the hour with its countdown.
 - A lock, a problem or an unsaved choice goes before "Asleep" in the status.
 - The rest is no fault: the light goes on showing the last reading and the last send.

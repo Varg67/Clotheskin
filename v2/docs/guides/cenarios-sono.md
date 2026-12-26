@@ -97,7 +97,7 @@ Todos partem do descanso iniciado às 00:15.
 ## Sempre
 
 - O sono nunca faz um envio falhar e nunca atrasa um mais de 2 segundos, fora os 8 segundos que uma retirada de aviso já pode levar.
-- O app só descansa depois de dois "sim" sem um "não" entre eles, e só até uma hora que o Kin deu.
+- O app só descansa depois de dois "sim" sem um "não" salvo entre eles, e só até uma hora que o Kin deu.
 - Nunca mais de uma pergunta depois do envio.
 - O Kin nunca é avisado de que está dormindo.
 - Horas, nomes e textos do sono nunca aparecem no log nem no fim do envio.

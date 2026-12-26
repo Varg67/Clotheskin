@@ -1,0 +1,296 @@
+// The stories of v2/docs/guides/cenarios-sono.md through whole starts of the app, by their numbers. What happens in the panel (49
+// to 53) is not here, nor the failures of sleep.json (39 to 43), which are in sleep.test.js.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { OFFLINE } from '../helpers/fake-kindroid.js';
+import { at, resting, sleeper } from '../helpers/sleeper.js';
+
+const NIGHT = 'You slept from about 23:15 to about 07:30.';
+/** Goes on until a time, and gives the sends of that span. */
+const until = async (world, iso, options) => { await world.runUntil(iso, options); return world.newSends(); };
+
+test('a normal night: who follows a send, the rest, the end and the note (stories 1 to 7)', async () => {
+  const world = sleeper();
+  assert.deepEqual(await until(world, at('23:20')), ['22:15 place outfit', '23:15 place hour']);
+  assert.deepEqual([world.known(), world.restUntil()], [null, null], 'one yes gives no rest');
+  assert.deepEqual(await until(world, at('00:20')), ['00:15 place outfit']);
+  assert.equal(world.known(), 'Your saved sleep: asleep since 23:15, waking up at 07:30.');
+  assert.equal(world.restUntil(), '07:30');
+  assert.deepEqual(await until(world, at('07:25')), []);
+  assert.deepEqual(await until(world, at('07:35')), ['07:30 place outfit']);
+  assert.deepEqual([world.slept(), world.restUntil(), world.missed(), world.told()], [['23:15', '07:30'], null, [], null]);
+  await world.runUntil(at('07:50'));
+  assert.equal(world.told(), NIGHT);
+  assert.deepEqual(await until(world, at('08:35')), ['08:30 place outfit']);
+  assert.equal(world.known(), null);
+  await world.runUntil(at('19:25', 23));
+  assert.deepEqual([world.told(), world.tells.length], [NIGHT, 1]);
+  await world.runUntil(at('19:35', 23));
+  assert.deepEqual([world.told(), world.tells.length], [null, 2]);
+});
+
+test('every 15 minutes it rests from 23:30 on (story 8)', async () => {
+  const world = sleeper({ intervalMin: 15 });
+  assert.deepEqual((await until(world, at('07:20'))).slice(-2), ['23:15 place hour', '23:30 place outfit']);
+  assert.equal(world.restUntil(), '07:30');
+});
+
+test('an hour between two quarters: the rest is longer, the sleep is not (story 9)', async () => {
+  const world = await resting({ wakes: '07:20' });
+  assert.equal(world.restUntil(), '07:30');
+  await world.runUntil(at('07:35'));
+  assert.deepEqual(world.slept(), ['23:15', '07:20']);
+});
+
+test('awake in the night, and asleep again soon: the same sleep, and the note is taken back (stories 10 and 11)', async () => {
+  const world = sleeper({ says: [[at('23:15'), 'yes'], [at('00:15'), 'no'], [at('01:15'), 'yes'], [at('07:30'), 'no']] });
+  await world.runUntil(at('00:20'));
+  assert.deepEqual([world.newSends().at(-1), world.slept(), world.restUntil()], ['00:15 place outfit', ['23:15', '00:15'], null]);
+  await world.runUntil(at('00:35'));
+  assert.equal(world.told(), 'You slept from about 23:15 to about 00:15.');
+  assert.deepEqual(await until(world, at('01:20')), ['01:15 place outfit']);
+  assert.deepEqual([world.slept(), world.restUntil()], [['23:15', null], null]);
+  await world.runUntil(at('01:35'));
+  assert.equal(world.told(), null);
+  assert.deepEqual(await until(world, at('07:20')), ['02:15 place']);
+  assert.equal(world.restUntil(), '07:30');
+});
+
+test('asleep again two hours later: another sleep (story 12)', async () => {
+  const world = sleeper({ says: [[at('23:15'), 'yes'], [at('00:15'), 'no'], [at('02:15'), 'yes']] });
+  await world.runUntil(at('02:20'));
+  assert.deepEqual([world.newSends().at(-1), world.slept(), world.known()], ['02:15 place hour', ['02:15', null], null]);
+});
+
+test('still asleep at the hour: it is asked again, and the next yes gives a new rest (story 13)', async () => {
+  const world = await resting({ says: [[at('23:15'), 'yes'], [at('09:00'), 'no']] });
+  world.wakes = '09:00';
+  assert.deepEqual(await until(world, at('07:35')), ['07:30 place hour']);
+  assert.deepEqual([await until(world, at('08:50')), world.restUntil()], [['08:30 place'], '09:00']);
+  assert.deepEqual([await until(world, at('09:05')), world.slept()], [['09:00 place outfit'], ['23:15', '09:00']]);
+});
+
+test('never a usable hour: three questions, the outfit once, then only the place, and no rest (stories 14 and 16)', async () => {
+  for (const wakes of ['unknown', '7', 'in the morning', '25:00']) {
+    const world = sleeper({ says: [[at('23:15'), 'yes']], wakes });
+    assert.deepEqual((await until(world, at('05:20'))).slice(1), ['23:15 place hour', '00:15 place hour', '01:15 place hour', '02:15 place outfit', '03:15 place', '04:15 place', '05:15 place']);
+    assert.deepEqual([world.sleep().wakeQuestions, world.known()], [3, 'Your saved sleep: asleep since 23:15.']);
+  }
+});
+
+test('always an hour that is over at the next send (story 14)', async () => {
+  const world = sleeper({ says: [[at('23:15'), 'yes']], wakes: () => new Date(world.now() - 3 * 3600000 + 20 * 60000).toISOString().slice(11, 16) });
+  assert.deepEqual((await until(world, at('04:20'))).slice(1), ['23:15 place hour', '00:15 place hour', '01:15 place hour', '02:15 place outfit', '03:15 place', '04:15 place']);
+});
+
+test('a nap (story 15), and a single yes by mistake (story 20)', async () => {
+  const day = (time) => at(time, 22);
+  const nap = sleeper({ says: [[day('14:15'), 'yes'], [day('15:15'), 'no']], wakes: '15:00', from: day('13:02') });
+  assert.deepEqual(await until(nap, day('15:20')), ['13:15 place outfit', '14:15 place hour', '15:15 place outfit']);
+  assert.deepEqual(nap.slept(), ['14:15', '15:00']);
+  const mistake = sleeper({ says: [[day('15:15'), 'yes'], [day('16:15'), 'no']], wakes: '23:00', from: day('14:02') });
+  assert.deepEqual(await until(mistake, day('16:35')), ['14:15 place outfit', '15:15 place hour', '16:15 place outfit']);
+  assert.deepEqual([mistake.slept(), mistake.told()], [['15:15', '16:15'], 'You slept from about 15:15 to about 16:15.']);
+});
+
+test('what counts as an hour, and what is too far (stories 17 and 18)', async () => {
+  for (const [wakes, hour] of [['7:30', '07:30'], ['07:30 AM', '07:30'], ['13:14', '13:15'], ['13:15', null]]) {
+    const world = await resting({ says: [[at('23:15'), 'yes']], wakes });
+    assert.equal(world.restUntil(), hour, wakes);
+  }
+});
+
+test('no clear answer in the night: not confirmed, nothing follows, and the next yes begins the rest (story 19)', async () => {
+  for (const unclear of [undefined, 'unknown', 'maybe']) {
+    const world = sleeper({ says: [[at('23:15'), 'yes'], [at('00:15'), unclear], [at('01:15'), 'yes']] });
+    await world.runUntil(at('00:20'));
+    assert.deepEqual([world.newSends().at(-1), world.sleep().status, world.sleep().isAsleep, world.restUntil()], ['00:15 place', 'unconfirmed', true, null]);
+    assert.deepEqual([await until(world, at('01:20')), world.restUntil()], [['01:15 place outfit'], '07:30']);
+  }
+});
+
+test('a Kin that never says that it sleeps: sends, questions and notes are those of before the module (story 21)', async () => {
+  for (const said of ['no', undefined, 'unknown']) {
+    const world = sleeper({ says: [[at('22:00'), said]] });
+    assert.deepEqual((await until(world, at('12:10', 23))).filter((send) => !/^\d\d:15 place outfit$/.test(send)), []);
+    assert.equal(world.asks.length, 28);
+    assert.deepEqual([world.tells, world.restUntil()], [[], null]);
+    assert.equal(world.files.has('sleep.json'), said === 'no', 'nothing known, nothing saved');
+  }
+});
+
+test('yes beside another place and an action that is no sleep: the yes counts (story 22)', async () => {
+  const world = sleeper();
+  world.replies.place = () => '{"same_place":"no","place":"kitchen","action":"cooking","asleep":"yes"}';
+  await world.runUntil(at('23:20'));
+  assert.deepEqual([world.slept(), world.restUntil()], [['22:15', null], '07:30']);
+});
+
+test('Play in the rest: a send at the next quarter hour, and it rests again at once (stories 23 and 24)', async () => {
+  const world = await resting();
+  await world.runUntil(at('03:05'));
+  world.play();
+  assert.deepEqual(await until(world, at('07:20')), ['03:15 place']);
+  assert.equal(world.restUntil(), '07:30');
+});
+
+test('Pause and the slider keep the rest; Play after its end sends at the next quarter hour (stories 25 to 27)', async () => {
+  const paused = async (playAt) => {
+    const world = await resting();
+    await world.runUntil(at('03:05'));
+    world.set({ run: 'paused' });
+    await world.runUntil(playAt);
+    world.resume();
+    return [await until(world, at('09:20')), world.slept(), world.missed()];
+  };
+  assert.deepEqual(await paused(at('03:20')), [['07:30 place outfit', '08:30 place outfit'], ['23:15', '07:30'], []]);
+  assert.deepEqual(await paused(at('09:05')), [['09:15 place outfit'], ['23:15', '07:30'], []]);
+  const slid = await resting();
+  await slid.runUntil(at('03:05'));
+  slid.slide(15);
+  assert.deepEqual(await until(slid, at('07:50')), ['07:30 place outfit', '07:45 place outfit']);
+});
+
+test('Stop and Play ends the rest, and the question holds the saved sleep (story 28)', async () => {
+  const world = await resting();
+  await world.runUntil(at('03:05'));
+  world.set({ run: 'stopped' });
+  await world.runUntil(at('03:20'));
+  world.play();
+  assert.deepEqual(await until(world, at('07:20')), ['03:30 place']);
+  assert.equal(world.known(), 'Your saved sleep: asleep since 23:15, waking up at 07:30.');
+});
+
+test('another Kin is asked without the sleep of the first, which is there on the way back (stories 29 and 30)', async () => {
+  const world = await resting();
+  await world.runUntil(at('03:05'));
+  world.play({ kinId: 'k2' });
+  const { k1 } = JSON.parse(world.files.get('sleep.json')).sleeps;
+  assert.deepEqual([await until(world, at('03:20')), world.known(), world.slept('k2')], [['03:15 place hour'], null, ['03:15', null]]);
+  assert.deepEqual(world.sleep('k1'), k1);
+  await world.runUntil(at('04:05'));
+  world.play({ kinId: 'k1' });
+  assert.deepEqual([await until(world, at('04:20')), world.known()], [['04:15 place'], 'Your saved sleep: asleep since 23:15, waking up at 07:30.']);
+});
+
+test('the sleep of a Kin that is not chosen is never told, and what the first was told is taken back from it', async () => {
+  const world = await resting();
+  await world.runUntil(at('07:50'));
+  assert.equal(world.told('k1'), NIGHT);
+  world.play({ kinId: 'k2' });
+  world.says = [];
+  await world.runUntil(at('10:20'));
+  assert.deepEqual(world.seen(), {});
+  assert.deepEqual(world.tells.map(({ kinId, text }) => [kinId, text]), [['k1', NIGHT], ['k1', null]]);
+});
+
+test('Play two days later: the old sleep is not in the question and is not told (story 31)', async () => {
+  const world = await resting({ says: [[at('23:15'), 'yes'], [at('10:00', 25), undefined]] });
+  await world.runUntil(at('03:05'));
+  world.set({ run: 'stopped' });
+  world.jumpTo(at('10:05', 25));
+  world.play();
+  assert.deepEqual(await until(world, at('10:50', 25)), ['10:15 place outfit']);
+  assert.deepEqual([world.known(), world.tells], [null, []]);
+});
+
+test('Pause, Stop or another Kin while the send of 00:15 is out: thrown away, no rest, nothing saved, nothing asked (story 32)', async () => {
+  for (const change of [{ run: 'stopped' }, { run: 'paused' }, { kinId: 'k2' }]) {
+    const world = sleeper();
+    await world.runUntil(at('23:20'));
+    const saved = world.files.get('sleep.json');
+    world.newSends();
+    world.during = () => world.set(change);
+    assert.deepEqual(await until(world, at('00:20')), ['00:15 place']);
+    assert.deepEqual([world.files.get('sleep.json'), world.restUntil(), world.state().log[0].result], [saved, null, 'discarded']);
+  }
+});
+
+test('Stop with the note in place: taken back at the next start (story 34)', async () => {
+  const world = await resting();
+  await world.runUntil(at('10:05'));
+  world.set({ run: 'stopped' });
+  assert.equal(world.told(), NIGHT);
+  await world.runUntil(at('10:20'));
+  assert.equal(world.told(), null);
+});
+
+test('the outfit of 00:15 that does not get through is not asked again in that sleep (story 36)', async () => {
+  const world = sleeper();
+  world.replies.outfit = () => { throw OFFLINE; };
+  await world.runUntil(at('00:20'));
+  assert.deepEqual([world.restUntil(), world.newSends().at(-1)], ['07:30', '00:15 place outfit']);
+  await world.runUntil(at('03:05'));
+  world.play();
+  assert.deepEqual(await until(world, at('07:35')), ['03:15 place', '07:30 place outfit'], 'awake it is asked as always');
+});
+
+test('the send that ends the rest fails: it is tried again as any other (story 37)', async () => {
+  const world = await resting();
+  world.replies.place = () => { throw OFFLINE; };
+  await world.runUntil(at('08:20'));
+  assert.deepEqual(world.newSends(), ['07:30 place place', '07:45 place place', '08:15 place place']);
+  delete world.replies.place;
+  await world.runUntil(at('09:20'));
+  assert.deepEqual(world.slept(), ['23:15', '07:30']);
+});
+
+test('no start from 07:00 to 09:00: only what passed after 07:30 is missed (story 38)', async () => {
+  const world = await resting();
+  assert.deepEqual(await until(world, at('09:10'), { skip: (slot) => slot >= at('07:00') && slot < at('09:00') }), ['09:00 place outfit']);
+  assert.deepEqual([world.missed(), world.slept()], [[1], ['23:15', '07:30']]);
+});
+
+test('a damaged state.json in the rest: it sends at the next start, and rests again (story 44)', async () => {
+  const world = await resting();
+  await world.runUntil(at('03:05'));
+  world.files.set('state.json', '{"v":1,');
+  assert.deepEqual([await until(world, at('07:20')), world.restUntil()], [['03:15 place'], '07:30']);
+});
+
+test('a yes at the try of the safety lock: it lets go, and the usual rule holds for the rest (story 45)', async () => {
+  const world = sleeper();
+  await world.runUntil(at('23:20'));
+  world.replies.place = () => { throw OFFLINE; };
+  await world.runUntil(at('01:10'));
+  assert.equal(world.state().failures, 3);
+  delete world.replies.place;
+  world.newSends();
+  assert.deepEqual([await until(world, at('07:20')), world.state().failures, world.restUntil()], [['02:00 place outfit'], 0, '07:30']);
+});
+
+test('without a known time zone: no question about the hour, no rest, nothing in the question, nothing told (story 46)', async () => {
+  const world = sleeper();
+  world.tz = undefined;
+  await world.runUntil(at('09:20'));
+  assert.deepEqual(world.newSends().slice(1, 4), ['23:15 place outfit', '00:15 place', '01:15 place']);
+  assert.deepEqual([world.known(), world.tells, world.state().tz], [null, [], null]);
+  assert.equal(world.asks.some(({ question }) => /saved sleep/.test(question)), false);
+});
+
+test('a night in which the clocks change: up at 07:30 of the wall clock (story 47)', async () => {
+  // New York: 2027-03-14 02:00 becomes 03:00, and 2026-11-01 02:00 becomes 01:00
+  for (const [play, asleep, awake] of [['2027-03-14T02:02:00.000Z', '2027-03-14T03:15:00.000Z', '2027-03-14T11:30:00.000Z'], ['2026-11-01T01:02:00.000Z', '2026-11-01T02:15:00.000Z', '2026-11-01T12:30:00.000Z']]) {
+    const world = sleeper({ says: [[asleep, 'yes'], [awake, 'no']], from: play, tz: 'America/New_York' });
+    await world.runUntil(awake);
+    assert.equal(world.state().restUntil, awake);
+    await world.runUntil(new Date(Date.parse(awake) + 20 * 60000).toISOString());
+    assert.equal(world.sleep().until, awake);
+    assert.match(world.told(), /^You slept from about 2\d:15 to about 07:30\.$/);
+  }
+});
+
+test('the server is 3 days ahead for a while, and comes back: no long rest, and that sleep does not count (story 48)', async () => {
+  const world = sleeper({ says: [[at('22:00'), 'yes']] });
+  world.jumpTo(at('23:15', 25));
+  await world.start();
+  world.jumpTo(at('23:30', 25));
+  world.play();
+  world.jumpTo(at('23:45', 25));
+  await world.start();
+  assert.ok(world.state().restUntil > at('07:00', 26), 'it rests by that clock');
+  world.jumpTo(at('22:50'));
+  world.newSends();
+  await world.runUntil(at('23:05'));
+  assert.deepEqual([world.newSends(), world.known(), world.slept()], [['23:00 place hour'], null, ['23:00', null]]);
+});

@@ -90,12 +90,12 @@ export function problemNow(view) {
 const gotReply = ({ result }) => result === RESULT.OK || result === RESULT.DISCARDED;
 
 /**
- * Whether the sends go on, as far as the panel knows: the app runs, nothing failed, no lock holds, and the newest send, of
- * any count, got a reply.
+ * Whether the sends go on, as far as the panel knows: the app runs and does not rest, nothing failed, no lock holds, and the
+ * newest send, of any count, got a reply.
  */
 export function goesOn(view) {
   const { settings, isRunSaved, state } = view;
-  if (!settings || settings.run !== RUN.RUNNING || !isRunSaved || !state || isHeld(view) || problemNow(view)) return false;
+  if (!settings || settings.run !== RUN.RUNNING || !isRunSaved || !state || canPlaySooner(view) || problemNow(view)) return false;
   const newest = state.log.find(({ result }) => result !== RESULT.MISSED);
   if (!newest || !gotReply(newest)) return false;
   return kindroidTime(view.now, view) <= Date.parse(nextSend(view)) + LATE_MS;

@@ -2487,6 +2487,16 @@ const tests = {
       await p.close();
     }
   },
+  async 'opened from a group during the rest: the notice does not say that the sends go on'() {
+    const group = { kins: { ok: true, kins: [BEA], current: { group: { id: 'g1', name: 'Friends' } } } };
+    const p = await open({ ...NIGHT, host: group });
+    assert.match(await p.$('notice').innerText(), /^This panel was opened from a group chat .* The chosen Kin is not one of them\.$/);
+    assert.deepEqual([await p.text('title'), await p.text('next')], ['Asleep', '07:30']);
+    await p.$('play').click();
+    await p.pass(2);
+    assert.match(await p.$('notice').innerText(), / not one of them\. The sends go on as usual\.$/, 'the rest is over');
+    await p.close();
+  },
   async 'the night goes on: the words and the light stay, and at the hour the send starts'() {
     const p = await open(NIGHT);
     for (let hour = 0; hour < 4; hour += 1) {

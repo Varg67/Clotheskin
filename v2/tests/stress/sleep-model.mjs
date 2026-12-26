@@ -5,6 +5,7 @@
 // the moment of the reply, goes everything that is "now" or "still to come".
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
+import { unwrapped, withoutStop } from './reading.mjs';
 
 export const SLEEP_FILE = 'sleep.json';
 export const SLEEP_COPY = 'sleep.damaged.json';
@@ -75,9 +76,6 @@ function halfDay(hour, half) {
 /** The hour alone, which counts only with AM or PM behind it, and the hour with its minutes. */
 const HOURS = [/^(?<hour>\d{1,2}) ?(?<half>am|pm|a\.m\.|p\.m\.)$/i, /^(?<hour>\d{1,2})[:h](?<minute>[0-5]\d)(:[0-5]\d)?( ?(?<half>am|pm|a\.m\.|p\.m\.))?$/i];
 
-/** A text as an answer holds it: without one pair of brackets around all of it, that is left from the template. */
-export const unwrapped = (text) => (/^\[[^[\]]*\]$/.test(text.trim()) ? text.trim().slice(1, -1) : text).trim();
-
 /**
  * The hour that a text says: minutes of the day, or null when it says none. AM or PM must not contradict it. A full stop at the end
  * does no harm.
@@ -85,7 +83,7 @@ export const unwrapped = (text) => (/^\[[^[\]]*\]$/.test(text.trim()) ? text.tri
 export function hourIn(text) {
   if (typeof text !== 'string') return null;
   const all = unwrapped(text);
-  const ways = [all, all.replace(/\.$/, '')]; // the last full stop may belong to "a.m."
+  const ways = [all, withoutStop(all)]; // the last full stop may belong to "a.m."
   const { hour, minute = 0, half } = ways.flatMap((way) => HOURS.map((form) => form.exec(way))).find(Boolean)?.groups ?? {};
   if (hour === undefined || Number(hour) >= 24) return null;
   const said = half ? halfDay(Number(hour), half[0].toUpperCase()) : Number(hour);

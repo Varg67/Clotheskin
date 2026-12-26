@@ -255,7 +255,7 @@ async function withTheSleepFile(then, worlds, { sleep, names, olderStart }) {
   let start = then;
   const before = waitBefore(worlds.then, sleep.plan('read', SLEEP_FILE, 1).ms);
   if (before) start = await olderStart([before]);
-  const after = waitAfter(worlds);
+  const after = waitAfter(worlds, sleep.plan);
   if (after) start = await olderStart([before, after]);
   if (before) names.push('the start waits for sleep.json');
   if (after) names.push('what comes after the place waits until the sleep is saved');
@@ -264,8 +264,8 @@ async function withTheSleepFile(then, worlds, { sleep, names, olderStart }) {
 
 const isAnswer = (text) => Boolean(text?.startsWith('{') && text.endsWith('}'));
 
-/** What the older version hears by these rules of READINGS. Its record must hold what the Kin wrote. */
-function readBy(rules, onAsk, then) {
+/** What the older version hears by these rules of READINGS. Its record must hold what the Kin wrote, but for a reply that was `found`. */
+function readBy(rules, { onAsk, found }, then) {
   const written = new Map();
   then.onAsk = (...question) => {
     const answer = onAsk(...question);
@@ -276,7 +276,8 @@ function readBy(rules, onAsk, then) {
   };
   return ({ state, ...start }) => {
     const { reply } = state;
-    return { ...start, state: { ...state, ...(reply && { reply: { ...reply, text: written.get(reply.text) ?? reply.text } }) } };
+    const isNew = reply && reply.at !== found.reply?.at;
+    return { ...start, state: { ...state, ...(isNew && { reply: { ...reply, text: written.get(reply.text) ?? reply.text } }) } };
   };
 }
 
@@ -295,12 +296,12 @@ async function withReadings(then, { names, olderStart }) {
 
 /**
  * The older start with all that `--explain sleep` gives it. `olderBy(extraOf)` makes it again, with calls that take longer.
- * `worlds.asksBefore`: how many questions this version had asked before the start.
+ * `worlds.asksBefore`: how many questions this version had asked before the start, and `found`: the record.
  */
 async function withTheSleep(older, worlds, { sleep, names, olderBy }) {
   const { onAsk } = worlds.then;
   const olderStart = async (waits, rules = Object.keys(READINGS)) => {
-    const asWritten = readBy(rules, onAsk, worlds.then);
+    const asWritten = readBy(rules, { onAsk, found: worlds.found }, worlds.then);
     const isSame = (call) => (wait) => wait && call.join() === [wait.call, wait.path, wait.nth].join();
     return asWritten(await olderBy((...call) => waits.find(isSame(call))?.extra ?? 0));
   };
@@ -339,7 +340,7 @@ async function startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }
   }
   if (isSleep) {
     const olderBy = (extraOf) => olderStart(oneFile, { plan: (...call) => ({ ...trouble.plan(...call), extra: extraOf(...call) }) });
-    older = await withTheSleep(older, { now, then, asksBefore }, { sleep, names, olderBy });
+    older = await withTheSleep(older, { now, then, asksBefore, found }, { sleep, names, olderBy });
   }
   const otherTimes = hasOneFile ? choices.otherTimes(t) : null;
   if (otherTimes && told(newer) !== told(older)) {

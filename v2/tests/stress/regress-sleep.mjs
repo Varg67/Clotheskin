@@ -2,7 +2,8 @@
 // version alone, and what the older version is given for it, by docs/modules/sleep.md: the words of the question that are new, and the
 // time that sleep.json may take. And by communication.md: an answer in brackets or with a full stop, as this version reads it.
 import { FILES } from '../../src/core/saved.js';
-import { SLEEP_COPY, SLEEP_FILE, WAIT_MAX, unwrapped } from './sleep-model.mjs';
+import { NOT_CLEAR, NOT_KNOWN, unwrapped, waysOf, withoutStop, wrapped } from './reading.mjs';
+import { SLEEP_COPY, SLEEP_FILE, WAIT_MAX } from './sleep-model.mjs';
 import { FAILURES, chanceOf } from './trouble.mjs';
 
 export const FILES_OF_THE_SLEEP = [SLEEP_FILE, SLEEP_COPY];
@@ -30,15 +31,15 @@ export function withoutSleep(question) {
 }
 
 /** What the Kin writes of its sleep: no, or nothing clear. It never sleeps. */
-const NOT_ASLEEP = ['no', 'no', 'No', 'No.', '[no]', false, 'unknown', 'maybe', '[yes|no|unknown]', null, undefined];
+const NOT_ASLEEP = ['no', 'no', 'no', 'no', ...waysOf('no'), ...NOT_KNOWN, ...NOT_CLEAR, undefined];
 const NO_JSON = ['hello', '', '{"place":'];
 
 /** The nth reply about the place in this start. */
 function replyOf(own) {
   if (own.is(0.2)) return own.pick(NO_JSON);
   return JSON.stringify({
-    same_place: own.pick(['yes', 'no', 'unknown', undefined, 'Yes.', 'No.', '[yes]', '[no.]']),
-    place: own.pick(['garden', 'kitchen', 'garden', 'kitchen', '[garden]', '[kitchen]', 'unknown']),
+    same_place: own.pick([own.pick(waysOf('yes')), own.pick(waysOf('no')), own.pick([...NOT_KNOWN, ...NOT_CLEAR]), undefined]),
+    place: own.pick(['garden', 'kitchen', 'garden', 'kitchen', wrapped('garden'), wrapped('kitchen'), 'unknown']),
     action: own.pick(['reading', 'unknown']), asleep: own.pick(NOT_ASLEEP),
   });
 }
@@ -48,13 +49,13 @@ const withValues = (json, change) => JSON.stringify(JSON.parse(json), (name, val
 /** An answer about the outfit, now and then with the brackets of the question or with full stops. */
 function decorated(own, text) {
   if (!text?.startsWith('{') || !own.is(0.4)) return text;
-  return withValues(text, own.pick([(value) => `[${value}]`, (value) => `${value}.`]));
+  return withValues(text, own.pick([wrapped, (value) => `${value}.`]));
 }
 
 /** The rules by which this version reads more answers, one after the other: each gives a reply as the older version understands it. */
 export const READINGS = {
   'an answer in brackets counts': (json) => withValues(json, unwrapped),
-  'an option with a full stop counts': (json) => withValues(json, (value, name) => (name.startsWith('same_') ? value.replace(/\.$/, '') : value)),
+  'an option with a full stop counts': (json) => withValues(json, (value, name) => (name.startsWith('same_') ? withoutStop(value) : value)),
 };
 
 /** What goes wrong with sleep.json, and what the Kin says, in the starts of a world. `n` is the number of the start. */
@@ -100,13 +101,30 @@ export function waitBefore({ calls }, ms) {
   return longer(calls, last, until - others);
 }
 
+/**
+ * What a start may do with sleep.json after the reply: it reads the file again when that was not there for the question, copies a
+ * damaged one and saves it. Each of these is tried once more when it failed, after the pause that the failure asks for. Returns how
+ * long that takes by the `plan`: any other call, and any other pause, is no part of it.
+ */
+function sleepMsOf(calls, plan) {
+  const wanted = [['read', SLEEP_FILE], ['write', SLEEP_COPY], ['write', SLEEP_FILE]];
+  const msOf = ({ call, path }, nth) => Math.min(plan(call, path, nth).ms, CALL_MAX);
+  return wanted.reduce((sum, [call, path]) => {
+    const isOne = isSameCall({ call, path });
+    const [first, second] = calls.made.filter(isOne).slice(calls.before.filter(isOne).length);
+    if (!first) return sum;
+    const nth = calls.before.filter(isOne).length + 1;
+    return sum + msOf(first, nth) + (second && first.end === 'failed' ? first.failure.retryAfterMs + msOf(second, nth + 1) : 0);
+  }, 0);
+}
+
 /** The same after the reply: the sleep and the place are saved side by side, so the start goes on after the longer of them. */
-export function waitAfter({ now, then }) {
+export function waitAfter({ now, then }, plan) {
   const saved = then.calls.findLast(({ call, path }) => call === 'write' && path === FILES.STATE);
   const after = ({ calls }, paths) => calls.filter(({ path, at }) => at >= saved?.endedAt && paths.includes(path));
   const [ofSleep, ofPlace] = [after(now, FILES_OF_THE_SLEEP), after(then, [FILES.PLACE, FILES.PLACE_DAMAGED])];
-  const sleepMs = ofSleep.length ? endOf(ofSleep) - ofSleep[0].at : 0;
-  if (!Number.isFinite(sleepMs)) return null; // the run was ended in it
+  if (ofSleep.some(({ end }) => end === 'cut')) return null; // the run was ended in it
+  const sleepMs = sleepMsOf({ made: now.calls, before: now.calls.filter(({ at }) => !(at >= saved?.endedAt)) }, plan);
   const last = ofPlace.at(-1) ?? saved;
   return sleepMs ? longer(then.calls, last, saved.endedAt + sleepMs - last.endedAt) : null;
 }

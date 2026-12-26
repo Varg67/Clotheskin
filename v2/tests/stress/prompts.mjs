@@ -3,6 +3,7 @@
 // anything that the Kin did not write. And no reply, however odd or long, may take long to read.
 import { LEFT_OUT } from '../../src/core/field.js';
 import { APP, chance, openPart } from './part.mjs';
+import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, waysOf, wrapped } from './reading.mjs';
 import { loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, replies: 300000 });
@@ -19,15 +20,11 @@ const TEXTS = [
   'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
   '[a] and [b]', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
 ];
-const NOT_KNOWN = ['unknown', 'Unknown', 'unknown.', '[unknown]', 'null', null];
+const NOT_KNOWN = [...UNKNOWN, 'null', null];
 const BEFORE = ['', '', '', 'Sure! ', '```json\n', '*smiles* ', 'Here it is:\n\n', '(smiles) ', 'I {smile} at you. ', '👗 ', '\n\n  ', 'My answer: '];
 const AFTER = ['', '', '', '\n```', ' Anything else?', '\n\n*waits*', ' {winks}', '  ', '.'];
 
 const same = (value) => value;
-const upper = (value) => value.toUpperCase();
-/** How a Kin may write an option that stands in the question. */
-const WAYS = [same, same, upper, (value) => value.toLowerCase(), (value) => ` ${value} `, (value) => ({ yes: true, no: false }[value] ?? value),
-  (value) => `${value}.`, (value) => `[${value}]`, (value) => ` [${value}.] `];
 
 function newFields() {
   const names = NAMES.filter(() => random.is(0.5));
@@ -40,11 +37,11 @@ function fill(field) {
     if (random.is(0.15)) return { written: random.pick(NOT_KNOWN), says: null };
     const text = random.pick(TEXTS);
     const says = [...text].slice(0, TEXT_MAX).join('');
-    if (random.is(0.1) && !/[[\]]/.test(text)) return { written: `[${text}]`, says }; // the brackets of the template
+    if (random.is(0.1) && !/[[\]]/.test(text)) return { written: wrapped(text), says }; // the brackets of the template
     return { written: random.is(0.1) ? `  ${text} ` : text, says };
   }
   const option = random.pick(field);
-  return { written: random.pick(WAYS)(option), says: option === 'unknown' ? null : option };
+  return { written: random.pick(waysOf(option)), says: option === 'unknown' ? null : option };
 }
 
 const spaced = (value) => JSON.stringify(value, null, random.pick([0, 0, 0, 2]));
@@ -70,7 +67,8 @@ const WHOLE = {
   'the same twice': ({ all, says }) => ({ text: `${spaced(all)}\n${spaced(all)}`, says }),
   'with an option that is none': ({ all, says, fields }) => {
     const name = Object.keys(fields).find((one) => fields[one] !== 'text');
-    return name ? { text: spaced({ ...all, [name]: random.pick(['mostly', 'yes and no', 'yes, sleeping', 'no!', '[yes or no]', '', 7, [], {}, 'y']) }), says: { ...says, [name]: null } } : { text: spaced(all), says };
+    if (!name) return { text: spaced(all), says };
+    return { text: spaced({ ...all, [name]: random.pick([...NOT_CLEAR, 7, [], {}]) }), says: { ...says, [name]: null } };
   },
   'in curly quotes': ({ all, says }) => {
     // the documents say nothing of these quotes: with a brace, a quote or a line break in a text it is left out here

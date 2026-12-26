@@ -3,18 +3,19 @@
 // answer means is known before it is written, so nothing here reads one or compares its texts.
 import { FILES } from '../../src/core/saved.js';
 import { chance } from './part.mjs';
+import { NOT_CLEAR, NOT_KNOWN, waysOf, wrapped } from './reading.mjs';
 import { PRIVATE } from './world.mjs';
 
 const LEFT_OUT = 'left out';
 /** What stands in the field "same", by what it means. */
 const SAME = {
-  yes: ['yes', 'Yes', true, 'Yes.', '[yes]'], no: ['no', 'NO', false, 'No.', '[no]'], [LEFT_OUT]: [undefined],
-  unclear: ['unknown', '[yes|no|unknown]', '[unknown]', 'yes, still there', 'mostly', '', null, ['yes']],
+  yes: ['yes', ...waysOf('yes')], no: ['no', ...waysOf('no')], [LEFT_OUT]: [undefined],
+  unclear: [...NOT_KNOWN, ...NOT_CLEAR],
 };
 /** The field "same" in another spelling: it was not left out, and it is no clear answer. */
 const MISSPELT = [(topic) => `same ${topic}`, (topic) => `same-${topic}`, (topic) => `same${topic}`, (topic) => `Same  ${topic.toUpperCase()}`];
 const MEANINGS = ['yes', 'no', 'unclear', LEFT_OUT, LEFT_OUT];
-const NOT_TOLD = ['unknown', 'Unknown.', '[unknown]', '[...]', '', undefined];
+const NOT_TOLD = [...NOT_KNOWN, '[...]', '', undefined];
 /** One and the same thing: only capitals, spaces and full stops differ. */
 const WAYS = [(thing) => thing, (thing) => thing.toUpperCase(), (thing) => `${thing}.`, (thing) => ` ${thing.replaceAll(' ', '  ')} `];
 
@@ -59,7 +60,7 @@ class Answers {
   tell(thing) {
     if (thing === null) return [this.random.pick(NOT_TOLD), null];
     const written = this.random.pick(WAYS)(thing);
-    return [this.random.is(0.1) ? `[${written}]` : written, { thing, text: written.trim() }];
+    return [this.random.is(0.1) ? wrapped(written) : written, { thing, text: written.trim() }];
   }
 
   /**

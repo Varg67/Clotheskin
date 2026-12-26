@@ -340,6 +340,8 @@ const OF_THE_REPLIES = [
   [READING, '!isUnfilled(value, field)', 'true'],
   [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 5 * REPLY_LENGTH)'],
 ];
+/** The `io` of a run, in which a save of a file goes another way. */
+const withWrite = (how) => `{ ...io, kin: { ...io.kin, write: async (...save) => { const { write } = io.kin; ${how} } } }`;
 /** What goes wrong only in a start that differs from an older version on purpose: the comparison must not take it for that. */
 const OF_THE_COMPARISON = [
   // from before the lock
@@ -357,6 +359,8 @@ const OF_THE_COMPARISON = [
   [SLEEP_FILE, 'said === YES && !isSaved', '!isSaved'],
   [LIMITS, 'SLEEP_WAIT_MS = 2000', 'SLEEP_WAIT_MS = 8000'],
   [SEND, 'await Promise.all([place.keep(text), sleep.keep(asleep)])', '[await place.keep(text), await sleep.keep(asleep)]'],
+  [SLEEP_FILE, '...early }, io);', `...early }, ${withWrite('for (let n = 0; n < 4; n += 1) await write(...save); return write(...save);')});`],
+  [SLEEP_FILE, '...early }, io);', `...early }, ${withWrite('await write(...save); await io.wait(9000); return write(...save);')});`],
   [SEND, 'place.keep(text)', "place.keep(text.replace('garden', 'kitchen'))"],
 ];
 /** The send waits until place.json is read, or cannot be. */

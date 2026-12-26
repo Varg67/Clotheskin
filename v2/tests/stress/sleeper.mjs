@@ -2,6 +2,7 @@
 // sleeps and when it wakes up: honestly, with mistakes, or in no usable form. What an answer means is known before it is written.
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
+import { NOT_CLEAR, NOT_KNOWN, waysOf } from './reading.mjs';
 import { NO, UNCLEAR, YES, clockAt } from './sleep-model.mjs';
 import { PRIVATE } from './world.mjs';
 
@@ -11,9 +12,9 @@ const ENDS = { 'on time': [-10, 10], early: [-240, -20], late: [20, 300] };
 
 /** What stands in the field `asleep`, by what it means. */
 export const WRITTEN = {
-  [YES]: ['yes', 'yes', 'yes', 'Yes', ' YES ', true, 'Yes.', '[yes]', '[Yes.]'],
-  [NO]: ['no', 'no', 'no', 'No', ' NO ', false, 'No.', ' no. ', '[no]'],
-  [UNCLEAR]: [undefined, undefined, 'unknown', 'Unknown', 'Unknown.', '[unknown]', '[yes|no|unknown]', '[yes|no]', 'yes, sleeping', 'No, resting.', '', null, 'asleep', 'awake', 'probably', 1, ['yes'], { is: 'yes' }],
+  [YES]: ['yes', 'yes', 'yes', 'yes', ...waysOf('yes')],
+  [NO]: ['no', 'no', 'no', 'no', ...waysOf('no')],
+  [UNCLEAR]: [undefined, undefined, undefined, ...NOT_KNOWN, ...NOT_CLEAR, 'asleep', 'awake'],
 };
 /** Hours that are none, whatever the Kin meant. */
 export const NO_HOURS = [

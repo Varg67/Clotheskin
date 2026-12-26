@@ -42,7 +42,7 @@ Your last sleep was from about 23:15 to about 07:30.
 
 - `H:MM` or `HH:MM`, also with an `h` for the colon (`07h30`), with seconds (`07:30:00`) and with an AM or PM after it that does not contradict it. AM and PM may be small or capital, with or without a space before them, and with full stops (`a.m.`). With AM or PM the minutes may be missing: `7 AM`. A full stop at the end does no harm, and brackets around it are gone before (see [communication](communication.md)). Nothing else: no list of words, no guess from "7", "around 07:30", "tomorrow 07:30" or "in the morning".
 - It is the next time that the clock of the person shows that hour. An hour that the clock skips that night (daylight saving) is the moment after the gap; one that it shows twice is the first that is still to come.
-- It is used only when it is less than 12 hours after `T`, the quarter hour of the send. Anything else is not known. Twelve, because a Kin may write the 24-hour time as on a dial: "3:20" for a nap until 15:20. Read as the night, such an hour always lies 12 hours too late, so it is always too far. Who sleeps longer than that is asked again at the next yes. The clock has that number, `REST_MAX`, because it is also the longest rest; `run/` hands it to the module.
+- It is used only when it is less than 12 hours after `T`, the quarter hour of the send. Anything else is not known. Twelve, because a Kin may write the 24-hour time as on a dial: "3:20" for a nap until 15:20. Read as the night, such an hour always lies 12 hours too late, so it is always too far. Who sleeps longer than that is asked again at the next yes, as long as fewer than 3 questions were answered in that sleep. The clock has that number, `REST_MAX`, because it is also the longest rest; `run/` hands it to the module.
 
 ## What an answer does, `src/core/sleep/sleep.js` (pure)
 
@@ -89,7 +89,7 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 - Without a known time zone the app does not rest, also when the hour was saved before.
 - Without a usable hour the app never rests: it keeps the rhythm and asks only the place question.
 - Known limit: a start has about 78 seconds for its two replies. A Kin that always takes 39 seconds or more never gets its hour through, so the app never rests for it. The question goes out again after each yes for which there is time, since one without a reply does not count.
-- Known limit: a sleep of more than about 12 and a half hours (15 minutes interval), 13 (30 minutes) or 14 (1 hour) can use up its three questions with hours that are too far, and then the app does not rest in it.
+- Known limit: a sleep of about 12 and a half hours or more (15 minutes interval), 13 (30 minutes) or 14 (1 hour) can use up its three questions with hours that are too far, and then the app does not rest in it.
 - Known limit: when `sleep.json` cannot be saved right at a no, that no is lost. The next yes then counts as the second one, and the rest lasts at most until the hour that the Kin gave.
 - Known limit: who talks with the Kin in the night still sees "Asleep" until the hour, or until Play is pressed. The talk itself is not changed, since nothing was told.
 

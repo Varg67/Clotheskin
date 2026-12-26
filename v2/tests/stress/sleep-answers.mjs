@@ -1,0 +1,103 @@
+// The replies to both questions about the sleep, in every form that a model may give them: with words around the JSON, slips in it,
+// fields in another order, said twice, cut off or with letters lost. A reply in good form must be read as it was meant. One that is
+// damaged may also count as no clear answer, but never as another one.
+import { MINUTE, QUARTER } from './model.mjs';
+import { HOUR } from './notes-model.mjs';
+import { APP, chance, openPart } from './part.mjs';
+import { NOTHING_WRONG, SleepLife, scripted } from './sleep-life.mjs';
+import { NO, PLACE, UNCLEAR, WAKING, YES } from './sleep-model.mjs';
+import { NO_HOURS, WRITTEN } from './sleeper.mjs';
+import { KINS, PRIVATE, loadApp } from './world.mjs';
+
+const part = openPart({ app: APP, seed: 1, worlds: 400, days: 1 });
+const app = await loadApp(part.app);
+const [{ id: KIN }] = KINS;
+const DAY = Date.parse('2026-06-01T00:00:00Z');
+const REFUSED = 12000; // characters: more than the app reads of a reply
+
+const totals = { sends: 0, 'replies in good form': 0, 'hours in good form': 0, 'damaged replies': 0, 'of them understood': 0, 'of them not': 0 };
+
+/** The JSON as text, in one of the ways that all mean the same. */
+const FORMS = [
+  JSON.stringify, JSON.stringify, (value) => JSON.stringify(value, null, 2), (value) => JSON.stringify(value).replace(/}$/, ',}'),
+  (value) => JSON.stringify(value).replaceAll('"', (quote, at) => (at % 2 ? '“' : '”')), (value) => JSON.stringify(value).replaceAll(',"', ' ,\n\t"').replaceAll('":', '" : '),
+];
+const AROUND = [
+  (text) => text, (text) => text, (text) => `Sure! ${text}`, (text) => `\`\`\`json\n${text}\n\`\`\``, (text) => `*yawns, {half asleep}* ${text} Good night!`,
+  (text) => `${text}\n${text}`, // the same again
+  (text) => `${text}\n${'z'.repeat(REFUSED)}`, (text) => `Is it yes or no? ${PRIVATE} yes. ${text}`,
+];
+/** What must not hold a piece of the text itself: a letter is lost or comes twice, it is cut, or it says something else once more. */
+const DAMAGES = [
+  (random, text, spots) => { const at = random.pick(spots); return text.slice(0, at) + text.slice(at + 1); },
+  (random, text, spots) => { const at = random.pick(spots); return text.slice(0, at) + random.pick(['"', '{', '}', ',', ':', '\\', '\n', '[', ']', ' ', '\u0000', 'e']) + text.slice(at); },
+  (random, text) => text.slice(0, random.below(text.length)),
+  (random, text) => text.slice(random.below(text.length)),
+];
+
+/** Two answers in one reply are none. `text` holds the first. */
+const withAnother = (text, fields, other) => ({ text: `${text} ${JSON.stringify({ ...fields, ...other })}`, isTwice: true });
+
+/** A reply as { text, isGood, isTwice }. `other` holds another value, that a second JSON may say: only beside a clear one. */
+function written(random, fields, { value, other }) {
+  const entries = Object.entries(fields);
+  const ordered = Object.fromEntries(random.is(0.3) ? entries.reverse() : entries);
+  const text = random.pick(FORMS)(ordered);
+  if (random.is(0.5)) return { text: random.pick(AROUND)(text), isGood: true };
+  totals['damaged replies'] += 1;
+  if (other && random.is(0.2)) return withAnother(text, fields, other);
+  let damaged = text;
+  for (let n = 1 + random.below(3); n > 0; n -= 1) damaged = random.pick(DAMAGES)(random, damaged, spotsIn(damaged, value)) ?? damaged;
+  return { text: damaged, isGood: false };
+}
+
+/** Where a letter may change without making another value of this one: not in the value itself. */
+function spotsIn(text, value) {
+  const from = typeof value === 'string' && value ? text.indexOf(value) : -1;
+  const all = Array.from({ length: text.length + 1 }, (_, i) => i);
+  return from < 0 ? all : all.filter((i) => i < from || i >= from + value.length);
+}
+
+const twoDigits = (n) => String(n).padStart(2, '0');
+const hourOf = (random) => (random.is(0.3) ? random.pick(NO_HOURS) : `${twoDigits(random.below(24))}:${twoDigits(random.below(60))}${random.is(0.2) ? random.pick([' AM', ' PM']) : ''}`);
+
+/** A reply about the sleep, with what it `means`: a list when it is damaged. */
+function aboutSleep(random) {
+  const means = random.pick([YES, YES, NO, UNCLEAR]);
+  const value = random.pick(WRITTEN[means]);
+  const other = means !== UNCLEAR && { asleep: means === YES ? 'no' : 'yes' };
+  const { text, isGood, isTwice } = written(random, { place: 'unknown', action: 'unknown', asleep: value }, { value, other });
+  if (isGood) totals['replies in good form'] += 1;
+  if (isTwice) return { text, means: UNCLEAR };
+  return { text, means: isGood ? means : [means, UNCLEAR] };
+}
+
+/** A reply about the hour, with the `hours` that it may mean. */
+function aboutHour(random) {
+  const hour = hourOf(random);
+  const other = !NO_HOURS.includes(hour) && { wake_at: hour === '12:34' ? '12:35' : '12:34' };
+  const { text, isGood, isTwice } = written(random, { wake_at: hour }, { value: hour, other });
+  if (isGood) totals['hours in good form'] += 1;
+  if (isTwice) return { text, hours: [undefined] };
+  return { text, hours: isGood ? [hour] : [hour, undefined] };
+}
+
+async function live(seed) {
+  const random = chance(seed);
+  const wrong = (what) => part.note(seed, `${what}; replies: ${JSON.stringify(life.world.asks.map(({ text }) => text?.slice(0, 200)))}`);
+  const life = new SleepLife(app, { t: DAY, tz: 'Europe/Berlin', every: 15, random, sleepers: { [KIN]: scripted({}) }, seed, wrong, hasPlace: false });
+  for (let slot = DAY + QUARTER; slot < DAY + part.days * 24 * HOUR; slot += QUARTER) {
+    life.world.t = Math.max(life.world.t, slot - MINUTE);
+    if (life.clock.isResting(slot) || !life.clock.isOn()) life.press('play'); // so that every start sends
+    life.world.t = slot;
+    const about = aboutSleep(random);
+    const { means: meant } = about;
+    const replies = { [PLACE]: () => about, [WAKING]: () => aboutHour(random) };
+    const { how } = await life.start({ ...NOTHING_WRONG, onAsk: (topic) => replies[topic]?.() });
+    if (Array.isArray(meant) && meant[0] !== UNCLEAR) totals[life.said.said === meant[0] ? 'of them understood' : 'of them not'] += 1;
+    totals.sends += how === 'reply';
+  }
+}
+
+for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
+part.finish(totals);

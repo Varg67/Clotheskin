@@ -14,12 +14,13 @@ export const NOTHING_WRONG = { plan: () => ({}), onAsk: () => ({}), during: () =
 
 export class SleepLife {
   /**
-   * `sleepers`: by Kin, who answers about its sleep: { answer(t), hour(t) }, as sleeper.mjs has them. `answers`: what the Kins say of
-   * their place, or null when a part writes the whole replies. `wrong(what)` is told what is not as the rules say.
+   * `sleepers`: by Kin, who answers about its sleep: { answer(t), hour(t) }, as sleeper.mjs has them. `hasPlace`: whether place.json is
+   * judged too, which a part that writes the whole replies does not need. `wrong(what)` is told what is not as the rules say.
    */
-  constructor(app, { t, tz, every = 60, random, sleepers, seed, wrong }) {
+  constructor(app, { t, tz, every = 60, random, sleepers, seed, wrong, hasPlace = true }) {
     const world = createWorld(app, { t, tz, isWhole: true });
-    Object.assign(this, { app, world, random, sleepers, wrong, clock: new Model({ every }), answers: answersOf(seed).place, said: null });
+    const { place: answers } = answersOf(seed);
+    Object.assign(this, { app, world, random, sleepers, wrong, hasPlace, clock: new Model({ every }), answers, said: null });
   }
 
   /** The person presses something, and it is saved. */
@@ -40,14 +41,23 @@ export class SleepLife {
       Object.assign(this.said, { said: means, place });
       return place.text;
     }
-    this.said.hour = sleeper.hour(world.t);
-    return inWords(random, JSON.stringify({ wake_at: this.said.hour }));
+    this.said.hours = [sleeper.hour(world.t)];
+    return inWords(random, JSON.stringify({ wake_at: this.said.hours[0] }));
   }
 
-  /** One start of the app now. `onAsk(topic)` may give another end to a question, also another `text`: then it says nothing clear. */
+  /** What the Kin may have meant in this start: more than one when a part wrote a reply that nobody can be sure of. */
+  readings() {
+    const { said, hours } = this.said;
+    return [said].flat().flatMap((one) => hours.map((hour) => ({ said: one, hour })));
+  }
+
+  /**
+   * One start of the app now. `onAsk(topic)` may give another end to a question, also another `text`: then it says nothing clear,
+   * or what `say` tells. When it may mean more than one thing the first counts that explains all that the app did.
+   */
   async start({ plan, onAsk, during } = NOTHING_WRONG) {
     const { app, world, clock } = this;
-    this.said = { said: UNCLEAR, hour: undefined, place: undefined };
+    this.said = { said: UNCLEAR, hours: [undefined], place: undefined }; // `said` is a list too when it may be more than one thing
     Object.assign(world, { lines: [], notes: [], asks: [], writes: [] });
     world.plan = plan;
     world.onAsk = (n, question) => {
@@ -60,30 +70,34 @@ export class SleepLife {
     world.during = (question) => during(topicOf(question));
     const start = openStart(app, world, clock);
     const end = await world.start();
-    const { wrongs, clock: after, facts } = judgeStart(start, { clock, end, ...this.said });
+    const judged = this.readings().map((reading) => ({ reading, ...judgeStart(start, { clock, end, ...reading }) }));
+    const { reading, wrongs, clock: after, facts } = judged.find((one) => !one.wrongs.length) ?? judged[0];
+    this.said.said = reading.said;
     Object.assign(clock, after);
     for (const what of wrongs) this.wrong(what);
-    this.checkPlace(start, facts);
+    if (this.hasPlace) this.checkPlace(start, facts);
     return facts;
   }
 
-  /** The part wrote this reply itself: with `means` and `hour` it tells what the Kin said in it. */
-  say(topic, { means = UNCLEAR, hour }) {
+  /** The part wrote this reply itself: `means`, or a list of what that may be, and `hours`, always a list, tell what the Kin said. */
+  say(topic, { means = UNCLEAR, hours = [undefined] }) {
     if (topic === PLACE) Object.assign(this.said, { said: means, place: undefined });
-    else this.said.hour = hour;
+    else this.said.hours = hours;
   }
 
-  /** The sleep never changes what is saved of the place. A start that ended before its time may not have come to it. */
+  /** The sleep never changes what is saved of the place. When that could not be saved, or read before, it stays as it was. */
   checkPlace({ t, kin }, { how, goesOn, trace }) {
     const { answers, world } = this;
     const old = Object.fromEntries(Object.entries(answers.byKin).map(([one, record]) => [one, { ...record }]));
     const wrongIn = () => answers.wrongIn(world.files, { from: t, to: world.t });
-    if (how === 'reply') answers.after(kin, this.said.place);
-    const what = wrongIn();
+    const reads = trace.reads(PLACE_FILE).filter(({ end }) => end === 'ok');
+    if (how === 'reply') answers.after(kin, this.said.place, !reads.some(({ endedAt }) => endedAt <= trace.asked));
     const saves = trace.saves(PLACE_FILE);
-    if (!what || (saves.length && saves.at(-1).end === 'failed')) return;
+    const what = wrongIn();
+    if (!what || saves.some(({ isDone }) => isDone)) { if (what) this.wrong(what); return; }
     answers.byKin = old;
-    if ((goesOn && !trace.isCut) || wrongIn()) this.wrong(what);
+    const isExcused = saves.length > 0 || !goesOn || trace.isCut || !reads.length;
+    if (!isExcused || wrongIn()) this.wrong(what);
   }
 }
 

@@ -10,7 +10,7 @@ const DAY = 24 * HOUR;
 const ENDS = { 'on time': [-10, 10], early: [-240, -20], late: [20, 300] };
 
 /** What stands in the field `asleep`, by what it means. */
-const WRITTEN = {
+export const WRITTEN = {
   [YES]: ['yes', 'yes', 'yes', 'Yes', ' YES ', true],
   [NO]: ['no', 'no', 'no', 'No', ' NO ', false],
   [UNCLEAR]: [undefined, undefined, 'unknown', 'Unknown', '[yes|no|unknown]', '', null, 'asleep', 'awake', 'probably', 1, ['yes'], { is: 'yes' }],

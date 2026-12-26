@@ -147,7 +147,8 @@ async function startOnce(life, random, share) {
 function whereAndWhen(random) {
   const [tz, ...changes] = random.pick(ZONES);
   const isChange = changes.length > 0 && random.is(0.7);
-  const day = isChange ? Date.parse(`${random.pick(changes)}T00:00:00Z`) - random.below(part.days) * DAY : YEAR + random.below(365) * DAY;
+  const change = isChange ? Date.parse(`${random.pick(changes)}T00:00:00Z`) : null;
+  const day = isChange ? change - random.below(part.days) * DAY : YEAR + random.below(365) * DAY;
   return { tz, t: day + random.below(DAY) };
 }
 
@@ -155,7 +156,8 @@ async function live(seed) {
   const random = chance(seed);
   const { tz, t } = whereAndWhen(random);
   const style = part.style === 'any' ? STYLE_NAMES[seed % STYLE_NAMES.length] : part.style;
-  const sleepers = Object.fromEntries(KINS.map(({ id }, i) => [id, new Sleeper(random, { from: t, days: part.days, tz, style: i ? undefined : style })]));
+  const lives = { from: t, days: part.days, tz };
+  const sleepers = Object.fromEntries(KINS.map(({ id }, i) => [id, new Sleeper(random, { ...lives, style: i ? undefined : style })]));
   let slot = quarterOf(t) + QUARTER;
   const wrong = (what) => part.note(seed, `${iso(life.world.t)} ${style}, ${tz}${life.trouble ? `, ${life.trouble}` : ''}: ${what}`);
   const life = new SleepLife(app, { t, tz, every: random.pick(EVERY), random, sleepers, seed, wrong });

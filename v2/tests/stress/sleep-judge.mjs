@@ -136,8 +136,11 @@ function savedPlace({ placeText, kin }, trace) {
   const saved = JSON.parse(placeText ?? '{"places":{}}').places[kin];
   const isRead = trace.reads(FILES.PLACE).some((read) => didWork(read) && read.endedAt <= trace.asked);
   if (!isRead || !saved?.place || saved.status === 'changed') return null;
-  return saved.place.replace(/\s+/g, ' ').replace(/[ .]+$/, '').trim();
+  return saved.place.replace(/"/g, "'").replace(/[<>[\]{}\s\p{Cc}]+/gu, ' ').replace(/[ .]+$/, '').trim();
 }
+
+/** What the end of a saved text with odd signs leaves before the full stop is nobody's rule. */
+const tidied = (question) => question.replace(/ +\./g, '.');
 
 /** The question about the place as it may be: the name, what was saved of the place, and the sleep if sleep.json came in time. */
 function comparePlace(start, trace, { isRead, isLate }, wrong) {
@@ -148,7 +151,7 @@ function comparePlace(start, trace, { isRead, isLate }, wrong) {
   const sentences = isRead ? [sentence] : isLate ? [''] : ['', sentence]; // between the two the documents promise nothing
   for (const { question, at } of trace.places) {
     const rights = minutesIn(start.t, at).flatMap((t) => sentences.map((one) => placeQuestion({ name, place, sentence: one }, t, tz)));
-    if (!rights.includes(question)) wrong(`the question about the place is ${JSON.stringify(question)}, right is ${JSON.stringify(rights[0])}`);
+    if (!rights.map(tidied).includes(tidied(question))) wrong(`the question about the place is ${JSON.stringify(question)}, right is ${JSON.stringify(rights[0])}`);
   }
 }
 
@@ -234,7 +237,8 @@ function compareAnswer(start, trace, { known, right, follow }, wrong) {
 function followsOf(start, trace, { known, right, said, isSaved, from }) {
   if (from - start.t > TOO_LATE) return [NOTHING];
   const all = known.isRead ? [said === YES && !isSaved ? NOTHING : followsAfter(right, said, start)] : followsUnread(said);
-  return from - start.t > IN_TIME || trace.isCut ? [...all, NOTHING] : all;
+  const canAsk = !trace.reads(FILES.OUTFIT).length || trace.reads(FILES.OUTFIT).some(didWork); // else there is nothing to compare with
+  return from - start.t > IN_TIME || trace.isCut || !canAsk ? [...all, NOTHING] : all;
 }
 
 /** The answer about the hour: what may be saved after it, and what must be. */

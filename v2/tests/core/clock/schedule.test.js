@@ -217,6 +217,7 @@ test('a new count ends a rest; a pause and the slider keep it', () => {
   const played = settings({ since: at('13:05') }); // also Stop and Play, or another Kin
   assert.equal(next(played, RESTING, '13:06'), at('13:15'));
   assert.equal(rests(played, RESTING, '13:06'), false);
+  assert.equal(rests(settings({ since: at('17:32') }), RESTING, '17:20'), false, 'also by a phone that is ahead, near the end');
   const kept = settings({ changedAt: at('13:20') });
   assert.equal(next(kept, RESTING, '13:21'), at('17:30'));
   assert.equal(rests(kept, RESTING, '13:21'), true);

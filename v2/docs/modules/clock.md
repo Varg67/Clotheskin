@@ -66,7 +66,7 @@ What the person chooses is in three files, one for each kind of choice (the owne
   - Only the list of Kins says whether a Kin is attached: one that is missing from it is `NO_KIN`. A 404, whatever call it answers, is `FAILED`, so the first one does not lock. A Kin that was detached after the list came is missing from it at the next try, and that locks.
   - A 408 is `FAILED`. The official guide does not name it.
   - An answer that is cut in the middle is a lost connection, like one that never began: `CONNECTION`, with the second try. The `kin` command ends with 1 and no status then, so `run/kin.js` has to tell it apart.
-- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes, but for a rest, which can last 14 hours and a half: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it. A choice made during that time counts from its own quarter hour, so then it can be 90.
+- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes, but for a rest, which can last 14 hours and a quarter: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it. A choice made during that time counts from its own quarter hour, so then it can be 90.
 
 ## Parts
 
@@ -115,7 +115,7 @@ A send can end with a time until which nothing is asked. The run gets it from th
 - `restUntil` is saved with the reply that begins the rest, a quarter hour later than that send and at most `REST_MAX`, 14 hours, rounded up to a quarter hour. Every send clears it when it goes out, whatever comes of it, so a rest and a waiting retry are never there together.
 - The next send goes out at `restUntil`, also when the interval would have been over earlier or later. The rhythm goes on from there. The time of the rest is no missed send.
 - A new count ends it: another Kin, Stop and Play, or Play alone. While the app rests, Play does not look pressed and can be pressed, as during the safety lock. Pause and the slider keep it.
-- A rest further ahead than one can be was written by a wrong clock and is ignored.
+- A rest further ahead than one can be was written by a wrong clock and is ignored. So is every rest when the last send itself lies too far in the future.
 - A damaged record loses it: the app sends at its next start.
 
 ## Another Kin during a send (the owner's decision)
@@ -155,7 +155,7 @@ Kindroid gives the panel the list of attached Kins. It is not always the whole l
 |---|---|
 | The whole list, and the chosen Kin is on it | everything as usual |
 | The whole list, and the chosen Kin is not on it | it is gone: red, Play cannot begin, and the sentence for a missing Kin |
-| The list of a group (`current` is `{ group }`), and the chosen Kin is not on it | nobody knows from here whether it is attached. A notice: "This panel was opened from a group chat and only sees the Kins of that group that use this app. The chosen Kin is not one of them. The sends go on as usual." The last sentence only while the app runs, nothing failed, no lock holds, and the newest send in the record, of any count, got a reply: after a Play nobody knows yet. The light and the status go by the record. Play, Pause, Stop and the Kin test work for the chosen Kin. The list of Kins says "Not in this group. Choose another" |
+| The list of a group (`current` is `{ group }`), and the chosen Kin is not on it | nobody knows from here whether it is attached. A notice: "This panel was opened from a group chat and only sees the Kins of that group that use this app. The chosen Kin is not one of them. The sends go on as usual." The last sentence only while the app runs, nothing failed, no lock holds, the app does not rest, and the newest send in the record, of any count, got a reply: after a Play nobody knows yet. The light and the status go by the record. Play, Pause, Stop and the Kin test work for the chosen Kin. The list of Kins says "Not in this group. Choose another" |
 | The list of a group with nobody on it, and no Kin was ever chosen | the status says "Nothing is sent. No Kin of this group uses this app. Open the app from Apps to choose one.", and the list of Kins "None in this group": other Kins may well be attached |
 | The list of a group with other Kins on it, and the last send failed because the chosen Kin was not attached | the record knows it: the sentence for a missing Kin, as from any other chat ("The chosen Kin was detached or deleted. Choose another, or attach it again in the app's settings."), in the status and in the light. Play stays possible, since it may be attached again |
 | No list 8 seconds after it was asked for, and none before | A notice with "Try again": "Kindroid did not give the list of Kins. The panel asks again every minute." It goes when the list comes |

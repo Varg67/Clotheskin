@@ -6,6 +6,7 @@
 // from a group chat without the chosen Kin, and with one that never gets the list of Kins; and phones that sleep with a choice
 // on its way while the other panel chooses. The platform, the starts and the rules of such a day are in e2e-day.mjs.
 //
+// With `--sleep` each life is two nights of a Kin that sleeps instead, with the rests between its answers (e2e-sleep.mjs).
 // With `--notes` a pretend module wants notes for the Kin too, and the buttons must move them (e2e-notes.mjs).
 import { FILES } from '../../src/core/saved.js';
 import { withModule } from './app-copy.mjs';
@@ -13,12 +14,14 @@ import { officialKin, openHome } from './app-process.mjs';
 import { readTexts } from './browser.mjs';
 import { Day, FROM } from './e2e-day.mjs';
 import { NOTE_COUNTS, moveNotes } from './e2e-notes.mjs';
+import { NIGHT_COUNTS, eveningOf, liveNights } from './e2e-sleep.mjs';
 import { EVERY, MINUTE, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 import { loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 4, hours: 12, notes: false }, { shown: 12 });
+const part = openPart({ app: APP, seed: 1, worlds: 4, hours: 12, notes: false, sleep: false }, { shown: 12 });
+if (part.notes && part.sleep) throw new Error('--notes replaces the note of the sleep, so it does not go with --sleep');
 const QUARTERS = (part.hours * 60 * MINUTE) / QUARTER;
 
 const SECOND = 1000;
@@ -55,10 +58,15 @@ const isButton = (what) => !['slide', 'choose'].includes(what);
 
 const WITH_PLACE = 'questions with the saved place';
 const WITHOUT_PLACE = 'questions without it, because place.json came too late';
-const totals = {
-  hours: 0, starts: 0, sends: 0, questions: 0, 'starts in trouble': 0, 'tests with the Kin': 0,
-  ...Object.fromEntries([...new Set(HABITS.flat())].map((what) => [`times "${what}"`, 0])),
+const timesOf = (presses) => Object.fromEntries(presses.map((what) => [`times "${what}"`, 0]));
+/** What only a usual day has. */
+const DAY_COUNTS = {
+  'tests with the Kin': 0, ...timesOf([...new Set(HABITS.flat())]),
   'choices from a group chat': 0, 'choices without a list of Kins': 0, 'phones that slept': 0,
+};
+const totals = {
+  hours: 0, starts: 0, sends: 0, questions: 0, 'starts in trouble': 0,
+  ...(part.sleep ? { ...timesOf(['play', 'pause', 'slide']), ...NIGHT_COUNTS } : DAY_COUNTS),
   [WITH_PLACE]: 0, [WITHOUT_PLACE]: 0, ...(part.notes && NOTE_COUNTS),
 };
 /** When the person presses Play to end a lock. */
@@ -332,6 +340,11 @@ class Life extends Day {
     totals.hours += part.hours;
   }
 
+  async sleepTwice() {
+    await this.open();
+    await liveNights(this);
+  }
+
   async close() {
     await this.phone?.panel.close();
     await super.close();
@@ -341,18 +354,22 @@ class Life extends Day {
 const app = await loadApp(part.app);
 const kin = officialKin();
 const copy = part.notes ? await withModule(part.app) : null;
-let judged = 0;
+let [judged, knownDays] = [0, 0];
 await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), async (seed) => {
   const home = openHome(kin);
   const folder = copy?.folder ?? part.app;
-  const life = new Life(seed, { app, folder, home, totals, withNotes: part.notes, note: (what) => part.note(seed, what) });
-  await life.live().catch((error) => life.wrong(`it threw ${error.stack}`));
+  const evening = part.sleep ? eveningOf(seed) : null;
+  const life = new Life(seed, { app, folder, home, totals, withNotes: part.notes, evening, note: (what) => part.note(seed, what) });
+  await (part.sleep ? life.sleepTwice() : life.live()).catch((error) => life.wrong(`it threw ${error.stack}`));
   await life.close();
   home.remove();
   judged += life.judged;
+  knownDays += life.sleep?.knownDays ?? 0;
   totals[WITH_PLACE] += life.places.known;
   totals[WITHOUT_PLACE] += life.places.late;
 });
 copy?.remove();
 const ended = Object.values(plays).reduce((a, b) => a + b);
-part.finish({ ...totals, 'Plays that ended a lock': ended }, { ...plays, 'answers judged without a yes or no': judged });
+const byWords = { 'answers judged without a yes or no': judged };
+if (part.sleep) part.finish(totals, { ...byWords, 'of the statuses with the day before midnight, which is known': knownDays });
+else part.finish({ ...totals, 'Plays that ended a lock': ended }, { ...plays, ...byWords });

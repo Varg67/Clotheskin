@@ -6,13 +6,14 @@
 import { FILES } from '../../src/core/saved.js';
 import { answersOf } from './answers.mjs';
 import { openNetPanel, readChoice, readTexts } from './browser.mjs';
-import { clockOf } from './day.mjs';
 import { NotesOfDay } from './e2e-notes.mjs';
+import { SleepOfDay } from './e2e-sleep.mjs';
 import { TITLES, isKnownGone, rightLight } from './light-model.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
 import { chance, iso } from './part.mjs';
 import { PlaceRead } from './place-read.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
+import { WAKING, clockAt, topicOf as subjectOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, settingsIn } from './world.mjs';
 
 const FIRST = Date.parse('2026-09-01T00:02:00Z');
@@ -44,30 +45,34 @@ const UNKNOWN_KINS = { [FROM.GROUP]: 'only sees the Kins of that group that use 
 const GONE = 'The chosen Kin was detached';
 
 const READY = '{"ready":"yes"}';
-const topicOf = (question) => (question.includes('"ready"') ? 'test' : question.includes('"upper"') ? 'outfit' : 'place');
+const topicOf = (question) => (question.includes('"ready"') ? 'test' : subjectOf(question));
 const isClockAsk = ({ call, body }) => call === 'ask' && topicOf(body.question) === 'place';
 /** How the panel calls what is saved of the place or the outfit, by its `status`. */
 const CARDS = { confirmed: 'confirmed', unconfirmed: 'not confirmed', changed: 'changed' };
 const LONGEST_RUN = 2 * MINUTE;
-const NO_BUTTON = 'no button'; // while the lock holds, none looks pressed
+const NO_BUTTON = 'no button'; // while the lock or a rest holds, none looks pressed
+
+const isoOrNull = (t) => t && iso(t);
 
 export class Day {
   /**
    * `app`: the parts of the app (loadApp) in `folder`. `home`: where it runs, and nothing else does. `note(what)` tells of a
    * failure, `totals` counts. `withNotes`: whether a pretend module wants notes; then `folder` is a copy of the app that has it.
+   * `evening`: { tz, t }, for a Kin that sleeps: its zone, and when the life begins.
    */
-  constructor(seed, { app, folder, home, note, totals, withNotes = false }) {
+  constructor(seed, { app, folder, home, note, totals, withNotes = false, evening = null }) {
     const random = chance(seed);
-    const t = FIRST + random.below(2 * 96) * QUARTER;
-    Object.assign(this, { app, folder, home, note, totals, random, t, model: new Model({ every: 30 }), told: new Set() });
+    const { tz, t } = evening ?? { tz: 'UTC', t: FIRST + random.below(2 * 96) * QUARTER };
+    Object.assign(this, { app, folder, home, note, totals, random, tz, t, model: new Model({ every: 30 }), told: new Set() });
     Object.assign(this, { trouble: TROUBLES.none, name: 'none', left: 0, runs: 0, shiftMs: null, from: FROM.CHAT, group: [] });
     // `answers`: what the Kin says and what is saved of it. `said`: its answers in this start. `placeRead`: how place.json is
     // read in this start, null in a test with the Kin. `places`: the questions about a saved place, with it and without it.
     Object.assign(this, { answers: answersOf(seed), said: {}, placeRead: null, places: { known: 0, late: 0 } });
-    // `last`: the last send. `isHeldOnPanel`: whether the lock held when the panel last read its files. `isRefusing`: whether
+    // `last`: the last send. `isHeldOnPanel`: whether the lock or a rest held when the panel last read its files. `isRefusing`: whether
     // no save of a panel is taken. `onCall(call)`: a promise that this call of the run waits for, or null.
     Object.assign(this, { last: null, isHeldOnPanel: false, isRefusing: false, onCall: () => null });
     this.notes = withNotes ? new NotesOfDay(chance(seed), { totals, wrong: (what) => this.wrong(what) }) : null;
+    this.sleep = evening ? new SleepOfDay(this) : null;
   }
 
   /** The same thing is told once a day. */
@@ -101,7 +106,8 @@ export class Day {
 
   /** A panel on another device, that shows the same. */
   async openAnother() {
-    const panel = await openNetPanel(this.folder, this.platform, { t: this.t, onError: (message) => this.wrong(`an error in the page: ${message}`) });
+    const onError = (message) => this.wrong(`an error in the page: ${message}`);
+    const panel = await openNetPanel(this.folder, this.platform, { t: this.t, look: { timezoneId: this.tz }, onError });
     await panel.settled();
     return panel;
   }
@@ -121,7 +127,8 @@ export class Day {
     const name = `run-${this.runs += 1}`;
     const before = platform.calls.length;
     this.shiftMs = this.t - Date.now(); // the clock of this run, and of the platform while it lasts
-    const { said } = await this.home.run(this.folder, { event, env: { ...platform.envOf(name), ...this.notes?.env(), TZ: 'UTC', STRESS_SHIFT_MS: this.shiftMs } });
+    const env = { ...platform.envOf(name), ...this.notes?.env(), TZ: this.tz, STRESS_SHIFT_MS: this.shiftMs };
+    const { said } = await this.home.run(this.folder, { event, env });
     this.shiftMs = null;
     const calls = platform.calls.slice(before).filter(({ by }) => by === 'run');
     const end = calls.findLast(({ call }) => call === 'end')?.body;
@@ -178,10 +185,11 @@ export class Day {
   answer({ question, kin }) {
     const topic = topicOf(question);
     if (topic === 'test') return READY;
+    if (topic === WAKING) return this.sleep.wakingUp(question);
     if (topic === 'place') this.checkPlaceRead(kin);
     const what = this.answers[topic].wrongWith(question, kin, topic === 'place' && this.placeRead.isLate);
     if (what) this.wrong(what);
-    this.said[topic] = this.answers[topic].answer(kin);
+    this.said[topic] = this.answers[topic].answer(kin, topic === 'place' ? this.sleep?.asleep(question) : undefined);
     return this.said[topic].text;
   }
 
@@ -222,7 +230,10 @@ export class Day {
     const asks = model.isLocked ? Math.min(1, trouble.asks) : trouble.asks;
     during();
     if (trouble.leaves) model.failed(model.last, trouble.leaves);
-    else model.replied();
+    else {
+      model.replied();
+      this.sleep?.replied();
+    }
     this.last = { ok: !trouble.leaves, ms: 0, problem: trouble.result ?? null };
     return asks;
   }
@@ -237,6 +248,7 @@ export class Day {
     };
     this.placeRead = new PlaceRead(this.home, this.isPlaceLate(!act));
     this.notes?.before(this.platform);
+    this.sleep?.begin();
     const { calls } = await this.run();
     this.notes?.check(this.platform, this.model, calls);
     this.placeRead.end();
@@ -248,6 +260,7 @@ export class Day {
     this.totals['starts in trouble'] += this.name !== 'none';
     this.same('questions', asked, this.follow(during ?? (() => {})));
     this.checkSaved();
+    this.sleep?.end(calls);
     this.placeRead = null;
     if (calls.some(({ call, body }) => call === 'ask' && body.kin !== this.model.kin)) this.wrong('it asked another Kin');
   }
@@ -264,7 +277,7 @@ export class Day {
   async checkChoice(panel, name) {
     const { model } = this;
     const choice = await readChoice(panel);
-    if (!this.trouble.isPanelLost) this.isHeldOnPanel = model.lockHolds();
+    if (!this.trouble.isPanelLost) this.isHeldOnPanel = model.lockHolds() || model.isResting(this.t);
     const run = model.run === 'running' && this.isHeldOnPanel ? NO_BUTTON : model.run;
     this.same(`the buttons and the slider${name}`, [choice.run ?? NO_BUTTON, choice.every], [run, model.every]);
   }
@@ -276,18 +289,20 @@ export class Day {
     const settings = settingsIn(app, platform.files);
     const state = app.readState(platform.files.get(FILES.STATE) ?? null);
     this.same('the choices', [settings.run, settings.intervalMin, settings.kinId], [model.run, model.every, model.kin]);
-    this.same('last send in state.json', state.lastSlot, model.last && iso(model.last));
+    this.same('last send in state.json', state.lastSlot, isoOrNull(model.last));
     this.same('failures in state.json', state.failures, model.failures);
+    this.same('rest in state.json', state.restUntil, isoOrNull(model.rest));
     if (this.last) this.same('result in state.json', state.log[0].result, this.last.problem ?? 'ok');
     const isNew = model.isNewCount();
     if (!trouble.isPanelLost) {
-      this.same('next send on the panel', /\d\d:\d\d/.exec(texts.next)?.[0] ?? null, model.next() && clockOf(model.next()));
+      this.same('next send on the panel', /\d\d:\d\d/.exec(texts.next)?.[0] ?? null, model.next() && clockAt(model.next(), this.tz));
       this.checkKins(texts, state);
       this.checkCards(texts);
+      this.sleep?.checkPanel(texts);
     }
     this.checkLight(texts, {
       panel: { ok: !trouble.isPanelLost, ms: 0 }, isRunning: model.run === 'running', isAttached: this.isAttachedOnPanel(), saveFailed: false,
-      isLocked: model.isLocked && !isNew, lastSend: isNew ? null : this.last,
+      isLocked: model.isLocked && !isNew, isResting: model.isResting(this.t), lastSend: isNew ? null : this.last,
     });
   }
 

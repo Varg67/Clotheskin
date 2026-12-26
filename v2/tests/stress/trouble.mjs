@@ -4,7 +4,8 @@ import { FILES } from '../../src/core/saved.js';
 import { chance } from './part.mjs';
 import { failure } from './world.mjs';
 
-const FAILURES = [{ offline: true }, { timedOut: true }, ...[403, 404, 429, 500, 502, 504].map((status) => ({ status }))].map(failure);
+const STATUSES = [403, 404, 429, 500, 502, 504];
+export const FAILURES = [{ offline: true }, { timedOut: true }, ...STATUSES.map((status) => ({ status }))].map(failure);
 const NOT_FOUND = 404;
 const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
 const ALL_CHOICES = 'settings.json';
@@ -25,8 +26,11 @@ const OUTFIT_REPLIES = [...WORN.flatMap((worn) => ['yes', 'no'].map((same) => JS
 const outfitAnswer = (own, share) => (own.is(share) ? { fails: own.pick(FAILURES) }
   : { ms: own.below(40000), text: own.pick(OUTFIT_REPLIES), kill: own.is(0.02) ? own.pick(['before', 'after']) : undefined });
 
-/** What goes wrong in the starts of a world, the same for both versions. `n` is the number of the start. */
-export function openTrouble(seed, share) {
+/**
+ * What goes wrong in the starts of a world, the same for both versions. `n` is the number of the start. `hasPlace`: whether both have
+ * place.json.
+ */
+export function openTrouble(seed, share, hasPlace = false) {
   const trouble = {
     n: 0,
     outfitAnswered: null, // what became of the last question about the outfit
@@ -39,7 +43,7 @@ export function openTrouble(seed, share) {
     return fails;
   };
   const callOf = (call, path, nth) => {
-    if (path === FILES.PLACE) return {}; // not in every version
+    if (path === FILES.PLACE && !hasPlace) return {}; // not in every version
     if (path === FILES.OUTFIT && call === 'write') return {}; // this version saves it more often, for its note
     const own = chanceOf(seed, trouble.n, call, CHOICES.includes(path) ? ALL_CHOICES : path, nth); // the three fail as the one did
     if (own.is(share)) return { fails: call === 'kins' ? pickFailure(own) : own.pick(FAILURES), lands: own.is(0.4) };

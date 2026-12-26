@@ -1,6 +1,7 @@
 // The sleep in a run in which one call goes wrong, for faults.mjs: what sleep.json and the rest must be after it, and what
 // followed the send, by docs/modules/sleep.md. With `--calls sleep` the Kin was saved as asleep and says yes again, so the run
 // begins a rest and asks for the outfit. With `--calls hour` it says so for the first time, and the hour of waking up is asked.
+import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { TIME_ZONE } from './app-process.mjs';
 import { quarterOf } from './model.mjs';
@@ -12,6 +13,26 @@ import { KINS } from './world.mjs';
 const [{ id: KIN }, { id: OTHER }] = KINS;
 const wakesAt = (t) => quarterOf(t) + 2 * HOUR;
 export const RUNS = ['sleep', 'hour'];
+
+const [IN_TIME, TOO_LATE] = ['a little later than the others', 'only after the question'];
+const LITTLE_MS = 500; // a start waits 2 seconds longer for sleep.json than for its other files
+
+/**
+ * sleep.json that comes late, by the other calls of its run and not by a clock: so it is as late on a slow computer. `came(step)` tells of
+ * each call.
+ */
+export function lateReading() {
+  const [others, question] = [Promise.withResolvers(), Promise.withResolvers()];
+  const missing = new Set(['buttons', 'slider', 'chosen Kin', 'state']);
+  return {
+    came(step) {
+      missing.delete(step);
+      if (!missing.size) others.resolve();
+      if (step === 'question') question.resolve();
+    },
+    faults: { [IN_TIME]: { until: others.promise.then(() => pause(LITTLE_MS)) }, [TOO_LATE]: { until: question.promise } },
+  };
+}
 
 /** What sleep.json holds before the run: the other Kin, and with `--calls sleep` the chosen one, asleep for an hour. */
 export function filesBefore(calls, now) {
@@ -45,7 +66,7 @@ export function rightSleep({ GOOD, OPEN, NOT_ENDED, NOTHING, failing, each, REFU
   const over = sleep(answered, { isCopied: true, follows: [WAKING] });
   /** Its reading, once and every time, when it goes well as `how` with this sleep, or with `late` after a second reading. */
   const readings = (how, right, late = right) => ({
-    sleep: { ...all(UNREAD, how, late), ...all(['slow'], how, right), ...all(DAMAGED, NO_OUTFIT, over) },
+    sleep: { ...all([...UNREAD, TOO_LATE], how, late), ...all([IN_TIME], how, right), ...all(DAMAGED, NO_OUTFIT, over) },
     'sleep, every time': all(UNREAD, NO_OUTFIT, LOST),
   });
   const buttons = { ...all([...UNREAD, ...DAMAGED, 'slow'], NO_OUTFIT, HOUR_KNOWN), ...all(['closes'], closed, HOUR_LOST) };

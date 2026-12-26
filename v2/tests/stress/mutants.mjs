@@ -326,6 +326,7 @@ const OF_THE_REPLIES = [
 ];
 /** What goes wrong only in a start that differs from an older version on purpose: the comparison must not take it for that. */
 const OF_THE_COMPARISON = [
+  // from before the lock
   [RECORDS, 'return { ...failed, retrySlot',
     "return { ...failed, ...(isLocked(state) && ['connection', 'updating'].includes(problem) && { log: [], tz: null }), retrySlot"],
   [RECORDS, '{ ...state, sending: null, lastSlot: slot }', '{ ...state, ...(isLocked(state) && { tz: null }), sending: null, lastSlot: slot }'],
@@ -335,6 +336,12 @@ const OF_THE_COMPARISON = [
   [OUTFIT, 'LAST_QUESTION.READ : LAST_QUESTION.UNREADABLE', 'LAST_QUESTION.READ : LAST_QUESTION.READ'],
   [SAVED_BY_KIN, '{ ...all[name], [kinId]: value }', '{ [kinId]: value }'],
   [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed([...times].sort().at(-1), now)'],
+  // from before the sleep, for a Kin that does not sleep
+  [SLEEP, 'entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'said === NO ? FOLLOWS.OUTFIT : FOLLOWS.NOTHING'],
+  [SLEEP_FILE, 'said === YES && !isSaved', '!isSaved'],
+  [LIMITS, 'SLEEP_WAIT_MS = 2000', 'SLEEP_WAIT_MS = 8000'],
+  [SEND, 'await Promise.all([place.keep(text), sleep.keep(asleep)])', '[await place.keep(text), await sleep.keep(asleep)]'],
+  [SEND, 'place.keep(text)', "place.keep(text.replace('garden', 'kitchen'))"],
 ];
 /** The send waits until place.json is read, or cannot be. */
 const WAITING = `let reading;
@@ -356,6 +363,7 @@ const OF_THE_PANEL = [
   [SEND, 'const place = openPlace({ kinId, tz, known: sleep.known }, io);', WAITING],
 ];
 const BEFORE_THE_LOCK = '31035ca';
+const BEFORE_THE_SLEEP = 'af24983';
 const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });
 const ownTests = (...names) => ({
   name: "the app's own tests",
@@ -380,7 +388,10 @@ const JUDGES = {
   ],
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
-  regress: [judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100)],
+  regress: [
+    judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100),
+    judge('regress.mjs', '--against', BEFORE_THE_SLEEP, '--explain', 'sleep', '--worlds', 100),
+  ],
 };
 const BROKEN = {
   clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,

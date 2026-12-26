@@ -1,0 +1,133 @@
+# Sleep
+
+Whether the Kin is asleep, since when, and when it wakes up. The messages, the note and the sentences of the panel are the owner's (approved 26 December 2026), word for word. The Kin answers yes or no in a closed JSON: the app never reads sleep from its words.
+
+The owner's three choices: at night the app rests until the hour of waking up; the Kin is told only after it woke up; what it sleeps in is asked once.
+
+## The messages
+
+**Whether it is asleep** is asked in the message about [place and action](place.md), so it costs no question of its own. While the Kin sleeps, that message names the saved sleep:
+
+```
+It is Wednesday, 07:30. Your saved place: bedroom. Your saved sleep: asleep since 23:15, waking up at 07:30.
+```
+
+- Without the hour of waking up: `Your saved sleep: asleep since 23:15.`
+- Without a sleep that still counts, or without a known time zone, the sentence is left out.
+
+**The hour of waking up**, `src/core/sleep/question.js`:
+
+```
+DIRECTIVE: private app check, not a chat message. It must not affect the scene: do not act, speak or narrate.
+You are Isa. Be factual, concise and consistent with the scene and your routine. English only.
+It is Tuesday, 23:15. You are asleep.
+At what time will you wake up?
+- The scene set a time or an alarm: that time.
+- If not: you decide, as your routine makes likely.
+- Cannot tell: unknown.
+Write the time as HH:MM, 24-hour.
+Replace each [...] with a short text. Answer only with the JSON on one line.
+{"wake_at":"[...]"}
+```
+
+**The note**, under the key `clotheskin.sleep`:
+
+```
+You slept from about 23:15 to about 07:30.
+```
+
+"About", because the app sees a sleep only at its sends.
+
+## The hour of waking up
+
+- `H:MM` or `HH:MM`, also with AM or PM after it, and nothing else: no list of words, no guess from "7" or "in the morning".
+- It is the next time that the clock of the person shows that hour. An hour that the clock skips that night (daylight saving) is the moment after the gap; one that it shows twice is the first.
+- It is used only when it is less than 14 hours after `T`, the quarter hour of the send. Anything else is not known. The clock has that number, `REST_MAX`, because it is also the longest rest; `run/` hands it to the module.
+
+## What an answer does, `src/core/sleep/sleep.js` (pure)
+
+A sleep belongs to a Kin. What is saved of it still **counts** until 12 hours after the last clear answer, or after the hour of waking up when that is later. After that it is as if nothing were saved: the message goes without it, the panel does not show it, and nothing is told. The same holds when the last clear answer lies more than 15 minutes in the future: a clock that was ahead wrote it.
+
+`T` is the quarter hour of the send, not the moment of the reply. "Now" and "still to come" below go by it too: the hour 07:30 is over in the send of 07:30.
+
+| Answer | Nothing saved, or awake | Asleep |
+|---|---|---|
+| yes | asleep since `T` | goes on, confirmed |
+| no | awake, confirmed | awake. The sleep lasted until the hour of waking up when that lies after the last yes and not after now, otherwise until `T` |
+| unknown, no clear answer, or the field left out | as it was, not confirmed; nothing when nothing is saved | as it was, not confirmed |
+
+- **The same sleep goes on** when a yes comes 90 minutes or less after the first no: it keeps its beginning, its count of questions and whether the outfit was asked. An hour of waking up that is still to come stays.
+- "No" when nothing counts: awake, and no sleep is known. Nothing is told.
+- A nap follows the same rules.
+
+## What follows a send
+
+One question at most, after a send with a reply that counts:
+
+| What that reply said | What follows |
+|---|---|
+| yes, no usable hour of waking up, fewer than 3 questions for it in this sleep, time zone known | the hour of waking up |
+| yes, and the outfit was not asked in this sleep | the outfit, this once |
+| yes, otherwise | nothing |
+| no clear answer, while a sleep counts | nothing |
+| everything else | the outfit, as always |
+
+- A question about the hour counts when it got a reply, whatever that says.
+- The outfit counts as asked when it is about to be asked, also when it then fails.
+- When `sleep.json` could not be read or saved, a yes is followed by nothing.
+
+## The rest
+
+The app **rests** when a reply says yes, the sleep was already saved as asleep before that send (so this is at least the second yes in a row without a no between them), and the hour of waking up is known and still to come. It rests until the first quarter hour at or after that hour. Nothing is asked until then, and no missed send is counted. The rhythm goes on from the send that ends it.
+
+Why not at the first yes: one yes by mistake must not silence the app for a night.
+
+- The clock keeps the rest: `restUntil` in `state.json`, saved with that reply. It knows a time and nothing of sleep. See [the clock](clock.md).
+- **It ends early** with a new count: one tap on Play, another Kin, or Stop and Play. Pause and the slider keep it. If the Kin still says yes then, the app rests again: that sleep was saved already.
+- **Still asleep at the hour**: the hour is asked again, as the table says, and the next yes makes a new rest.
+- Without a usable hour the app never rests: it keeps the rhythm and asks only the place question.
+- Known limit: who talks with the Kin in the night still sees "Asleep" until the hour, or until Play is pressed. The talk itself is not changed, since nothing was told.
+
+## Told to the Kin
+
+- Wanted while the Kin is awake after a sleep with a known beginning and end, until 12 hours after that end. Its hours are 12. Without a known time zone there is no note, since its hours could not be written.
+- So it is taken back when the Kin sleeps again, before the next question, and nothing about being asleep is ever told: that would answer the next question for the Kin.
+- What a reply says reaches the Kin at the next start, 15 minutes later.
+- `sleep.json` that cannot be read in time, or is damaged: nobody knows what is wanted, and what was told stays.
+
+## Saved, `sleep.json`
+
+`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, awakeSince, wakeAt, wakeQuestions, isOutfitAsked } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
+
+- `status`: `confirmed` or `unconfirmed`. `checkedAt`: the last clear answer.
+- `since`, `until`: the last sleep; `until` null while it goes on, both null when none is known. `awakeSince`: the first no after it.
+- `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep.
+
+## In the run
+
+1. `sleep.json` is read beside the other files of a start. A start waits for it at most 2 seconds longer than for the others. A send never fails because of it.
+2. A file that could not be read is read again for the answer, as `place.json` is. One that still cannot be read is not overwritten, and that answer is lost.
+3. After the reply: `state.json` first, with the rest, then place and sleep side by side, then the notes, then the one question that follows.
+4. The hour of waking up is saved only when Play and the Kin still hold, read again, as for the outfit. A question that fails is not repeated in the same run and never fails it.
+5. After Pause, Stop or another Kin during the question the answer is thrown away, and nothing rests.
+6. Logs and `kin end` never carry an hour, a name or a text of it.
+
+## In the panel
+
+A card "Sleep" between place and outfit, and the status while the app rests. The Kin's name and the hours are examples.
+
+| Where | What it says |
+|---|---|
+| Status, resting | **Asleep**. "Isa is asleep. The app asks again at 07:30. To ask sooner, press Play." |
+| Card, asleep | **Asleep**. "Since about 23:15. Wakes up at 07:30." or "Since about 23:15. The time to wake up is not known." |
+| Card, awake after a known sleep | **Awake**. "Slept from about 23:15 to about 07:30." |
+| Card, not confirmed | the title and sentence as they were, then "The last reply did not say whether Isa is asleep. The app asks again at the next send." |
+
+- While the app rests, Play does not look pressed and can be pressed, as during the safety lock: one tap, one save, a new `since`. "Next send" shows the hour with its countdown.
+- A lock, a problem or an unsaved choice goes before "Asleep" in the status.
+- The rest is no fault: the light goes on showing the last reading and the last send.
+- "Not saved", "damaged" and "nothing yet" read as in the other cards.
+
+## Only the real Kin can show
+
+Whether it says yes and no at the right time, whether it wakes up near its hour, whether the saved sleep makes it say yes too easily, and how it uses the note.

@@ -1,0 +1,103 @@
+# Os cenários do sono
+
+O que o app tem que fazer quando o Kin dorme, escrito a partir do contrato em [sleep.md](../modules/sleep.md), sem olhar o código. Os testes seguem este guia. Se um teste e o guia discordarem, um dos dois está errado: não se muda o guia para o teste passar.
+
+**Ponto de partida, quando nada mais é dito:** Play às 22:02, régua em 1 hora, Kin A escolhido, tudo funcionando, fuso conhecido. Os envios saem aos 15 minutos de cada hora. O Kin diz que está acordado até as 22:15, diz que dorme às 23:15, dá 07:30 como hora de acordar e diz que acordou às 07:30. "Às 23:15" quer dizer: no início desse quarto de hora. "Descanso" é a pausa da noite, sem perguntas.
+
+## Uma noite normal
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 1 | Diz que dorme às 23:15 | Depois da resposta, o app pergunta a hora de acordar, e não a roupa. O próximo envio é às 00:15 |
+| 2 | Confirma às 00:15 | Pergunta a roupa, uma vez. Descansa até as 07:30 |
+| 3 | A noite segue | Nenhuma pergunta entre 00:15 e 07:30. Nenhum envio conta como perdido |
+| 4 | Às 07:30 diz que acordou | O sono foi das 23:15 às 07:30. Pergunta a roupa. O próximo envio é às 08:30 |
+| 5 | Início das 07:45 | O Kin recebe "You slept from about 23:15 to about 07:30." |
+| 6 | O dia segue | O aviso não é contado de novo. É retirado às 19:30 |
+| 7 | A pergunta das 00:15 | Traz "Your saved sleep: asleep since 23:15, waking up at 07:30." A das 23:15 e a das 08:30 não trazem |
+| 8 | Régua em 15 minutos | Confirma às 23:30 e já descansa |
+| 9 | Hora de acordar às 07:20 | Descansa até as 07:30. O sono foi até as 07:20 |
+
+## Acordar fora da hora
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 10 | Às 00:15 diz que não dorme | Acordado. O sono foi das 23:15 às 00:15. Sem descanso, e a roupa é perguntada como sempre |
+| 11 | O mesmo, e à 01:15 dorme de novo | É o mesmo sono, desde as 23:15, com a hora 07:30. O aviso, contado às 00:30, é retirado à 01:30. Descansa a partir das 02:15 |
+| 12 | O mesmo, mas só dorme de novo às 02:15 | Passaram 120 minutos: é outro sono, desde as 02:15. O app pergunta a hora de novo |
+| 13 | Às 07:30 ainda dorme | O app pergunta a hora de novo. Ele diz 09:00. Às 08:30 confirma, e o app descansa até as 09:00 |
+| 14 | Ainda dorme sempre, e dá sempre uma hora que já passou | No máximo 3 perguntas de hora nesse sono. Depois só a pergunta do lugar, no ritmo |
+| 15 | Cochilo: dorme às 14:15, diz 15:00, acorda às 15:15 | Uma pergunta de hora. O sono foi das 14:15 às 15:00 |
+
+## Respostas que não ajudam
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 16 | A hora vem como "unknown", "7", "in the morning" ou "25:00" | Não é usada. Sem descanso. No próximo "sim" o app pergunta de novo, até 3 vezes |
+| 17 | A hora vem como "7:30", "07:30" ou "07:30 AM" | Vale 07:30 |
+| 18 | A hora fica a 14 horas ou mais | Não é usada |
+| 19 | Às 00:15 o campo falta, ou diz "unknown" | Continua dormindo, não confirmado. Nada segue o envio, e não há descanso. Às 01:15 um "sim" inicia o descanso |
+| 20 | Um só "sim" por engano às 15:15, e "não" às 16:15 | Uma pergunta de hora, nenhum descanso. O sono foi das 15:15 às 16:15, e é contado |
+| 21 | O Kin nunca diz que dorme | Os envios, as perguntas da roupa e os avisos são os de antes deste módulo. Só o texto da pergunta do lugar mudou |
+| 22 | Diz "sim", mas o lugar é outro e a ação é "cooking" | Vale o "sim". O app não julga pelas palavras |
+
+## Você mexendo
+
+Todos partem do descanso iniciado às 00:15.
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 23 | Um toque no Play às 03:05 | Envio às 03:15 |
+| 24 | O mesmo, e ele ainda dorme | Descansa de novo até as 07:30, já nesse envio. A roupa não é perguntada de novo |
+| 25 | Pause às 03:05 e Play às 03:20 | O descanso continua até as 07:30 |
+| 26 | Pause às 03:05 e Play às 09:05 | Envio às 09:15. O sono foi até as 07:30 |
+| 27 | A régua muda às 03:05 | O descanso continua até as 07:30 |
+| 28 | Stop às 03:05 e Play às 03:20 | Envio às 03:30, com o sono salvo na pergunta |
+| 29 | Troca para o Kin B às 03:05 | O B é perguntado às 03:15, sem o sono do A |
+| 30 | Volta ao Kin A às 04:05 | O A é perguntado às 04:15, com o seu sono salvo |
+| 31 | Stop às 03:05 e Play dois dias depois | O sono velho não vale: não vai na pergunta, não aparece na tela e não é contado |
+| 32 | Stop durante a pergunta das 00:15 | A resposta é jogada fora. Sem descanso |
+| 33 | Stop ou troca de Kin durante a pergunta da hora | A hora não é salva |
+| 34 | Stop às 10:05, com o aviso no Kin | Retirado às 10:15 |
+
+## Quando algo falha
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 35 | A pergunta da hora não chega | O envio valeu. No próximo "sim" o app pergunta de novo, e essa não conta nas 3 |
+| 36 | A pergunta da roupa das 00:15 não chega | Não é repetida nessa noite. O descanso continua |
+| 37 | O envio das 07:30 falha | Tenta às 07:45 e às 08:15, como qualquer envio |
+| 38 | O Kindroid não inicia o app das 07:00 às 09:00 | Envia no primeiro início. Conta como perdido só o que passou depois das 07:30 |
+| 39 | `sleep.json` não pode ser lido às 00:15, nem depois | O envio sai sem o sono salvo. Nada é salvo nele, não há descanso, e nada segue um "sim" |
+| 40 | `sleep.json` demora | O início espera no máximo 2 segundos a mais |
+| 41 | `sleep.json` estragado | Copiado para `sleep.damaged.json`, e começa de novo na resposta seguinte |
+| 42 | O app é interrompido entre salvar o registro e salvar o sono às 00:15 | O descanso vale. Às 07:30 tudo segue |
+| 43 | O app é interrompido entre salvar o registro e salvar o sono às 23:15 | O próximo "sim" conta como o primeiro |
+| 44 | `state.json` estragado no descanso | O registro recomeça, e o app envia no próximo início |
+| 45 | A trava de segurança está ligada, e a tentativa dá certo com um "sim" | A trava solta. Vale a regra de sempre para o descanso |
+
+## Relógio e fuso
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 46 | O fuso não é conhecido | O app não pergunta a hora, não descansa e não põe o sono salvo na pergunta. Nada é contado ao Kin |
+| 47 | A noite tem uma mudança de horário | Acorda às 07:30 do relógio da parede, com 1 hora a mais ou a menos de sono |
+| 48 | A hora do servidor pula 3 dias adiante e volta | O descanso não segura o app por mais de 14 horas e 30 minutos. O sono anotado com aquela hora não vale |
+
+## Na tela
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 49 | Aberta às 03:00 | "Asleep", com 07:30, e a contagem até lá. O semáforo não muda. O cartão mostra desde quando e até quando |
+| 50 | Um toque no Play | Salvo no toque. A tela mostra o envio do próximo quarto de hora |
+| 51 | Aberta às 08:00 | "Awake", das 23:15 às 07:30 |
+| 52 | Resposta sem o campo | O cartão diz que a última resposta não disse se ele dorme |
+| 53 | Aberta com outro Kin | O cartão é do Kin escolhido |
+
+## Sempre
+
+- O sono nunca faz um envio falhar e nunca atrasa um mais de 2 segundos, fora os 8 segundos que uma retirada de aviso já pode levar.
+- O app só descansa depois de dois "sim" sem um "não" entre eles, e só até uma hora que o Kin deu.
+- Nunca mais de uma pergunta depois do envio.
+- O Kin nunca é avisado de que está dormindo.
+- Horas, nomes e textos do sono nunca aparecem no log nem no fim do envio.

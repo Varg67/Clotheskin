@@ -43,6 +43,11 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 25/12/2026 | Quando o módulo que pede um aviso falha, o aviso que já está com o Kin fica até acabar. Stop e troca de Kin continuam retirando |
 | 25/12/2026 | Num envio, o aviso que não vale mais é retirado antes da pergunta. Isso pode atrasar a pergunta em até 8 segundos, e só quando há algo a retirar |
 | 25/12/2026 | Se o fim anotado de um aviso estiver mais de 1 hora além do que ele poderia durar, ele é contado de novo |
+| 26/12/2026 | O sono vai na mensagem do lugar, com "yes" ou "no". Aprovadas as três mensagens do sono: essa, a da hora de acordar e o aviso ao Kin |
+| 26/12/2026 | À noite o app para até a hora de acordar, mas só depois do segundo "sim" seguido. Um toque no Play, outro Kin ou Stop e Play acordam o app |
+| 26/12/2026 | O Kin só recebe o aviso do sono depois que acorda. Ele dura até 12 horas |
+| 26/12/2026 | A roupa de dormir é perguntada uma vez por sono |
+| 26/12/2026 | Num grupo sem nenhum Kin do app, a tela manda abrir o app em Apps. Substitui a frase de 24/12 |
 
 ## Limites conhecidos, deixados como estão
 
@@ -70,6 +75,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Um aviso que só muda de texto é trocado depois da pergunta do lugar: nessa pergunta o Kin ainda conhece o texto antigo.
 - Com um arquivo dos botões ou o registro estragado, os avisos não mudam até ele voltar ao normal.
 - Com o Kindroid muito lento, os avisos podem tomar o tempo da pergunta da roupa. A roupa de antes continua salva, e o próximo envio pergunta.
+- À noite, se você conversar com o Kin, a tela continua em "Asleep" até a hora de acordar ou até um toque no Play. A conversa não muda.
+- Se o Kin não der uma hora de acordar que o app entenda, ele não para à noite: segue no ritmo, só com a pergunta do lugar.
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.
 
 ## Em aberto

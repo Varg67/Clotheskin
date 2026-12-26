@@ -1,27 +1,28 @@
 # Place and action
 
-Where the Kin is and what it is doing, in one message. The message is the owner's (approved 23 December 2026), word for word. It replaces the free sentence that the clock asked at first: a closed JSON avoids replies in the wrong form, and a directive tells the Kin what this message is, because it may arrive in the middle of a scene.
+Where the Kin is, what it is doing and whether it is asleep, in one message. The message is the owner's (approved 23 December 2026, with the sleep in it 26 December 2026), word for word. It replaces the free sentence that the clock asked at first: a closed JSON avoids replies in the wrong form, and a directive tells the Kin what this message is, because it may arrive in the middle of a scene.
 
 ## The message
 
-The name, the time and the saved place are examples.
+The name, the time, the saved place and the saved sleep are examples.
 
 ```
 DIRECTIVE: private app check, not a chat message. It must not affect the scene: do not act, speak or narrate.
 You are Isa. Be factual, concise and consistent with the scene and your routine. English only.
-It is Tuesday, 14:30. Your saved place: kitchen.
-Where are you now, and what are you doing?
+It is Wednesday, 07:30. Your saved place: bedroom. Your saved sleep: asleep since 23:15, waking up at 07:30.
+Where are you now, what are you doing, and are you asleep?
 - In a scene: where it is now.
 - No scene: you decide, as your routine and the hour make likely.
+- Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.
 - Cannot tell: unknown.
 Still in the saved place: answer yes and copy it.
 Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.
-{"same_place":"[yes|no|unknown]","place":"[...]","action":"[...]"}
+{"same_place":"[yes|no|unknown]","place":"[...]","action":"[...]","asleep":"[yes|no|unknown]"}
 ```
 
 - The first two lines and the time are the directive. It has one home in the communication module, for every question that uses it.
 - "You", with the name once: a name alone makes the Kin talk about somebody else, and "you" alone is unclear in a scene with several characters. Not "out of character": the Kin could answer that it is an AI and is nowhere.
-- Without a saved place, or after a change without a clear new place, its sentence, the line "Still in the saved place" and the field `same_place` are left out. Without a known name or time zone, that sentence is left out.
+- Without a saved place, or after a change without a clear new place, its sentence, the line "Still in the saved place" and the field `same_place` are left out. Without a known name or time zone, that sentence is left out. The sentence about the sleep is there only while a [saved sleep](sleep.md) goes on; what `asleep` does is decided there, and never changes the place.
 
 ## What an answer does, `src/core/place/place.js` (pure)
 

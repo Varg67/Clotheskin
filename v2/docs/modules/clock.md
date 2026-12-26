@@ -11,9 +11,9 @@ The owner's decision (22 Dec 2026): go back to the base and rebuild the app one 
 
 ## Scope
 
-A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles the core it needs into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. No sleep, clothes, notes or dreams.
+A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles the core it needs into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. The clock itself knows nothing of sleep, clothes, notes or dreams.
 
-One send = one `kin ask` to the selected Kin: the message about [place and action](place.md), and after a reply the one about the [outfit](outfit.md). Any reply is a send that worked; what it says is not the clock's subject.
+One send = one `kin ask` to the selected Kin: the message about [place, action and sleep](place.md), and after a reply at most one more, about the [outfit](outfit.md) or the [hour of waking up](sleep.md). Any reply is a send that worked; what it says is not the clock's subject.
 
 Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; one action, `test_kin`, for the [test with the Kin](connection.md). The clock tells the Kin nothing; notes belong to the communication module. The guide says that the Kin may still see recent app activity, including its latest answer.
 
@@ -39,6 +39,7 @@ What the person chooses is in three files, one for each kind of choice (the owne
   sending: { slot, at, kinId } | null,     // saved before the question goes out, cleared after; the Kin that is asked
   lastSlot,                                // the quarter hour of the last attempt
   failures, retrySlot, problem,            // failures in a row; when to try again; one of PROBLEM or null
+  restUntil,                               // the quarter hour until which nothing is asked, or null
   reply: { kinId, at, ms, text } | null,   // the last good reply only
   log: [{ slot, at, ms, result }] }        // the last 24 attempts and missed spans, newest first, never any reply text
 ```
@@ -51,9 +52,10 @@ What the person chooses is in three files, one for each kind of choice (the owne
   - Not running: null.
   - No attempt since `since`: the first quarter hour after `since`.
   - `retrySlot` set: that one.
+  - `restUntil` set: that one.
   - Otherwise `lastSlot` + interval.
   - In every case never before the first quarter hour after `changedAt` (last send 10:00, moved from 1 h to 15 min at 10:40: 10:45).
-  - `since`, `changedAt`, `lastSlot` or `retrySlot` too far in the future are ignored. A phone that is up to 15 minutes ahead is normal: its `since` and `changedAt` count as they are.
+  - `since`, `changedAt`, `lastSlot`, `retrySlot` or `restUntil` too far in the future are ignored. A phone that is up to 15 minutes ahead is normal: its `since` and `changedAt` count as they are.
   - A phone's clock can be wrong. The panel works out Kindroid's time as far as it knows it: never before `lastStartAt`, and corrected by what a start that was seen shows. It uses that time for what is believed, for whether a start is missing, and for `since` and `changedAt`. So Stop and Play on a slow phone begins a new count, and a fast phone reports no missing start that came. Until the panel has seen a start it has only the phone's time.
 - `closeCutOff(state)`: the state after a send that was cut off. The run saves it at its next start; the panel uses it to show the right next send before that.
 - `isDue(settings, state, now)`: `slotOf(now) >= nextSlot`, and that slot was not used yet. An overdue send goes out once, never several to catch up; the missed ones are counted in the log.
@@ -64,7 +66,7 @@ What the person chooses is in three files, one for each kind of choice (the owne
   - Only the list of Kins says whether a Kin is attached: one that is missing from it is `NO_KIN`. A 404, whatever call it answers, is `FAILED`, so the first one does not lock. A Kin that was detached after the list came is missing from it at the next try, and that locks.
   - A 408 is `FAILED`. The official guide does not name it.
   - An answer that is cut in the middle is a lost connection, like one that never began: `CONNECTION`, with the second try. The `kin` command ends with 1 and no status then, so `run/kin.js` has to tell it apart.
-- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it. A choice made during that time counts from its own quarter hour, so then it can be 90.
+- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes, but for a rest, which can last 14 hours and a half: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it. A choice made during that time counts from its own quarter hour, so then it can be 90.
 
 ## Parts
 
@@ -106,6 +108,16 @@ Its notice and "Try again" stay until it is saved, or replaced by a choice of it
 - Stop ends the count. Play after it sends at the next quarter hour, and a waiting retry is forgotten.
 - Pause and then Stop is a Stop. The panel says in one sentence what Play will do in each state, with the time that a Pause keeps.
 
+## The rest (the owner's decision, 26 Dec 2026)
+
+A send can end with a time until which nothing is asked. The run gets it from the [sleep](sleep.md); the clock only keeps it.
+
+- `restUntil` is saved with the reply that begins the rest, a quarter hour later than that send and at most `REST_MAX`, 14 hours, rounded up to a quarter hour. Every send clears it when it goes out, whatever comes of it, so a rest and a waiting retry are never there together.
+- The next send goes out at `restUntil`, also when the interval would have been over earlier or later. The rhythm goes on from there. The time of the rest is no missed send.
+- A new count ends it: another Kin, Stop and Play, or Play alone. While the app rests, Play does not look pressed and can be pressed, as during the safety lock. Pause and the slider keep it.
+- A rest further ahead than one can be was written by a wrong clock and is ignored.
+- A damaged record loses it: the app sends at its next start.
+
 ## Another Kin during a send (the owner's decision)
 
 `sending` holds the id of the Kin that was asked. While its question is out and another Kin is chosen, the status says: "The question sent at 11:15 went to Isa, and that reply will not be kept." A Kin that is not on the list any more has no name: "went to another Kin".
@@ -144,7 +156,7 @@ Kindroid gives the panel the list of attached Kins. It is not always the whole l
 | The whole list, and the chosen Kin is on it | everything as usual |
 | The whole list, and the chosen Kin is not on it | it is gone: red, Play cannot begin, and the sentence for a missing Kin |
 | The list of a group (`current` is `{ group }`), and the chosen Kin is not on it | nobody knows from here whether it is attached. A notice: "This panel was opened from a group chat and only sees the Kins of that group that use this app. The chosen Kin is not one of them. The sends go on as usual." The last sentence only while the app runs, nothing failed, no lock holds, and the newest send in the record, of any count, got a reply: after a Play nobody knows yet. The light and the status go by the record. Play, Pause, Stop and the Kin test work for the chosen Kin. The list of Kins says "Not in this group. Choose another" |
-| The list of a group with nobody on it, and no Kin was ever chosen | the status says "Nothing is sent. No Kin of this group uses this app. Open the panel from a Kin's chat to choose one.", and the list of Kins "None in this group": other Kins may well be attached |
+| The list of a group with nobody on it, and no Kin was ever chosen | the status says "Nothing is sent. No Kin of this group uses this app. Open the app from Apps to choose one.", and the list of Kins "None in this group": other Kins may well be attached |
 | The list of a group with other Kins on it, and the last send failed because the chosen Kin was not attached | the record knows it: the sentence for a missing Kin, as from any other chat ("The chosen Kin was detached or deleted. Choose another, or attach it again in the app's settings."), in the status and in the light. Play stays possible, since it may be attached again |
 | No list 8 seconds after it was asked for, and none before | A notice with "Try again": "Kindroid did not give the list of Kins. The panel asks again every minute." It goes when the list comes |
 | No Kin was ever chosen, and none is attached | "No Kin is attached to this app yet. Attach one in the app's settings." |
@@ -155,7 +167,7 @@ Where the panel was opened from never changes while it is open. Kindroid sends t
 
 ## Run, `v2/run/program.js` and `v2/run/kin.js`
 
-1. Read the three files of the choices and `state.json` at once. A failed read writes nothing and ends `--failed`. A damaged `state.json` is copied to `state.damaged.json` and starts over; a damaged file of a choice stops the sending and is not touched.
+1. Read the three files of the choices and `state.json` at once, with `sleep.json` and `scene.json` beside them. Only `sleep.json` is waited for, at most 2 seconds longer. A failed read writes nothing and ends `--failed`. A damaged `state.json` is copied to `state.damaged.json` and starts over; a damaged file of a choice stops the sending and is not touched.
 2. Not running or not due: end, without asking. Write only if something changed.
 3. Save `sending`, then check that the Kin is attached, then ask. A `sending` left by an earlier run means that it was cut off: log it as `interrupted` and count a failure.
 4. Time: the whole run ends inside 110 s, a watchdog ends it properly. One question waits at most 75 s. Before it, only a note that no longer holds may be [taken back](communication.md), in at most 8 s. A failure within 10 s that is a lost connection or a 5xx is tried once more after 3 s, if it still fits. A slow one is not repeated in the same run, and nothing is while the lock holds.

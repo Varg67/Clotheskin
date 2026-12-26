@@ -41,7 +41,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 
 `main.js` gives `runProgram` a function as its second argument, `wantedNotes`. It returns `{ key: { text, hours } }` with all that the Kin should know now: a key that is not there is taken back. Nothing wanted is `{}`.
 
-- It is called without arguments, once in a start and before the question, only for the chosen Kin and only while the app is running. It must answer at once.
+- It is called with `{ kinId, now }` and what `run/` read for it, once in a start and before the question, only for the chosen Kin and only while the app is running. It must answer at once.
 - When it fails (it throws, or gives anything else than such an object, a promise too), nobody knows what it wants. The log says so, nothing new is told, and what the Kin was told stays until its end. A Stop, or another Kin, takes it back all the same.
 - It is called before what follows a send (`afterSend`), so what a module learns there reaches the Kin one start later.
 - The hours must cover the whole time that the fact should hold, with some to spare: nothing is renewed before its end, so a note that ends too early leaves a gap of up to one start. Taking it back is what ends it on time.
@@ -59,7 +59,7 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 - Nothing is told or taken back while a file of the choices is damaged, while `state.json` cannot be read or saved, or in a start that has no time left after the Kin's reply (some 65 s).
 - Logs and `kin end` never carry a note's text.
 
-Nothing is told until sleep and dream exist. Their part is proven with tests that play such a module: [the stories](../guides/cenarios-comunicacao.md).
+[Sleep](sleep.md) tells one note, after the Kin woke up. The dream does not exist yet. What any module may do is proven with tests that play one: [the stories](../guides/cenarios-comunicacao.md).
 
 ## What must not happen
 

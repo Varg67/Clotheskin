@@ -2597,6 +2597,20 @@ const tests = {
         ['The saved sleeps are damaged', 'None can be shown. The app starts over, and asks again at the next send.']);
     }
   },
+  async 'story 59: an hour of waking up that is over is no promise, by the time of Kindroid'() {
+    const p = await open({ ...NIGHT, now: at('10:00'), settings: { ...NIGHT.settings, run: 'paused' } });
+    assert.deepEqual(await p.sleep(), ['Asleep', 'Since about 23:15. Was to wake up at 07:30.']);
+    await p.shot('story-59');
+    await p.close();
+    const last = await open({ ...NIGHT, now: at('07:29:30') });
+    assert.equal((await last.sleep())[1], 'Since about 23:15. Wakes up at 07:30.');
+    await last.pass(30);
+    assert.equal((await last.sleep())[1], 'Since about 23:15. Was to wake up at 07:30.', 'from the hour itself on');
+    await last.close();
+    const slow = await open({ ...NIGHT, now: at('07:15'), state: { ...NIGHT.state, lastStartAt: at('07:30:20') } });
+    assert.equal((await slow.sleep())[1], 'Since about 23:15. Was to wake up at 07:30.', 'a phone that is behind');
+    await slow.close();
+  },
   async 'a sleep that could not be saved is not shown as true now, once its run is over'() {
     const after = async (sleep, asleep, shot) => {
       const p = await open({ ...NIGHT, now: at('07:30:30'), state: sentAt('07:30', asleep), sleeps: sleep && sleepsOf({ k1: sleep }) });
@@ -2608,7 +2622,7 @@ const tests = {
       return [before, ...card];
     };
     assert.deepEqual(await after(ASLEEP, 'no', 'sleep-not-saved'),
-      ['Asleep', 'Sleep not confirmed', 'The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Wakes up at 07:30.']);
+      ['Asleep', 'Sleep not confirmed', 'The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Was to wake up at 07:30.']);
     assert.deepEqual(await after(null, 'no', 'sleep-never-saved'), ['Sleep not known', 'Sleep not known', 'The 07:30 reply could not be saved. The app asks again at the next send.']);
     assert.equal((await after(AWAKE, 'no'))[1], 'Awake', 'checkedAt is the quarter hour, before the moment of the reply');
   },

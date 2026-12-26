@@ -20,7 +20,7 @@ export const WRITTEN = {
 export const NO_HOURS = [
   'unknown', 'Unknown.', '', null, undefined, '[...]', '7', '7.', '07h', '[7]', 7, 730, '25:00', '24:00', '07:60', '7:5', '07:3', '7h', '7H', 'x07:30', 'T07:30', '07h30min', '07:30tomorrow', '007:30', '07.30', '0730', '07:30:60',
   '07:00-07:30', '07:00–07:30', 'between 07:00 and 07:30', '7 or 07:30', 'in 8 hours', '5 to 07:00', '07:30 (7:30 PM)', '07:30 or 25:00', 'about 25:00',
-  '2026-08-05 07:30', '07:30 on 5 August', '05/08, 07:30', '07:30, in 8 hours', 'about 19:30 AM', '07:30 or 08:00', '[07:30] or [08:00]', 'in the morning', '7 in the morning', 'at sunrise', 'half past seven', 'when the alarm rings', '7 XM', '19 AM', '19:30 AM', '00:30 PM', ['07:30'], { hour: '07:30' },
+  '2026-08-05 07:30', '07:30 on 5 August', '05/08, 07:30', 'room 101, 07:30', '07:30 (0730)', '07:30, in 8 hours', 'about 19:30 AM', '07:30 or 08:00', '[07:30] or [08:00]', 'in the morning', '7 in the morning', 'at sunrise', 'half past seven', 'when the alarm rings', '7 XM', '19 AM', '19:30 AM', '00:30 PM', ['07:30'], { hour: '07:30' },
 ];
 
 /** An hour with words around it that hold no other number. `other`: the same hour in another form. */

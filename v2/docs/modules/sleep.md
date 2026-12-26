@@ -91,6 +91,9 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 - Known limit: a start has about 78 seconds for its two replies. A Kin that always takes 39 seconds or more never gets its hour through, so the app never rests for it. The question goes out again after each yes for which there is time, since one without a reply does not count.
 - Known limit: a sleep of about 12 and a half hours or more (15 minutes interval), 13 (30 minutes) or 14 (1 hour) can use up its three questions with hours that are too far, and then the app does not rest in it.
 - Known limit: when `sleep.json` cannot be saved right at a no, that no is lost. The next yes then counts as the second one, and the rest lasts at most until the hour that the Kin gave.
+- Known limit: sleeps with 90 minutes or less between them are one, so a day of dozing, or an illness, becomes one long sleep in the note and on the panel.
+- Known limit: a doze in the evening with the hour of the morning as answer: the app rests until then. Play ends it.
+- Known limit: a time zone that changes during a rest: the rest ends by the zone it was planned in.
 - Known limit: who talks with the Kin in the night still sees "Asleep" until the hour, or until Play is pressed. The talk itself is not changed, since nothing was told.
 
 ## Told to the Kin

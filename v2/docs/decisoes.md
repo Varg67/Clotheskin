@@ -54,6 +54,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 26/12/2026 | Na mensagem do lugar, "answer yes in same_place and copy it.": agora ela pede dois "yes" ou "no" |
 | 26/12/2026 | O aviso do sono passa a ser "Your last sleep was from about ... to about ...": depois de um cochilo, o Kin não acha que só dormiu aquilo |
 | 26/12/2026 | Aprovadas as frases que faltavam na tela do sono e da roupa |
+| 26/12/2026 | Aceitos os cinco limites do segundo teste às cegas do sono. Estão na lista abaixo |
 
 ## Limites conhecidos, deixados como estão
 
@@ -86,6 +87,12 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Um Kin que responde "yes" sempre aparece dormindo por dias.
 - Se o Kindroid falhar duas vezes ao salvar um "acordei", o app ainda acha que o Kin dorme até a resposta seguinte.
 - Se o Kin não der uma hora de acordar que o app entenda, ele não para à noite: segue no ritmo, só com a pergunta do lugar.
+- Sonos com até 90 minutos entre eles contam como um só. Num domingo com cochilos, ou num Kin doente, o aviso e a tela mostram um sono longo, sem dizer que ele acordou no meio.
+- Se o Kin cochila à noitinha e dá a hora da manhã, o app para até essa hora. O Play resolve.
+- Num sono de umas 12 horas e meia ou mais, o app pode não parar: as três perguntas da hora acabam cedo demais. Com a régua em 15 minutos, são umas 50 perguntas do lugar na noite.
+- Numa viagem que muda o fuso durante o sono, o app volta na hora do fuso de antes.
+- O lugar e a roupa salvos não vencem. Depois de dias parado, a pergunta ainda leva o que estava salvo, sem dizer de quando é.
+- Três frases da tela ficam imprecisas por pouco tempo: depois do primeiro "yes", o estado ainda diz "then every 30 minutes"; logo depois de trocar de Kin, "Last send" ainda mostra a resposta do outro; e, com um Kin novo que já dorme, o cartão da roupa promete a pergunta "Right after a reply".
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.
 
 ## Em aberto

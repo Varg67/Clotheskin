@@ -4,6 +4,7 @@
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { APP, chance, openPart } from './part.mjs';
+import { renamed } from './reading.mjs';
 import { NOTHING_WRONG, SleepLife, scripted } from './sleep-life.mjs';
 import { NO, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES } from './sleep-model.mjs';
 import { NO_HOURS, WRITTEN } from './sleeper.mjs';
@@ -42,7 +43,8 @@ const withAnother = (text, fields, other) => ({ text: `${text} ${JSON.stringify(
 function written(random, fields, { value, other }) {
   const entries = Object.entries(fields);
   const ordered = Object.fromEntries(random.is(0.3) ? entries.reverse() : entries);
-  const text = random.pick(FORMS)(ordered);
+  const form = random.pick(FORMS)(ordered);
+  const text = random.is(0.2) ? renamed(random, form) : form;
   if (random.is(0.5)) return { text: random.pick(AROUND)(text), isGood: true };
   totals['damaged replies'] += 1;
   if (other && random.is(0.2)) return withAnother(text, fields, other);
@@ -70,7 +72,7 @@ function hourOf(random) {
   if (random.is(0.1)) return `${random.pick([hour, String(Number(hour))])}${random.pick(HALVES)}`; // without minutes
   const time = random.pick([`${hour}:${minute}`, `${hour}:${minute}`, `${hour}h${minute}`, `${hour}:${minute}:59`]);
   const clock = `${time}${random.is(0.4) ? random.pick(HALVES) : ''}`;
-  return random.pick([clock, clock, ` ${clock} `, clock.endsWith('.') ? clock : `${clock}.`, `[${clock}]`]);
+  return random.pick([clock, clock, ` ${clock} `, clock.endsWith('.') ? clock : `${clock}.`, `[${clock}]`, `[${clock}].`, `about ${clock}`, `${clock} (alarm)`, `${clock} (${hour}:${minute})`]);
 }
 
 /** A reply about the sleep, with what it `means`: a list when it is damaged. */

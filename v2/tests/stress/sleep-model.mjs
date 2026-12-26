@@ -5,7 +5,7 @@
 // the moment of the reply, goes everything that is "now" or "still to come".
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
-import { unwrapped, withoutStop } from './reading.mjs';
+import { unwrapped } from './reading.mjs';
 
 export const SLEEP_FILE = 'sleep.json';
 export const SLEEP_COPY = 'sleep.damaged.json';
@@ -73,21 +73,26 @@ function halfDay(hour, half) {
   return (hour > 12) === (half === 'P') ? hour : null;
 }
 
-/** The hour alone, which counts only with AM or PM behind it, and the hour with its minutes. */
-const HOURS = [/^(?<hour>\d{1,2}) ?(?<half>am|pm|a\.m\.|p\.m\.)$/i, /^(?<hour>\d{1,2})[:h](?<minute>[0-5]\d)(:[0-5]\d)?( ?(?<half>am|pm|a\.m\.|p\.m\.))?$/i];
+/** Every number in a text that may be a time: with its minutes and seconds, and AM or PM behind it. */
+const NUMBERS = /(?<![\d:.])(\d{1,2})(?:[:h](\d\d)(?::(\d\d))?)?(?: ?(am|pm|a\.m\.|p\.m\.)(?!\p{L}))?(?![\d:])/giu;
+
+/** One of these as minutes of the day, or null when no clock shows that. The hour alone counts only with AM or PM behind it. */
+function minutesIn([, hour, minute, second = '0', half]) {
+  if ((minute === undefined && half === undefined) || Number(hour) >= 24 || Number(minute ?? 0) >= 60 || Number(second) >= 60) return null;
+  const said = half ? halfDay(Number(hour), half[0].toUpperCase()) : Number(hour);
+  return said === null ? null : minutesOf(said, minute ?? 0);
+}
 
 /**
- * The hour that a text says: minutes of the day, or null when it says none. AM or PM must not contradict it. A full stop at the end
- * does no harm.
+ * The hour that a text says: minutes of the day, or null when it says none. It must name one time, in one form or in more, and hold
+ * no other number. The words around it are not read.
  */
 export function hourIn(text) {
   if (typeof text !== 'string') return null;
   const all = unwrapped(text);
-  const ways = [all, withoutStop(all)]; // the last full stop may belong to "a.m."
-  const { hour, minute = 0, half } = ways.flatMap((way) => HOURS.map((form) => form.exec(way))).find(Boolean)?.groups ?? {};
-  if (hour === undefined || Number(hour) >= 24) return null;
-  const said = half ? halfDay(Number(hour), half[0].toUpperCase()) : Number(hour);
-  return said === null ? null : minutesOf(said, minute);
+  if (/\d/.test(all.replace(NUMBERS, ''))) return null;
+  const times = new Set([...all.matchAll(NUMBERS)].map(minutesIn));
+  return times.size === 1 ? [...times][0] : null;
 }
 
 /**

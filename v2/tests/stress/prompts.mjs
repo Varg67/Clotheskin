@@ -3,7 +3,7 @@
 // anything that the Kin did not write. And no reply, however odd or long, may take long to read.
 import { LEFT_OUT } from '../../src/core/field.js';
 import { APP, chance, openPart } from './part.mjs';
-import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, unwrapped, waysOf, wrapped } from './reading.mjs';
+import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, explainedWaysOf, renamed, unwrapped, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
 import { loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, replies: 300000 });
@@ -36,7 +36,7 @@ function fill(field) {
   if (field === 'text') {
     if (random.is(0.15)) return { written: random.pick(NOT_KNOWN), says: null };
     const text = random.pick(TEXTS);
-    const written = random.pick([same, same, same, same, same, same, same, same, wrapped, (one) => `  ${one} `])(text);
+    const written = random.pick([same, same, same, same, same, same, same, same, wrapped, wrappedAndStopped, (one) => `  ${one} `])(text);
     return { written, says: [...unwrapped(written)].slice(0, TEXT_MAX).join('') };
   }
   const option = random.pick(field);
@@ -62,6 +62,13 @@ const WHOLE = {
     const name = random.pick(Object.keys(all));
     const slot = fields[name] === 'text' ? '[...]' : `[${fields[name].join('|')}]`;
     return { text: spaced({ ...all, [name]: slot }), says: { ...says, [name]: null } };
+  },
+  'with its names in another spelling': ({ all, says }) => ({ text: renamed(random, spaced(all)), says }),
+  'with two options, one in the explanation': ({ all, says, fields }) => {
+    const name = Object.keys(fields).find((one) => fields[one] !== 'text');
+    if (!name) return { text: spaced(all), says };
+    const written = `${random.pick(explainedWaysOf(random.pick(fields[name])))}, ${random.pick(fields[name])} at first`;
+    return { text: spaced({ ...all, [name]: written }), says: { ...says, [name]: null } };
   },
   'the same twice': ({ all, says }) => ({ text: `${spaced(all)}\n${spaced(all)}`, says }),
   'with an option that is none': ({ all, says, fields }) => {
@@ -98,6 +105,9 @@ let read = 0;
 let slowest = 0;
 const wrong = (name, what, text) => part.note(part.seed, `${name}: ${what}, in ${JSON.stringify(text).slice(0, 500)}`);
 
+/** A reply with every name in it as the question has them. */
+const namesOf = (text) => text.replaceAll('\\_', '_').toLowerCase();
+
 /** Reads a reply and measures it. */
 function readIn(name, text, fields) {
   const from = performance.now();
@@ -105,7 +115,7 @@ function readIn(name, text, fields) {
   const check = readCheck(text, fields);
   const ms = performance.now() - from;
   // a field that the reply names is never taken for one that was left out
-  const isOdd = (field) => check[field] !== answer[field] && (check[field] !== LEFT_OUT || text.includes(`"${field}"`));
+  const isOdd = (field) => check[field] !== answer[field] && (check[field] !== LEFT_OUT || namesOf(text).includes(`"${field}"`));
   const odd = Object.keys(fields).find(isOdd);
   if (odd) wrong(name, `${odd} is read as ${JSON.stringify(answer[odd])}, and as ${JSON.stringify(check[odd])} beside a saved one`, text);
   slowest = Math.max(slowest, ms);
@@ -119,7 +129,7 @@ const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/[ 
 /** Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. */
 function saysOption(text, field, option) {
   const words = { yes: 'yes|true', no: 'no|false' }[option] ?? option;
-  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})[\\s.\\]]*["”,}\\n]`, 'i').test(text);
+  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(text);
 }
 
 /** Every field filled in once: what is written, and what it says. */

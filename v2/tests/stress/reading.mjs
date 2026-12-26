@@ -10,23 +10,69 @@ function isInOnePair(text) {
   }
   return false;
 }
-/** A text without one pair of brackets around all of it, that is left from the template. */
-export const unwrapped = (text) => (isInOnePair(text.trim()) ? text.trim().slice(1, -1) : text).trim();
+/** A text without one pair of brackets around all of it, that is left from the template, and without a full stop after that. */
+export function unwrapped(text) {
+  const pair = text.trim().replace(/\]\.$/, ']');
+  return (isInOnePair(pair) ? pair.slice(1, -1) : text).trim();
+}
 export const wrapped = (text) => `[${text}]`;
+export const wrappedAndStopped = (text) => `[${text}].`;
 /** An option without the full stop that a Kin may put behind it. */
 export const withoutStop = (option) => option.replace(/\.$/, '');
 
 /** An option of a question in each way that counts. */
 const WAYS = [
   (option) => option, (option) => option.toUpperCase(), (option) => option.toLowerCase(), (option) => ` ${option} `,
-  (option) => `${option}.`, (option) => ` ${option}. `, wrapped, (option) => ` ${wrapped(`${option}.`)} `,
+  (option) => `${option}.`, (option) => ` ${option}. `, wrapped, (option) => ` ${wrapped(`${option}.`)} `, wrappedAndStopped,
 ];
+/** The same with an explanation behind it, after a comma, a parenthesis or a dash. */
+const EXPLAINED = [
+  (option) => `${option}, just resting`, (option) => `${option.toUpperCase()}, as always.`, (option) => `${option},for a while`,
+  (option) => `${option} (deeply)`, (option) => `${option} - in bed`, (option) => `${option}- in bed`, (option) => `${option} -in bed`,
+  (option) => `${option} – in bed`, (option) => `${option}—in bed`, (option) => wrapped(`${option}, as always`),
+];
+const allWays = (ways) => (option) => ways.map((write) => write(option));
+export const explainedWaysOf = allWays(EXPLAINED);
 const BOOLEANS = { yes: [true], no: [false] };
-export const waysOf = (option) => [...WAYS.map((write) => write(option)), ...(BOOLEANS[option] ?? [])];
+export const waysOf = (option) => [...allWays(WAYS)(option), ...explainedWaysOf(option), ...(BOOLEANS[option] ?? [])];
+
+const wordsIn = (text) => text.toLowerCase().split(/[^\p{L}\d-]+/u);
+/** What an option with an explanation says: the option alone. Any other text stays as it is, also when an option stands in both. */
+export function withoutExplanation(text, options) {
+  const [, option, explanation] = /^\s*([^\s,(–—-]+)\s*(?:[,(–—]|-(?=\s)|(?<=\s)-)(.*)$/su.exec(text) ?? [];
+  const isOne = options.includes(option?.toLowerCase());
+  return isOne && !wordsIn(explanation).some((word) => options.includes(word)) ? option : text;
+}
 
 /** The Kin cannot tell, for a text and for an option. */
-export const NOT_KNOWN = ['unknown', 'Unknown', 'Unknown.', '[unknown]'];
+export const NOT_KNOWN = ['unknown', 'Unknown', 'Unknown.', '[unknown]', '[unknown].'];
 /** No clear answer to a question of yes or no: nothing is guessed from them. */
 export const NOT_CLEAR = [
-  '[yes|no|unknown]', '[yes|no]', '[yes or no]', 'yes and no', 'yes, sleeping', 'No, resting.', 'mostly', 'probably', 'no!', 'y', '', null, 1, ['yes'], { is: 'yes' },
+  '[yes|no|unknown]', '[yes|no]', '[yes or no]', 'yes and no', 'mostly', 'probably', 'no!', 'y', '', null, 1, ['yes'], { is: 'yes' },
+  'yes, no longer awake', 'yes, no, unknown', 'no (yes, a little)', 'Yes - unknown since when', 'no, no', 'yes sleeping', 'yes. Sleeping', 'yes; in bed',
+  'no-one', 'yes-ish', 'not sure', 'sim', 'sure, yes',
 ];
+
+/** The whole text of a field that stands for what is saved in it. */
+export const SAME_WAYS = ['same', 'same', 'Same.', 'SAME', ' same ', '[same]', '[same].'];
+export const isSame = (text) => /^same\.?$/i.test(unwrapped(text));
+
+/** The name of a field in another spelling that counts. The backslash is what Markdown puts there, so it is no part of the JSON. */
+const NAMES = [
+  (name) => name.toUpperCase(), (name) => name[0].toUpperCase() + name.slice(1), (name) => name.replace(/(^|_)./g, (start) => start.toUpperCase()),
+  (name) => name.replaceAll('_', '\\_'), (name) => name.replaceAll('_', '\\_').toUpperCase(),
+];
+/** A reply with all its names in one other spelling. */
+export function renamed(random, json) {
+  const write = random.pick(NAMES);
+  return json.replace(/"(\w+)"(?=\s*:)/g, (all, name) => `"${write(name)}"`);
+}
+/** The names of a reply as the question has them. */
+export const withUsualNames = (json) => json.replace(/"((?:\w|\\_)+)"(?=\s*:)/g, (all, name) => `"${name.replaceAll('\\_', '_').toLowerCase()}"`);
+
+/** How a Kin always writes: the share of its answers in these forms. */
+const SELDOM = { explains: 0, stops: 0.05, same: 0, renames: 0 };
+export const HABITS = {
+  usual: SELDOM, mixed: { explains: 0.2, stops: 0.1, same: 0.2, renames: 0.2 },
+  explains: { ...SELDOM, explains: 1 }, stops: { ...SELDOM, stops: 1 }, same: { ...SELDOM, same: 0.7 }, renames: { ...SELDOM, renames: 1 },
+};

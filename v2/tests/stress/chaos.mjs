@@ -1,6 +1,6 @@
 // Everything goes wrong at once: calls fail or are cut off, files are damaged, clocks jump, buttons are pressed on phones
 // that are wrong. Only what must always hold is checked. Then all is well again: the sends must come back in time, and the
-// safety lock must let go. With `--sleep` the Kins sleep, and say when they wake up. With `--zone known` the zone is never lost.
+// safety lock must let go. With `--sleep` the Kins sleep, and say when they wake up.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
@@ -11,7 +11,7 @@ import { APP, chance, iso, openPart } from './part.mjs';
 import { PLACE, QUESTIONS_MAX, REST_MAX, SLEEP_FILE, WAKING, YES, isSleeping, recordOf as sleepOf, sleepsIn, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, createWorld, failure, isUsable, loadApp, settingsIn } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 250, sleep: false, zone: ['any', 'known'] });
+const part = openPart({ app: APP, seed: 1, worlds: 250, sleep: false });
 const app = await loadApp(part.app);
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -37,8 +37,7 @@ const REPLIES = ['', `${PRIVATE} ok`, `{"same_place":"yes","place":"${PRIVATE}",
 /** What a Kin that sleeps may say: most times yes, and an hour that helps. */
 const SLEEPY = ['yes', 'yes', 'yes', 'yes', 'no', 'unknown'].map((asleep) => JSON.stringify({ place: `${PRIVATE} bed`, action: 'unknown', asleep }));
 const HOURS = ['07:30', '14:20', '22:00', '03:05', '7:30 PM', 'unknown'].map((hour) => JSON.stringify({ wake_at: hour }));
-const ALL_ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu', 'UTC'];
-const ZONES = part.zone === 'known' ? ALL_ZONES.filter(isUsable) : ALL_ZONES;
+const ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu', 'UTC'];
 const JUMPS = [0, 0, HOUR, -HOUR, 20 * MINUTE, 3 * DAY, -3 * DAY, 400 * DAY];
 const BEDTIME = 9; // quarter hours in which it says yes twice, whatever the slider
 const CUTS = ['before', 'after'];

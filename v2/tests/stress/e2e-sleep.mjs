@@ -22,13 +22,14 @@ const MOST_STARTS = 60; // until what a night waits for has happened
 const WRITTEN = { [YES]: 'yes', [NO]: 'no', [UNCLEAR]: undefined };
 const DASH = '\u2014';
 
-const [RESTS, IN_REST, STATUSES] = ['rests', 'starts in a rest', 'statuses of a rest'];
+const [RESTS, IN_REST, STATUSES, EVENING_STATUSES] = ['rests', 'starts in a rest', 'statuses of a rest', 'of them before midnight'];
+const HOUR_OVER = 'cards of a sleep with its hour over';
 const FOLLOWED = { [WAKING]: 'questions about the hour', [OUTFIT]: 'questions about the outfit' };
 const [ENDED, STILL] = ['rests that Play ended', 'times still asleep at the hour'];
 const KEPT = { slide: 'rests that the slider kept', pause: 'rests that a Pause kept' };
 /** What must have happened in the nights. */
 export const NIGHT_COUNTS = Object.fromEntries(
-  ['nights', RESTS, IN_REST, STATUSES, ...Object.values(FOLLOWED), ENDED, ...Object.values(KEPT), STILL, NOTES.TOLD, NOTES.TAKEN_BACK].map((name) => [name, 0]),
+  ['nights', RESTS, IN_REST, STATUSES, EVENING_STATUSES, HOUR_OVER, ...Object.values(FOLLOWED), ENDED, ...Object.values(KEPT), STILL, NOTES.TOLD, NOTES.TAKEN_BACK].map((name) => [name, 0]),
 );
 
 /** The zone of a life with nights, and the evening in which it begins. */
@@ -43,7 +44,7 @@ export function eveningOf(seed) {
 export class SleepOfDay {
   /** `says`: what the Kin says now, in the field `asleep` and as the hour. `record`: what must be saved. */
   constructor(day) {
-    Object.assign(this, { day, says: { asleep: NO, hour: 'unknown' }, record: null, before: null, follow: NOTHING, knownDays: 0 });
+    Object.assign(this, { day, says: { asleep: NO, hour: 'unknown' }, record: null, before: null, follow: NOTHING });
     this.noted = { ...NOTE_COUNTS }; // of this life alone
     const module = { wishes: () => this.wishes() };
     this.notes = new NotesOfDay(day.random, { totals: this.noted, wrong: (what) => day.wrong(what), module });
@@ -132,7 +133,9 @@ export class SleepOfDay {
     }
     const { isAsleep, since, until, wakeAt } = record;
     const hour = (at) => this.hourOf(at);
-    const waking = wakeAt === null ? 'The time to wake up is not known.' : `Wakes up at ${hour(wakeAt)}.`;
+    const isOver = wakeAt !== null && wakeAt <= day.t;
+    const waking = wakeAt === null ? 'The time to wake up is not known.' : `${isOver ? 'Was to wake up' : 'Wakes up'} at ${hour(wakeAt)}.`;
+    day.totals[HOUR_OVER] += isAsleep && isOver;
     const known = isAsleep ? `Since about ${hour(since)}. ${waking}` : `Slept from about ${hour(since)} to about ${hour(until)}.`;
     const unsaid = ` The last reply did not say whether ${this.name} is asleep. The app asks again at the next send.`;
     const right = `${known}${record.status === 'confirmed' ? '' : unsaid}`;
@@ -146,19 +149,18 @@ export class SleepOfDay {
     if (next !== null && next > t) day.same('countdown', texts.countdown, countdownTo(next - t));
   }
 
-  /** The status of a rest. Before midnight it still shows the day of the hour: that is known, and counted apart. */
+  /** The status of a rest. */
   checkStatus(texts) {
     const { day, day: { model, t, totals } } = this;
     if (model.run !== 'running' || !model.isResting(t)) {
       if (texts.title === 'Asleep') day.wrong(`the status says "${texts.sentence}", and the app does not rest`);
       return;
     }
-    const sentence = (hour) => `${this.name} is asleep. The app asks again at ${hour}. To ask sooner, press Play.`;
     const next = model.next();
-    const isKnown = this.isOtherDay(next) && texts.sentence === sentence(this.hourOf(next, true));
-    this.knownDays += isKnown;
     totals[STATUSES] += 1;
-    day.same('the status of a rest', [texts.title, isKnown ? sentence(this.hourOf(next)) : texts.sentence], ['Asleep', sentence(this.hourOf(next))]);
+    totals[EVENING_STATUSES] += this.isOtherDay(next);
+    const sentence = `${this.name} is asleep. The app asks again at ${this.hourOf(next)}. To ask sooner, press Play.`;
+    day.same('the status of a rest', [texts.title, texts.sentence], ['Asleep', sentence]);
   }
 }
 

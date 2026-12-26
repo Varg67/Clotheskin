@@ -354,7 +354,7 @@ class Life extends Day {
 const app = await loadApp(part.app);
 const kin = officialKin();
 const copy = part.notes ? await withModule(part.app) : null;
-let [judged, knownDays] = [0, 0];
+let judged = 0;
 await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), async (seed) => {
   const home = openHome(kin);
   const folder = copy?.folder ?? part.app;
@@ -364,12 +364,11 @@ await inParallel(Array.from({ length: part.worlds }, (_, i) => part.seed + i), a
   await life.close();
   home.remove();
   judged += life.judged;
-  knownDays += life.sleep?.knownDays ?? 0;
   totals[WITH_PLACE] += life.places.known;
   totals[WITHOUT_PLACE] += life.places.late;
 });
 copy?.remove();
 const ended = Object.values(plays).reduce((a, b) => a + b);
 const byWords = { 'answers judged without a yes or no': judged };
-if (part.sleep) part.finish(totals, { ...byWords, 'of the statuses with the day before midnight, which is known': knownDays });
+if (part.sleep) part.finish(totals, byWords);
 else part.finish({ ...totals, 'Plays that ended a lock': ended }, { ...plays, ...byWords });

@@ -60,12 +60,17 @@ function spotsIn(text, value) {
 
 const twoDigits = (n) => String(n).padStart(2, '0');
 /** Around midnight and noon, where AM and PM go wrong. */
-const AROUND_TWELVE = ['12:00 AM', '12:30 AM', '12:00 PM', '12:30 PM', '00:30 AM', '00:00', '12:00', '11:59 PM', '13:00 PM'];
+const AROUND_TWELVE = ['12:00 AM', '12:30 AM', '12:00 PM', '12:30 PM', '00:30 AM', '00:00', '12:00', '11:59 PM', '13:00 PM', '12 AM', '12 p.m.', '13 PM', '0 AM'];
+const HALVES = [' AM', ' PM', 'am', 'PM', ' a.m.', 'p.m.'];
 
 function hourOf(random) {
   if (random.is(0.3)) return random.pick(NO_HOURS);
   if (random.is(0.2)) return random.pick(AROUND_TWELVE);
-  return `${twoDigits(random.below(24))}:${twoDigits(random.below(60))}${random.is(0.2) ? random.pick([' AM', ' PM']) : ''}`;
+  const [hour, minute] = [random.below(24), random.below(60)].map(twoDigits);
+  if (random.is(0.1)) return `${random.pick([hour, String(Number(hour))])}${random.pick(HALVES)}`; // without minutes
+  const time = random.pick([`${hour}:${minute}`, `${hour}:${minute}`, `${hour}h${minute}`, `${hour}:${minute}:59`]);
+  const clock = `${time}${random.is(0.4) ? random.pick(HALVES) : ''}`;
+  return random.pick([clock, clock, ` ${clock} `, clock.endsWith('.') ? clock : `${clock}.`, `[${clock}]`]);
 }
 
 /** A reply about the sleep, with what it `means`: a list when it is damaged. */

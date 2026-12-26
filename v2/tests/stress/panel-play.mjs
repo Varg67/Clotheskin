@@ -11,7 +11,7 @@ import { APP, chance, iso, openPart } from './part.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 150, engine: ENGINES });
 const PLAYED = Date.parse('2026-08-01T06:00:30Z');
-const LONGEST_REST = 56; // quarter hours
+const LONGEST_REST = 48; // quarter hours
 const TOGETHER = 8;
 const GAPS = [0, 0, 300, 1300]; // between two taps on Play
 const SENT = { ok: null, slow: 'other', connection: 'other', updating: 'updating', denied: 'person', no_kin: 'person' };

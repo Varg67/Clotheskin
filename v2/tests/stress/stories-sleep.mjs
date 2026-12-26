@@ -1,5 +1,5 @@
 // The stories of docs/guides/cenarios-sono.md, by their numbers and with their times. A time after midnight counts on: 31:30 is
-// 07:30. How one is lived is in stories.mjs. The stories 49 to 53 are about the panel: their place is panel-stories.mjs.
+// 07:30. How one is lived is in stories.mjs. The stories 49 to 53 and 59 to 62 are about the panel: their place is panel-stories.mjs.
 import { FILES } from '../../src/core/saved.js';
 import { MINUTE, quarterOf } from './model.mjs';
 import { HOUR, SLEEP } from './notes-model.mjs';
@@ -10,7 +10,7 @@ const [A, B] = KINS.map(({ id }) => id);
 const NAMES = { [A]: 'A', [B]: 'B' };
 const OFFLINE = failure({ offline: true });
 const SLOW_FILE = 9000;
-const LONGEST_REST = 14.5 * HOUR;
+const LONGEST_REST = 12.5 * HOUR;
 const SOON = 5000; // in ms from a start to its question, when nothing is slow
 const SHORT = { [OUTFIT]: 'outfit', [WAKING]: 'hour' };
 const WORN = JSON.stringify({ same_outfit: 'no', upper: 'shirt', lower: 'jeans', shoes: 'boots', accessories: 'none' });
@@ -76,10 +76,15 @@ function nightOf(story, { sleeps = USUAL, hours = { '00:00': '07:30' }, place = 
     field(name, right) {
       story.same(name, JSON.parse(world.files.get(SLEEP_FILE) ?? '{"sleeps":{}}').sleeps[A]?.[name], right);
     },
+    /** What is saved of the place, in the fields that `right` names. */
+    place(right) {
+      const saved = JSON.parse(world.files.get(FILES.PLACE) ?? '{"places":{}}').places[A];
+      for (const [name, value] of Object.entries(right)) story.same(`the saved ${name}`, saved?.[name], value);
+    },
     /** The notes, such as "31:45 A 23:15 to 07:30, 43:30 A back". */
     notes(right) {
       const written = ({ startedAt, kinId, key, text, hours: lasts }) => `${clock(startedAt)} ${NAMES[kinId]} ${
-        key !== SLEEP ? key : lasts ? `${text.replace(/^You slept from about (.*) to about (.*)\.$/, '$1 to $2')} for ${lasts} h` : 'back'}`;
+        key !== SLEEP ? key : lasts ? `${text.replace(/^Your last sleep was from about (.*) to about (.*)\.$/, '$1 to $2')} for ${lasts} h` : 'back'}`;
       story.same('notes', world.notes.map(written).join(', '), right);
     },
     missed: (right) => story.same('missed sends', story.record().log.reduce((sum, { result, count }) => sum + (result === 'missed' ? count : 0), 0), right),
@@ -207,7 +212,7 @@ export const SLEEP_STORIES = {
     night.notes('15:30 A 14:15 to 15:00 for 12 h');
   },
   16: async (story) => {
-    for (const hour of ['unknown', '7', 'in the morning', '25:00']) {
+    for (const hour of ['unknown', '7', 'in the morning', 'around 07:30', 'tomorrow 07:30', '25:00']) {
       const night = nightOf(story, { sleeps: { '23:15': YES }, hours: { '00:00': hour } });
       await story.until('27:15');
       night.field('wakeAt', null);
@@ -216,10 +221,15 @@ export const SLEEP_STORIES = {
     }
   },
   17: async (story) => {
-    for (const hour of ['7:30', '07:30', '07:30 AM']) await atRest(story, { hours: { '00:00': hour } });
+    const ways = ['7:30', '07:30', '07:30 AM', '7:30 a.m.', '07:30.', '07:30:00', '07h30', '[07:30]'];
+    for (const [hour, next] of [...ways.map((way) => [way, '07:30']), ['7 AM', '07:00']]) {
+      nightOf(story, { hours: { '00:00': hour } });
+      await story.until(RESTS_FROM);
+      story.next(next);
+    }
   },
   18: async (story) => {
-    for (const [hour, next] of [['13:15', '01:15'], ['13:20', '01:15'], ['13:14', '13:15']]) { // the last one is not so far away
+    for (const [hour, next] of [['11:15', '01:15'], ['11:20', '01:15'], ['11:14', '11:15']]) { // the last one is not so far away
       nightOf(story, { hours: { '23:15': hour, '24:15': 'unknown' } });
       await story.until('24:15');
       story.next(next);
@@ -530,5 +540,60 @@ export const SLEEP_STORIES = {
     const first = night.placeAt(back) ?? story.asks()[before];
     story.same('asked again in time', first?.startedAt - story.at(back) <= LONGEST_REST, true);
     night.names(night.clock(first.startedAt), '');
+  },
+  54: async (story) => {
+    const night = nightOf(story, { play: '13:32', every: 30, sleeps: { '14:15': YES, '15:30': NO }, hours: { '14:15': '3:20', '14:45': '15:20' } });
+    await story.until('14:15');
+    night.field('wakeAt', null);
+    story.next('14:45');
+    await story.until('15:15');
+    story.next('15:30');
+    night.followed('13:45 outfit, 14:15 hour, 14:45 hour, 15:15 outfit');
+    await story.until('15:30');
+    night.asked('13:45 14:15 14:45 15:15 15:30');
+    night.sleep('awake 14:15-15:15+5');
+  },
+  55: async (story) => {
+    const night = nightOf(story);
+    await story.until('24:00');
+    night.end(PLACE, { text: JSON.stringify({ same_place: 'No.', place: `${PRIVATE} kitchen`, action: 'cooking', asleep: 'No.' }) });
+    await story.until('24:15');
+    night.place({ place: `${PRIVATE} kitchen`, status: 'confirmed' });
+    night.sleep('awake 23:15-24:15');
+    night.followed(FOLLOWED);
+  },
+  56: async (story) => {
+    const night = nightOf(story);
+    night.end(PLACE, { text: JSON.stringify({ place: '[my bedroom]', action: 'resting', asleep: '[yes]' }) });
+    await story.until('22:15');
+    night.place({ place: 'my bedroom', status: 'confirmed' });
+    night.sleep('asleep 22:15-');
+    night.followed('22:15 hour');
+  },
+  57: async (story) => {
+    const night = nightOf(story, { every: 30, sleeps: { ...USUAL, '38:45': YES } });
+    await story.until('23:45');
+    story.next('07:30');
+    story.press('23:50', 'pause');
+    await story.until('37:30');
+    story.press('37:40', 'play');
+    await story.until('37:45');
+    night.sleep('awake 23:15-31:30');
+    await story.until('38:45');
+    night.sleep('asleep 38:45-');
+    night.asked('22:15 22:45 23:15 23:45 37:45 38:15 38:45');
+  },
+  58: async (story) => { // the zone that was saved stays when Kindroid does not tell it, so it must be gone from the record too
+    const night = nightOf(story);
+    await story.until('24:00');
+    story.world.tz = undefined;
+    story.world.save({ [FILES.STATE]: JSON.stringify({ ...story.record(), tz: null }) });
+    await story.until(RESTS_FROM);
+    story.next('01:15');
+    night.names('24:15', '');
+    story.world.tz = 'UTC';
+    await story.until('25:15');
+    story.next('07:30');
+    night.asked(`${BEFORE} 25:15`);
   },
 };

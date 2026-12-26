@@ -90,7 +90,7 @@ function largestFiles(now) {
   const ids = [KIN.id, ...Array.from({ length: MANY_KINS }, (_, i) => `kin-${i}`)];
   const byKin = (of) => Object.fromEntries(ids.map((id) => [id, { ...of, ...seen }]));
   const say = 'x'.repeat(200);
-  const asleep = { ...seen, isAsleep: true, until: null, awakeSince: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+  const asleep = { ...seen, isAsleep: true, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
   return {
     ...choices(now),
     [FILES.STATE]: JSON.stringify({

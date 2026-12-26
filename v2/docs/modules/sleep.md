@@ -33,16 +33,16 @@ Replace each [...] with a short text. Answer only with the JSON on one line.
 **The note**, under the key `clotheskin.sleep`:
 
 ```
-You slept from about 23:15 to about 07:30.
+Your last sleep was from about 23:15 to about 07:30.
 ```
 
-"About", because the app sees a sleep only at its sends.
+"About", because the app sees a sleep only at its sends. "Last sleep", because after a nap the note is about the nap alone: a Kin must not take it for all that it slept that day.
 
 ## The hour of waking up
 
-- `H:MM` or `HH:MM`, also with an AM or PM after it (small or capital, with or without a space) that does not contradict it, and nothing else: no list of words, no guess from "7" or "in the morning".
+- `H:MM` or `HH:MM`, also with an `h` for the colon (`07h30`), with seconds (`07:30:00`) and with an AM or PM after it that does not contradict it. AM and PM may be small or capital, with or without a space before them, and with full stops (`a.m.`). With AM or PM the minutes may be missing: `7 AM`. A full stop at the end does no harm, and brackets around it are gone before (see [communication](communication.md)). Nothing else: no list of words, no guess from "7", "around 07:30", "tomorrow 07:30" or "in the morning".
 - It is the next time that the clock of the person shows that hour. An hour that the clock skips that night (daylight saving) is the moment after the gap; one that it shows twice is the first that is still to come.
-- It is used only when it is less than 14 hours after `T`, the quarter hour of the send. Anything else is not known. The clock has that number, `REST_MAX`, because it is also the longest rest; `run/` hands it to the module.
+- It is used only when it is less than 12 hours after `T`, the quarter hour of the send. Anything else is not known. Twelve, because a Kin may write the 24-hour time as on a dial: "3:20" for a nap until 15:20. Read as the night, such an hour always lies 12 hours too late, so it is always too far. Who sleeps longer than that is asked again at the next yes. The clock has that number, `REST_MAX`, because it is also the longest rest; `run/` hands it to the module.
 
 ## What an answer does, `src/core/sleep/sleep.js` (pure)
 
@@ -56,7 +56,7 @@ A sleep belongs to a Kin. What is saved of it still **counts** until 12 hours af
 | no | awake, confirmed | awake. The sleep lasted until the hour of waking up when that lies after the last yes and not after `T`, otherwise until `T`. It never ends before it began |
 | unknown, no clear answer, or the field left out | as it was, not confirmed; nothing when nothing is saved | as it was, not confirmed |
 
-- **The same sleep goes on** when a yes comes 90 minutes or less after the first no: it keeps its beginning, its count of questions and whether the outfit was asked. An hour of waking up that is still to come stays.
+- **The same sleep goes on** when a yes comes 90 minutes or less after its end, `until`: it keeps its beginning, its count of questions and whether the outfit was asked. An hour of waking up that is still to come stays.
 - An hour that is over when the Kin says yes was wrong, and is forgotten.
 - "No" when nothing counts: awake, and no sleep is known. Nothing is told.
 - A nap follows the same rules.
@@ -101,10 +101,10 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 
 ## Saved, `sleep.json`
 
-`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, awakeSince, wakeAt, wakeQuestions, isOutfitAsked } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
+`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, wakeAt, wakeQuestions, isOutfitAsked } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
 
 - `status`: `confirmed` or `unconfirmed`. `checkedAt`: the `T` of the last clear answer, never the moment of the reply.
-- `since`, `until`: the last sleep; `until` null while it goes on, both null when none is known. `awakeSince`: the first no after it.
+- `since`, `until`: the last sleep; `until` null while it goes on, both null when none is known.
 - `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep.
 
 ## In the run
@@ -124,6 +124,7 @@ A card "Sleep" between place and outfit, and the status while the app rests. The
 |---|---|
 | Status, resting | **Asleep**. "Isa is asleep. The app asks again at 07:30. To ask sooner, press Play." |
 | Card, asleep | **Asleep**. "Since about 23:15. Wakes up at 07:30." or "Since about 23:15. The time to wake up is not known." |
+| Card, asleep, and the hour of waking up is over | "Since about 23:15. Was to wake up at 07:30." |
 | Card, awake after a known sleep | **Awake**. "Slept from about 23:15 to about 07:30." |
 | Card, not confirmed | the title and sentence as they were, then "The last reply did not say whether Isa is asleep. The app asks again at the next send." |
 
@@ -131,7 +132,17 @@ A card "Sleep" between place and outfit, and the status while the app rests. The
 - While the app rests, Play does not look pressed and can be pressed, as during the safety lock: one tap, one save, a new `since`. From the hour itself on it rests no more, also when the send has not started yet. "Next send" shows the hour with its countdown.
 - A lock, a problem or an unsaved choice goes before "Asleep" in the status.
 - The rest is no fault: the light goes on showing the last reading and the last send.
-- "Not saved", "damaged" and "nothing yet" read as in the other cards.
+- "Not saved", "damaged" and "nothing yet" read as in the other cards (the owner's words, 26 December 2026):
+
+| Where | What it says |
+|---|---|
+| Nothing saved | **Sleep not known**. "The next send asks Isa if they are asleep." |
+| Awake, no sleep known | **Awake**. "No sleep is known yet." |
+| Damaged | **The saved sleeps are damaged**. "None can be shown. The app starts over, and asks again at the next send." |
+| Reply not saved, something older is | **Sleep not confirmed**. "The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Wakes up at 07:30." |
+| Reply not saved, nothing older | **Sleep not known**. "The 07:30 reply could not be saved. The app asks again at the next send." |
+
+- While the Kin is saved as asleep and its outfit was asked in this sleep, the card of the outfit promises no question after the next reply: wherever it would say "The app asks again after the next reply." it says "The app asks again when Isa is awake."
 
 ## Only the real Kin can show
 

@@ -15,11 +15,12 @@ Where are you now, what are you doing, and are you asleep?
 - No scene: you decide, as your routine and the hour make likely.
 - Asleep: yes if you are sleeping, or went to sleep and would still be asleep at this hour. No if you are only resting.
 - Cannot tell: unknown.
-Still in the saved place: answer yes and copy it.
+Still in the saved place: answer yes in same_place and copy it.
 Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.
 {"same_place":"[yes|no|unknown]","place":"[...]","action":"[...]","asleep":"[yes|no|unknown]"}
 ```
 
+- "In same_place", because the message asks for two answers of yes or no, and the yes must not land in `asleep`.
 - The first two lines and the time are the directive. It has one home in the communication module, for every question that uses it.
 - "You", with the name once: a name alone makes the Kin talk about somebody else, and "you" alone is unclear in a scene with several characters. Not "out of character": the Kin could answer that it is an AI and is nowhere.
 - Without a saved place, or after a change without a clear new place, its sentence, the line "Still in the saved place" and the field `same_place` are left out. Without a known name or time zone, that sentence is left out. The sentence about the sleep is there only while a [saved sleep](sleep.md) goes on; what `asleep` does is decided there, and never changes the place.

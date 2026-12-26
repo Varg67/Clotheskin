@@ -12,7 +12,7 @@ O que o app tem que fazer quando o Kin dorme, escrito a partir do contrato em [s
 | 2 | Confirma às 00:15 | Pergunta a roupa, uma vez. Descansa até as 07:30 |
 | 3 | A noite segue | Nenhuma pergunta entre 00:15 e 07:30. Nenhum envio conta como perdido |
 | 4 | Às 07:30 diz que acordou | O sono foi das 23:15 às 07:30. Pergunta a roupa. O próximo envio é às 08:30 |
-| 5 | Início das 07:45 | O Kin recebe "You slept from about 23:15 to about 07:30." |
+| 5 | Início das 07:45 | O Kin recebe "Your last sleep was from about 23:15 to about 07:30." |
 | 6 | O dia segue | O aviso não é contado de novo. É retirado às 19:30 |
 | 7 | A pergunta das 00:15 | Traz "Your saved sleep: asleep since 23:15, waking up at 07:30." A das 23:15 e a das 08:30 não trazem |
 | 8 | Régua em 15 minutos | Confirma às 23:30 e já descansa |
@@ -33,9 +33,9 @@ O que o app tem que fazer quando o Kin dorme, escrito a partir do contrato em [s
 
 | | O que acontece | O que tem que acontecer |
 |---|---|---|
-| 16 | A hora vem como "unknown", "7", "in the morning" ou "25:00" | Não é usada. Sem descanso. No próximo "sim" o app pergunta de novo, até 3 vezes |
-| 17 | A hora vem como "7:30", "07:30" ou "07:30 AM" | Vale 07:30 |
-| 18 | A hora fica a 14 horas ou mais | Não é usada |
+| 16 | A hora vem como "unknown", "7", "in the morning", "around 07:30", "tomorrow 07:30" ou "25:00" | Não é usada. Sem descanso. No próximo "sim" o app pergunta de novo, até 3 vezes |
+| 17 | A hora vem como "7:30", "07:30", "07:30 AM", "7:30 a.m.", "07:30.", "07:30:00", "07h30" ou "[07:30]" | Vale 07:30. "7 AM" vale 07:00 |
+| 18 | A hora fica a 12 horas ou mais | Não é usada |
 | 19 | Às 00:15 o campo falta, ou diz "unknown" | Continua dormindo, não confirmado. Nada segue o envio, e não há descanso. Às 01:15 um "sim" inicia o descanso |
 | 20 | Um só "sim" por engano às 15:15, e "não" às 16:15 | Uma pergunta de hora, nenhum descanso. O sono foi das 15:15 às 16:15, e é contado |
 | 21 | O Kin nunca diz que dorme | Os envios, as perguntas da roupa e os avisos são os de antes deste módulo. Só o texto da pergunta do lugar mudou |
@@ -82,7 +82,7 @@ Todos partem do descanso iniciado às 00:15.
 |---|---|---|
 | 46 | O fuso não é conhecido | O app não pergunta a hora, não descansa e não põe o sono salvo na pergunta. Nada é contado ao Kin |
 | 47 | A noite tem uma mudança de horário | Acorda às 07:30 do relógio da parede, com 1 hora a mais ou a menos de sono |
-| 48 | A hora do servidor pula 3 dias adiante e volta | O descanso não segura o app por mais de 14 horas e 30 minutos. O sono anotado com aquela hora não vale |
+| 48 | A hora do servidor pula 3 dias adiante e volta | O descanso não segura o app por mais de 12 horas e 30 minutos. O sono anotado com aquela hora não vale |
 
 ## Na tela
 
@@ -93,6 +93,22 @@ Todos partem do descanso iniciado às 00:15.
 | 51 | Aberta às 08:00 | "Awake", das 23:15 às 07:30 |
 | 52 | Resposta sem o campo | O cartão diz que a última resposta não disse se ele dorme |
 | 53 | Aberta com outro Kin | O cartão é do Kin escolhido |
+
+## O que o teste às cegas achou
+
+Do 54 ao 58 são do app, do 59 ao 62 são da tela.
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 54 | Régua em 30 minutos. Cochilo das 14:15 às 15:20, e a hora vem como "3:20" | Não é usada. Às 14:45 o app pergunta de novo, ele diz "15:20", e às 15:15 o app descansa até as 15:30. O sono foi das 14:15 às 15:20 |
+| 55 | A resposta traz `"same_place":"No."` com outro lugar, e `"asleep":"No."` | Vale o lugar novo, e o Kin está acordado |
+| 56 | A resposta traz `"asleep":"[yes]"` e `"place":"[my bedroom]"` | Dorme, e o lugar é "my bedroom", sem os colchetes |
+| 57 | Régua em 30 minutos. Pause às 23:50 e Play às 13:40. Às 13:45 está acordado, e às 14:45 cochila | O sono da noite foi das 23:15 às 07:30. O cochilo é outro sono, desde as 14:45 |
+| 58 | Às 00:15 o Kindroid não informa o fuso, com a hora 07:30 já salva | Não descansa: envia de novo à 01:15. Se o fuso voltar e ele disser "sim", aí descansa |
+| 59 | Pause às 23:50, tela aberta às 10:00 | O cartão diz "Since about 23:15. Was to wake up at 07:30." |
+| 60 | A pergunta da roupa das 00:15 falha, tela aberta às 03:00 | O cartão da roupa diz "The app asks again when Isa is awake." |
+| 61 | Régua em 15 minutos, tela aberta às 23:40, no descanso | "The app asks again at 07:30.", sem o dia |
+| 62 | Régua em 15 minutos. Pelo teclado, muda para 30, o Kindroid demora 11 segundos, e a tela diz que não salvou. Seta para a esquerda, com a régua já no 15 | O 15 é salvo, ou a tela avisa que não foi |
 
 ## Sempre
 

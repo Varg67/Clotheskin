@@ -48,6 +48,12 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 26/12/2026 | O Kin só recebe o aviso do sono depois que acorda. Ele dura até 12 horas |
 | 26/12/2026 | A roupa de dormir é perguntada uma vez por sono |
 | 26/12/2026 | Num grupo sem nenhum Kin do app, a tela manda abrir o app em Apps. Substitui a frase de 24/12 |
+| 26/12/2026 | A hora de acordar só vale a menos de 12 horas. Antes eram 14: "3:20" num cochilo virava a madrugada |
+| 26/12/2026 | Nas respostas do Kin, um ponto final e os colchetes do modelo em volta não estragam mais o valor |
+| 26/12/2026 | Os 90 minutos do mesmo sono contam da hora em que o Kin acordou, e não do primeiro "não" que o app ouviu |
+| 26/12/2026 | Na mensagem do lugar, "answer yes in same_place and copy it.": agora ela pede dois "yes" ou "no" |
+| 26/12/2026 | O aviso do sono passa a ser "Your last sleep was from about ... to about ...": depois de um cochilo, o Kin não acha que só dormiu aquilo |
+| 26/12/2026 | Aprovadas as frases que faltavam na tela do sono e da roupa |
 
 ## Limites conhecidos, deixados como estão
 
@@ -75,8 +81,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Um aviso que só muda de texto é trocado depois da pergunta do lugar: nessa pergunta o Kin ainda conhece o texto antigo.
 - Com um arquivo dos botões ou o registro estragado, os avisos não mudam até ele voltar ao normal.
 - Com o Kindroid muito lento, os avisos podem tomar o tempo da pergunta da roupa. A roupa de antes continua salva, e o próximo envio pergunta.
-- À noite, se você conversar com o Kin, a tela continua em "Asleep" até a hora de acordar ou até um toque no Play. A conversa não muda.
-- Um Kin que sempre leva mais de 1 minuto para responder não chega a ser perguntado sobre a hora de acordar, e o app não para à noite.
+- À noite, se você conversar com o Kin, a tela continua em "Asleep" até a hora de acordar ou até um toque no Play. A conversa não muda. Quando ele acorda antes da hora que disse, o app só percebe nessa hora, e o aviso ao Kin usa a hora prevista.
+- Com um Kin que sempre leva 39 segundos ou mais por resposta, não sobra tempo para saber a hora de acordar, e o app não para à noite.
+- Um Kin que responde "yes" sempre aparece dormindo por dias.
 - Se o Kindroid falhar duas vezes ao salvar um "acordei", o app ainda acha que o Kin dorme até a resposta seguinte.
 - Se o Kin não der uma hora de acordar que o app entenda, ele não para à noite: segue no ritmo, só com a pergunta do lugar.
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.

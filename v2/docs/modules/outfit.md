@@ -83,7 +83,7 @@ A send costs two questions at most: place, action and sleep, then the outfit or 
 
 The card tells a question that failed from an answer that says nothing (the owner's decision):
 
-- It did not get through: "The last outfit question did not get through." with "Last confirmed at 09:15." when there is an outfit, and "The app asks again after the next reply."
+- It did not get through: "The last outfit question did not get through." with "Last confirmed at 09:15." when there is an outfit, and "The app asks again after the next reply." While the Kin [sleeps](sleep.md) and was already asked in this sleep, that last sentence is "The app asks again when Isa is awake.", here and wherever else this card says it.
 - Nothing was ever saved, and the answer could not be read: "Isa answered about the outfit, but not in a form the app can read. The app asks again after the next reply."
 - The outfit never changes the traffic light, which is about the clock's sends.
 

@@ -7,7 +7,7 @@ import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
 const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'regress', 'panel'];
-const part = openPart({ app: APP, group: ['all', ...GROUPS] });
+const part = openPart({ app: APP, group: ['all', ...GROUPS] }, { shown: 48 });
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
 const SETTINGS = 'src/core/clock/settings.js';

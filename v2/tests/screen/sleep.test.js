@@ -105,6 +105,8 @@ test('whether the sleep of the last reply was saved goes by the quarter hour of 
   }
   const later = view(at('01:20'), { state: { log: [{ slot: at('01:15'), at: at('01:15'), ms: 900, result: 'slow' }, ...RESTING.log] } });
   assert.equal(unsavedSleep(later, { byKin: { k1: sleepAfter(first, 'yes', at('00:15')) }, readAt: later.now }), null, 'a send that failed since says nothing');
+  const newer = sleepAfter(first, 'no', at('01:15'));
+  assert.equal(unsavedSleep(view(at('01:16')), { byKin: { k1: newer }, readAt: Date.parse(at('01:16')) }), null, 'the file was read after a newer reply');
 });
 
 test('the countdown of a night has hours, and seconds only within the last one', () => {

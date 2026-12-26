@@ -46,7 +46,7 @@ const kinsOf = (count) => Array.from({ length: count }, (_, i) => ({ id: `k${i +
 const longText = (word) => word.repeat(LONGEST).slice(0, LONGEST - 1).concat('.');
 const answerOf = (question) => JSON.stringify(question.includes('"upper"')
   ? { upper: longText('Seide'), lower: longText('スカート'), shoes: longText('ботинки '), accessories: longText('m') }
-  : { place: longText('شارع طويل '), action: longText('W') });
+  : { place: longText('شارع طويل '), action: longText('W'), asleep: 'no' });
 
 const rowsOver = ({ frame }) => frame.evaluate(() => {
   const { document, innerWidth } = globalThis;

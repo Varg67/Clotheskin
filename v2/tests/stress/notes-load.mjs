@@ -23,7 +23,7 @@ const [{ id: KIN }] = KINS;
 const LONGEST = { text: `${PRIVATE} `.padEnd(LONGEST_TEXT, 'x'), hours: LONGEST_HOURS };
 const OLD_TEXT = `${PRIVATE} `.padEnd(LONGEST_TEXT, 'y');
 const OTHERS = Array.from({ length: part.kins }, (_, i) => `kin-${i}`);
-const REPLY = JSON.stringify({ same_place: 'no', place: 'garden', action: 'reading', same_outfit: 'no', upper: 'a robe', lower: 'none', shoes: 'none', accessories: 'none' });
+const REPLY = JSON.stringify({ same_place: 'no', place: 'garden', action: 'reading', asleep: 'no', same_outfit: 'no', upper: 'a robe', lower: 'none', shoes: 'none', accessories: 'none' });
 
 const hangs = ({ call }) => (call === 'tell' ? FAULTS.never : null);
 /** `kin` itself needs this long to start, for the list of Kins and the question. */

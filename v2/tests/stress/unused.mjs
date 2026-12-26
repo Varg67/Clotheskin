@@ -143,7 +143,7 @@ const outfit = editKin(FILES.OUTFIT, 'outfits');
 const asked = (last) => (files) => edit(files, FILES.OUTFIT, { lastQuestion: { k1: last } });
 
 const WORN = { upper: 'a white shirt', lower: 'jeans', shoes: 'boots', accessories: 'none' };
-const said = (more) => (n, question) => ({ text: JSON.stringify(question.includes('"upper"') ? { ...WORN, ...more } : { place: 'the kitchen', action: 'cooking' }) });
+const said = (more) => (n, question) => ({ text: JSON.stringify(question.includes('"upper"') ? { ...WORN, ...more } : { place: 'the kitchen', action: 'cooking', asleep: 'no' }) });
 
 /** The moments: `saved` as appAt() has it, `files` changes the files, and `act` is what happens on the panel. */
 const MOMENTS = [

@@ -11,6 +11,7 @@ import { LOG_LENGTH, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
+import { SLEEP_FILE, sleepFile, sleepsIn } from './sleep-model.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, starts: 160 }); // the default is a sample: a thousand take minutes
@@ -26,7 +27,7 @@ const KIN_TEST = { trigger: 'action', action: 'test_kin', input: { kinId: KIN.id
 
 const replyTo = (say) => ({ question }) => {
   if (question.includes('"upper"')) return JSON.stringify({ same_outfit: 'no', upper: say, lower: say, shoes: say, accessories: say });
-  return JSON.stringify({ same_place: 'no', place: say, action: say });
+  return JSON.stringify({ same_place: 'no', place: say, action: say, asleep: 'no' });
 };
 const choices = (now) => new Model({ run: 'running', every: 15, since: quarterOf(now) - 1 }).files(); // Play was just before
 const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
@@ -78,7 +79,7 @@ async function lane(seed) {
   home.remove();
 }
 
-// Files at their largest: a long reply, a full log, and a place and an outfit of very many Kins
+// Files at their largest: a long reply, a full log, and a place, an outfit and a sleep of very many Kins, that wake up
 
 const MANY_KINS = 1000;
 const LONG = 'word '.repeat(20000); // 100 KB, far more than a Kin writes
@@ -89,6 +90,7 @@ function largestFiles(now) {
   const ids = [KIN.id, ...Array.from({ length: MANY_KINS }, (_, i) => `kin-${i}`)];
   const byKin = (of) => Object.fromEntries(ids.map((id) => [id, { ...of, ...seen }]));
   const say = 'x'.repeat(200);
+  const asleep = { ...seen, isAsleep: true, until: null, awakeSince: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
   return {
     ...choices(now),
     [FILES.STATE]: JSON.stringify({
@@ -96,6 +98,7 @@ function largestFiles(now) {
     }),
     [FILES.PLACE]: JSON.stringify({ v: 1, places: byKin({ place: say, action: say, actionAt: slots[0] }) }),
     [FILES.OUTFIT]: JSON.stringify({ v: 1, outfits: byKin({ upper: say, lower: say, shoes: say, accessories: say }) }),
+    [SLEEP_FILE]: sleepFile(Object.fromEntries(ids.map((id) => [id, asleep]))),
   };
 }
 
@@ -107,9 +110,11 @@ async function largest() {
   Object.assign(platform, { reply: (body) => `${replyTo('garden')(body)}${LONG}`, now: withoutLimit() });
   const run = await measured(home, platform, { t: now + 1000 });
   const [place, outfit] = [FILES.PLACE, FILES.OUTFIT].map((name) => JSON.parse(platform.files.get(name)));
+  const sleeps = sleepsIn(platform.files.get(SLEEP_FILE));
   const { log, lastSlot } = app.readState(platform.files.get(FILES.STATE));
   if (run.code !== 0 || lastSlot !== iso(now) || log[0].result !== 'ok') wrong(`the send went wrong: ${JSON.stringify(log[0])} ${run.said}`);
   if (Object.keys(place.places).length !== MANY_KINS + 1 || Object.keys(outfit.outfits).length !== MANY_KINS + 1) wrong('other Kins were lost');
+  if (Object.keys(sleeps).length !== MANY_KINS + 1 || sleeps[KIN.id].isAsleep) wrong(`the sleep of ${Object.keys(sleeps).length} Kins, or it did not wake up`);
   if (home.leftovers().length) wrong(`temporary files stay behind: ${home.leftovers()}`);
   totals['runs with the largest files'] += 1;
   platform.close();

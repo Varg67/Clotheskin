@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { closedPrompt, isReadable, readAnswer, readCheck } from '../../../src/core/communication/ask.js';
-import { LEFT_OUT, TEXT, YES_OR_NO } from '../../../src/core/field.js';
+import { LEFT_OUT, STILL_SAME, TEXT, YES_EXPLAINED, YES_OR_NO } from '../../../src/core/field.js';
 
 const FIELDS = { same: ['yes', 'no', 'unknown'], clothes: TEXT };
 const TEMPLATE = '{"same":"[yes|no|unknown]","clothes":"[...]"}';
@@ -113,7 +113,7 @@ test('an explanation after an option does no harm: after a comma, a parenthesis 
 });
 
 test('an option that stands in the explanation as a word, or anything else after the first one, is no clear answer (story 65)', () => {
-  for (const value of ['yes, no longer awake', 'yes, no, unknown', 'yes (No)', 'no, _yes_', 'yes — no', 'yes—no', 'no, unknown', 'unknown, yes', 'unknown, I think', 'yes sleeping', 'yes. Sleeping', 'yes: sleeping', 'yes/no', 'yes|no', 'yes; no', 'no-one',
+  for (const value of ['yes, no longer awake', 'yes, no, unknown', 'yes (No)', 'yes, false', 'true, no', 'no, not true', 'false (TRUE)', 'yes, false false', 'true-ish', 'truest, yes', 'no, _yes_', 'yes — no', 'yes—no', 'no, unknown', 'unknown, yes', 'unknown, I think', 'yes sleeping', 'yes. Sleeping', 'yes: sleeping', 'yes/no', 'yes|no', 'yes; no', 'no-one',
     'no-one, really', 'no‑one', 'yes-ish', 'yesterday, all day', 'not sure', 'not, yes', 'sim', 'sim, yes', ', yes', '(yes)', 'none, yes', 'yesé, sim']) {
     assert.equal(readAnswer(JSON.stringify({ same: value }), FIELDS).same, null, value);
   }
@@ -121,6 +121,21 @@ test('an option that stands in the explanation as a word, or anything else after
   assert.equal(readAnswer('{"fit":"two, not One  Piece"}', fields).fit, null, 'an option of more than one word');
   for (const value of ['two, not one', 'two, two']) assert.equal(readAnswer(JSON.stringify({ fit: value }), fields).fit, 'Two', value);
   assert.equal(readAnswer('{"fit":"one piece, one  piece"}', fields).fit, 'one piece');
+});
+
+test('whether something is still as saved: a yes with an explanation is told apart, however often it is said', () => {
+  const said = (...values) => readCheck(values.map((value) => JSON.stringify({ same_thing: value })).join(' '), { same_thing: STILL_SAME, thing: TEXT }).same_thing;
+  for (const value of ['yes, still here', 'Yes (as before).', '[yes - in bed].', 'true, sleeping', 'yes, yes I am', 'yes, that is true']) {
+    assert.equal(said(value), YES_EXPLAINED, value);
+    assert.equal(readCheck(JSON.stringify({ same_thing: value }), { same_thing: YES_OR_NO }).same_thing, 'yes', `${value}: a yes for any other question`);
+  }
+  for (const value of ['yes', 'Yes.', '[yes]', true, 'true', 'yes,', 'yes -']) assert.equal(said(value), 'yes', String(value));
+  for (const value of ['no', 'no, I moved', 'false, elsewhere']) assert.equal(said(value), 'no', value);
+  for (const value of ['yes, no longer', 'yes, false', 'yes still', 'unknown, I think']) assert.equal(said(value), null, value);
+  for (const both of [['yes', 'yes, still here'], ['yes, still here', 'yes'], ['yes, still here', 'yes (as before)', true]]) assert.equal(said(...both), YES_EXPLAINED, 'once with an explanation is with one');
+  assert.equal(said('yes', 'yes'), 'yes');
+  for (const both of [['no', 'yes, still here'], ['yes, still here', 'unknown'], ['yes', 'yes, still here', 'no']]) assert.equal(said(...both), null, both.join(' '));
+  assert.equal(isReadable('{"same_thing":"yes"} {"same_thing":"yes, still here"}', { same_thing: STILL_SAME }), true);
 });
 
 test('a field counts in any capitals, and with a backslash before the underscore (story 69)', () => {

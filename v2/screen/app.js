@@ -480,6 +480,10 @@ const YES = 'yes';
 const NO = 'no';
 /** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
 const YES_OR_NO = [YES, NO, 'unknown'];
+/** The same options, for whether something is still as saved: only there a yes with an explanation is told apart. */
+const STILL_SAME = [...YES_OR_NO];
+/** In place of a yes to that: the Kin explained it, and the explanation may take it back. checkedYes decides. */
+const YES_EXPLAINED = 'yes, explained';
 /** In place of one of those: the reply does not name the field at all. Then what the Kin wrote beside it can tell. */
 const LEFT_OUT = 'left out';
 
@@ -494,6 +498,17 @@ const isSameText = (one, other) => one !== null && other !== null && plain(one) 
 function inFull(text, saved, asked) {
   if (!isSameText(text, 'same')) return text;
   return asked === undefined ? null : saved;
+}
+
+/**
+ * An answer to whether something is still as saved, once a yes that the Kin explained is checked by what it wrote beside
+ * it, for the app does not read the explanation: a yes when no field differs from the saved one, otherwise no clear
+ * answer (null). A field that is unknown on either side does not differ. Any other answer stays.
+ */
+function checkedYes(same, saved, written) {
+  if (same !== YES_EXPLAINED) return same;
+  const isOther = ([field, text]) => text !== null && saved[field] !== null && !isSameText(saved[field], text);
+  return Object.entries(written).some(isOther) ? null : YES;
 }
 
 /** How sure a saved answer is: its `status`. `since` is when the Kin gave it, `checkedAt` when it last confirmed it. */
@@ -615,16 +630,24 @@ const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*
 
 /** What may follow an option: nothing, or a comma, a parenthesis or a dash, and its explanation. A hyphen is a dash only beside a space. */
 const AFTER_OPTION = /^(?:$|\s*[,(]|\s*(?![-‐‑])\p{Pd}|\s+[-‐‑]|[-‐‑]\s)/u;
-/** The words of a text, each with a space around it. What a hyphen joins is one word. */
-const wordsOf = (text) => ` ${(text.match(/[\p{L}\p{M}\p{N}]+(?:[-‐‑][\p{L}\p{M}\p{N}]+)*/gu) ?? []).join(' ')} `;
+/** A word. What a hyphen joins is one. */
+const WORD = /[\p{L}\p{M}\p{N}]+(?:[-‐‑][\p{L}\p{M}\p{N}]+)*/gu;
+/** The words of a text, each with a space around it. */
+const wordsOf = (text) => ` ${(text.match(WORD) ?? []).join(' ')} `;
+/** A word in lower case, with JSON's own words for yes and no as those. */
+const asOption = (word) => (word === 'true' ? YES : word === 'false' ? NO : word);
 
-/** The option that a value (in lower case) says, or null. With another one in the explanation, nothing is clear. */
+/**
+ * The option that a value (in lower case) says, or null. With another one in the explanation, nothing is clear. A yes with
+ * an explanation is YES_EXPLAINED where the options are STILL_SAME.
+ */
 function optionOf(value, options) {
   const names = options.map((option) => option.toLowerCase());
   const said = names.findIndex((name) => value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length)));
   if (said < 0) return null;
   const explanation = wordsOf(value.slice(names[said].length));
-  return names.some((name, i) => i !== said && explanation.includes(wordsOf(name))) || names[said] === 'unknown' ? null : options[said];
+  if (names.some((name, i) => i !== said && explanation.includes(wordsOf(name))) || names[said] === 'unknown') return null;
+  return options === STILL_SAME && options[said] === YES && explanation.trim() ? YES_EXPLAINED : options[said];
 }
 
 /** What one value says, or null when it says nothing that can be used. */
@@ -634,7 +657,7 @@ function understood(value, field) {
     return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
-  const said = withoutStop(withoutSlot(String(value))).toLowerCase().replace(/^true\b/, 'yes').replace(/^false\b/, 'no');
+  const said = withoutStop(withoutSlot(String(value))).toLowerCase().replace(WORD, asOption);
   return optionOf(said, field);
 }
 
@@ -651,8 +674,9 @@ function saidIn(reply, fields) {
     const said = objects.flatMap(Object.entries).filter(([key]) => plainName(key) === plainName(name)).map(([, value]) => value);
     const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${nameIn(name)}["“”]\\s*:`, 'gi'))].length;
     const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
-    const filled = said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field));
-    return [name, isClear ? [...new Set(filled)] : []];
+    const filled = new Set(said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field)));
+    if (filled.has(YES_EXPLAINED)) filled.delete(YES); // the same yes, once without the explanation
+    return [name, isClear ? [...filled] : []];
   }));
 }
 
@@ -700,7 +724,7 @@ const readPlaces = (text) => readByKin(text, { places: isPlace });
 
 /** Whether the Kin is still in the saved place: its own yes or no or, when it left that out, by the place that it wrote. */
 function samePlace(saved, same, place) {
-  if (same !== LEFT_OUT || place === null) return same;
+  if (same !== LEFT_OUT || place === null) return checkedYes(same, { place: saved }, { place });
   return isSameText(saved, place) ? YES : NO;
 }
 
@@ -795,7 +819,7 @@ function clothesKept({ upper, lower }, said) {
 
 /** Whether the Kin still wears the saved outfit: its own yes or no or, when it left that out, by the parts that it named. */
 function sameOutfit(saved, same, worn) {
-  if (same !== LEFT_OUT || !hasClothes(worn)) return same;
+  if (same !== LEFT_OUT || !hasClothes(worn)) return checkedYes(same, saved, worn);
   const isSaved = Object.entries(worn).every(([part, text]) => text === null || isSameText(saved[part], text));
   return isSaved ? YES : NO;
 }
@@ -1223,7 +1247,7 @@ function closedUntil({ state, now, ahead }) {
 // What the last reply to the clock's question says, and whether the files of the Kins hold it.
 
 // All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
-const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_OR_NO, ...placeQuestion(null).fields });
+const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: STILL_SAME, ...placeQuestion(null).fields });
 
 /** The last reply of this Kin and what it says: { reply, said }, `said` null when nothing in it could be read. Or null. */
 function lastReply({ state, kinId }) {

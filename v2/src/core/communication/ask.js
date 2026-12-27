@@ -1,5 +1,5 @@
 // Closed questions: the Kin completes one line of JSON, and only what it clearly filled in counts.
-import { LEFT_OUT, TEXT } from '../field.js';
+import { LEFT_OUT, NO, STILL_SAME, TEXT, YES, YES_EXPLAINED } from '../field.js';
 import { ASK_LENGTH } from '../kindroid.js';
 import { ANSWER_LENGTH, REPLY_LENGTH } from './config.js';
 
@@ -83,16 +83,24 @@ const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*
 
 /** What may follow an option: nothing, or a comma, a parenthesis or a dash, and its explanation. A hyphen is a dash only beside a space. */
 const AFTER_OPTION = /^(?:$|\s*[,(]|\s*(?![-‐‑])\p{Pd}|\s+[-‐‑]|[-‐‑]\s)/u;
-/** The words of a text, each with a space around it. What a hyphen joins is one word. */
-const wordsOf = (text) => ` ${(text.match(/[\p{L}\p{M}\p{N}]+(?:[-‐‑][\p{L}\p{M}\p{N}]+)*/gu) ?? []).join(' ')} `;
+/** A word. What a hyphen joins is one. */
+const WORD = /[\p{L}\p{M}\p{N}]+(?:[-‐‑][\p{L}\p{M}\p{N}]+)*/gu;
+/** The words of a text, each with a space around it. */
+const wordsOf = (text) => ` ${(text.match(WORD) ?? []).join(' ')} `;
+/** A word in lower case, with JSON's own words for yes and no as those. */
+const asOption = (word) => (word === 'true' ? YES : word === 'false' ? NO : word);
 
-/** The option that a value (in lower case) says, or null. With another one in the explanation, nothing is clear. */
+/**
+ * The option that a value (in lower case) says, or null. With another one in the explanation, nothing is clear. A yes with
+ * an explanation is YES_EXPLAINED where the options are STILL_SAME.
+ */
 function optionOf(value, options) {
   const names = options.map((option) => option.toLowerCase());
   const said = names.findIndex((name) => value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length)));
   if (said < 0) return null;
   const explanation = wordsOf(value.slice(names[said].length));
-  return names.some((name, i) => i !== said && explanation.includes(wordsOf(name))) || names[said] === 'unknown' ? null : options[said];
+  if (names.some((name, i) => i !== said && explanation.includes(wordsOf(name))) || names[said] === 'unknown') return null;
+  return options === STILL_SAME && options[said] === YES && explanation.trim() ? YES_EXPLAINED : options[said];
 }
 
 /** What one value says, or null when it says nothing that can be used. */
@@ -102,7 +110,7 @@ function understood(value, field) {
     return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
-  const said = withoutStop(withoutSlot(String(value))).toLowerCase().replace(/^true\b/, 'yes').replace(/^false\b/, 'no');
+  const said = withoutStop(withoutSlot(String(value))).toLowerCase().replace(WORD, asOption);
   return optionOf(said, field);
 }
 
@@ -119,8 +127,9 @@ function saidIn(reply, fields) {
     const said = objects.flatMap(Object.entries).filter(([key]) => plainName(key) === plainName(name)).map(([, value]) => value);
     const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${nameIn(name)}["“”]\\s*:`, 'gi'))].length;
     const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
-    const filled = said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field));
-    return [name, isClear ? [...new Set(filled)] : []];
+    const filled = new Set(said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field)));
+    if (filled.has(YES_EXPLAINED)) filled.delete(YES); // the same yes, once without the explanation
+    return [name, isClear ? [...filled] : []];
   }));
 }
 

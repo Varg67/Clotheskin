@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ANSWER_STATUS, LEFT_OUT } from '../../../src/core/field.js';
+import { ANSWER_STATUS, LEFT_OUT, YES_EXPLAINED } from '../../../src/core/field.js';
 import { LAST_QUESTION, ONE_PIECE } from '../../../src/core/outfit/config.js';
 import { outfitAfter, readOutfits } from '../../../src/core/outfit/outfit.js';
 import { DamagedFile } from '../../../src/core/saved.js';
@@ -151,4 +151,30 @@ test('same with nothing saved, or when the question went without it, is unknown'
   assert.deepEqual(outfitAfter(changed, answer(undefined, 'same', 'same', 'same'), NOW), changed);
   for (const same of [undefined, 'no', LEFT_OUT]) assert.deepEqual(outfitAfter(changed, answer(same, 'top', 'same', 'same'), NOW), { ...parts('top', null), ...NEW });
   assert.deepEqual(outfitAfter(WORN, answer(undefined, 'same', 'same'), NOW), { ...WORN, status: UNCONFIRMED });
+});
+
+test('a yes with an explanation is a yes only when no part beside it is another one (stories 71 and 73)', () => {
+  const after = (last, same, ...said) => outfitAfter(last, answer(same, ...said), NOW);
+  const all = [WORN.upper, WORN.lower, WORN.shoes, WORN.accessories];
+  for (const status of [CONFIRMED, UNCONFIRMED]) {
+    const last = { ...WORN, status };
+    for (const said of [all, [null, null], ['same', 'JEANS.', 'Same.', ' none '], [WORN.upper, null, 'boots'], [null, null, 'boots']]) {
+      assert.deepEqual(after(last, YES_EXPLAINED, ...said), { ...WORN, checkedAt: NOW }, said.join());
+    }
+    for (const said of [[...all.slice(0, 2), 'none', 'none'], ['top', ...all.slice(1)], [all[0], 'skirt'], [null, null, 'none'], [null, null, null, 'ring'], ['dress', ONE_PIECE]]) {
+      assert.deepEqual(after(last, YES_EXPLAINED, ...said), { ...last, status: UNCONFIRMED }, said.join());
+      assert.deepEqual(after(last, 'yes', ...said), { ...WORN, checkedAt: NOW }, `${said.join()}: a yes alone always counts`);
+    }
+  }
+  const bare = { ...WORN, shoes: null, accessories: null };
+  assert.deepEqual(after(bare, YES_EXPLAINED, 'same', 'jeans', 'heels'), { ...bare, shoes: 'heels', checkedAt: NOW }, 'a part that was unknown is filled in');
+  assert.deepEqual(after(bare, YES_EXPLAINED, 'top', 'jeans', 'heels'), { ...bare, status: UNCONFIRMED }, 'but only by a yes');
+  const dress = { ...WORN, upper: 'Red dress', lower: ONE_PIECE };
+  for (const said of [['red dress', 'one-piece'], ['One Piece', 'red dress'], ['red dress', 'Red dress'], ['same', 'same']]) {
+    assert.deepEqual(after(dress, YES_EXPLAINED, ...said), { ...dress, checkedAt: NOW }, `${said.join()}: one piece is read before`);
+  }
+  assert.equal(after(dress, YES_EXPLAINED, 'red dress', 'tights').status, UNCONFIRMED);
+  const half = { ...WORN, upper: 'Red dress', lower: null };
+  assert.deepEqual(after(half, YES_EXPLAINED, 'red dress', 'one piece'), { ...half, lower: ONE_PIECE, checkedAt: NOW });
+  for (const last of [null, { ...WORN, status: CHANGED }]) assert.deepEqual(after(last, YES_EXPLAINED, 'top', 'skirt'), { ...parts('top', 'skirt'), ...NEW }, 'nothing to compare with');
 });

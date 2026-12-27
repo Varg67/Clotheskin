@@ -91,6 +91,6 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `load` | Arquivos enormes, 20 telas juntas, celular 6 vezes mais lento e uma tela aberta por 7 dias |
 | `unused` | Frases que nunca aparecem, e partes da tela ou do estilo que ninguém usa |
 | `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito. `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto, a nota da última pergunta da roupa, a pergunta da roupa que sai um pouco mais cedo e, com um celular de hora errada, a hora mais recente. `--explain notes` aceita só essa pergunta mais cedo, e serve para a versão de antes das correções dos avisos (`--against 495d798`). Nenhum módulo pede avisos nessa comparação. `--explain sleep` aceita só o que o sono muda |
-| `mutants` | Quebra uma regra de cada vez, em 380 cópias do app, e confere se a bateria percebe. Roda por grupos (`--group clock`, por exemplo), e o da tela usa o `kin` oficial |
+| `mutants` | Quebra uma regra de cada vez, em 380 cópias do app, e confere se a bateria percebe. Roda por grupos (`--group clock`, por exemplo), e os maiores em partes (`--share 2 --of 5`), e o da tela usa o `kin` oficial |
 
 Se uma regra de `clock.md`, de `communication.md` ou de `sleep.md` mudar, mude também `model.mjs`, `notes-model.mjs` ou `sleep-model.mjs`, a partir do documento e não do código.

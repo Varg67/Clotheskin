@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ANSWER_STATUS, LEFT_OUT } from '../../../src/core/field.js';
+import { ANSWER_STATUS, LEFT_OUT, YES_EXPLAINED } from '../../../src/core/field.js';
 import { placeAfter, readPlaces } from '../../../src/core/place/place.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 
@@ -99,4 +99,18 @@ test('same as the whole text is the saved place, before anything is decided (sto
   assert.deepEqual(placeAfter(HOME, answer('no', 'same'), NOW), { place: HOME.place, since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
   assert.equal(placeAfter(HOME, answer('no', 'same room'), NOW).place, 'same room', 'more than the word is a text');
   assert.equal(placeAfter(HOME, answer('yes', 'same', 'same'), NOW).action, 'same', 'an action is not asked about again');
+});
+
+test('a yes with an explanation is a yes only without another place beside it (stories 72 and 73)', () => {
+  for (const status of [CONFIRMED, UNCONFIRMED]) for (const action of ['reading', null]) {
+    const last = { ...HOME, status };
+    const after = (same, place) => placeAfter(last, answer(same, place, action), NOW);
+    for (const place of [HOME.place, ' Cozinha  “AZUL”. ', 'same', null]) assert.deepEqual(after(YES_EXPLAINED, place), after('yes', null), String(place));
+    for (const place of ['garden', 'cozinha', 'same room']) assert.deepEqual(after(YES_EXPLAINED, place), after(null, null), place);
+    assert.deepEqual(after('yes', 'garden'), { ...last, ...after('yes', null) }, 'a yes alone always counts (story 74)');
+  }
+  const none = { place: null, since: null, checkedAt: null, status: UNCONFIRMED, action: 'cooking', actionAt: BEFORE };
+  for (const last of [null, none, { ...HOME, status: CHANGED }]) for (const place of ['garden', 'same', null]) {
+    assert.deepEqual(placeAfter(last, answer(YES_EXPLAINED, place), NOW), placeAfter(last, answer('yes', place), NOW), 'nothing to compare with');
+  }
 });

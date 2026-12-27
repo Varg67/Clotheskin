@@ -367,8 +367,8 @@ test('an explanation after yes or no does no harm (stories 63 and 64)', async ()
   assert.deepEqual([world.place().place, world.place().status], ['garden', 'confirmed']);
 });
 
-test('what is no clear answer leaves the sleep as it was, not confirmed (story 65)', async () => {
-  for (const unclear of ['yes, no longer awake', 'yes, no, unknown', 'yes sleeping', 'no-one']) {
+test('what is no clear answer leaves the sleep as it was, not confirmed (stories 65 and 75)', async () => {
+  for (const unclear of ['yes, false', 'true, no', 'yes, no longer awake', 'yes, no, unknown', 'yes sleeping', 'no-one']) {
     const world = sleeper({ says: [[at('23:15'), 'yes'], [at('00:15'), unclear]] });
     await world.runUntil(at('00:20'));
     assert.deepEqual([world.sleep().status, world.sleep().isAsleep, world.restUntil()], ['unconfirmed', true, null], unclear);
@@ -408,4 +408,32 @@ test('field names with a backslash or in other capitals, and a full stop after t
     const { status, since, checkedAt } = JSON.parse(world.files.get('outfit.json')).outfits.k1;
     assert.deepEqual([status, checkedAt > since], ['confirmed', true]);
   }
+});
+
+const CLOTHES = '{"upper":"shirt","lower":"jeans","shoes":"sneakers"}';
+const outfitOf = (world) => JSON.parse(world.files.get('outfit.json')).outfits.k1;
+
+test('a yes to the outfit whose explanation may take it back (stories 71 and 73)', async () => {
+  const world = await living([], { outfit: CLOTHES });
+  const first = outfitOf(world);
+  world.replies.outfit = () => '{"same_outfit":"yes, but I took off my shoes","upper":"shirt","lower":"jeans","shoes":"none"}';
+  await world.runUntil(at('23:20'));
+  assert.deepEqual(outfitOf(world), { ...first, status: 'unconfirmed' });
+  world.replies.outfit = () => '{"same_outfit":"yes, as before","upper":"Shirt.","lower":"same","accessories":"ring"}';
+  await world.runUntil(at('00:20'));
+  assert.match(world.asks.at(-1).question, /Your saved outfit: shirt, jeans, sneakers\.[^]*"same_outfit"/, 'it is asked again');
+  const now = outfitOf(world);
+  assert.deepEqual(now, { ...first, accessories: 'ring', checkedAt: now.checkedAt });
+  assert.ok(now.checkedAt > at('00:15'));
+});
+
+test('a yes to the place, with an explanation and alone (stories 72 to 74)', async () => {
+  const after = async (same, place) => {
+    const world = await living([JSON.stringify({ same_place: same, place, action: 'reading', asleep: 'no' })]);
+    const { place: saved, status, action, checkedAt } = world.place();
+    return [saved, status, action, checkedAt > at('23:15')];
+  };
+  assert.deepEqual(await after('yes, just moved to the garden', 'garden'), ['kitchen', 'unconfirmed', 'reading', false]);
+  for (const place of ['Kitchen', 'same', undefined, 'unknown']) assert.deepEqual(await after('yes, still here', place), ['kitchen', 'confirmed', 'reading', true], place);
+  assert.deepEqual(await after('yes', 'garden'), ['kitchen', 'confirmed', 'reading', true]);
 });

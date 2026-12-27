@@ -1,5 +1,5 @@
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
-import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, confirmedNow, inFull, isCurrent, isSameText } from '../field.js';
+import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, checkedYes, confirmedNow, inFull, isCurrent, isSameText } from '../field.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
 import { LAST_QUESTION, ONE_PIECE } from './config.js';
 
@@ -47,7 +47,7 @@ function clothesKept({ upper, lower }, said) {
 
 /** Whether the Kin still wears the saved outfit: its own yes or no or, when it left that out, by the parts that it named. */
 function sameOutfit(saved, same, worn) {
-  if (same !== LEFT_OUT || !hasClothes(worn)) return same;
+  if (same !== LEFT_OUT || !hasClothes(worn)) return checkedYes(same, saved, worn);
   const isSaved = Object.entries(worn).every(([part, text]) => text === null || isSameText(saved[part], text));
   return isSaved ? YES : NO;
 }

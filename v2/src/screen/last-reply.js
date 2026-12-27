@@ -1,7 +1,7 @@
 // What the last reply to the clock's question says, and whether the files of the Kins hold it.
 import { RESULT } from '../core/clock/records.js';
 import { readCheck } from '../core/communication/ask.js';
-import { LEFT_OUT, YES_OR_NO } from '../core/field.js';
+import { LEFT_OUT, STILL_SAME } from '../core/field.js';
 import { placeAfter } from '../core/place/place.js';
 import { placeQuestion } from '../core/place/question.js';
 import { sleepAfter, sleepNow } from '../core/sleep/sleep.js';
@@ -9,7 +9,7 @@ import { RUN_ENDS_MS } from './config.js';
 import { kindroidTime } from './view.js';
 
 // All that the question of a send may ask; `same_place` is in it only when a place was saved (core/communication/directive.js).
-const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: YES_OR_NO, ...placeQuestion(null).fields });
+const ASKED = /** @type {Record<string, string[]|'text'>} */ ({ same_place: STILL_SAME, ...placeQuestion(null).fields });
 
 /** The last reply of this Kin and what it says: { reply, said }, `said` null when nothing in it could be read. Or null. */
 function lastReply({ state, kinId }) {

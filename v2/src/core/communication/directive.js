@@ -1,6 +1,6 @@
 // The directive: what a question tells the Kin about itself, because it may arrive in the middle of a scene. Its words are
 // the owner's: a change needs a new approval.
-import { YES_OR_NO } from '../field.js';
+import { STILL_SAME } from '../field.js';
 import { wallClock } from '../time.js';
 import { plainLine } from './ask.js';
 
@@ -30,6 +30,6 @@ export function directed({ topic, saved = null, known = [], lines, still = '', f
   return {
     title: DIRECTIVE,
     lines: [who, facts, ...lines, hasSaved ? still : ''].filter(Boolean),
-    fields: { ...(hasSaved && { [`same_${topic}`]: YES_OR_NO }), ...fields },
+    fields: { ...(hasSaved && { [`same_${topic}`]: STILL_SAME }), ...fields },
   };
 }

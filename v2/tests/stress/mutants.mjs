@@ -2,13 +2,15 @@
 // and the test with the Kin have rules too: those the app's own tests must notice. What the panel does with a choice, and
 // what a real run asks, e2e.mjs must notice: it needs the official `kin`, so without KIN_CLI that group is left out. What the panel
 // says of the sleep panel-stories.mjs must notice.
+//   node v2/tests/stress/mutants.mjs [--group sleep [--share 2 --of 5]]   the second fifth of that group
 import { join } from 'node:path';
 import { copyOf } from './app-copy.mjs';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
 const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'cards', 'regress', 'panel'];
-const part = openPart({ app: APP, group: ['all', ...GROUPS] }, { shown: 48 });
+const part = openPart({ app: APP, group: ['all', ...GROUPS], share: 1, of: 1 }, { shown: 48 });
+if (part.share > part.of) throw new Error(`--share ${part.share}: there are only ${part.of}`);
 const SCHEDULE = 'src/core/clock/schedule.js';
 const CONFIG = 'src/core/clock/config.js';
 const SETTINGS = 'src/core/clock/settings.js';
@@ -540,7 +542,9 @@ const BROKEN = {
   sleep: OF_THE_SLEEP, cards: OF_THE_CARDS, regress: OF_THE_COMPARISON, panel: OF_THE_PANEL,
 };
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
-const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]]));
+/** Every nth one: those that take the longest stand together, so each share gets some of them. */
+const isInShare = (_, i) => i % part.of === part.share - 1;
+const MUTANTS = groups.flatMap((group) => BROKEN[group].map((mutant) => [mutant, JUDGES[group]])).filter(isInShare);
 
 /** The judge that notices, or null. A mutant is one change, or a list of them. */
 async function noticedBy(mutant, judges) {

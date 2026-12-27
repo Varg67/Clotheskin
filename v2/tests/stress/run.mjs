@@ -13,12 +13,16 @@ const { values } = parseArgs({ options: { against: { type: 'string' }, explain: 
 const seed = Number(values.seed);
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
-/** The groups of mutants.mjs. All in one would last too long, and `panel` needs the official `kin`. */
-const BROKEN = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'cards', 'regress'];
+/**
+ * The groups of mutants.mjs, each in so many shares that one takes about half of its limit beside three others.
+ * `panel` needs the official `kin`.
+ */
+const BROKEN = { clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 1, sleep: 5, cards: 2, regress: 2 };
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
-const mutantsOf = (group) => ['mutants.mjs', '--group', group];
+const mutantsOf = (group, shares = 1) => Array.from({ length: shares }, (_, i) => (
+  ['mutants.mjs', '--group', group, ...(shares > 1 ? ['--share', i + 1, '--of', shares] : [])]));
 const PARTS = [
-  ...BROKEN.map(mutantsOf),
+  ...Object.entries(BROKEN).flatMap(([group, shares]) => mutantsOf(group, shares)),
   ['rules.mjs', '--worlds', 200],
   ['rules.mjs', '--worlds', 150, '--outfit'],
   ['rules.mjs', '--quiet', '--worlds', 4, '--days', 200],
@@ -68,7 +72,7 @@ PARTS.push(...IN_OTHERS.filter(canRun));
 const REAL_TIME = [['network.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-row.mjs', '--engine', engine])];
 const WITH_KIN = [
   ...['question', 'before', 'after', 'notes', 'outfit', 'test', 'sleep', 'hour'].map((calls) => ['faults.mjs', '--calls', calls]),
-  ['app-load.mjs'], ['notes-load.mjs'], ['e2e.mjs'], ['e2e.mjs', '--notes', '--worlds', 2], ['e2e.mjs', '--sleep', '--worlds', 2], mutantsOf('panel'),
+  ['app-load.mjs'], ['notes-load.mjs'], ['e2e.mjs'], ['e2e.mjs', '--notes', '--worlds', 2], ['e2e.mjs', '--sleep', '--worlds', 2], ...mutantsOf('panel'),
 ];
 if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
 
@@ -82,13 +86,16 @@ const WITHOUT_CHANCE = [
 ];
 const nameOf = (words) => words.join(' ');
 
+const secondsSince = (moment) => Math.round((Date.now() - moment) / 1000);
+
 const failed = [];
 const startedAt = Date.now();
 async function run([script, ...args]) {
   const isSeeded = WITHOUT_CHANCE.includes(script) || args.includes('--seed');
+  const beganAt = Date.now();
   const { ok, said } = await runPart(script, isSeeded ? args : [...args, '--seed', seed], script === 'mutants.mjs' ? LONGEST_MUTANTS_MS : undefined);
   if (!ok) failed.push(nameOf([script, ...args]));
-  console.log(`${ok ? 'ok    ' : 'FAILED'} ${nameOf([script, ...args])}\n${said.trimEnd()}`);
+  console.log(`${ok ? 'ok    ' : 'FAILED'} ${nameOf([script, ...args])} (${secondsSince(beganAt)} s)\n${said.trimEnd()}`);
 }
 await inParallel(PARTS, run);
 await inParallel(REAL_TIME, run, 2);
@@ -97,6 +104,6 @@ await inParallel(ALONE, run, 1);
 if (!values.against) console.log('left out: the comparison with an older version (--against <git revision>)');
 if (!process.env.KIN_CLI) for (const words of WITH_KIN) console.log(`left out: ${nameOf(words)}, that needs the official kin.mjs (KIN_CLI)`);
 for (const words of IN_OTHERS.filter((one) => !canRun(one))) console.log(`left out: ${nameOf(words)}, that needs this engine (ENGINES_PATH)`);
-console.log(`${PARTS.length + REAL_TIME.length + ALONE.length} parts, ${failed.length} failed, ${Math.round((Date.now() - startedAt) / 1000)} s`);
+console.log(`${PARTS.length + REAL_TIME.length + ALONE.length} parts, ${failed.length} failed, ${secondsSince(startedAt)} s`);
 for (const name of failed) console.log(`  FAILED ${name}`);
 process.exitCode = failed.length ? 1 : 0;

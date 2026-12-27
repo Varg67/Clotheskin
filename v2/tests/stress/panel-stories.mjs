@@ -556,25 +556,31 @@ const NIGHTS = {
     await openAt(s, '25:18');
     await s.shows(thePlace('Place confirmed', 'Confirmed at 01:15. The same since 4 Aug, 22:15.'));
   },
-  /** A yes with an explanation beside another place is no clear answer: the panel reads it as the run does, saved or not. */
+  /**
+   * A yes with an explanation beside another place is no clear answer: the panel reads it as the run does, saved or not. Without an
+   * action nothing but that tells it that the reply was saved.
+   */
   async doubt(s) {
     goesToBed(s);
     await s.until('22:18');
     const says = (said) => s.kinIs((n, question) => (
-      { text: topicOf(question) === PLACE ? JSON.stringify({ ...said, action: 'reading', asleep: 'no' }) : '{"same_outfit":"yes"}' }));
-    says({ same_place: 'yes, just moved to the garden', place: 'garden' });
+      { text: topicOf(question) === PLACE ? JSON.stringify({ action: 'reading', ...said, asleep: 'no' }) : '{"same_outfit":"yes"}' }));
+    const moved = { same_place: 'yes, just moved to the garden', place: 'garden' };
+    says({ ...moved, action: 'unknown' });
     await openAt(s, '23:18');
-    await s.shows({
-      ...thePlace('Place not confirmed', 'The last reply was not clear about the place. Last confirmed at 22:15. The app asks again at the next send.'),
-      place: 'bedroom', action: 'reading',
-    });
-    s.world.plan = (call, path) => (call === 'write' && path === FILES.PLACE ? OFFLINE() : {});
+    const unclear = 'The last reply was not clear about the place. Last confirmed at';
+    await s.shows({ ...thePlace('Place not confirmed', `${unclear} 22:15. The app asks again at the next send.`), place: 'bedroom' });
+    says(moved);
     await openAt(s, '24:18');
-    await s.shows(thePlace('Place not confirmed', 'The 00:15 reply could not be saved. This is from 4 Aug, 23:15.'));
+    const again = thePlace('Place not confirmed', `${unclear} 4 Aug, 22:15. The app asks again at the next send.`);
+    await s.shows({ ...again, place: 'bedroom', action: 'reading' });
+    s.world.plan = (call, path) => (call === 'write' && path === FILES.PLACE ? OFFLINE() : {});
+    await openAt(s, '25:18');
+    await s.shows(thePlace('Place not confirmed', 'The 01:15 reply could not be saved. This is from 00:15.'));
     s.world.plan = () => ({});
     says({ same_place: 'yes, still here', place: 'bedroom' });
-    await openAt(s, '25:18');
-    await s.shows(thePlace('Place confirmed', 'Confirmed at 01:15. The same since 4 Aug, 22:15.'));
+    await openAt(s, '26:18');
+    await s.shows(thePlace('Place confirmed', 'Confirmed at 02:15. The same since 4 Aug, 22:15.'));
   },
   /** What the table "In the panel" of docs/modules/sleep.md says beside what the stories do. */
   async cards(s) {

@@ -57,7 +57,7 @@ export function withoutExplanation(text, options) {
 export function isExplainedYes(text) {
   const value = unwrapped(text);
   const option = withoutExplanation(value, ['yes', 'no', 'unknown']);
-  return option === 'yes' && wordsIn(value).filter(Boolean).length > 1;
+  return option === 'yes' && wordsIn(value).filter((word) => /[\p{L}\d]/u.test(word)).length > 1;
 }
 
 const plain = (text) => unwrapped(text).toLowerCase().replace(/[\s.]/g, '');

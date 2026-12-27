@@ -28,10 +28,14 @@ const AROUND = [
   (text) => `${text}\n${text}`, // the same again
   (text) => `${text}\n${'z'.repeat(REFUSED)}`, (text) => `Is it yes or no? ${PRIVATE} yes. ${text}`,
 ];
-/** What must not hold a piece of the text itself: a letter is lost or comes twice, it is cut, or it says something else once more. */
+const SIGNS = ['"', '{', '}', ',', ':', '\\', '\n', '[', ']', ' ', '\u0000'];
+/**
+ * What must not hold a piece of the text itself: a letter is lost, a sign or a letter too many, or it is cut. `end`: where the value
+ * ends. A letter there makes another word of its last one, so that "true, no" would be a yes.
+ */
 const DAMAGES = [
-  (random, text, spots) => { const at = random.pick(spots); return text.slice(0, at) + text.slice(at + 1); },
-  (random, text, spots) => { const at = random.pick(spots); return text.slice(0, at) + random.pick(['"', '{', '}', ',', ':', '\\', '\n', '[', ']', ' ', '\u0000', 'e']) + text.slice(at); },
+  (random, text, { spots }) => { const at = random.pick(spots); return text.slice(0, at) + text.slice(at + 1); },
+  (random, text, { spots, end }) => { const at = random.pick(spots); return text.slice(0, at) + random.pick(at === end ? SIGNS : [...SIGNS, 'e']) + text.slice(at); },
   (random, text) => text.slice(0, random.below(text.length)),
   (random, text) => text.slice(random.below(text.length)),
 ];
@@ -53,11 +57,12 @@ function written(random, fields, { value, other }) {
   return { text: damaged, isGood: false };
 }
 
-/** Where a letter may change without making another value of this one: not in the value itself. */
+/** Where a letter may change without making another value of this one: not in the value itself, which has its `end` there. */
 function spotsIn(text, value) {
   const from = typeof value === 'string' && value ? text.indexOf(value) : -1;
   const all = Array.from({ length: text.length + 1 }, (_, i) => i);
-  return from < 0 ? all : all.filter((i) => i < from || i >= from + value.length);
+  const end = from < 0 ? null : from + value.length;
+  return { end, spots: end === null ? all : all.filter((i) => i < from || i >= end) };
 }
 
 const twoDigits = (n) => String(n).padStart(2, '0');

@@ -8,6 +8,10 @@ export const YES = 'yes';
 export const NO = 'no';
 /** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
 export const YES_OR_NO = [YES, NO, 'unknown'];
+/** The same options, for whether something is still as saved: only there a yes with an explanation is told apart. */
+export const STILL_SAME = [...YES_OR_NO];
+/** In place of a yes to that: the Kin explained it, and the explanation may take it back. checkedYes decides. */
+export const YES_EXPLAINED = 'yes, explained';
 /** In place of one of those: the reply does not name the field at all. Then what the Kin wrote beside it can tell. */
 export const LEFT_OUT = 'left out';
 
@@ -22,6 +26,17 @@ export const isSameText = (one, other) => one !== null && other !== null && plai
 export function inFull(text, saved, asked) {
   if (!isSameText(text, 'same')) return text;
   return asked === undefined ? null : saved;
+}
+
+/**
+ * An answer to whether something is still as saved, once a yes that the Kin explained is checked by what it wrote beside
+ * it, for the app does not read the explanation: a yes when no field differs from the saved one, otherwise no clear
+ * answer (null). A field that is unknown on either side does not differ. Any other answer stays.
+ */
+export function checkedYes(same, saved, written) {
+  if (same !== YES_EXPLAINED) return same;
+  const isOther = ([field, text]) => text !== null && saved[field] !== null && !isSameText(saved[field], text);
+  return Object.entries(written).some(isOther) ? null : YES;
 }
 
 /** How sure a saved answer is: its `status`. `since` is when the Kin gave it, `checkedAt` when it last confirmed it. */

@@ -1,5 +1,5 @@
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
-import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, confirmedNow, inFull, isCurrent, isSameText } from '../field.js';
+import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, checkedYes, confirmedNow, inFull, isCurrent, isSameText } from '../field.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
 
 const NO_PLACE = { place: null, since: null, checkedAt: null, status: ANSWER_STATUS.UNCONFIRMED };
@@ -18,7 +18,7 @@ export const readPlaces = (text) => readByKin(text, { places: isPlace });
 
 /** Whether the Kin is still in the saved place: its own yes or no or, when it left that out, by the place that it wrote. */
 function samePlace(saved, same, place) {
-  if (same !== LEFT_OUT || place === null) return same;
+  if (same !== LEFT_OUT || place === null) return checkedYes(same, { place: saved }, { place });
   return isSameText(saved, place) ? YES : NO;
 }
 

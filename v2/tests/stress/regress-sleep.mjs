@@ -4,8 +4,8 @@
 // explanation, with names in another spelling, and one that says "same".
 import { FILES } from '../../src/core/saved.js';
 import {
-  NOT_CLEAR, NOT_KNOWN, SAME_WAYS, isSame, renamed, unwrapped, waysOf, withUsualNames, withoutExplanation, withoutStop, wrapped,
-  wrappedAndStopped,
+  NOT_CLEAR, NOT_KNOWN, SAME_WAYS, differs, isExplainedYes, isSame, renamed, unwrapped, waysOf, withUsualNames, withoutExplanation,
+  withoutStop, wrapped, wrappedAndStopped,
 } from './reading.mjs';
 import { SLEEP_COPY, SLEEP_FILE, WAIT_MAX } from './sleep-model.mjs';
 import { FAILURES, chanceOf } from './trouble.mjs';
@@ -69,6 +69,13 @@ const isOption = (name) => name.startsWith('same_');
 /** The parts in which "same" counts: not the action. */
 const KEEPS = ['place', 'upper', 'lower', 'shoes', 'accessories'];
 
+/** A yes with an explanation and, in a field beside it, another thing than what the question `held`: that is no clear answer. */
+function isDoubtful(json, held) {
+  const said = Object.entries(JSON.parse(json));
+  return said.some(([name, value]) => isOption(name) && typeof value === 'string' && isExplainedYes(value))
+    && said.some(([name, value]) => KEEPS.includes(name) && differs(value, held[name]));
+}
+
 /**
  * The rules by which this version reads more answers, one after the other: each gives a reply as the older version understands it, and
  * leaves any other as it is. `held`: what the question held, by the names of its fields.
@@ -77,8 +84,8 @@ export const READINGS = {
   'a name in another spelling counts, and a backslash before an underscore goes': withUsualNames,
   'an answer in brackets counts': (json) => withValues(json, (value) => (value.trim().endsWith(']') ? unwrapped(value) : value)),
   'a full stop after the brackets does no harm': (json) => withValues(json, (value) => (value.trim().endsWith('].') ? unwrapped(value) : value)),
-  'an option with an explanation counts': (json) => (
-    withValues(json, (value, name) => (isOption(name) ? withoutExplanation(value, OPTIONS_OF_ALL) : value))),
+  'an option with an explanation counts': (json, held) => (isDoubtful(json, held) ? json
+    : withValues(json, (value, name) => (isOption(name) ? withoutExplanation(value, OPTIONS_OF_ALL) : value))),
   'an option with a full stop counts': (json) => withValues(json, (value, name) => (isOption(name) ? withoutStop(value.trim()) : value)),
   '"same" stands for what is saved': (json, held) => (
     withValues(json, (value, name) => (KEEPS.includes(name) && isSame(value) ? (held[name] ?? 'unknown') : value))),

@@ -26,6 +26,19 @@ function sameIn(story, saved, right) {
   for (const [name, value] of Object.entries(right)) story.same(`the saved ${name}`, saved?.[name], value);
 }
 
+/** What Kin A wears in the stories of a yes with an explanation, and says of it. */
+const SNEAKERS = {
+  worn: { upper: 'shirt', lower: 'jeans', shoes: 'sneakers', accessories: 'none' }, wears: (more) => JSON.stringify({ ...SNEAKERS.worn, ...more }),
+};
+const placed = (said) => JSON.stringify({ asleep: 'no', ...said });
+/** A story from the moment on at which the kitchen is saved, at 22:15. */
+async function inTheKitchen(story) {
+  const night = nightOf(story, { sleeps: {}, place: { place: 'kitchen' } });
+  await story.until('22:15');
+  night.place({ place: 'kitchen', status: 'confirmed' });
+  return night;
+}
+
 /**
  * A story as the guide begins it: Play at 22:02, the slider at an hour, and Kin A that goes to bed at 23:15 and wakes up at 07:30.
  * `sleeps` and `hours`: what it says, by the time. `place`: what it says of its place.
@@ -675,5 +688,59 @@ export const SLEEP_STORIES = {
   70: async (story) => {
     const night = await atRest(story, { place: { place: '[my bedroom].' }, hours: { '00:00': '[07:30].' } });
     night.place({ place: 'my bedroom', status: 'confirmed' });
+  },
+  71: async (story) => {
+    const [night, { wears }] = [nightOf(story, { sleeps: {} }), SNEAKERS];
+    night.end(OUTFIT, { text: wears() });
+    await story.until('22:15');
+    night.end(OUTFIT, { text: wears({ same_outfit: 'yes, but I took off my shoes', shoes: 'none' }) });
+    await story.until('23:15');
+    night.outfit({ ...SNEAKERS.worn, status: 'unconfirmed' });
+    await story.until('24:15');
+    night.followed('22:15 outfit, 23:15 outfit, 24:15 outfit');
+    const { question } = story.world.asks.findLast((one) => topicOf(one.question) === OUTFIT);
+    story.same('the saved outfit in the question', question.includes('shirt, jeans, sneakers'), true);
+  },
+  72: async (story) => {
+    const night = await inTheKitchen(story);
+    night.end(PLACE, { text: placed({ same_place: 'yes, just moved to the garden', place: 'garden', action: 'reading' }) });
+    await story.until('23:15');
+    night.place({ place: 'kitchen', status: 'unconfirmed', action: 'reading' });
+    await story.until('24:15');
+    const { question } = story.world.asks.findLast((one) => topicOf(one.question) === PLACE);
+    story.same('the kitchen in the question', question.includes('kitchen'), true);
+  },
+  73: async (story) => {
+    for (const place of ['kitchen', 'Kitchen.', 'same', 'unknown', undefined]) {
+      const night = await inTheKitchen(story);
+      night.end(PLACE, { text: placed({ same_place: 'yes, still here', place, action: 'reading' }) });
+      await story.until('23:15');
+      night.place({ place: 'kitchen', status: 'confirmed', action: 'reading' });
+      story.same('confirmed at', night.clock(quarterOf(Date.parse(savedOf(story.world, FILES.PLACE, 'places').checkedAt))), '23:15');
+    }
+    for (const beside of [{}, { upper: 'same', shoes: 'Sneakers.' }, { upper: undefined, lower: 'unknown' }]) {
+      const [night, { wears, worn }] = [nightOf(story, { sleeps: {} }), SNEAKERS];
+      night.end(OUTFIT, { text: wears({ accessories: 'unknown' }) });
+      await story.until('22:15');
+      night.outfit({ ...worn, accessories: null });
+      night.end(OUTFIT, { text: wears({ same_outfit: 'yes (still)', accessories: 'ring', ...beside }) });
+      await story.until('23:15');
+      night.outfit({ ...worn, accessories: 'ring', status: 'confirmed' });
+    }
+  },
+  74: async (story) => {
+    const night = await inTheKitchen(story);
+    night.end(PLACE, { text: placed({ same_place: 'yes', place: 'garden', action: 'reading' }) });
+    await story.until('23:15');
+    night.place({ place: 'kitchen', status: 'confirmed', action: 'reading' });
+  },
+  75: async (story) => {
+    for (const unclear of ['yes, false', 'true, no']) {
+      const night = nightOf(story, { sleeps: { ...USUAL, '24:15': unclear } });
+      await story.until('24:15');
+      night.sleep('asleep 23:15-');
+      night.field('status', 'unconfirmed');
+      story.next('01:15');
+    }
   },
 };

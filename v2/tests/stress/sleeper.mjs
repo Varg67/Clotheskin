@@ -64,6 +64,7 @@ const STYLES = {
   honest: {}, 'often honest': { wrong: 0.02, unclear: 0.05 }, mistaken: { wrong: 0.15 }, forgetful: { unclear: 0.4 }, 'says yes too easily': { wrong: 0.5, isYes: true },
   'without hours': { hours: 'none' }, 'odd hours': { hours: 'any', unclear: 0.05 }, 'always the same hour': { hours: 'same' },
   'hours as on a dial': { hours: 'dial' }, 'explains everything': { habit: HABITS.explains, hours: 'in words' },
+  'explains and copies': { habit: HABITS['explains and copies'] }, 'explains and says another thing': { habit: HABITS['explains and strays'] },
   'brackets with a full stop': { habit: HABITS.stops, hours: 'stopped' }, 'says same': { habit: HABITS.same },
   'other names for the fields': { habit: HABITS.renames },
   'never sleeps': { isAwake: true },

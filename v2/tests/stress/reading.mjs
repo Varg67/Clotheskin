@@ -34,17 +34,35 @@ const EXPLAINED = [
   (option) => wrapped(`${option}, as always`),
 ];
 const allWays = (ways) => (option) => ways.map((write) => write(option));
-export const explainedWaysOf = allWays(EXPLAINED);
+/** And those of a yes and of a no alone: `true` and `false` are the same, in front and in the explanation. */
+const EXPLAINED_ALONE = {
+  yes: ['true, as always', 'yes, true', 'True (yes)', 'yes, but not quite', 'yes, just changed'], no: ['false, just resting', 'no, false', 'no (false alarm)'],
+};
+export const explainedWaysOf = (option) => [...allWays(EXPLAINED)(option), ...(EXPLAINED_ALONE[option] ?? [])];
 const BOOLEANS = { yes: [true], no: [false] };
 export const waysOf = (option) => [...allWays(WAYS)(option), ...explainedWaysOf(option), ...(BOOLEANS[option] ?? [])];
 
-const wordsIn = (text) => text.toLowerCase().split(/[^\p{L}\d-]+/u);
+const IN_FULL = { true: 'yes', false: 'no' };
+const optionIn = (word) => IN_FULL[word] ?? word;
+const wordsIn = (text) => text.toLowerCase().split(/[^\p{L}\d-]+/u).map(optionIn);
 /** What an option with an explanation says: the option alone. Any other text stays as it is, also when another option stands behind it. */
 export function withoutExplanation(text, options) {
   const [, option, explanation] = /^\s*([^\s,(–—-]+)\s*(?:[,(–—]|-(?=\s)|(?<=\s)-)(.*)$/su.exec(text) ?? [];
-  const said = option?.toLowerCase();
-  return options.includes(said) && !wordsIn(explanation).some((word) => word !== said && options.includes(word)) ? option : text;
+  const said = optionIn(option?.toLowerCase());
+  return options.includes(said) && !wordsIn(explanation).some((word) => word !== said && options.includes(word)) ? said : text;
 }
+/** Whether a text is a yes with an explanation. */
+export function isExplainedYes(text) {
+  const value = unwrapped(text);
+  const option = withoutExplanation(value, ['yes', 'no', 'unknown']);
+  return option === 'yes' && option !== value;
+}
+
+const plain = (text) => unwrapped(text).toLowerCase().replace(/[\s.]/g, '');
+const SAYS_NOTHING = ['', 'unknown', 'null', 'same'];
+/** Whether a text differs from the saved one, apart from capitals, spaces and full stops. One that is unknown, on either side, does not. */
+export const differs = (written, saved) => (
+  typeof written === 'string' && typeof saved === 'string' && !SAYS_NOTHING.includes(plain(written)) && plain(written) !== plain(saved));
 
 /** The Kin cannot tell, for a text and for an option. */
 export const NOT_KNOWN = ['unknown', 'Unknown', 'Unknown.', '[unknown]', '[unknown].'];
@@ -52,7 +70,7 @@ export const NOT_KNOWN = ['unknown', 'Unknown', 'Unknown.', '[unknown]', '[unkno
 export const NOT_CLEAR = [
   '[yes|no|unknown]', '[yes|no]', '[yes or no]', 'yes and no', 'mostly', 'probably', 'no!', 'y', '', null, 1, ['yes'], { is: 'yes' },
   'yes, no longer awake', 'yes, no, unknown', 'no (yes, a little)', 'Yes - unknown since when', 'yes, yes or no', 'yes sleeping', 'yes. Sleeping', 'yes; in bed',
-  'no-one', 'yes-ish', 'not sure', 'sim', 'sure, yes',
+  'yes, false', 'true, no', 'no, true', 'yes (false alarm)', 'False - yes', 'no-one', 'yes-ish', 'not sure', 'sim', 'sure, yes',
 ];
 
 /** The whole text of a field that stands for what is saved in it. */
@@ -74,9 +92,10 @@ export function renamed(random, json) {
 /** The same reply with its names as the question has them, and without those backslashes. */
 export const withUsualNames = (json) => named(json.replaceAll('\\_', '_'), (name) => name.toLowerCase());
 
-/** How a Kin always writes: the share of its answers in these forms. */
-const SELDOM = { explains: 0, stops: 0.05, same: 0, renames: 0 };
+/** How a Kin always writes: the share of its answers in these forms. `copies`: how many name what is saved, and with 0 none does. */
+const SELDOM = { copies: 0.5, explains: 0, stops: 0.05, same: 0, renames: 0 };
 export const HABITS = {
-  usual: SELDOM, mixed: { explains: 0.2, stops: 0.1, same: 0.2, renames: 0.2 },
-  explains: { ...SELDOM, explains: 1 }, stops: { ...SELDOM, stops: 1 }, same: { ...SELDOM, same: 0.7 }, renames: { ...SELDOM, renames: 1 },
+  usual: SELDOM, mixed: { ...SELDOM, explains: 0.2, stops: 0.1, same: 0.2, renames: 0.2 },
+  explains: { ...SELDOM, explains: 1 }, 'explains and copies': { ...SELDOM, explains: 1, copies: 1 },
+  'explains and strays': { ...SELDOM, explains: 1, copies: 0 }, stops: { ...SELDOM, stops: 1 }, same: { ...SELDOM, same: 0.7 }, renames: { ...SELDOM, renames: 1 },
 };

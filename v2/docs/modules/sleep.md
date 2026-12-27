@@ -94,6 +94,7 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 - Known limit: when `sleep.json` cannot be saved right at a no, that no is lost. The next yes then counts as the second one, and the rest lasts at most until the hour that the Kin gave.
 - Known limit: sleeps with 90 minutes or less between them are one, so a day of dozing, or an illness, becomes one long sleep in the note and on the panel.
 - Known limit: a doze in the evening with the hour of the morning as answer: the app rests until then. Play ends it.
+- Known limit: the words around the hour are not read. A length of time (`in 1:30 hours`) or the hour of something else (`I have a meeting at 10:00`) is taken for the hour of waking up when it stands alone and is less than 12 hours ahead, and the app rests until then. Play ends it.
 - Known limit: a time zone that changes during a rest: the rest ends by the zone it was planned in.
 - Known limit: who talks with the Kin in the night still sees "Asleep" until the hour, or until Play is pressed. The talk itself is not changed, since nothing was told.
 

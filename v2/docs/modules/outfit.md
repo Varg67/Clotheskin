@@ -46,6 +46,7 @@ Only the whole text `one piece` counts: a "one-piece swimsuit" is a garment. The
 |---|---|
 | nothing saved, an outfit | saved |
 | yes | the saved outfit stays word for word, confirmed now, whatever stands in the other fields. Only a part that was unknown is filled in |
+| yes with an explanation (`yes, but I took off my shoes`) | a yes when each of the four parts that the Kin wrote is the saved one, or was unknown until now; otherwise no clear answer (see [communication](communication.md)). One piece is read before that |
 | no, with an outfit | the new one replaces the whole outfit, never a part |
 | no, without an outfit | the saved one stays, marked as changed; the next message goes without it |
 | `same_outfit` left out altogether, with an outfit (the owner's decision, 24 Dec 2026) | what the Kin wrote counts: when every part that it names is the saved one, apart from capitals, spaces and full stops, it is a yes, and otherwise a no |

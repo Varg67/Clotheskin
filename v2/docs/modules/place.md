@@ -31,6 +31,7 @@ Replace each [...] with one of its options or a short text. Answer only with the
 |---|---|
 | nothing saved, a place | saved |
 | yes | the saved place stays word for word, confirmed now, whatever stands in `place` |
+| yes with an explanation (`yes, still here`) | a yes when `place` is the saved place or unknown, otherwise no clear answer: `yes, just moved to the garden` with another place (see [communication](communication.md)). The action counts in any case |
 | no, with a place | the new place replaces it |
 | no, without a clear place | the saved one stays, marked as changed, until an answer names a place |
 | `same_place` left out altogether, with a place (the owner's decision, 24 Dec 2026) | what the Kin wrote counts: the saved place, apart from capitals, spaces and full stops, is a yes, and another one a no |

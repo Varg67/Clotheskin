@@ -96,7 +96,7 @@ Todos partem do descanso iniciado às 00:15.
 
 ## O que o teste às cegas achou
 
-Do 54 ao 58 e do 63 ao 70 são do app, do 59 ao 62 são da tela.
+Do 54 ao 58 e do 63 ao 75 são do app, do 59 ao 62 são da tela.
 
 | | O que acontece | O que tem que acontecer |
 |---|---|---|
@@ -117,6 +117,11 @@ Do 54 ao 58 e do 63 ao 70 são do app, do 59 ao 62 são da tela.
 | 68 | A resposta diz `"same_place":"no"` com `"place":"same"`. Outra vez, isso vem sem nenhum lugar salvo | O lugar salvo continua, a contar de agora. Sem lugar salvo, o lugar não é conhecido |
 | 69 | A resposta usa `same\_place` e `same\_outfit`, com a barra. Ou `Place`, `ASLEEP` e `Wake_At` | Tudo é lido como sempre |
 | 70 | A resposta traz `"place":"[my bedroom]."`, e a hora `"[07:30]."` | "my bedroom" e 07:30 |
+| 71 | Camisa, jeans e tênis salvos. A resposta diz "yes, but I took off my shoes", com a camisa e o jeans copiados e `"shoes":"none"` | A roupa salva fica, com os tênis, não confirmada. O próximo envio pergunta de novo |
+| 72 | Cozinha salva. `"same_place":"yes, just moved to the garden"` com `"place":"garden"` e uma ação nova | A cozinha fica, não confirmada, e a ação nova vale |
+| 73 | `"same_place":"yes, still here"` com o lugar copiado, com `"same"` ou sem lugar. O mesmo na roupa, e uma parte que ainda não era conhecida vem escrita | Confirmado. A parte que faltava é preenchida |
+| 74 | `"same_place":"yes"`, sem explicação, com outro lugar escrito | Vale o "yes": o lugar salvo, confirmado |
+| 75 | `"asleep":"yes, false"` ou `"true, no"` | Sem resposta clara |
 
 ## Sempre
 

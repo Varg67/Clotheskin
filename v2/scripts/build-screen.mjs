@@ -11,7 +11,7 @@ const SOURCES = [
   'core/clock/config.js', 'core/clock/failures.js', 'core/clock/schedule.js', 'core/clock/settings.js',
   'core/clock/records.js',
   'core/connection/config.js', 'core/connection/light.js',
-  'core/field.js', 'core/communication/config.js', 'core/communication/ask.js',
+  'core/field.js', 'core/communication/config.js', 'core/communication/json.js', 'core/communication/ask.js',
   'core/place/place.js', 'core/place/question.js', 'core/outfit/config.js', 'core/outfit/outfit.js',
   'core/sleep/config.js', 'core/sleep/sleep.js',
   'screen/config.js', 'screen/bridge.js', 'screen/view.js', 'screen/last-reply.js', 'screen/choice.js', 'screen/store.js', 'screen/times.js',

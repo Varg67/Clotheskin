@@ -547,31 +547,8 @@ const NOTE_END_SPARE_MS = HOUR_MS;
 /** A refused note never waits longer. A saved time further ahead was written by a clock that was wrong. */
 const NOTE_WAIT_MAX_MS = HOUR_MS;
 
-// --- core/communication/ask.js
-// Closed questions: the Kin completes one line of JSON, and only what it clearly filled in counts.
-
-const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
-
-/** A line for the Kin, in a question or a note. Nothing in it can pass for JSON or a slot; Kindroid removes angle brackets. */
-const plainLine = (line) => line.replace(/"/g, "'").replace(/[<>[\]{}\s\p{Cc}]+/gu, ' ').trim();
-
-/**
- * The text of a closed question.
- * @param {{ title: string, lines: string[], fields: Record<string, string[]|'text'> }} question
- *   `fields` maps a name to its options, or to TEXT. The option `unknown` is how the Kin says that it cannot tell
- */
-function closedPrompt({ title, lines, fields }) {
-  const kinds = Object.values(fields);
-  const how = [kinds.some((kind) => kind !== TEXT) && 'one of its options', kinds.includes(TEXT) && 'a short text'].filter(Boolean).join(' or ');
-  const template = Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, slot(field)]));
-  const prompt = [
-    ...[title, ...lines].map(plainLine),
-    `Replace each [...] with ${how}. Answer only with the JSON on one line.`,
-    JSON.stringify(template),
-  ].join('\n');
-  if (prompt.length > ASK_LENGTH) throw new TypeError('the question is too long');
-  return prompt;
-}
+// --- core/communication/json.js
+// Finding the JSON in what a Kin replies, with anything around it.
 
 /** The text of the object that opens at `start`, or null when it never closes. */
 function objectAt(text, start) {
@@ -617,6 +594,32 @@ function objectsIn(text) {
     start = text.indexOf('{', isJson ? start + source.length : start + 1);
   }
   return found;
+}
+
+// --- core/communication/ask.js
+// Closed questions: the Kin completes one line of JSON, and only what it clearly filled in counts.
+
+const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
+
+/** A line for the Kin, in a question or a note. Nothing in it can pass for JSON or a slot; Kindroid removes angle brackets. */
+const plainLine = (line) => line.replace(/"/g, "'").replace(/[<>[\]{}\s\p{Cc}]+/gu, ' ').trim();
+
+/**
+ * The text of a closed question.
+ * @param {{ title: string, lines: string[], fields: Record<string, string[]|'text'> }} question
+ *   `fields` maps a name to its options, or to TEXT. The option `unknown` is how the Kin says that it cannot tell
+ */
+function closedPrompt({ title, lines, fields }) {
+  const kinds = Object.values(fields);
+  const how = [kinds.some((kind) => kind !== TEXT) && 'one of its options', kinds.includes(TEXT) && 'a short text'].filter(Boolean).join(' or ');
+  const template = Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, slot(field)]));
+  const prompt = [
+    ...[title, ...lines].map(plainLine),
+    `Replace each [...] with ${how}. Answer only with the JSON on one line.`,
+    JSON.stringify(template),
+  ].join('\n');
+  if (prompt.length > ASK_LENGTH) throw new TypeError('the question is too long');
+  return prompt;
 }
 
 const compact = (text) => text.toLowerCase().replace(/\s/g, '');

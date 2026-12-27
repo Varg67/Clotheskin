@@ -96,7 +96,7 @@ Todos partem do descanso iniciado às 00:15.
 
 ## O que o teste às cegas achou
 
-Do 54 ao 58 e do 63 ao 75 são do app, do 59 ao 62 são da tela.
+Do 54 ao 58 e do 63 ao 84 são do app, do 59 ao 62 são da tela.
 
 | | O que acontece | O que tem que acontecer |
 |---|---|---|
@@ -122,6 +122,15 @@ Do 54 ao 58 e do 63 ao 75 são do app, do 59 ao 62 são da tela.
 | 73 | `"same_place":"yes, still here"` com o lugar copiado, com `"same"` ou sem lugar. O mesmo na roupa, e uma parte que ainda não era conhecida vem escrita | Confirmado. A parte que faltava é preenchida |
 | 74 | `"same_place":"yes"`, sem explicação, com outro lugar escrito | Vale o "yes": o lugar salvo, confirmado |
 | 75 | `"asleep":"yes, false"` ou `"true, no"` | Sem resposta clara |
+| 76 | O Kin sempre põe aspas dentro do texto: `"action":"reading "Dune" on the sofa"`. Na roupa, `"upper":"white "NASA" shirt"` | Tudo é lido, com as aspas no texto. A noite é igual à normal |
+| 77 | Sempre com aspas simples: `{'place':'Isa's room','asleep':'yes'}` e `{'wake_at':'07:30'}` | O lugar é "Isa's room". A noite é igual à normal |
+| 78 | Sempre com os nomes sem aspas: `{place: "sofa", asleep: true}` | A noite é igual à normal |
+| 79 | Sempre sem a primeira chave, sem a última ou sem as duas | A noite é igual à normal |
+| 80 | Sempre dentro de outra: `{"answer":{"place":"sofa","asleep":"yes"}}` | A noite é igual à normal |
+| 81 | A resposta é cortada: `{"same_place":"no","place":"the gar`, ou logo depois de `"place":"garden"`, sem o resto | Nada é lido, e o lugar salvo fica, não confirmado |
+| 82 | Um JSON certo, e depois outra resposta mal escrita com um lugar diferente | O lugar não é claro. Nenhum dos dois é escolhido |
+| 83 | Uma resposta mal escrita que diz o mesmo campo duas vezes, ou com algo entre os campos que não se encaixa | Nada é lido |
+| 84 | O modelo repetido sem preencher, e depois uma resposta com aspas simples | A resposta é lida |
 
 ## Sempre
 

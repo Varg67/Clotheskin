@@ -28,6 +28,19 @@ KiStates uses one key per subject (`needs.energy`) and a second one for a passin
 - `same` as the whole text of a field, apart from capitals, spaces and full stops, stands for what is saved in that field, where the question held it: the place and the four parts of the outfit. It is put in its place before anything is decided, so the word itself is never saved there. When nothing is saved in that field, or the question went without it, it is unknown.
 - No word lists and no reading of free sentences.
 
+## A reply that is not quite JSON, `src/core/communication/json.js` (pure)
+
+Finding the JSON in a reply has a file of its own. Beside the slips that never cost the answer (a real line break or tab in a text, a comma after the last field, curly quotes, the backslash before an underscore), there is a second reading for a Kin that writes the form wrong (the owner's decision, 27 Dec 2026). It is all or nothing, so that the app never guesses:
+
+- **It is only the second.** When the reply holds an object that is right JSON and names one of the asked fields, nothing of this applies: a broken part beside it still makes the fields in it unclear, as before. A template that was only repeated is no such object.
+- **What it reads** is one row of `name: value`, with a comma between them. A name stands in double, single or curly quotes, or in none. A value is a text in quotes, the same kind at both ends, or `true`, `false` or `null` without them. Names that were not asked are passed over. When anything in the row does not fit, nothing of the reply is read.
+- **A text ends** at a quote of its kind that has the next `, name:` behind it, or the end of the row. Every other quote belongs to the text: `"reading "Dune" on the sofa"`, `'Isa's room'`. What JSON escapes is read as in JSON.
+- **The row begins** after a `{`, with anything before that, or without one at the beginning of a line or of a code block. **It ends** at a `}`, with anything behind it. Without one, the reply may have been cut off. So it is read only when its last field is the last one of the question, the text of that field is closed and holds no other quote of its kind, and the line, the code block or the reply ends there.
+- **An answer inside another object**, `{"answer":{...}}`: read when it is right JSON, the outer object has that one field alone, and it is one level deep.
+- **An asked field that is named again** with a colon, in the row or anywhere else in the reply: nothing is read.
+
+Known limits: a list, loose lines (`place: sofa`), texts without quotes, a comment between the fields, two slips in one that this does not name, and an hour alone without JSON are still not read. The app asks again at its next time, and the panel shows a reply in which nothing could be read.
+
 ## Telling, `src/core/communication/notes.js` (pure)
 
 - `KEYS`: `clotheskin.sleep` and `clotheskin.dream`, nothing else (the owner's decision).

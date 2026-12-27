@@ -59,6 +59,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 26/12/2026 | A hora de acordar vale com palavras em volta, quando há uma única hora no texto |
 | 26/12/2026 | "same" numa peça da roupa ou no lugar quer dizer o que estava salvo ali |
 | 26/12/2026 | Os nomes dos campos são lidos também com barra ou com maiúsculas, e os colchetes saem também com ponto final depois |
+| 27/12/2026 | Uma resposta com o JSON mal escrito passa a ser lida quando não deixa dúvida: aspas dentro do texto, aspas simples, nomes sem aspas, chave faltando ou resposta dentro de outra. Uma cortada, não |
 | 27/12/2026 | No lugar e na roupa, um "yes" com explicação só confirma quando nenhum campo escrito difere do que está salvo. Um "yes" sozinho continua valendo sempre |
 | 26/12/2026 | Sem um terceiro teste às cegas do sono: depois destas correções, os casos dos dois são repetidos |
 
@@ -80,7 +81,11 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
 - Depois de ligar o Kin de volta ao app, a próxima tentativa pode levar até 1 hora. O Play adianta.
 - Depois de uma noite sem resposta, o lugar e a roupa continuam como "confirmed", com a data ao lado.
-- Se o Kin diz que o lugar é o mesmo e escreve outro, vale o que ele disse: o mesmo.
+- Se o Kin diz só "yes" para o lugar ou a roupa e escreve outra coisa, vale o que ele disse: o mesmo.
+- Uma lista, linhas soltas, textos sem aspas, um comentário no meio do JSON ou a hora sozinha, sem JSON, não são lidos. O app pergunta de novo, e a tela mostra a resposta quando nada foi lido.
+- "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa.
+- Com o app parado, o cartão do sono ainda pode dizer "The next send asks Isa if they are asleep."
+- Uma retirada de aviso que falha nos últimos segundos de um quarto de hora é tentada mais uma vez no mesmo início, e o aviso antigo pode ficar 15 minutos a mais.
 - A lista de envios não diz a qual Kin cada um foi.
 - Um Kin que sempre leva mais de 65 segundos para responder, com a régua em 15 minutos, não recebe avisos novos. A retirada funciona.
 - Se a hora do servidor do Kindroid estiver errada, um aviso antigo pode ficar com o Kin até o fim do prazo dele. Se ela esteve até 1 hora adiantada, um aviso pode faltar por esse tempo. Mais do que isso, só se o módulo também passar a pedir o mesmo aviso por muito mais horas.

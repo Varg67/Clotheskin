@@ -128,7 +128,7 @@ Do 54 ao 58 e do 63 ao 84 são do app, do 59 ao 62 são da tela.
 | 79 | Sempre sem a primeira chave, sem a última ou sem as duas | A noite é igual à normal |
 | 80 | Sempre dentro de outra: `{"answer":{"place":"sofa","asleep":"yes"}}` | A noite é igual à normal |
 | 81 | A resposta é cortada: `{"same_place":"no","place":"the gar`, ou logo depois de `"place":"garden"`, sem o resto | Nada é lido, e o lugar salvo fica, não confirmado |
-| 82 | Um JSON certo, e depois outra resposta mal escrita com um lugar diferente | O lugar não é claro. Nenhum dos dois é escolhido |
+| 82 | Um JSON certo, e depois outro sem a última chave, com um lugar diferente | O lugar não é claro. Nenhum dos dois é escolhido |
 | 83 | Uma resposta mal escrita que diz o mesmo campo duas vezes, ou com algo entre os campos que não se encaixa | Nada é lido |
 | 84 | O modelo repetido sem preencher, e depois uma resposta com aspas simples | A resposta é lida |
 

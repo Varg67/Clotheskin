@@ -729,10 +729,12 @@ export const SLEEP_STORIES = {
     }
   },
   74: async (story) => {
-    const night = await inTheKitchen(story);
-    night.end(PLACE, { text: placed({ same_place: 'yes', place: 'garden', action: 'reading' }) });
-    await story.until('23:15');
-    night.place({ place: 'kitchen', status: 'confirmed', action: 'reading' });
+    for (const yes of ['yes', 'yes,']) { // a sign without a word is no explanation
+      const night = await inTheKitchen(story);
+      night.end(PLACE, { text: placed({ same_place: yes, place: 'garden', action: 'reading' }) });
+      await story.until('23:15');
+      night.place({ place: 'kitchen', status: 'confirmed', action: 'reading' });
+    }
   },
   75: async (story) => {
     for (const unclear of ['yes, false', 'true, no']) {

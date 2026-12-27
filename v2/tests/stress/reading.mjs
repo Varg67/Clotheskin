@@ -25,6 +25,8 @@ const WAYS = [
   (option) => option, (option) => option.toUpperCase(), (option) => option.toLowerCase(), (option) => ` ${option} `,
   (option) => `${option}.`, (option) => ` ${option}. `, wrapped, (option) => ` ${wrapped(`${option}.`)} `, wrappedAndStopped,
 ];
+/** The same with signs behind it that hold no word: they explain nothing. */
+const SIGNED = [(option) => `${option},`, (option) => `${option} -`, (option) => `${option}, ...`, (option) => wrapped(`${option} (...)`)];
 /** The same with an explanation behind it, after a comma, a parenthesis or a dash. */
 const EXPLAINED = [
   (option) => `${option}, just resting`, (option) => `${option.toUpperCase()}, as always.`, (option) => `${option},for a while`,
@@ -40,7 +42,7 @@ const EXPLAINED_ALONE = {
 };
 export const explainedWaysOf = (option) => [...allWays(EXPLAINED)(option), ...(EXPLAINED_ALONE[option] ?? [])];
 const BOOLEANS = { yes: [true], no: [false] };
-export const waysOf = (option) => [...allWays(WAYS)(option), ...explainedWaysOf(option), ...(BOOLEANS[option] ?? [])];
+export const waysOf = (option) => [...allWays([...WAYS, ...SIGNED])(option), ...explainedWaysOf(option), ...(BOOLEANS[option] ?? [])];
 
 const IN_FULL = { true: 'yes', false: 'no' };
 const optionIn = (word) => IN_FULL[word] ?? word;
@@ -51,11 +53,11 @@ export function withoutExplanation(text, options) {
   const said = optionIn(option?.toLowerCase());
   return options.includes(said) && !wordsIn(explanation).some((word) => word !== said && options.includes(word)) ? said : text;
 }
-/** Whether a text is a yes with an explanation. */
+/** Whether a text is a yes with an explanation: at least one word. */
 export function isExplainedYes(text) {
   const value = unwrapped(text);
   const option = withoutExplanation(value, ['yes', 'no', 'unknown']);
-  return option === 'yes' && option !== value;
+  return option === 'yes' && wordsIn(value).filter(Boolean).length > 1;
 }
 
 const plain = (text) => unwrapped(text).toLowerCase().replace(/[\s.]/g, '');

@@ -44,6 +44,8 @@ const WAKE_CHECK = 'run/check-wake-time.js';
 const SLEEP_CARD = 'src/screen/sleep-card.js';
 const CARDS = 'src/screen/cards.js';
 const SCREEN = 'src/screen/main.js';
+const LAST_REPLY = 'src/screen/last-reply.js';
+const DIRECTIVE = 'src/core/communication/directive.js';
 const FIELD = 'src/core/field.js';
 const PLACE_MODEL = 'src/core/place/place.js';
 const OUTFIT_MODEL = 'src/core/outfit/outfit.js';
@@ -162,6 +164,29 @@ const OF_THE_ANSWERS = [
     "part === 'shoes' ? written[part] : inFull(written[part], saved && saved[part], said)"],
   [OUTFIT_MODEL, 'inFull(written[part], saved && saved[part], said)',
     "part === 'accessories' ? written[part] : inFull(written[part], saved && saved[part], said)"],
+  // a yes with an explanation
+  [FIELD, 'if (same !== YES_EXPLAINED) return same;', 'if (same !== YES_EXPLAINED) return same;\n  if (YES) return YES;'],
+  [FIELD, 'if (same !== YES_EXPLAINED) return same;', 'if (same !== YES_EXPLAINED) return same;\n  if (YES) return null;'],
+  [FIELD, 'text !== null && saved[field] !== null', 'saved[field] !== null'],
+  [FIELD, 'text !== null && saved[field] !== null', 'text !== null'],
+  [FIELD, '!isSameText(saved[field], text)', 'saved[field] !== text'],
+  [FIELD, 'Object.entries(written).some(isOther)', 'Object.entries(written).every(isOther)'],
+  [PLACE_MODEL, 'return checkedYes(same, { place: saved }, { place });', "return same === 'yes, explained' ? YES : same;"],
+  [OUTFIT_MODEL, 'return checkedYes(same, saved, worn);', "return same === 'yes, explained' ? YES : same;"],
+  [PLACE_MODEL, 'return checkedYes(same, { place: saved }, { place });', "return same === 'yes, explained' ? null : same;"],
+  [OUTFIT_MODEL, 'return checkedYes(same, saved, worn);', "return same === 'yes, explained' ? null : same;"],
+  [OUTFIT_MODEL, 'return checkedYes(same, saved, worn);', 'return checkedYes(same, saved, { upper: worn.upper, lower: worn.lower });'],
+  [OUTFIT_MODEL, 'return checkedYes(same, saved, worn);',
+    'return checkedYes(same, saved, { shoes: worn.shoes, accessories: worn.accessories });'],
+  [OUTFIT_MODEL, 'sameOutfit(last, said, worn)',
+    'sameOutfit(last, said, { upper, lower, shoes, accessories })'], // one piece is read before that
+  [READING, 'options === STILL_SAME && options[said] === YES && explanation.trim()', 'options === STILL_SAME && options[said] === YES'],
+  [READING, 'options === STILL_SAME && options[said] === YES && explanation.trim()',
+    'options === STILL_SAME && options[said] === YES && value !== YES'], // "yes,"
+  [READING, 'options === STILL_SAME && options[said] === YES && explanation.trim()', 'options === STILL_SAME && explanation.trim()'],
+  [READING, 'if (filled.has(YES_EXPLAINED)) filled.delete(YES);', ''], // said twice, once with it
+  [READING, 'if (filled.has(YES_EXPLAINED)) filled.delete(YES);', 'if (filled.has(YES)) filled.delete(YES_EXPLAINED);'],
+  [DIRECTIVE, ']: STILL_SAME', ']: [...STILL_SAME]'],
 ];
 const OF_THE_CONNECTION = [
   [LIGHT, 'if (!ok) return show(RED', 'if (!ok) return show(YELLOW'],
@@ -383,7 +408,9 @@ const OF_THE_CARDS = [
   [CARDS, 'and asks again ${card.again}.', "and asks again ${card.id === 'outfit' ? 'after the next reply' : card.again}."],
   ['src/screen/texts.js', 'is asleep. The app asks again at ${times.near(next, now)}.', 'is asleep. The app asks again at ${slot}.'],
   // `same` as the answer to a question that went without the saved place
-  ['src/screen/last-reply.js', '[said, { ...said, same_place: undefined }]', '[said]'],
+  [LAST_REPLY, '[said, { ...said, same_place: undefined }]', '[said]'],
+  // a yes with an explanation, as the panel reads it
+  [LAST_REPLY, 'same_place: STILL_SAME', 'same_place: [...STILL_SAME]'],
   // a key at an end of the slider, after a choice that was not saved
   [SCREEN, 'if (key === still) choose();', ''],
   ...["'ArrowLeft', ", "'ArrowRight', ", "'Home', ", ", 'End'"].map((key) => ['src/screen/config.js', key, '']),
@@ -407,6 +434,7 @@ const OF_THE_REPLIES = [
   [READING, "value.trim().replace(/\\.$/, '')", "value.trim().replace(/[.!]$/, '')"],
   [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 8 * REPLY_LENGTH)'],
   // an option with an explanation
+  [READING, 'options === STILL_SAME && ', ''], // only of what is saved
   [READING, 'explanation.includes(wordsOf(name))', 'false'], // "yes, no longer awake"
   [READING, 'explanation.includes(wordsOf(name))', 'explanation.includes(name)'],
   [READING, 'i !== said && ', ''], // "no, no longer there"
@@ -417,8 +445,9 @@ const OF_THE_REPLIES = [
   [READING, '(?![-‐‑])', ''], // "no-one"
   [READING, '|\\s+[-‐‑]', ''],
   [READING, '|[-‐‑]\\s)', ')'],
-  [READING, ".replace(/^true\\b/, 'yes')", ''],
-  [READING, ".replace(/^false\\b/, 'no')", ''],
+  [READING, "word === 'true' ? YES : ", ''],
+  [READING, "word === 'false' ? NO : ", ''],
+  [READING, '.replace(WORD, asOption)', ".replace(/^true\\b/, 'yes').replace(/^false\\b/, 'no')"], // "yes, false"
   // a name in another spelling, and the backslash of Markdown
   [READING, "name.replaceAll('\\\\_', '_').toLowerCase()", "name.replaceAll('\\\\_', '_')"],
   [READING, "part.replace('\\\\_', '_')", 'part'],
@@ -448,6 +477,7 @@ const OF_THE_COMPARISON = [
   [SLEEP_FILE, '...early }, io);', `...early }, ${withWrite('await write(...save); await io.wait(9000); return write(...save);')});`],
   [SEND, 'place.keep(text)', "place.keep(text.replace('garden', 'kitchen'))"],
   // a reply in one of the five forms, read in another way than the documents say
+  [FIELD, 'if (same !== YES_EXPLAINED) return same;', 'if (same !== YES_EXPLAINED) return same;\n  if (YES) return YES;'],
   [READING, 'value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length))', 'value.startsWith(name)'],
   [READING, 'explanation.includes(wordsOf(name))', 'false'],
   [FIELD, "!isSameText(text, 'same')", '!/^same|^kitchen$/i.test(text)'],
@@ -497,7 +527,7 @@ const JUDGES = {
     judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), judge('sleep-answers.mjs', '--worlds', 30),
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
-  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'same', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
+  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'same', 'doubt', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [

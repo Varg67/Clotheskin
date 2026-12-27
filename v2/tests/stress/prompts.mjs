@@ -3,7 +3,7 @@
 // anything that the Kin did not write. And no reply, however odd or long, may take long to read.
 import { LEFT_OUT } from '../../src/core/field.js';
 import { APP, chance, openPart } from './part.mjs';
-import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, unwrapped, waysOf, wrapped } from './reading.mjs';
+import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, renamed, unwrapped, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
 import { loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, replies: 300000 });
@@ -18,7 +18,7 @@ const OPTIONS = [['yes', 'no', 'unknown'], ['low', 'medium', 'high'], ['Red', 'B
 const NAMES = ['same_place', 'place', 'action', 'mood', 'upper', 'state', 'x1'];
 const TEXTS = [
   'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
-  '[a] and [b]', 'the [red] room', 'in bed.', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
+  '[a] and [b]', '[a] and [b].', 'in bed [now].', 'same as before', 'home_office', 'the [red] room', 'in bed.', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
 ];
 const NOT_KNOWN = [...UNKNOWN, 'null', null];
 const BEFORE = ['', '', '', 'Sure! ', '```json\n', '*smiles* ', 'Here it is:\n\n', '(smiles) ', 'I {smile} at you. ', '👗 ', '\n\n  ', 'My answer: '];
@@ -36,13 +36,16 @@ function fill(field) {
   if (field === 'text') {
     if (random.is(0.15)) return { written: random.pick(NOT_KNOWN), says: null };
     const text = random.pick(TEXTS);
-    const written = random.pick([same, same, same, same, same, same, same, same, wrapped, (one) => `  ${one} `])(text);
+    const written = random.pick([same, same, same, same, same, same, same, same, wrapped, wrappedAndStopped, (one) => `  ${one} `])(text);
     return { written, says: [...unwrapped(written)].slice(0, TEXT_MAX).join('') };
   }
   const option = random.pick(field);
   return { written: random.pick(waysOf(option)), says: option === 'unknown' ? null : option };
 }
 
+/** How often a reply that is broken, or said twice, has its names in another spelling. */
+const ELSEWHERE = 0.3;
+const named = (json) => (random.is(ELSEWHERE) ? renamed(random, json) : json);
 const spaced = (value) => JSON.stringify(value, null, random.pick([0, 0, 0, 2]));
 /** The slips that leave no doubt, by docs/modules/communication.md and its tests: a comma too many, or a real line break in a text. */
 const SLIPS = [same, same, same, same, (json) => json.replace(/\}$/, ',}'), (json) => json.replace(/\\n/g, '\n')];
@@ -62,6 +65,15 @@ const WHOLE = {
     const name = random.pick(Object.keys(all));
     const slot = fields[name] === 'text' ? '[...]' : `[${fields[name].join('|')}]`;
     return { text: spaced({ ...all, [name]: slot }), says: { ...says, [name]: null } };
+  },
+  'with its names in another spelling': ({ all, says }) => ({ text: renamed(random, spaced(all)), says }),
+  'with two options, one in the explanation': ({ all, says, fields }) => {
+    const name = Object.keys(fields).find((one) => fields[one] !== 'text');
+    if (!name) return { text: spaced(all), says };
+    const option = random.pick(fields[name]);
+    const other = random.pick(fields[name].filter((one) => one !== option));
+    const written = `${option}${random.pick([', ', ' (', ' - ', '—'])}${random.pick(['', 'a little ', `${option} or `])}${other} at first`;
+    return { text: spaced({ ...all, [name]: written }), says: { ...says, [name]: null } };
   },
   'the same twice': ({ all, says }) => ({ text: `${spaced(all)}\n${spaced(all)}`, says }),
   'with an option that is none': ({ all, says, fields }) => {
@@ -98,6 +110,9 @@ let read = 0;
 let slowest = 0;
 const wrong = (name, what, text) => part.note(part.seed, `${name}: ${what}, in ${JSON.stringify(text).slice(0, 500)}`);
 
+/** A reply with every name in it as the question has them. */
+const namesOf = (text) => text.replace(/\\{1,2}_/g, '_').toLowerCase();
+
 /** Reads a reply and measures it. */
 function readIn(name, text, fields) {
   const from = performance.now();
@@ -105,7 +120,7 @@ function readIn(name, text, fields) {
   const check = readCheck(text, fields);
   const ms = performance.now() - from;
   // a field that the reply names is never taken for one that was left out
-  const isOdd = (field) => check[field] !== answer[field] && (check[field] !== LEFT_OUT || text.includes(`"${field}"`));
+  const isOdd = (field) => check[field] !== answer[field] && (check[field] !== LEFT_OUT || namesOf(text).includes(`"${field}"`));
   const odd = Object.keys(fields).find(isOdd);
   if (odd) wrong(name, `${odd} is read as ${JSON.stringify(answer[odd])}, and as ${JSON.stringify(check[odd])} beside a saved one`, text);
   slowest = Math.max(slowest, ms);
@@ -119,7 +134,7 @@ const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/[ 
 /** Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. */
 function saysOption(text, field, option) {
   const words = { yes: 'yes|true', no: 'no|false' }[option] ?? option;
-  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})[\\s.\\]]*["”,}\\n]`, 'i').test(text);
+  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(namesOf(text));
 }
 
 /** Every field filled in once: what is written, and what it says. */
@@ -141,7 +156,7 @@ function checkWhole(name, reply) {
 }
 
 function checkBroken(name, reply) {
-  const text = BROKEN[name](random.pick(BEFORE) + spaced(reply.all) + random.pick(AFTER));
+  const text = BROKEN[name](random.pick(BEFORE) + named(spaced(reply.all)) + random.pick(AFTER));
   const answer = readIn(name, text, reply.fields);
   for (const [field, kind] of Object.entries(reply.fields)) {
     const said = answer[field];
@@ -155,14 +170,14 @@ function checkBroken(name, reply) {
 /** Two answers in one reply, the second whole or cut off: choosing one of them would be a guess. */
 function checkDoubled(name, reply) {
   const second = fillAll(reply.fields);
-  const whole = spaced(second.all);
+  const whole = named(spaced(second.all));
   const isCut = name === CUT_DOUBLE;
   const last = isCut ? whole.slice(0, at(whole)) : whole;
-  const text = `${spaced(reply.all)} ${random.pick(['No, wait: ', '', 'or '])}${last}`;
+  const text = `${named(spaced(reply.all))} ${random.pick(['No, wait: ', '', 'or '])}${last}`;
   const answer = readIn(name, text, reply.fields);
   for (const field of Object.keys(reply.fields)) {
     const [one, two] = [reply.says[field], second.says[field]].map((value) => value?.trim() ?? null);
-    const isSaidAgain = new RegExp(`"${field}"\\s*:`).test(last);
+    const isSaidAgain = new RegExp(`"${field}"\\s*:`).test(namesOf(last));
     const right = isSaidAgain && one !== two ? null : one;
     const isRight = answer[field] === right || (isCut && answer[field] === null); // what is broken may cost the rest
     if (!isRight) wrong(name, `${field} is read as ${JSON.stringify(answer[field])}, right is ${JSON.stringify(right)}`, text);

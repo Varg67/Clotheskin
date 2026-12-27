@@ -12,8 +12,8 @@
 //   sleep  the Kin is asked whether it sleeps too, says no or nothing clear, and that is saved. It never sleeps, so all else is the
 //          same: the sends, the questions about the outfit, the notes, place.json and the log. In the question of the clock only the
 //          words about the sleep are new. sleep.json comes late, fails or is damaged: a start waits for it 2 seconds longer than for its
-//          other files at most, and it is saved beside place.json (regress-sleep.mjs). An answer in brackets or with a full stop is read
-//          now, about the place and the outfit too, and the question says in which field the yes goes. Tried from af24983
+//          other files at most, and it is saved beside place.json (regress-sleep.mjs). More ways to write an answer are read now,
+//          about the place and the outfit too (READINGS), and the question says in which field the yes goes. Tried from af24983
 // A rule is given to the older version, which then makes the same start again, or what it explains is worked out from the
 // rule. All the rest of the start must be the same: a change that comes along with an explained one is wrong.
 //   node v2/tests/stress/regress.mjs --against <git revision> [--explain notes|files|lock|sleep]
@@ -262,15 +262,21 @@ async function withTheSleepFile(then, worlds, { sleep, names, olderStart }) {
   return start;
 }
 
+/** What a question holds of a Kin, by the names of its fields: {} when it goes without that. */
+function heldIn(question, files, kinId) {
+  if (question.includes('"same_place"')) return JSON.parse(files.get(FILES.PLACE)).places[kinId];
+  return question.includes('"same_outfit"') ? JSON.parse(files.get(FILES.OUTFIT)).outfits[kinId] : {};
+}
 const isAnswer = (text) => Boolean(text?.startsWith('{') && text.endsWith('}'));
 
 /** What the older version hears by these rules of READINGS. Its record must hold what the Kin wrote, but for a reply that was `found`. */
 function readBy(rules, { onAsk, found }, then) {
   const written = new Map();
-  then.onAsk = (...question) => {
-    const answer = onAsk(...question);
+  then.onAsk = (n, question) => {
+    const answer = onAsk(n, question);
     if (!isAnswer(answer.text)) return answer;
-    const text = rules.reduce((json, rule) => READINGS[rule](json), answer.text);
+    const held = heldIn(question, then.files, then.asks.at(-1).kinId);
+    const text = rules.reduce((json, rule) => READINGS[rule](json, held), answer.text);
     written.set(text, answer.text);
     return { ...answer, text };
   };

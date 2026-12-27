@@ -20,6 +20,12 @@ const USUAL = { '23:15': YES, '31:30': NO };
 const RESTS_FROM = '24:15';
 const WAKES = '31:30';
 
+/** What a file holds of Kin A. */
+const savedOf = ({ files }, path, key) => JSON.parse(files.get(path) ?? '{}')[key]?.[A];
+function sameIn(story, saved, right) {
+  for (const [name, value] of Object.entries(right)) story.same(`the saved ${name}`, saved?.[name], value);
+}
+
 /**
  * A story as the guide begins it: Play at 22:02, the slider at an hour, and Kin A that goes to bed at 23:15 and wakes up at 07:30.
  * `sleeps` and `hours`: what it says, by the time. `place`: what it says of its place.
@@ -76,11 +82,9 @@ function nightOf(story, { sleeps = USUAL, hours = { '00:00': '07:30' }, place = 
     field(name, right) {
       story.same(name, JSON.parse(world.files.get(SLEEP_FILE) ?? '{"sleeps":{}}').sleeps[A]?.[name], right);
     },
-    /** What is saved of the place, in the fields that `right` names. */
-    place(right) {
-      const saved = JSON.parse(world.files.get(FILES.PLACE) ?? '{"places":{}}').places[A];
-      for (const [name, value] of Object.entries(right)) story.same(`the saved ${name}`, saved?.[name], value);
-    },
+    /** What is saved of the place, and of the outfit, in the fields that `right` names. */
+    place: (right) => sameIn(story, savedOf(world, FILES.PLACE, 'places'), right),
+    outfit: (right) => sameIn(story, savedOf(world, FILES.OUTFIT, 'outfits'), right),
     /** The notes, such as "31:45 A 23:15 to 07:30, 43:30 A back". */
     notes(right) {
       const written = ({ startedAt, kinId, key, text, hours: lasts }) => `${clock(startedAt)} ${NAMES[kinId]} ${
@@ -212,7 +216,7 @@ export const SLEEP_STORIES = {
     night.notes('15:30 A 14:15 to 15:00 for 12 h');
   },
   16: async (story) => {
-    for (const hour of ['unknown', '7', 'in the morning', 'around 07:30', 'tomorrow 07:30', '25:00']) {
+    for (const hour of ['unknown', '7', 'in the morning', '07:00-07:30', '7 or 07:30', '25:00']) {
       const night = nightOf(story, { sleeps: { '23:15': YES }, hours: { '00:00': hour } });
       await story.until('27:15');
       night.field('wakeAt', null);
@@ -595,5 +599,81 @@ export const SLEEP_STORIES = {
     await story.until('25:15');
     story.next('07:30');
     night.asked(`${BEFORE} 25:15`);
+  },
+  63: async (story) => {
+    const says = { '22:00': 'no, just resting', '23:15': 'yes, sleeping', [RESTS_FROM]: 'yes (deeply)', [WAKES]: 'no, just resting' };
+    const night = await atRest(story, { sleeps: says });
+    await story.until('31:45');
+    night.asked(`${BEFORE} 31:30`);
+    night.followed(`${FOLLOWED}, 31:30 outfit`);
+    night.sleep('awake 23:15-31:30');
+    night.notes('31:45 A 23:15 to 07:30 for 12 h');
+  },
+  64: async (story) => {
+    const night = nightOf(story, { sleeps: {} });
+    await story.until('23:00');
+    night.end(PLACE, { text: JSON.stringify({ same_place: 'no, I moved', place: 'garden', action: 'reading', asleep: 'no' }) });
+    await story.until('23:15');
+    night.place({ place: 'garden', status: 'confirmed' });
+  },
+  65: async (story) => {
+    for (const unclear of ['yes, no longer awake', 'yes, no, unknown', 'yes sleeping', 'no-one']) {
+      const night = nightOf(story, { sleeps: { ...USUAL, '24:15': unclear } });
+      await story.until('24:15');
+      night.sleep('asleep 23:15-');
+      night.field('status', 'unconfirmed');
+      night.followed('22:15 outfit, 23:15 hour');
+      story.next('01:15');
+    }
+  },
+  66: async (story) => {
+    for (const hour of ['about 07:30', 'tomorrow 07:30', '07:30 (alarm)', 'Wednesday, 07:30', '07:30 (7:30 AM)']) {
+      const night = await atRest(story, { hours: { '00:00': hour } });
+      night.field('wakeAt', new Date(story.at(WAKES)).toISOString());
+    }
+  },
+  67: async (story) => {
+    const night = nightOf(story, { sleeps: {} });
+    const wears = (outfit) => night.end(OUTFIT, { text: JSON.stringify(outfit) });
+    wears({ upper: 'white shirt', lower: 'jeans', shoes: 'sneakers', accessories: 'none' });
+    await story.until('22:15');
+    wears({ same_outfit: 'no', upper: 'same', lower: 'black skirt', shoes: 'Same.', accessories: 'none' });
+    await story.until('23:15');
+    night.outfit({ upper: 'white shirt', lower: 'black skirt', shoes: 'sneakers', accessories: 'none', status: 'confirmed' });
+    wears({ same_outfit: 'yes' });
+    await story.until('24:15');
+    const { question } = story.world.asks.findLast((one) => topicOf(one.question) === OUTFIT);
+    story.same('the saved outfit in the question', question.includes('white shirt, black skirt, sneakers'), true);
+  },
+  68: async (story) => {
+    const night = nightOf(story, { sleeps: {}, place: { same_place: 'yes', place: 'bedroom' } });
+    await story.until('22:15');
+    night.end(PLACE, { text: JSON.stringify({ same_place: 'no', place: 'same', action: 'reading', asleep: 'no' }) });
+    await story.until('23:15');
+    night.place({ place: 'bedroom', status: 'confirmed', action: 'reading' });
+    story.same('it counts from now on', night.clock(Date.parse(savedOf(story.world, FILES.PLACE, 'places').since)), '23:15');
+    story.world.save({ [FILES.PLACE]: '{"v":1,"places":{}}' });
+    await story.until('24:15');
+    night.place({ place: null, action: 'reading' });
+  },
+  69: async (story) => {
+    const first = nightOf(story, { sleeps: {} });
+    await story.until('22:15');
+    first.end(PLACE, { text: '{"same\\_place":"no","place":"garden","action":"reading","asleep":"no"}' });
+    first.end(OUTFIT, { text: '{"same\\_outfit":"no","upper":"robe","lower":"none","shoes":"none","accessories":"none"}' });
+    await story.until('23:15');
+    first.place({ place: 'garden', status: 'confirmed' });
+    first.outfit({ upper: 'robe', status: 'confirmed' });
+    const night = nightOf(story);
+    await story.until('22:15');
+    night.end(PLACE, { text: '{"Place":"garden","Action":"resting","ASLEEP":"yes"}' });
+    night.end(WAKING, { text: '{"Wake_At":"07:30"}' });
+    await story.until(RESTS_FROM);
+    story.next('07:30');
+    night.place({ place: 'garden' });
+  },
+  70: async (story) => {
+    const night = await atRest(story, { place: { place: '[my bedroom].' }, hours: { '00:00': '[07:30].' } });
+    night.place({ place: 'my bedroom', status: 'confirmed' });
   },
 };

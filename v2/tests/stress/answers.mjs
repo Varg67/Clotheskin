@@ -3,7 +3,7 @@
 // answer means is known before it is written, so nothing here reads one or compares its texts.
 import { FILES } from '../../src/core/saved.js';
 import { chance } from './part.mjs';
-import { NOT_CLEAR, NOT_KNOWN, waysOf, wrapped } from './reading.mjs';
+import { HABITS, NOT_CLEAR, NOT_KNOWN, SAME_WAYS, explainedWaysOf, renamed, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
 import { PRIVATE } from './world.mjs';
 
 const LEFT_OUT = 'left out';
@@ -20,17 +20,19 @@ const NOT_TOLD = [...NOT_KNOWN, '[...]', '', undefined];
 const WAYS = [(thing) => thing, (thing) => thing.toUpperCase(), (thing) => `${thing}.`, (thing) => ` ${thing.replaceAll(' ', '  ')} `];
 
 const ONE_PIECE = 'one piece';
+/** What is `said` in a part that only says "same": what is saved there, where the question held it. */
+const SAVED = { thing: 'what is saved' };
 /** A dress, in each way that outfit.md reads as one piece. */
-const AS_ONE_PIECE = [(dress) => [dress, 'One-Piece'], (dress) => ['one piece', dress], (dress) => [dress, '[one piece]'], (dress) => [dress, dress]];
+const AS_ONE_PIECE = [(dress) => [dress, 'One-Piece'], (dress) => ['one piece', dress], (dress) => [dress, '[one piece]'], (dress) => [dress, '[One piece].'], (dress) => [dress, dress]];
 const DRESSES = ['red dress', 'long robe'];
 
 const things = (...names) => names.map((name) => `${PRIVATE} ${name}`);
 /** `parts`: what the Kin may say in each field. `needs`: without any of these an answer names nothing new. */
 const TOPICS = {
-  place: { path: FILES.PLACE, key: 'places', needs: ['place'], parts: { place: things('kitchen', 'office', 'garden') } },
+  place: { path: FILES.PLACE, key: 'places', needs: ['place'], parts: { place: things('kitchen', 'home_office', 'garden') } },
   outfit: {
     path: FILES.OUTFIT, key: 'outfits', needs: ['upper', 'lower'],
-    parts: { upper: things('shirt', 'jacket'), lower: things('jeans', 'skirt'), shoes: things('boots', 'heels'), accessories: ['none', 'ring'] },
+    parts: { upper: things('shirt', 'jacket'), lower: things('jeans', 'skirt'), shoes: things('boots', 'heels'), accessories: ['none', 'same ring'] },
   },
 };
 const ACTIONS = ['reading', 'cooking'];
@@ -38,11 +40,11 @@ const NOW = 'now'; // a time in the start of the last answer
 const SURE = { since: NOW, checkedAt: NOW, status: 'confirmed' };
 const NO_PLACE = { place: null, since: null, checkedAt: null, status: 'unconfirmed' };
 
-/** What a Kin says and what is saved of it, about its `topic`: place or outfit. */
+/** What a Kin says and what is saved of it, about its `topic`: place or outfit. `habit`: how it writes, one of HABITS. */
 class Answers {
   constructor(topic, random) {
     // `judged`: how many answers left out the field "same" and counted by what the Kin wrote
-    Object.assign(this, { ...TOPICS[topic], topic, random, byKin: {}, judged: 0 });
+    Object.assign(this, { ...TOPICS[topic], topic, random, byKin: {}, judged: 0, habit: HABITS[random.pick(Object.keys(HABITS))] });
   }
 
   names(said) { return this.needs.some((part) => said?.[part]); }
@@ -57,52 +59,71 @@ class Answers {
   }
 
   /** A part as the Kin writes it, also in the brackets of the question, and as it is read: { thing, text }, or null when it is not told. */
-  tell(thing) {
-    if (thing === null) return [this.random.pick(NOT_TOLD), null];
-    const written = this.random.pick(WAYS)(thing);
-    return [this.random.is(0.1) ? wrapped(written) : written, { thing, text: written.trim() }];
+  tell(thing, { stops }) {
+    const { random } = this;
+    if (thing === null) return [random.pick(NOT_TOLD), null];
+    const written = random.pick(WAYS)(thing);
+    const said = { thing, text: written.trim() };
+    if (random.is(stops)) return [wrappedAndStopped(written), said];
+    return [random.is(0.1) ? wrapped(written) : written, said];
   }
 
   /**
    * The answer as the Kin writes it, and whether what it says in the field "same" is clear. Now and then that has another
    * spelling, or is named once more in a part that is cut off.
    */
-  write(means, written) {
+  write(means, written, { explains, renames }) {
     const { random, topic } = this;
     const name = `same_${topic}`;
     const isTwice = random.is(0.1);
     const field = means !== LEFT_OUT && random.is(0.2) ? random.pick(MISSPELT)(topic) : name;
-    const text = `${JSON.stringify({ [field]: random.pick(SAME[means]), ...written })}${isTwice ? ` {"${name}": "no` : ''}`;
-    return { text, isClear: !isTwice && field === name };
+    const same = ['yes', 'no'].includes(means) && random.is(explains) ? explainedWaysOf(means) : SAME[means];
+    const json = `${JSON.stringify({ [field]: random.pick(same), ...written })}${isTwice ? ` {"${name}": "no` : ''}`;
+    return { text: random.is(renames) ? renamed(random, json) : json, isClear: !isTwice && field === name };
+  }
+
+  /** Every part as the Kin writes it, and what is said by that. `old`: what it names again, or null. */
+  nameParts(old, habit) {
+    const { random, parts } = this;
+    const [written, said] = [{}, {}];
+    for (const [part, all] of Object.entries(parts)) {
+      const thing = random.is(0.15) ? null : (old?.[part]?.thing ?? random.pick(all));
+      [written[part], said[part]] = random.is(habit.same) ? [random.pick(SAME_WAYS), SAVED] : this.tell(thing, habit);
+    }
+    return { written, said };
   }
 
   /**
    * An answer: its text, what it `means`, and what is `said` in each part. Half of them name what is saved. About the place it holds
-   * the field `asleep` too: these Kins never sleep, unless a part says otherwise.
+   * the field `asleep` too: these Kins never sleep, unless a part says otherwise in `sleep`.
    */
-  answer(kin, { asleep } = { asleep: 'no' }) {
-    const { random, topic, parts } = this;
+  answer(kin, { habit = this.habit, ...sleep } = {}) {
+    const { random, topic } = this;
     const old = random.is(0.5) ? this.byKin[kin] : null;
-    const [written, said] = [{}, {}];
-    for (const [part, all] of Object.entries(parts)) {
-      const thing = random.is(0.15) ? null : (old?.[part]?.thing ?? random.pick(all));
-      [written[part], said[part]] = this.tell(thing);
-    }
+    const { written, said } = this.nameParts(old, habit);
     if (topic === 'place') {
-      [written.action, said.action] = this.tell(random.is(0.2) ? null : random.pick(ACTIONS));
-      written.asleep = asleep;
-    } else this.dress(old, { written, said });
-    if (Object.values(said).every((part) => part === null)) written[Object.keys(said).at(-1)] = 'unknown'; // so that it can be read
+      [written.action, said.action] = this.tell(random.is(0.2) ? null : random.pick(ACTIONS), habit);
+      Object.assign(written, { asleep: 'no' }, sleep); // left out when it is undefined
+    } else this.dress(old, { written, said }, habit);
+    if (Object.values(said).every((part) => part === null || part === SAVED)) { // so that it can be read, also with nothing saved
+      const last = Object.keys(said).at(-1);
+      [written[last], said[last]] = ['unknown', null];
+    }
     const means = random.pick(MEANINGS);
-    const { text, isClear } = this.write(means, written);
+    const { text, isClear } = this.write(means, written, habit);
     return { means: isClear ? means : 'unclear', said, text: `${random.pick(['', 'Sure! '])}${text}` };
   }
 
   /** Now and then the Kin wears one piece, and always when it names what is saved and that is one. */
-  dress(old, { written, said }) {
+  dress(old, { written, said }, habit) {
     const saved = old?.lower?.thing === ONE_PIECE ? old.upper.thing : null;
     if (!saved && !this.random.is(0.2)) return;
-    const [asWritten, piece] = this.tell(saved ?? this.random.pick(things(...DRESSES)));
+    if (saved && this.random.is(habit.same)) {
+      Object.assign(written, { upper: this.random.pick(SAME_WAYS), lower: this.random.pick(['same', 'One-Piece']) });
+      Object.assign(said, { upper: SAVED, lower: SAVED });
+      return;
+    }
+    const [asWritten, piece] = this.tell(saved ?? this.random.pick(things(...DRESSES)), { stops: 0 });
     [written.upper, written.lower] = this.random.pick(AS_ONE_PIECE)(asWritten);
     Object.assign(said, { upper: piece, lower: { thing: ONE_PIECE, text: ONE_PIECE } });
   }
@@ -115,13 +136,21 @@ class Answers {
     return Object.keys(this.parts).every((part) => said[part] === null || said[part].thing === old[part]?.thing) ? 'yes' : 'no';
   }
 
+  /** What is said in each part, with what is saved for a "same". One piece in `lower` alone says nothing. */
+  resolved(said, old) {
+    const all = Object.fromEntries(Object.entries(said).map(([part, one]) => [part, one === SAVED ? (old?.[part] ?? null) : one]));
+    return all.lower?.thing === ONE_PIECE && !all.upper ? { ...all, lower: null } : all;
+  }
+
   /**
    * An answer came and counts, or none that can be read. With `isUnread` the question went without what is saved: then a new
    * one replaces it, and without a new one it is not confirmed.
    */
-  after(kin, { means, said } = { means: 'unclear', said: {} }, isUnread = false) {
+  after(kin, { means, said: written } = { means: 'unclear', said: {} }, isUnread = false) {
     const isCurrent = this.isAsked(kin);
-    const right = isCurrent && !isUnread ? this.judge(this.byKin[kin], { means, said }) : this.names(said) ? 'no' : 'unclear';
+    const held = isCurrent && !isUnread ? this.byKin[kin] : null; // what the question held
+    const said = this.resolved(written, held);
+    const right = held ? this.judge(held, { means, said }) : this.names(said) ? 'no' : 'unclear';
     if (this.names(said) && right === 'no') this.byKin[kin] = { ...said, ...SURE };
     else if (isCurrent) this.byKin[kin] = this.checked(this.byKin[kin], { right, said });
     if (this.topic === 'place') this.noteAction(kin, said.action ?? null);

@@ -44,6 +44,9 @@ const WAKE_CHECK = 'run/check-wake-time.js';
 const SLEEP_CARD = 'src/screen/sleep-card.js';
 const CARDS = 'src/screen/cards.js';
 const SCREEN = 'src/screen/main.js';
+const FIELD = 'src/core/field.js';
+const PLACE_MODEL = 'src/core/place/place.js';
+const OUTFIT_MODEL = 'src/core/outfit/outfit.js';
 const PLACE_WORDS = 'src/core/place/question.js';
 const [BRIDGE, CHOICE, DRAW, STORE] = ['bridge', 'choice', 'draw', 'store'].map((name) => `src/screen/${name}.js`);
 
@@ -135,13 +138,30 @@ const OF_THE_ANSWERS = [
   // an answer that leaves out whether it is the same
   [READING, '!isNamed(name, reply)', 'false'],
   [READING, '!isNamed(name, reply)', 'readAnswer(reply, fields)[name] === null'],
-  [READING, "name.replaceAll('_', '[\\\\s_\\\\p{Pd}]*')", 'name'],
-  [READING, '[\\\\s_\\\\p{Pd}]*', '[_\\\\p{Pd}]*'],
-  ['src/core/field.js', "text.toLowerCase().replace(/[\\s.]+/g, ' ').trim()", 'text'],
-  ['src/core/place/place.js', 'return isSameText(saved, place) ? YES : NO;', 'return NO;'],
-  ['src/core/place/place.js', ' || same === undefined', ' || same === undefined || same === null'],
-  ['src/core/outfit/outfit.js', 'text === null || isSameText(saved[part], text)', 'isSameText(saved[part], text)'],
-  ['src/core/outfit/outfit.js', 'Object.entries(worn).every(', 'Object.entries(worn).some('],
+  [READING, "name.replaceAll('_', '[\\\\s_\\\\\\\\\\\\p{Pd}]*')", 'name'],
+  [READING, '[\\\\s_\\\\\\\\\\\\p{Pd}]*', '[_\\\\\\\\\\\\p{Pd}]*'],
+  [READING, '[\\\\s_\\\\\\\\\\\\p{Pd}]*', '[\\\\s_\\\\p{Pd}]*'],
+  [FIELD, "text.toLowerCase().replace(/[\\s.]+/g, ' ').trim()", 'text'],
+  [PLACE_MODEL, 'return isSameText(saved, place) ? YES : NO;', 'return NO;'],
+  [PLACE_MODEL, ' || same === undefined', ' || same === undefined || same === null'],
+  [OUTFIT_MODEL, 'text === null || isSameText(saved[part], text)', 'isSameText(saved[part], text)'],
+  [OUTFIT_MODEL, 'Object.entries(worn).every(', 'Object.entries(worn).some('],
+  // `same` in the place of what is saved
+  [FIELD, "!isSameText(text, 'same')", "text !== 'same'"],
+  [FIELD, "!isSameText(text, 'same')", "!text?.toLowerCase().startsWith('same')"], // "same ring"
+  [FIELD, 'asked === undefined ? null : saved', 'saved'],
+  [FIELD, 'asked === undefined ? null : saved', 'asked === undefined ? null : saved ?? text'],
+  [FIELD, 'asked === undefined ? null : saved', 'asked === undefined || asked === NO ? null : saved'],
+  [PLACE_MODEL, 'inFull(written, saved, said)', 'written'],
+  [OUTFIT_MODEL, 'inFull(written[part], saved && saved[part], said)', 'written[part]'],
+  [OUTFIT_MODEL, 'inFull(written[part], saved && saved[part], said)',
+    "part === 'upper' ? written[part] : inFull(written[part], saved && saved[part], said)"],
+  [OUTFIT_MODEL, 'inFull(written[part], saved && saved[part], said)',
+    "part === 'lower' ? written[part] : inFull(written[part], saved && saved[part], said)"],
+  [OUTFIT_MODEL, 'inFull(written[part], saved && saved[part], said)',
+    "part === 'shoes' ? written[part] : inFull(written[part], saved && saved[part], said)"],
+  [OUTFIT_MODEL, 'inFull(written[part], saved && saved[part], said)',
+    "part === 'accessories' ? written[part] : inFull(written[part], saved && saved[part], said)"],
 ];
 const OF_THE_CONNECTION = [
   [LIGHT, 'if (!ok) return show(RED', 'if (!ok) return show(YELLOW'],
@@ -279,12 +299,22 @@ const OF_THE_SLEEP = [
   [WAKE_TIME, 'ms < start + maxMin', 'ms <= start + maxMin'],
   [WAKE_TIME, 'minuteText === undefined && half === undefined', 'hourText === undefined'], // "7" for 07:00
   [WAKE_TIME, 'minuteText === undefined && half === undefined', 'minuteText === undefined'], // no "7 AM"
-  [WAKE_TIME, '[:h]', ':'],
-  [WAKE_TIME, '(?::[0-5]\\d)?)?', ')?'],
-  [WAKE_TIME, '([AaPp])\\.?[Mm]\\.?', '([AaPp])[Mm]'],
+  [WAKE_TIME, '[:hH]', ':'],
+  [WAKE_TIME, '[:hH]', '[:h]'],
+  [WAKE_TIME, '(?::[0-5]\\d)?[hH]?)?', '[hH]?)?'],
+  [WAKE_TIME, '(?::[0-5]\\d)?[hH]?)?', '(?::[0-5]\\d)?)?'], // "07:30h"
+  [WAKE_TIME, '([AaPp])\\.?\\s?[Mm]\\.?', '([AaPp])[Mm]'],
+  [WAKE_TIME, '([AaPp])\\.?\\s?[Mm]\\.?', '([AaPp])\\.?[Mm]\\.?'], // "a. m."
   [WAKE_TIME, '([AaPp])', '([ap])'],
   [WAKE_TIME, '(?:\\s*(', '(?:\\s+('],
-  [WAKE_TIME, '\\.?$/', '$/'],
+  // the words and the numbers around it
+  [WAKE_TIME, 'readTime(text ??', "readTime(text?.replace(TIME, '').length > 1 ? '' : text ??"],
+  [WAKE_TIME, 'others.length > 0 || ', ''], // "07:00-07:30"
+  [WAKE_TIME, " || /\\p{N}/u.test(text.replace(TIME, ''))", ''],
+  [WAKE_TIME, 'new Set([...text.matchAll(TIME)].map(minuteIn))', '[...text.matchAll(TIME)].map(minuteIn)'],
+  [WAKE_TIME, '[...text.matchAll(TIME)].map(minuteIn)', '[...text.matchAll(TIME)].map(minuteIn).filter((one) => one !== null)'],
+  [WAKE_TIME, '(?<![\\p{L}\\p{N}])', ''],
+  [WAKE_TIME, '(?![\\p{L}\\p{N}])', ''],
   [WAKE_TIME, "(half.toLowerCase() === 'p' ? HALF_DAY_H : 0)", '0'],
   [WAKE_TIME, '(said % HALF_DAY_H) +', 'said +'],
   [WAKE_TIME, 'isHour && ', ''],
@@ -352,6 +382,8 @@ const OF_THE_CARDS = [
   [CARDS, 'sleep.isAsleep && sleep', 'sleep'],
   [CARDS, 'and asks again ${card.again}.', "and asks again ${card.id === 'outfit' ? 'after the next reply' : card.again}."],
   ['src/screen/texts.js', 'is asleep. The app asks again at ${times.near(next, now)}.', 'is asleep. The app asks again at ${slot}.'],
+  // `same` as the answer to a question that went without the saved place
+  ['src/screen/last-reply.js', '[said, { ...said, same_place: undefined }]', '[said]'],
   // a key at an end of the slider, after a choice that was not saved
   [SCREEN, 'if (key === still) choose();', ''],
   ...["'ArrowLeft', ", "'ArrowRight', ", "'Home', ", ", 'End'"].map((key) => ['src/screen/config.js', key, '']),
@@ -361,16 +393,37 @@ const OF_THE_REPLIES = [
   [READING, 'values.length === 1 ? values[0] : null', 'values[0] ?? null'],
   [READING, 'mentions(text) === mentions(JSON.stringify(objects))', 'true'],
   [READING, "if (inString && char === '\\\\') i += 1;\n    else if", 'if'],
-  [READING, "field.find((option) => option.toLowerCase() === wanted) ?? null", "field.find((option) => option.toLowerCase().startsWith(wanted[0] ?? ' ')) ?? null"],
+  [READING, 'value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length))', 'value[0] === name[0]'],
+  [READING, 'value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length))', 'value.startsWith(name)'], // "yes sleeping"
+  [READING, 'value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length))', 'value === name'],
   [READING, 'candidate of [text, mended(text), mended(', 'candidate of [text, mended('],
   [READING, '!isUnfilled(value, field)', 'true'],
   [READING, "? withoutSlot(value) : 'unknown'", "? value.trim() : 'unknown'"],
   [READING, "? withoutSlot(value) : 'unknown'", "? withoutStop(withoutSlot(value)) : 'unknown'"],
   [READING, '((?:[^[\\]]|\\[[^[\\]]*\\])*)', '(.*)'], // "[a] and [b]"
-  [READING, 'withoutStop(withoutSlot(withoutStop(String(value))))', 'withoutStop(String(value))'],
-  [READING, 'withoutStop(withoutSlot(withoutStop(String(value))))', 'withoutSlot(String(value))'],
+  [READING, 'withoutStop(withoutSlot(String(value)))', 'withoutStop(String(value))'],
+  [READING, 'withoutStop(withoutSlot(String(value)))', 'withoutSlot(String(value))'],
+  [READING, '\\]\\s*\\.?$/', '\\]$/'], // "[my bedroom]."
   [READING, "value.trim().replace(/\\.$/, '')", "value.trim().replace(/[.!]$/, '')"],
-  [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 5 * REPLY_LENGTH)'],
+  [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 8 * REPLY_LENGTH)'],
+  // an option with an explanation
+  [READING, 'explanation.includes(wordsOf(name))', 'false'], // "yes, no longer awake"
+  [READING, 'explanation.includes(wordsOf(name))', 'explanation.includes(name)'],
+  [READING, 'i !== said && ', ''], // "no, no longer there"
+  [READING, '(?:[-‐‑][\\p{L}\\p{M}\\p{N}]+)*', ''], // "yes, no-one is here"
+  [READING, '\\s*[,(]', '\\s*,'],
+  [READING, '\\s*[,(]', '\\s*\\('],
+  [READING, '|\\s*(?![-‐‑])\\p{Pd}', ''],
+  [READING, '(?![-‐‑])', ''], // "no-one"
+  [READING, '|\\s+[-‐‑]', ''],
+  [READING, '|[-‐‑]\\s)', ')'],
+  [READING, ".replace(/^true\\b/, 'yes')", ''],
+  [READING, ".replace(/^false\\b/, 'no')", ''],
+  // a name in another spelling, and the backslash of Markdown
+  [READING, "name.replaceAll('\\\\_', '_').toLowerCase()", "name.replaceAll('\\\\_', '_')"],
+  [READING, "part.replace('\\\\_', '_')", 'part'],
+  [READING, "'\\\\\\\\{0,2}_'", "'_'"],
+  [READING, "'gi'))", "'g'))"],
 ];
 /** The `io` of a run, in which a save of a file goes another way. */
 const withWrite = (how) => `{ ...io, kin: { ...io.kin, write: async (...save) => { const { write } = io.kin; ${how} } } }`;
@@ -394,6 +447,12 @@ const OF_THE_COMPARISON = [
   [SLEEP_FILE, '...early }, io);', `...early }, ${withWrite('for (let n = 0; n < 4; n += 1) await write(...save); return write(...save);')});`],
   [SLEEP_FILE, '...early }, io);', `...early }, ${withWrite('await write(...save); await io.wait(9000); return write(...save);')});`],
   [SEND, 'place.keep(text)', "place.keep(text.replace('garden', 'kitchen'))"],
+  // a reply in one of the five forms, read in another way than the documents say
+  [READING, 'value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length))', 'value.startsWith(name)'],
+  [READING, 'explanation.includes(wordsOf(name))', 'false'],
+  [FIELD, "!isSameText(text, 'same')", '!/^same|^kitchen$/i.test(text)'],
+  [FIELD, 'asked === undefined ? null : saved', 'saved'],
+  [READING, 'const withoutSlot = (value) => value.trim()', "const withoutSlot = (value) => value.trim().replace('_', ' ')"],
 ];
 /** The send waits until place.json is read, or cannot be. */
 const WAITING = `let reading;
@@ -427,7 +486,7 @@ const JUDGES = {
     judge('rules.mjs', '--worlds', 12, '--days', 4), judge('stories.mjs'), judge('fuzz.mjs', '--files', 40000),
     judge('chaos.mjs', '--worlds', 20), judge('grid.mjs'),
   ],
-  outfit: [judge('rules.mjs', '--outfit', '--worlds', 20, '--days', 4)],
+  outfit: [judge('rules.mjs', '--outfit', '--worlds', 40, '--days', 4)],
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [
     judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16), judge('notes-chaos.mjs', '--worlds', 40),
@@ -438,7 +497,7 @@ const JUDGES = {
     judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), judge('sleep-answers.mjs', '--worlds', 30),
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
-  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
+  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'same', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [

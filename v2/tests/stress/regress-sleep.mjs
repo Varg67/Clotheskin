@@ -1,8 +1,12 @@
 // What `regress.mjs --explain sleep` knows of the sleep: what goes wrong with sleep.json and what the Kin says of its sleep, for this
 // version alone, and what the older version is given for it, by docs/modules/sleep.md: the words of the question that are new, and the
-// time that sleep.json may take. And by communication.md: an answer in brackets or with a full stop, as this version reads it.
+// time that sleep.json may take. And by communication.md, how this version reads an answer: in brackets, with a full stop, with an
+// explanation, with names in another spelling, and one that says "same".
 import { FILES } from '../../src/core/saved.js';
-import { NOT_CLEAR, NOT_KNOWN, unwrapped, waysOf, withoutStop, wrapped } from './reading.mjs';
+import {
+  NOT_CLEAR, NOT_KNOWN, SAME_WAYS, isSame, renamed, unwrapped, waysOf, withUsualNames, withoutExplanation, withoutStop, wrapped,
+  wrappedAndStopped,
+} from './reading.mjs';
 import { SLEEP_COPY, SLEEP_FILE, WAIT_MAX } from './sleep-model.mjs';
 import { FAILURES, chanceOf } from './trouble.mjs';
 
@@ -37,25 +41,47 @@ const NO_JSON = ['hello', '', '{"place":'];
 /** The nth reply about the place in this start. */
 function replyOf(own) {
   if (own.is(0.2)) return own.pick(NO_JSON);
-  return JSON.stringify({
+  const json = JSON.stringify({
     same_place: own.pick([own.pick(waysOf('yes')), own.pick(waysOf('no')), own.pick([...NOT_KNOWN, ...NOT_CLEAR]), undefined]),
-    place: own.pick(['garden', 'kitchen', 'garden', 'kitchen', wrapped('garden'), wrapped('kitchen'), 'unknown']),
+    place: own.pick(['garden', 'kitchen', 'garden', 'kitchen', 'home_office', wrapped('garden'), wrappedAndStopped('kitchen'), own.pick(SAME_WAYS), 'unknown']),
     action: own.pick(['reading', 'unknown']), asleep: own.pick(NOT_ASLEEP),
   });
+  return own.is(0.2) ? renamed(own, json) : json;
 }
 
 const withValues = (json, change) => JSON.stringify(JSON.parse(json), (name, value) => (typeof value === 'string' ? change(value, name) : value));
 
-/** An answer about the outfit, now and then with the brackets of the question or with full stops. */
+/** Ways to write an answer about the outfit, beside the usual one. */
+const DECORATIONS = [
+  () => wrapped, () => (value) => `${value}.`, () => wrappedAndStopped,
+  (own) => (value, name) => (name === 'same_outfit' ? own.pick(waysOf(value)) : value),
+  (own) => (value, name) => (name !== 'same_outfit' && own.is(0.5) ? own.pick(SAME_WAYS) : value),
+];
+/** An answer about the outfit, now and then in one of them, or with other names. */
 function decorated(own, text) {
-  if (!text?.startsWith('{') || !own.is(0.4)) return text;
-  return withValues(text, own.pick([wrapped, (value) => `${value}.`]));
+  if (!text?.startsWith('{')) return text;
+  const written = own.is(0.6) ? withValues(text, own.pick(DECORATIONS)(own)) : text;
+  return own.is(0.2) ? renamed(own, written) : written;
 }
 
-/** The rules by which this version reads more answers, one after the other: each gives a reply as the older version understands it. */
+const OPTIONS_OF_ALL = ['yes', 'no', 'unknown'];
+const isOption = (name) => name.startsWith('same_');
+/** The parts in which "same" counts: not the action. */
+const KEEPS = ['place', 'upper', 'lower', 'shoes', 'accessories'];
+
+/**
+ * The rules by which this version reads more answers, one after the other: each gives a reply as the older version understands it, and
+ * leaves any other as it is. `held`: what the question held, by the names of its fields.
+ */
 export const READINGS = {
-  'an answer in brackets counts': (json) => withValues(json, unwrapped),
-  'an option with a full stop counts': (json) => withValues(json, (value, name) => (name.startsWith('same_') ? withoutStop(value) : value)),
+  'a name in another spelling counts, and a backslash before an underscore goes': withUsualNames,
+  'an answer in brackets counts': (json) => withValues(json, (value) => (value.trim().endsWith(']') ? unwrapped(value) : value)),
+  'a full stop after the brackets does no harm': (json) => withValues(json, (value) => (value.trim().endsWith('].') ? unwrapped(value) : value)),
+  'an option with an explanation counts': (json) => (
+    withValues(json, (value, name) => (isOption(name) ? withoutExplanation(value, OPTIONS_OF_ALL) : value))),
+  'an option with a full stop counts': (json) => withValues(json, (value, name) => (isOption(name) ? withoutStop(value.trim()) : value)),
+  '"same" stands for what is saved': (json, held) => (
+    withValues(json, (value, name) => (KEEPS.includes(name) && isSame(value) ? (held[name] ?? 'unknown') : value))),
 };
 
 /** What goes wrong with sleep.json, and what the Kin says, in the starts of a world. `n` is the number of the start. */

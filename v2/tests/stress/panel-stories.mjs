@@ -1,6 +1,6 @@
 // The stories of docs/guides/cenarios-conexao.md on the real panel beside the real app, by their number, and from 49 on those of
 // cenarios-sono.md that are about the panel. For each: which sends went out, and what the panel says of it. Written from the guides
-// and the approved texts, not from the code. `cards` and `lost` are no stories: they hold the other sentences of the card about the sleep.
+// and the approved texts, not from the code. `cards`, `lost` and `same` are no stories: they hold other sentences of the cards.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
@@ -13,7 +13,7 @@ import { NO, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, topicOf } from './
 import { KINS, failure } from './world.mjs';
 
 const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
-const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'lost', 'cards']);
+const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'lost', 'same', 'cards']);
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
 const [ISA, BO] = KINS;
 
@@ -421,7 +421,7 @@ async function wrongClock(s) {
 // The sleep. The nights begin as the guide says: Play at 22:02, Isa asleep from 23:15 and awake at 07:30. Later hours count on.
 
 const AWAKE_AT = '31:30';
-const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'lost', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
+const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'lost', 'same', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
 
 /** What Isa says from 22:02 on. `sleeps`: of her sleep, by the time from which she does. `ways`: how a question goes, by its topic. */
 function goesToBed(s, { sleeps = { '23:15': YES, [AWAKE_AT]: NO }, ways = {} } = {}) {
@@ -532,6 +532,26 @@ const NIGHTS = {
     s.world.plan = (call, path) => (call === 'write' && path === SLEEP_FILE ? OFFLINE() : {});
     await openAt(s, '31:33');
     await s.shows(theSleep('Sleep not confirmed', `The 07:30 reply could not be saved. This is from 00:15: asleep. ${SINCE} Was to wake up at 07:30.`));
+  },
+  /** `same` for the place: from a question that went without the saved one it says nothing, and was not left unsaved. */
+  async same(s) {
+    const thePlace = (title, sentence) => ({ 'place-title': title, 'place-sentence': sentence });
+    goesToBed(s);
+    await s.until('22:18');
+    const says = (action) => s.kinIs((n, question) => (
+      { text: topicOf(question) === PLACE ? `{"place":"Same.","action":"${action}","asleep":"no"}` : '{"same_outfit":"yes"}' }));
+    says('unknown');
+    let reads = 0;
+    s.world.plan = (call, path) => (call === 'read' && path === FILES.PLACE && (reads += 1) === 1 ? OFFLINE() : {});
+    await openAt(s, '23:18');
+    await s.shows(thePlace('Place not confirmed', 'The last reply was not clear about the place. Last confirmed at 22:15. The app asks again at the next send.'));
+    says('reading');
+    s.world.plan = (call, path) => (call === 'write' && path === FILES.PLACE ? OFFLINE() : {});
+    await openAt(s, '24:18');
+    await s.shows(thePlace('Place not confirmed', 'The 00:15 reply could not be saved. This is from 4 Aug, 22:15.'));
+    s.world.plan = () => ({});
+    await openAt(s, '25:18');
+    await s.shows(thePlace('Place confirmed', 'Confirmed at 01:15. The same since 4 Aug, 22:15.'));
   },
   /** What the table "In the panel" of docs/modules/sleep.md says beside what the stories do. */
   async cards(s) {

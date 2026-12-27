@@ -5,6 +5,7 @@ import { NOTE_COUNTS, NOTES, NotesOfDay } from './e2e-notes.mjs';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR, SLEEP } from './notes-model.mjs';
 import { chance } from './part.mjs';
+import { wrappedAndStopped } from './reading.mjs';
 import {
   NO, NOTHING, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, afterWaking, clockAt, followsAfter, isCounted, noteAt,
   restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
@@ -182,7 +183,8 @@ async function send(life) {
 /** What the Kin says from now on, with an hour that is so many hours away, or none. */
 function say(life, asleep, hours = null) {
   const { sleep, random, t, tz } = life;
-  sleep.says = { asleep, hour: hours === null ? 'unknown' : clockAt(t + hours * HOUR + random.below(60) * MINUTE, tz) };
+  const clock = clockAt(t + (hours ?? 0) * HOUR + random.below(60) * MINUTE, tz);
+  sleep.says = { asleep, hour: hours === null ? 'unknown' : random.pick([clock, `about ${clock}`, `${clock} (alarm)`, wrappedAndStopped(clock)]) };
 }
 
 /** Starts in the rest, until its last quarter hour or for `quarters`. The app must still be at rest one second before the hour. */

@@ -3,6 +3,7 @@
 import { answersOf } from './answers.mjs';
 import { Model } from './model.mjs';
 import { judgeStart, openStart } from './sleep-judge.mjs';
+import { HABITS, renamed } from './reading.mjs';
 import { NO, OUTFIT, PLACE, UNCLEAR, topicOf } from './sleep-model.mjs';
 import { inWords } from './sleeper.mjs';
 import { createWorld } from './world.mjs';
@@ -37,12 +38,13 @@ export class SleepLife {
     const sleeper = this.sleepers[kin];
     if (topic === PLACE) {
       const { means, written } = sleeper.answer(world.t);
-      const place = this.answers.answer(kin, { asleep: written });
+      const place = this.answers.answer(kin, { asleep: written, habit: sleeper.habit });
       Object.assign(this.said, { said: means, place });
       return place.text;
     }
     this.said.hours = [sleeper.hour(world.t)];
-    return inWords(random, JSON.stringify({ wake_at: this.said.hours[0] }));
+    const json = JSON.stringify({ wake_at: this.said.hours[0] });
+    return inWords(random, random.is(sleeper.habit.renames) ? renamed(random, json) : json);
   }
 
   /** What the Kin may have meant in this start: more than one when a part wrote a reply that nobody can be sure of. */
@@ -105,5 +107,6 @@ export class SleepLife {
 
 /** A Kin that says what the part wants, by the time: `asleep(t)` one of the answers, and `hour(t)`. */
 export const scripted = ({ asleep = () => NO, hour = () => 'unknown' }) => ({
+  habit: HABITS.usual,
   answer: (t) => ({ means: asleep(t), written: asleep(t) === UNCLEAR ? undefined : asleep(t) }), hour,
 });

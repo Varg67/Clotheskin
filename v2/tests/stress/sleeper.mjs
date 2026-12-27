@@ -2,7 +2,7 @@
 // sleeps and when it wakes up: honestly, with mistakes, or in no usable form. What an answer means is known before it is written.
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
-import { NOT_CLEAR, NOT_KNOWN, waysOf } from './reading.mjs';
+import { HABITS, NOT_CLEAR, NOT_KNOWN, explainedWaysOf, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
 import { NO, UNCLEAR, YES, clockAt } from './sleep-model.mjs';
 import { PRIVATE } from './world.mjs';
 
@@ -18,8 +18,15 @@ export const WRITTEN = {
 };
 /** Hours that are none, whatever the Kin meant. */
 export const NO_HOURS = [
-  'unknown', 'Unknown.', '', null, undefined, '[...]', '7', '7.', '07h', '[7]', 7, 730, '25:00', '24:00', '07:60', '7:5', '07:3', '007:30', '-07:30', '07.30', '0730', '07:30:60',
-  'about 07:30', 'around 07:30', '07:30 tomorrow', 'tomorrow 07:30', '07:30 or 08:00', '[07:30] or [08:00]', 'in the morning', '7 in the morning', 'at sunrise', 'half past seven', 'when the alarm rings', '07:30 XM', '7 XM', '19 AM', '19:30 AM', '00:30 PM', ['07:30'], { hour: '07:30' },
+  'unknown', 'Unknown.', '', null, undefined, '[...]', '7', '7.', '07h', '[7]', 7, 730, '25:00', '24:00', '07:60', '7:5', '07:3', '7h', '7H', 'x07:30', 'T07:30', '07h30min', '07:30tomorrow', '007:30', '07.30', '0730', '07:30:60',
+  '07:00-07:30', '07:00–07:30', 'between 07:00 and 07:30', '7 or 07:30', 'in 8 hours', '5 to 07:00', '07:30 (7:30 PM)', '07:30 or 25:00', 'about 25:00',
+  '2026-08-05 07:30', '07:30 on 5 August', '05/08, 07:30', 'room 101, 07:30', '07:30 (0730)', '07:30, in 8 hours', 'about 19:30 AM', '07:30 or 08:00', '[07:30] or [08:00]', 'in the morning', '7 in the morning', 'at sunrise', 'half past seven', 'when the alarm rings', '7 XM', '19 AM', '19:30 AM', '00:30 PM', ['07:30'], { hour: '07:30' },
+];
+
+/** An hour with words around it that hold no other number. `other`: the same hour in another form. */
+const IN_WORDS = [
+  (hour) => `about ${hour}`, (hour) => `tomorrow ${hour}`, (hour) => `quarter to ${hour}`, (hour) => `${hour} (alarm)`, (hour) => `Wednesday, ${hour}`, (hour) => `I wake up at ${hour}, as always.`,
+  (hour) => `${hour} tomorrow`, (hour) => wrapped(`around ${hour}`), (hour) => wrappedAndStopped(`at ${hour}`), (hour, other) => `${hour} (${other})`,
 ];
 
 /** Moments in ms around `minutes` after `t`. */
@@ -49,18 +56,24 @@ function sleepsOf(random, { from, days, evening }) {
   return sleeps;
 }
 
-/** How the Kin answers. `wrong`, `unclear`: the share of such answers about the sleep. `hours`: what it says of the hour. */
+/**
+ * How the Kin answers. `wrong`, `unclear`: the share of such answers about the sleep. `hours`: what it says of the hour. `habit`: one of
+ * HABITS.
+ */
 const STYLES = {
   honest: {}, 'often honest': { wrong: 0.02, unclear: 0.05 }, mistaken: { wrong: 0.15 }, forgetful: { unclear: 0.4 }, 'says yes too easily': { wrong: 0.5, isYes: true },
   'without hours': { hours: 'none' }, 'odd hours': { hours: 'any', unclear: 0.05 }, 'always the same hour': { hours: 'same' },
-  'hours as on a dial': { hours: 'dial' }, 'never sleeps': { isAwake: true },
+  'hours as on a dial': { hours: 'dial' }, 'explains everything': { habit: HABITS.explains, hours: 'in words' },
+  'brackets with a full stop': { habit: HABITS.stops, hours: 'stopped' }, 'says same': { habit: HABITS.same },
+  'other names for the fields': { habit: HABITS.renames },
+  'never sleeps': { isAwake: true },
 };
 export const STYLE_NAMES = Object.keys(STYLES);
 
 export class Sleeper {
   /** A life from `from` for so many `days`. `tz` is the zone in which it tells the hour. */
   constructor(random, { from, days, tz, style = random.pick(STYLE_NAMES) }) {
-    Object.assign(this, { random, tz, style, ...{ wrong: 0, unclear: 0, hours: 'good', ...STYLES[style] } });
+    Object.assign(this, { random, tz, style, ...{ wrong: 0, unclear: 0, hours: 'good', habit: HABITS.usual, ...STYLES[style] } });
     const evening = random.below(DAY / QUARTER) * QUARTER; // at any hour of the wall: each life has its own
     this.sleeps = this.isAwake ? [] : sleepsOf(random, { from, days: days + 1, evening });
     this.sameHour = `${String(random.below(24)).padStart(2, '0')}:${random.pick(['00', '15', '20', '30'])}`;
@@ -75,7 +88,9 @@ export class Sleeper {
     const is = Boolean(this.sleepAt(t));
     const says = (this.isYes ? is || isWrong : is !== isWrong) ? YES : NO;
     const means = random.is(this.unclear) ? UNCLEAR : says;
-    return { means, written: random.pick(WRITTEN[means]) };
+    if (means === UNCLEAR) return { means, written: random.pick(WRITTEN[means]) };
+    if (random.is(this.habit.stops)) return { means, written: wrappedAndStopped(means) };
+    return { means, written: random.pick(random.is(this.habit.explains) ? explainedWaysOf(means) : WRITTEN[means]) };
   }
 
   /** What it writes as the hour of waking up at `t`: a text, or anything else. */
@@ -91,14 +106,22 @@ export class Sleeper {
   writeHour(clock) {
     const { random } = this;
     const [hour, minute] = clock.split(':');
-    const [half, stops] = Number(hour) < 12 ? ['AM', 'a.m.'] : ['PM', 'p.m.'];
+    const [half, stops, spaced] = Number(hour) < 12 ? ['AM', 'a.m.', 'a. m.'] : ['PM', 'p.m.', 'p. m.'];
     const twelve = String(Number(hour) % 12 || 12);
     if (this.hours === 'dial' && random.is(0.6)) return `${twelve}:${minute}`;
-    const usual = [clock, `${Number(hour)}:${minute}`, ` ${clock} `, `${hour}h${minute}`, `${clock}:00`, `${clock}.`, `[${clock}]`];
-    const ways = [half, half.toLowerCase(), stops].flatMap((word) => [`${twelve}:${minute} ${word}`, `${twelve.padStart(2, '0')}:${minute}${word}`]);
+    if (this.hours === 'stopped') return wrappedAndStopped(clock);
+    return random.is(0.4) && this.hours !== 'in words' ? clock : random.pick(this.waysOf({ clock, hour, minute, half, stops, spaced, twelve }));
+  }
+
+  /** All the ways to write an hour, with words around it or without. */
+  waysOf({ clock, hour, minute, half, stops, spaced, twelve }) {
+    const { random } = this;
+    const usual = [clock, `${Number(hour)}:${minute}`, ` ${clock} `, `${hour}h${minute}`, `${hour}H${minute}`, `${clock}h`, `${clock}:00`, `${clock}.`, `[${clock}]`];
+    const ways = [half, half.toLowerCase(), stops, spaced].flatMap((word) => [`${twelve}:${minute} ${word}`, `${twelve.padStart(2, '0')}:${minute}${word}`]);
     if (half === 'PM' || Number(hour) === 0) ways.push(`${clock} ${half}`);
     if (minute === '00') ways.push(`${twelve} ${half}`, `${twelve}${half}`, `${twelve} ${stops}`);
-    return random.is(0.4) ? clock : random.pick(random.is(0.5) ? usual : ways);
+    if (this.hours !== 'in words' && random.is(0.8)) return random.is(0.5) ? usual : ways;
+    return IN_WORDS.map((write) => write(random.pick([clock, ...ways]), `${twelve}:${minute} ${half}`));
   }
 }
 

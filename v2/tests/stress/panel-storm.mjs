@@ -41,14 +41,24 @@ async function checkLast(wanted) {
   }
 }
 
+const RUN_OF = { play: 'running', pause: 'paused', stop: 'stopped' };
+/** What this press chooses, by its key in the file. One on a button that cannot be used now chooses nothing. */
+async function press(what) {
+  if (!(what in RUN_OF)) {
+    await panel.slide(what);
+    return { intervalMin: (await readChoice(panel)).every };
+  }
+  const isUsable = await panel.frame.getAttribute(`#${what}`, 'aria-disabled') === 'false';
+  await panel.tap(what);
+  return isUsable ? { run: RUN_OF[what] } : {};
+}
+
 for (round = 1; round <= part.rounds; round += 1) {
   const wanted = {};
   await panel.setFates(Array.from({ length: 100 }, random.next));
   for (let n = 0; n < PRESSES; n += 1) {
     const what = random.pick(['play', 'play', 'pause', 'stop', 'ArrowLeft', 'ArrowRight']);
-    await (what.startsWith('Arrow') ? panel.slide(what) : panel.tap(what));
-    const { run, every } = await readChoice(panel);
-    Object.assign(wanted, what.startsWith('Arrow') ? { intervalMin: every } : { run });
+    Object.assign(wanted, await press(what));
     await panel.pass(random.pick(PAUSES));
   }
   await panel.setFates([]);

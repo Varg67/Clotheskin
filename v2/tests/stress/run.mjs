@@ -14,7 +14,7 @@ const seed = Number(values.seed);
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
 /**
- * The groups of mutants.mjs, each in so many shares that one takes about half of its limit beside three others.
+ * The groups of mutants.mjs, each in so many shares that none takes more than some 18 minutes beside three others.
  * `panel` needs the official `kin`.
  */
 const BROKEN = { clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 1, sleep: 5, cards: 2, regress: 2 };

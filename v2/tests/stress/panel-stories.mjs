@@ -533,7 +533,10 @@ const NIGHTS = {
     await openAt(s, '31:33');
     await s.shows(theSleep('Sleep not confirmed', `The 07:30 reply could not be saved. This is from 00:15: asleep. ${SINCE} Was to wake up at 07:30.`));
   },
-  /** `same` for the place: from a question that went without the saved one it says nothing, and was not left unsaved. */
+  /**
+   * `same` for the place: from a question that went without the saved one it says nothing, and was not left unsaved. Left out is
+   * the known limit of docs/modules/place.md: a `same` alone, without an action, about a place not confirmed, that was not saved.
+   */
   async same(s) {
     const thePlace = (title, sentence) => ({ 'place-title': title, 'place-sentence': sentence });
     goesToBed(s);

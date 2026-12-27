@@ -42,7 +42,7 @@ test('a good answer is found with anything around it', () => {
 test('what is not an answer is unknown, never guessed', () => {
   for (const reply of [
     '', 'Yes, the same clothes.', TEMPLATE, '{"same":"yes","clothes":"a white sh', '{"same":"yes"', '[]', 'null', '"yes"', '["yes"]', '{}', '{{{{', '}{',
-    '{"answer":{"same":"yes"}}', '{same: yes}', "{'same':'yes'}", '"same": "yes"', '{"same":"sim"}', '{"same":"[yes|no]"}', '{"same":"[yes] [no]"}', '{"same":"[]"}', '{"same":"."}', '{"same":"yes|no"}',
+    '{same: yes}', '"same": "yes"', '{"same":"sim"}', '{"same":"[yes|no]"}', '{"same":"[yes] [no]"}', '{"same":"[]"}', '{"same":"."}', '{"same":"yes|no"}',
     '{"same":1}', '{"same":null}', '{"same":["yes"]}', '{"same":{"value":"yes"}}', '{"same":"unknown","clothes":"unknown"}',
     '{"clothes":""}', '{"clothes":"  "}', '{"clothes":"[...]"}', '{"clothes":"…"}', '{"clothes":["shirt"]}', '{"clothes":true}', '<b>same</b>: yes', '{&quot;same&quot;:&quot;yes&quot;}',
   ]) assert.deepEqual(readAnswer(reply, FIELDS), NOTHING, reply);
@@ -53,7 +53,7 @@ test('a real line break or tab in a text, and a comma too many, do not cost the 
   assert.equal(readAnswer('{"clothes":"a shirt,\r\njeans"}', FIELDS).clothes, 'a shirt,\r\njeans');
   assert.deepEqual(readAnswer('{"same":"yes","clothes":"a white shirt, jeans",\n}', FIELDS), ANSWER);
   assert.equal(readAnswer('{"clothes":"a shirt,}"}', FIELDS).clothes, 'a shirt,}', 'a text that looks like one stays');
-  for (const reply of ['{"same":"no","clothes":"a "Queen" shirt"}', '{"same":"yes",,}', '{"same":"yes" "clothes":"jeans"}', '{"clothes":"a\u0001b"}']) {
+  for (const reply of ['{"same":"no" "clothes":"a "Queen" shirt"}', '{"same":"yes",,}', '{"same":"yes" "clothes":"jeans"}', '{"clothes":"a\u0001b"}']) {
     assert.deepEqual(readAnswer(reply, FIELDS), NOTHING, reply);
   }
 });

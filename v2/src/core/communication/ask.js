@@ -2,7 +2,7 @@
 import { LEFT_OUT, NO, STILL_SAME, TEXT, YES, YES_EXPLAINED } from '../field.js';
 import { ASK_LENGTH } from '../kindroid.js';
 import { ANSWER_LENGTH, REPLY_LENGTH } from './config.js';
-import { objectsIn } from './json.js';
+import { isSameName, nameIn, objectsIn, readAgain } from './json.js';
 
 const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
 
@@ -29,9 +29,10 @@ export function closedPrompt({ title, lines, fields }) {
 
 const compact = (text) => text.toLowerCase().replace(/\s/g, '');
 const withoutStop = (value) => value.trim().replace(/\.$/, '').trim();
-const isUnfilled = (value, field) => typeof value === 'string' && (field === TEXT
-  ? /^([\s[\].…]*|\[a short text\])$/i.test(withoutStop(value))
-  : compact(withoutStop(value)) === compact(slot(field)));
+/** Whether a value only repeats the template. */
+const repeatsSlot = (value, field) => typeof value === 'string' && compact(withoutStop(value)) === compact(withoutStop(slot(field)));
+const isUnfilled = (value, field) => repeatsSlot(value, field) ||
+  (field === TEXT && typeof value === 'string' && /^([\s[\].…]*|\[a short text\])$/i.test(withoutStop(value)));
 
 /** A value without the pair of brackets around the whole of it, that the Kin left from the template, or a full stop after them. */
 const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*)\]\s*\.?$/, '$1').trim();
@@ -69,19 +70,20 @@ function understood(value, field) {
   return optionOf(said, field);
 }
 
-/** A name in one form: the Kin may write it in other capitals, or with the backslash of Markdown. */
-const plainName = (name) => name.replaceAll('\\_', '_').toLowerCase();
-/** The pattern of a name in the text of a reply, where JSON writes that backslash twice. */
-const nameIn = (name) => name.replaceAll('_', '\\\\{0,2}_');
-
-/** What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is broken. */
+/**
+ * What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is
+ * broken, unless the second reading reads the whole of it.
+ */
 function saidIn(reply, fields) {
   const text = reply.slice(0, REPLY_LENGTH);
   const objects = objectsIn(text);
+  const again = readAgain(text, objects, Object.keys(fields), (name, value) => repeatsSlot(value, fields[name]));
+  const all = again ?? objects.flatMap(({ object }) => Object.entries(object));
   return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
-    const said = objects.flatMap(Object.entries).filter(([key]) => plainName(key) === plainName(name)).map(([, value]) => value);
+    const said = all.filter(([own]) => isSameName(own, name)).map(([, value]) => value);
     const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${nameIn(name)}["“”]\\s*:`, 'gi'))].length;
-    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
+    // None said twice, or in a part that was not read.
+    const isClear = again !== null || mentions(text) === mentions(JSON.stringify(objects.map(({ object }) => object)));
     const filled = new Set(said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field)));
     if (filled.has(YES_EXPLAINED)) filled.delete(YES); // the same yes, once without the explanation
     return [name, isClear ? [...filled] : []];

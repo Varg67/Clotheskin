@@ -7,10 +7,9 @@
 // watchdog ends the run. One such question is waited for to its real end, 75 seconds.
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { notesEnv, withModule } from './app-copy.mjs';
-import { SCHEDULE, officialKin, openHome } from './app-process.mjs';
+import { SCHEDULE, inOneQuarter, officialKin, openHome } from './app-process.mjs';
 import { WANTED, checkDelay, checkNextNotes, checkNotes, noteStep, rightNotes, tellBefore } from './faults-notes.mjs';
 import { RUNS as SLEEP_RUNS, checkSleep, filesBefore, lateReading, restOf, rightSleep, sleepReply, sleepStep } from './faults-sleep.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
@@ -29,7 +28,7 @@ const SLOW_MS = 3000;
 const REPLY_TIME = { ms: 1100 }; // a file takes one save a second, and the record is saved before and after the question
 const LONGEST_RUN_MS = 110000;
 const LONGEST_TEST_MS = MINUTE;
-const STARTUP_MS = 5000; // the longest that `node` takes to start here
+const STARTUP_MS = 15000; // the longest that `node` takes to start, on a busy machine
 const SAME_QUARTER = QUARTER - 1; // its last moment
 const GAP = 5 * 60 * MINUTE;
 const [{ id: KIN }, { id: OTHER }] = KINS;
@@ -343,12 +342,6 @@ async function checkClock(platform, right, t, same) {
   same('questions in a second start after the gap', await asksOf(world, slot + GAP + SAME_QUARTER), 0);
 }
 
-/** Now, or in a moment when a quarter hour is about to end: a run and its checks belong to one. */
-async function inOneQuarter() {
-  const left = QUARTER - (Date.now() % QUARTER);
-  if (left < STARTUP_MS) await pause(left);
-}
-
 async function check(platform, right, before, same) {
   if (isTest) { checkTest(platform, right, before, same); return; }
   checkRight(platform, right, before, same);
@@ -365,12 +358,18 @@ const envFor = (where, fault) => ({
   ...(isHangingAt(where, fault) && { CLOCK_WATCHDOG_MS: SHORT_WATCHDOG_MS }), ...(hasNotes && notesEnv(WANTED)),
 });
 
+/**
+ * What must fit into one quarter hour. Mostly it is the start alone. After a send that was cut off the next start is judged
+ * too, and a note that failed waits from the quarter hour in which it failed: there it is the whole run and the next start.
+ */
+const roomFor = (right) => (hasNotes || right?.send === 'open' ? STARTUP_MS + LONGEST_RUN_MS + STARTUP_MS : STARTUP_MS);
+
 async function oneRun(where, fault, right) {
   const name = `${where}, ${fault}`;
   const said = new Set();
   const wrong = (what) => said.add(what);
   const same = (what, is, should) => { if (String(is) !== String(should)) wrong(`${what}: ${is}, right is ${should}`.slice(0, 300)); };
-  await inOneQuarter();
+  await inOneQuarter(roomFor(right));
   const before = filesAt(Date.now());
   const platform = await openPlatform({ files: before, kins: KINS });
   if (hasNotes) tellBefore(platform, where);

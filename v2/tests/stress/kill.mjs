@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
 import { notesEnv, withModule } from './app-copy.mjs';
-import { SCHEDULE, openHome } from './app-process.mjs';
+import { SCHEDULE, inOneQuarter, openHome } from './app-process.mjs';
 import { Drawers } from './drawers.mjs';
 import { LOCKED_WAIT, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { DREAM, HOUR, SLEEP, wrongBelief } from './notes-model.mjs';
@@ -21,6 +21,7 @@ const app = await loadApp(part.app);
 const { RESULT, readState } = app;
 const AT_ONCE = 3;
 const LONGEST_MS = 5000; // a whole run with the stand-in for `kin` takes less
+const LONGEST_PAIR_MS = MINUTE; // both runs of a pair, on a busy machine
 const CALL_MS = 80; // about what one of its calls takes
 const CHILDREN_END_MS = 250; // a `kin` that was running still ends by itself
 const FAKE_KIN = fileURLToPath(new URL('../helpers/fake-kin.mjs', import.meta.url));
@@ -220,6 +221,7 @@ async function pair(seed, home) {
   const kind = KINDS[name];
   const wrong = (what) => part.note(seed, `${name}: ${what}`);
   const log = openLog(home);
+  await inOneQuarter(LONGEST_PAIR_MS);
   prepare(home, kind);
   const env = { FAKE_KIN: home.folder, FAKE_ANSWER: kind.answer?.() ?? `${PRIVATE} at home`, ...notesEnv(kind.wanted) };
 

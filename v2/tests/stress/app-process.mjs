@@ -3,11 +3,23 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { QUARTER } from './model.mjs';
 
 export const SCHEDULE = { trigger: 'schedule', cron: '*/15 * * * *' };
 export const TIME_ZONE = 'America/Sao_Paulo';
+const LITTLE_MS = 100; // a timer can end a moment too early
 const PRELOAD = pathToFileURL(join(import.meta.dirname, 'preload.mjs')).href;
+
+/**
+ * Waits for the next quarter hour when less than `ms` of this one is left. What the app must do depends on the quarter hour
+ * in which it starts, so starts by the real clock that are judged together must all belong to one.
+ */
+export async function inOneQuarter(ms) {
+  const left = QUARTER - (Date.now() % QUARTER);
+  if (left < ms) await pause(left + LITTLE_MS);
+}
 
 /** The official command, or an error when nobody said where it is. */
 export function officialKin() {

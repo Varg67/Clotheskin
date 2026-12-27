@@ -3,9 +3,10 @@
 // must be measured as slow as it is: the browser queues calls for one address, so a panel that asks twice makes it slower.
 // In Chromium only: it slows the network down itself.
 import { setTimeout as pause } from 'node:timers/promises';
+import { inOneQuarter } from './app-process.mjs';
 import { openNetPanel, readChoice, readTexts, savedIn } from './browser.mjs';
 import { LOCK, TITLES } from './light-model.mjs';
-import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
+import { MINUTE, Model, quarterOf } from './model.mjs';
 import { APP, chance, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
 import { KINS, createWorld, loadApp } from './world.mjs';
@@ -45,6 +46,7 @@ const NETWORKS = {
 };
 const MORE_SHARE = 0.25; // a measured time may be so much longer than the real one
 const SECOND = 1000;
+const LONGEST_MS = 3 * MINUTE; // all the networks, side by side
 const total = { networks: 0, choices: 0, 'lights read': 0, 'times measured': 0 };
 const more = { 'choices saved in trouble': 0, 'choices with a notice': 0, 'notices of a choice that was saved': 0 };
 
@@ -221,7 +223,7 @@ class Case {
   }
 }
 
-if (QUARTER - (Date.now() % QUARTER) < 2 * MINUTE) await pause(2 * MINUTE); // a send that is due meanwhile would confuse it
+await inOneQuarter(LONGEST_MS); // a send that is due meanwhile would confuse it
 const files = await goodFiles();
 await Promise.all(Object.keys(NETWORKS).map((name, i) => new Case(name, files, part.seed + i).live()));
 part.finish(total, more);

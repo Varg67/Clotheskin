@@ -47,7 +47,7 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 
 ## Antes de instalar: a bateria de estresse
 
-Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio, a conexão, os avisos ao Kin ou o sono mudarem. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva pouco mais de 1 hora com os três navegadores. Deixe a máquina só para ela, porque algumas partes medem a rapidez da tela:
+Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio, a conexão, os avisos ao Kin ou o sono mudarem. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva cerca de 1 hora e 35 minutos com os três navegadores. Deixe a máquina só para ela, porque algumas partes medem a rapidez da tela:
 
 ```
 node v2/tests/stress/run.mjs --against <versão do git>
@@ -73,7 +73,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `sleep-zones` | Noites em todas as mudanças de horário de 2026, nos dois sentidos |
 | `prompts` | 300.000 respostas às perguntas fechadas, inteiras, cortadas e bagunçadas: o app nunca inventa um valor |
 | `fuzz` | Arquivos salvos com dados errados |
-| `kill` | O app de verdade, interrompido no meio de um envio, da trava, do teste do Kin ou de um aviso, também do que é retirado antes da pergunta, e iniciado de novo |
+| `kill` | O app de verdade, interrompido no meio de um envio, da trava, do teste do Kin, de um aviso ou do sono salvo, também do que é retirado antes da pergunta, e iniciado de novo |
 | `faults` | Cada chamada do app com tudo o que pode dar errado nela, também as dos avisos (`--calls notes`), do sono salvo (`--calls sleep`) e da hora de acordar (`--calls hour`). Usa o `kin` oficial |
 | `app-load` | Muitos inícios seguidos, arquivos enormes e um Kindroid lento para começar. Usa o `kin` oficial |
 | `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa. Também com o Play que solta a trava, com a tela aberta de um grupo ou sem a lista de Kins, e com um celular que dorme com uma escolha a caminho. E o arquivo do lugar que chega tarde demais para a pergunta. Com `--notes`, os botões da tela também mexem nos avisos. Com `--sleep`, duas noites de um Kin que dorme, com a tela aberta |
@@ -84,13 +84,13 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `panel-row` | Duas ou três escolhas do mesmo tipo seguidas e a tela fechada em qualquer momento: ou a última está salva, ou a tela dizia "Saving" |
 | `panel-asleep` | O celular bloqueado com escolhas a caminho, por segundos ou horas, enquanto outro aparelho escolhe: nada do antigo sai depois. E um toque logo ao acordar, antes da nova leitura, comparado com `tap-model.mjs`: só o que foi tocado sai na hora |
 | `panel-play` | O Play em registros sorteados, com e sem trava, com um ou dois toques, comparado com `model.mjs` |
-| `panel-stories`, `panel-clock` | A tela de verdade nos cenários da [conexão](cenarios-conexao.md) e do [relógio](cenarios-relogio.md), pelo número: `--story 5`. `--phone slow` ou `fast` põe a hora do celular 20 minutos errada |
+| `panel-stories`, `panel-clock` | A tela de verdade nos cenários da [conexão](cenarios-conexao.md), do [relógio](cenarios-relogio.md) e do [sono](cenarios-sono.md), pelo número: `--story 5`. `--phone slow` ou `fast` põe a hora do celular 20 minutos errada |
 | `light`, `panel-light`, `panel-tests` | O semáforo em todas as combinações e em dias com defeitos sorteados, e os dois botões de teste |
 | `network` | A tela em redes boas e ruins, sem rede, e com escolhas feitas no meio |
 | `browsers` | Celular pequeno e grande, deitado, letra a 200%, escuro, só teclado, dedo e leitor de tela. `--engine webkit` ou `firefox` escolhe o navegador, também nas outras partes da tela |
 | `load` | Arquivos enormes, 20 telas juntas, celular 6 vezes mais lento e uma tela aberta por 7 dias |
 | `unused` | Frases que nunca aparecem, e partes da tela ou do estilo que ninguém usa |
-| `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito. `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto, a nota da última pergunta da roupa, a pergunta da roupa que sai um pouco mais cedo e, com um celular de hora errada, a hora mais recente. `--explain notes` aceita só essa pergunta mais cedo, e serve para a versão de antes das correções dos avisos (`--against 495d798`). Nenhum módulo pede avisos nessa comparação. `--explain sleep` aceita só o que o sono muda |
+| `regress` | Os mesmos inícios na versão anterior. Só pode haver diferença se algo mudou de propósito. `--explain lock` aceita só a trava, o 404 que não culpa o Kin, o Kin no envio em aberto, a nota da última pergunta da roupa, a pergunta da roupa que sai um pouco mais cedo e, com um celular de hora errada, a hora mais recente. `--explain notes` aceita só essa pergunta mais cedo, e serve para a versão de antes das correções dos avisos (`--against 495d798`). Nenhum módulo pede avisos nessa comparação. `--explain sleep` aceita só o que o sono muda, as novas formas de ler as respostas e o "in same_place" da pergunta. O Kin dessa comparação nunca dorme |
 | `mutants` | Quebra uma regra de cada vez, em 380 cópias do app, e confere se a bateria percebe. Roda por grupos (`--group clock`, por exemplo), e os maiores em partes (`--share 2 --of 5`), e o da tela usa o `kin` oficial |
 
 Se uma regra de `clock.md`, de `communication.md` ou de `sleep.md` mudar, mude também `model.mjs`, `notes-model.mjs` ou `sleep-model.mjs`, a partir do documento e não do código.

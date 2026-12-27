@@ -9,11 +9,11 @@ App do Kindroid que acompanha o seu Kin: onde está, o que faz, o que veste, qua
 | Módulo | Situação |
 |---|---|
 | Relógio | **Beta** (25/12/2026), com a trava de segurança. Passou nos 15 tipos de teste em simulação; o teste às cegas foi numa versão anterior às últimas correções |
-| Comunicação | **Beta** (26/12/2026). As perguntas já passam por ela. Os avisos ao Kin foram testados com um módulo de mentira e esperam o sono e o sonho. O teste às cegas foi na versão anterior às últimas correções. Os casos dos três defeitos corrigidos foram repetidos na versão final e passaram; outros pontos que ele achou ficaram como limites conhecidos |
+| Comunicação | **Beta** (26/12/2026). As perguntas já passam por ela. O sono já usa os avisos ao Kin; o sonho ainda vai usar. O teste às cegas foi na versão anterior às últimas correções. Os casos dos três defeitos corrigidos foram repetidos na versão de 26/12 e passaram; outros pontos que ele achou ficaram como limites conhecidos |
 | Conexão (o semáforo) | **Beta** (25/12/2026). Passou nos mesmos 15 tipos de teste, com a mesma ressalva |
 | Roupa | Pronta e aprovada em simulação |
 | Lugar e ação | Pronto e aprovado em simulação |
-| Sono | Construído, em revisão. Ainda não é beta |
+| Sono | Construído. Passou na bateria inteira em simulação (27/12/2026); falta uma decisão sobre limites conhecidos para ser beta. Os dois testes às cegas foram em versões anteriores às últimas correções, e os casos principais deles foram repetidos na versão final |
 | Sonho | A fazer |
 
 **Beta** quer dizer: aprovado em tudo o que dá para testar em simulação. Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois de todos os módulos.

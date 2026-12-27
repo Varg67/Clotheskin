@@ -1,6 +1,6 @@
 // The stories of docs/guides/cenarios-conexao.md on the real panel beside the real app, by their number, and from 49 on those of
 // cenarios-sono.md that are about the panel. For each: which sends went out, and what the panel says of it. Written from the guides
-// and the approved texts, not from the code. `cards`, `lost` and `same` are no stories: they hold other sentences of the cards.
+// and the approved texts, not from the code. `cards`, `lost`, `same` and `doubt` are no stories: they hold other sentences of the cards.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
@@ -13,7 +13,7 @@ import { NO, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, topicOf } from './
 import { KINS, failure } from './world.mjs';
 
 const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
-const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'lost', 'same', 'cards']);
+const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'lost', 'same', 'doubt', 'cards']);
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
 const [ISA, BO] = KINS;
 
@@ -421,7 +421,7 @@ async function wrongClock(s) {
 // The sleep. The nights begin as the guide says: Play at 22:02, Isa asleep from 23:15 and awake at 07:30. Later hours count on.
 
 const AWAKE_AT = '31:30';
-const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'lost', 'same', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
+const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'lost', 'same', 'doubt', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
 
 /** What Isa says from 22:02 on. `sleeps`: of her sleep, by the time from which she does. `ways`: how a question goes, by its topic. */
 function goesToBed(s, { sleeps = { '23:15': YES, [AWAKE_AT]: NO }, ways = {} } = {}) {
@@ -447,6 +447,7 @@ async function openAt(s, clock) {
 const SINCE = 'Since about 23:15.';
 const ASLEEP = `${SINCE} Wakes up at 07:30.`;
 const theSleep = (title, sentence) => ({ 'sleep-title': title, 'sleep-sentence': sentence });
+const thePlace = (title, sentence) => ({ 'place-title': title, 'place-sentence': sentence });
 const RESTS = { title: 'Asleep', sentence: `${ISA.name} is asleep. The app asks again at 07:30. To ask sooner, press Play.` };
 const NOBODY_KNOWS = (name) => theSleep('Sleep not known', `The next send asks ${name} if they are asleep.`);
 
@@ -533,9 +534,11 @@ const NIGHTS = {
     await openAt(s, '31:33');
     await s.shows(theSleep('Sleep not confirmed', `The 07:30 reply could not be saved. This is from 00:15: asleep. ${SINCE} Was to wake up at 07:30.`));
   },
-  /** `same` for the place: from a question that went without the saved one it says nothing, and was not left unsaved. */
+  /**
+   * `same` for the place: from a question that went without the saved one it says nothing, and was not left unsaved. Left out is
+   * the known limit of docs/modules/place.md: a `same` alone, without an action, about a place not confirmed, that was not saved.
+   */
   async same(s) {
-    const thePlace = (title, sentence) => ({ 'place-title': title, 'place-sentence': sentence });
     goesToBed(s);
     await s.until('22:18');
     const says = (action) => s.kinIs((n, question) => (
@@ -550,6 +553,26 @@ const NIGHTS = {
     await openAt(s, '24:18');
     await s.shows(thePlace('Place not confirmed', 'The 00:15 reply could not be saved. This is from 4 Aug, 22:15.'));
     s.world.plan = () => ({});
+    await openAt(s, '25:18');
+    await s.shows(thePlace('Place confirmed', 'Confirmed at 01:15. The same since 4 Aug, 22:15.'));
+  },
+  /** A yes with an explanation beside another place is no clear answer: the panel reads it as the run does, saved or not. */
+  async doubt(s) {
+    goesToBed(s);
+    await s.until('22:18');
+    const says = (said) => s.kinIs((n, question) => (
+      { text: topicOf(question) === PLACE ? JSON.stringify({ ...said, action: 'reading', asleep: 'no' }) : '{"same_outfit":"yes"}' }));
+    says({ same_place: 'yes, just moved to the garden', place: 'garden' });
+    await openAt(s, '23:18');
+    await s.shows({
+      ...thePlace('Place not confirmed', 'The last reply was not clear about the place. Last confirmed at 22:15. The app asks again at the next send.'),
+      place: 'bedroom', action: 'reading',
+    });
+    s.world.plan = (call, path) => (call === 'write' && path === FILES.PLACE ? OFFLINE() : {});
+    await openAt(s, '24:18');
+    await s.shows(thePlace('Place not confirmed', 'The 00:15 reply could not be saved. This is from 4 Aug, 23:15.'));
+    s.world.plan = () => ({});
+    says({ same_place: 'yes, still here', place: 'bedroom' });
     await openAt(s, '25:18');
     await s.shows(thePlace('Place confirmed', 'Confirmed at 01:15. The same since 4 Aug, 22:15.'));
   },

@@ -12,6 +12,7 @@ const SAME = {
   yes: ['yes', ...waysOf('yes')], no: ['no', ...waysOf('no')], [LEFT_OUT]: [undefined],
   unclear: [...NOT_KNOWN, ...NOT_CLEAR],
 };
+const YES_EXPLAINED = explainedWaysOf('yes');
 /** The field "same" in another spelling: it was not left out, and it is no clear answer. */
 const MISSPELT = [(topic) => `same ${topic}`, (topic) => `same-${topic}`, (topic) => `same${topic}`, (topic) => `Same  ${topic.toUpperCase()}`];
 const MEANINGS = ['yes', 'no', 'unclear', LEFT_OUT, LEFT_OUT];
@@ -69,8 +70,9 @@ class Answers {
   }
 
   /**
-   * The answer as the Kin writes it, and whether what it says in the field "same" is clear. Now and then that has another
-   * spelling, or is named once more in a part that is cut off.
+   * The answer as the Kin writes it, and what it says in the field "same": whether that is clear, and a yes with an explanation. Now
+   * and then that field has another spelling, or is named once more: in a part that is cut off, or in a second answer that differs in
+   * the explanation alone.
    */
   write(means, written, { explains, renames }) {
     const { random, topic } = this;
@@ -78,29 +80,38 @@ class Answers {
     const isTwice = random.is(0.1);
     const field = means !== LEFT_OUT && random.is(0.2) ? random.pick(MISSPELT)(topic) : name;
     const same = ['yes', 'no'].includes(means) && random.is(explains) ? explainedWaysOf(means) : SAME[means];
-    const json = `${JSON.stringify({ [field]: random.pick(same), ...written })}${isTwice ? ` {"${name}": "no` : ''}`;
-    return { text: random.is(renames) ? renamed(random, json) : json, isClear: !isTwice && field === name };
+    const value = random.pick(same);
+    const whole = (one) => JSON.stringify({ [field]: one, ...written });
+    const isExplained = YES_EXPLAINED.includes(value);
+    const more = isTwice ? ` {"${name}": "no` : isExplained && random.is(0.1) ? ` ${whole('yes')}` : '';
+    const json = `${whole(value)}${more}`;
+    return { text: random.is(renames) ? renamed(random, json) : json, isClear: !isTwice && field === name, isExplained };
   }
 
-  /** Every part as the Kin writes it, and what is said by that. `old`: what it names again, or null. */
-  nameParts(old, habit) {
+  /**
+   * Every part as the Kin writes it, and what is said by that. `old`: what it names again, or null. `saved`: what a Kin that never
+   * copies does not name.
+   */
+  nameParts({ old, saved }, habit) {
     const { random, parts } = this;
     const [written, said] = [{}, {}];
     for (const [part, all] of Object.entries(parts)) {
-      const thing = random.is(0.15) ? null : (old?.[part]?.thing ?? random.pick(all));
+      const others = habit.copies ? all : all.filter((one) => one !== saved?.[part]?.thing);
+      const thing = random.is(0.15) ? null : (old?.[part]?.thing ?? random.pick(others));
       [written[part], said[part]] = random.is(habit.same) ? [random.pick(SAME_WAYS), SAVED] : this.tell(thing, habit);
     }
     return { written, said };
   }
 
   /**
-   * An answer: its text, what it `means`, and what is `said` in each part. Half of them name what is saved. About the place it holds
-   * the field `asleep` too: these Kins never sleep, unless a part says otherwise in `sleep`.
+   * An answer: its text, what it `means`, and what is `said` in each part. `isExplained`: a yes with an explanation. About the place
+   * it holds the field `asleep` too: these Kins never sleep, unless a part says otherwise in `sleep`.
    */
   answer(kin, { habit = this.habit, ...sleep } = {}) {
     const { random, topic } = this;
-    const old = random.is(0.5) ? this.byKin[kin] : null;
-    const { written, said } = this.nameParts(old, habit);
+    const saved = this.byKin[kin];
+    const old = random.is(habit.copies) ? saved : null;
+    const { written, said } = this.nameParts({ old, saved }, habit);
     if (topic === 'place') {
       [written.action, said.action] = this.tell(random.is(0.2) ? null : random.pick(ACTIONS), habit);
       Object.assign(written, { asleep: 'no' }, sleep); // left out when it is undefined
@@ -110,8 +121,8 @@ class Answers {
       [written[last], said[last]] = ['unknown', null];
     }
     const means = random.pick(MEANINGS);
-    const { text, isClear } = this.write(means, written, habit);
-    return { means: isClear ? means : 'unclear', said, text: `${random.pick(['', 'Sure! '])}${text}` };
+    const { text, isClear, isExplained } = this.write(means, written, habit);
+    return { means: isClear ? means : 'unclear', said, isExplained, text: `${random.pick(['', 'Sure! '])}${text}` };
   }
 
   /** Now and then the Kin wears one piece, and always when it names what is saved and that is one. */
@@ -128,12 +139,17 @@ class Answers {
     Object.assign(said, { upper: piece, lower: { thing: ONE_PIECE, text: ONE_PIECE } });
   }
 
-  /** What an answer means for what is saved. When it left out whether that is the same, what the Kin names counts. */
-  judge(old, { means, said }) {
+  /**
+   * What an answer means for what is saved. When it left out whether that is the same, what the Kin names counts. A yes with an
+   * explanation counts only when nothing that the Kin names beside it is another thing than the saved one.
+   */
+  judge(old, { means, said, isExplained }) {
+    const isEach = (counts) => Object.keys(this.parts).every((part) => said[part] === null || counts(said[part].thing, old[part]?.thing));
+    if (means === 'yes' && isExplained) return isEach((one, saved) => !saved || one === saved) ? 'yes' : 'unclear';
     if (means !== LEFT_OUT) return means;
     if (!this.names(said)) return 'unclear';
     this.judged += 1;
-    return Object.keys(this.parts).every((part) => said[part] === null || said[part].thing === old[part]?.thing) ? 'yes' : 'no';
+    return isEach((one, saved) => one === saved) ? 'yes' : 'no';
   }
 
   /** What is said in each part, with what is saved for a "same". One piece in `lower` alone says nothing. */
@@ -146,11 +162,11 @@ class Answers {
    * An answer came and counts, or none that can be read. With `isUnread` the question went without what is saved: then a new
    * one replaces it, and without a new one it is not confirmed.
    */
-  after(kin, { means, said: written } = { means: 'unclear', said: {} }, isUnread = false) {
+  after(kin, { means, said: written, isExplained } = { means: 'unclear', said: {} }, isUnread = false) {
     const isCurrent = this.isAsked(kin);
     const held = isCurrent && !isUnread ? this.byKin[kin] : null; // what the question held
     const said = this.resolved(written, held);
-    const right = held ? this.judge(held, { means, said }) : this.names(said) ? 'no' : 'unclear';
+    const right = held ? this.judge(held, { means, said, isExplained }) : this.names(said) ? 'no' : 'unclear';
     if (this.names(said) && right === 'no') this.byKin[kin] = { ...said, ...SURE };
     else if (isCurrent) this.byKin[kin] = this.checked(this.byKin[kin], { right, said });
     if (this.topic === 'place') this.noteAction(kin, said.action ?? null);

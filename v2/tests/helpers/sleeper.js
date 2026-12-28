@@ -14,18 +14,23 @@ export const at = (time, day = time >= '12:00' ? 22 : 23) => new Date(`2026-12-$
 
 const kindOf = (question) => {
   if (question.includes('At what time will you wake up?')) return 'hour';
+  if (question.includes('Do you remember a dream from this sleep?')) return 'dream';
   return question.includes('What are you wearing now?') ? 'outfit' : 'place';
 };
+const NO_DREAM = { dreamed: 'no', dream: 'none' };
 const OUTFIT = { upper: 'PRIVATE shirt', lower: 'PRIVATE jeans', shoes: 'none', accessories: 'none' };
 
 /**
  * `says`: [from when on, what it says about being asleep] in order; undefined leaves the field out. `wakes`: what it answers
- * about the hour, a text or a function. A text of its own instead of the JSON is `world.replies[kind]`, which may throw.
+ * about the hour, a text or a function. `dreams`: what it answers about the dream, by field. A text of its own instead of the
+ * JSON is `world.replies[kind]`, which may throw.
  */
-export function sleeper({ says = [[at('23:15'), 'yes'], [at('07:30'), 'no']], wakes = '07:30', intervalMin = 60, from = at('22:02'), tz = TZ } = {}) {
+export function sleeper({
+  says = [[at('23:15'), 'yes'], [at('07:30'), 'no']], wakes = '07:30', dreams = NO_DREAM, intervalMin = 60, from = at('22:02'), tz = TZ,
+} = {}) {
   const world = createKindroid(from, { tz });
   const clock = wallClock(tz ?? TZ);
-  Object.assign(world, { afterSend, wantedNotes, says, wakes, replies: {} });
+  Object.assign(world, { afterSend, wantedNotes, says, wakes, dreams, replies: {} });
   world.names = { k1: 'PRIVATE Isa', k2: 'PRIVATE Bo' };
   world.play({ intervalMin });
   world.reply = (question) => {
@@ -35,7 +40,7 @@ export function sleeper({ says = [[at('23:15'), 'yes'], [at('07:30'), 'no']], wa
     const asleep = world.says.filter(([since]) => since <= slot).at(-1);
     const wakeAt = typeof world.wakes === 'function' ? world.wakes() : world.wakes;
     const place = { place: 'PRIVATE bedroom', action: 'PRIVATE resting', asleep: asleep ? asleep[1] : 'no' };
-    return JSON.stringify({ place, hour: { wake_at: wakeAt }, outfit: OUTFIT }[kind]);
+    return JSON.stringify({ place, hour: { wake_at: wakeAt }, dream: world.dreams, outfit: OUTFIT }[kind]);
   };
   const local = (iso) => clock(iso).time;
   /** The sends since the last look, each as its quarter hour and the kinds of its questions: '23:15 place hour'. */
@@ -60,6 +65,8 @@ export function sleeper({ says = [[at('23:15'), 'yes'], [at('07:30'), 'no']], wa
   world.known = () => world.asks.filter(({ question }) => kindOf(question) === 'place').at(-1).question.match(/Your saved sleep: [^\n]*/)?.[0] ?? null;
   /** What the Kin is told of its sleep now. */
   world.told = (kinId = 'k1') => world.seen()[`${kinId} ${KEYS.SLEEP}`] ?? null;
+  /** What it is told of its dream now. */
+  world.toldDream = (kinId = 'k1') => world.seen()[`${kinId} ${KEYS.DREAM}`] ?? null;
   world.missed = () => world.state().log.filter(({ result }) => result === 'missed').map(({ count }) => count);
   return world;
 }
@@ -70,4 +77,10 @@ export async function resting(options) {
   await world.runUntil(at('00:20'));
   world.newSends();
   return world;
+}
+
+/** Goes on until a time, and gives the sends of that span. */
+export async function until(world, iso, options) {
+  await world.runUntil(iso, options);
+  return world.newSends();
 }

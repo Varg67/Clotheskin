@@ -3,11 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OFFLINE } from '../helpers/fake-kindroid.js';
-import { at, resting, sleeper } from '../helpers/sleeper.js';
+import { at, resting, sleeper, until } from '../helpers/sleeper.js';
 
 const NIGHT = 'Your last sleep was from about 23:15 to about 07:30.';
-/** Goes on until a time, and gives the sends of that span. */
-const until = async (world, iso, options) => { await world.runUntil(iso, options); return world.newSends(); };
 
 const KITCHEN = '{"place":"kitchen","action":"cooking","asleep":"no"}';
 /** Awake at 22:15, where it says `place` and wears `outfit`, and then one hour for each of `replies` about the place. */
@@ -31,7 +29,7 @@ test('a normal night: who follows a send, the rest, the end and the note (storie
   assert.equal(world.known(), 'Your saved sleep: asleep since 23:15, waking up at 07:30.');
   assert.equal(world.restUntil(), '07:30');
   assert.deepEqual(await until(world, at('07:25')), []);
-  assert.deepEqual(await until(world, at('07:35')), ['07:30 place outfit']);
+  assert.deepEqual(await until(world, at('07:35')), ['07:30 place dream']);
   assert.deepEqual([world.slept(), world.restUntil(), world.missed(), world.told()], [['23:15', '07:30'], null, [], null]);
   await world.runUntil(at('07:50'));
   assert.equal(world.told(), NIGHT);
@@ -81,7 +79,7 @@ test('still asleep at the hour: it is asked again, and the next yes gives a new 
   world.wakes = '09:00';
   assert.deepEqual(await until(world, at('07:35')), ['07:30 place hour']);
   assert.deepEqual([await until(world, at('08:50')), world.restUntil()], [['08:30 place'], '09:00']);
-  assert.deepEqual([await until(world, at('09:05')), world.slept()], [['09:00 place outfit'], ['23:15', '09:00']]);
+  assert.deepEqual([await until(world, at('09:05')), world.slept()], [['09:00 place dream'], ['23:15', '09:00']]);
 });
 
 test('never a usable hour: three questions, the outfit once, then only the place, and no rest (stories 14 and 16)', async () => {
@@ -179,12 +177,12 @@ test('Pause and the slider keep the rest; Play after its end sends at the next q
     world.resume();
     return [await until(world, at('09:20')), world.slept(), world.missed()];
   };
-  assert.deepEqual(await paused(at('03:20')), [['07:30 place outfit', '08:30 place outfit'], ['23:15', '07:30'], []]);
-  assert.deepEqual(await paused(at('09:05')), [['09:15 place outfit'], ['23:15', '07:30'], []]);
+  assert.deepEqual(await paused(at('03:20')), [['07:30 place dream', '08:30 place outfit'], ['23:15', '07:30'], []]);
+  assert.deepEqual(await paused(at('09:05')), [['09:15 place dream'], ['23:15', '07:30'], []]);
   const slid = await resting();
   await slid.runUntil(at('03:05'));
   slid.slide(15);
-  assert.deepEqual(await until(slid, at('07:50')), ['07:30 place outfit', '07:45 place outfit']);
+  assert.deepEqual(await until(slid, at('07:50')), ['07:30 place dream', '07:45 place outfit']);
 });
 
 test('awake at 07:30 but only asked at 13:45: a nap an hour later is another sleep (story 57)', async () => {
@@ -269,7 +267,7 @@ test('the outfit of 00:15 that does not get through is not asked again in that s
   assert.deepEqual([world.restUntil(), world.newSends().at(-1)], ['07:30', '00:15 place outfit']);
   await world.runUntil(at('03:05'));
   world.play();
-  assert.deepEqual(await until(world, at('07:35')), ['03:15 place', '07:30 place outfit'], 'awake it is asked as always');
+  assert.deepEqual(await until(world, at('08:35')), ['03:15 place', '07:30 place dream', '08:30 place outfit'], 'awake it is asked as always');
 });
 
 test('the send that ends the rest fails: it is tried again as any other (story 37)', async () => {
@@ -284,7 +282,7 @@ test('the send that ends the rest fails: it is tried again as any other (story 3
 
 test('no start from 07:00 to 09:00: only what passed after 07:30 is missed (story 38)', async () => {
   const world = await resting();
-  assert.deepEqual(await until(world, at('09:10'), { skip: (slot) => slot >= at('07:00') && slot < at('09:00') }), ['09:00 place outfit']);
+  assert.deepEqual(await until(world, at('09:10'), { skip: (slot) => slot >= at('07:00') && slot < at('09:00') }), ['09:00 place dream']);
   assert.deepEqual([world.missed(), world.slept()], [[1], ['23:15', '07:30']]);
 });
 

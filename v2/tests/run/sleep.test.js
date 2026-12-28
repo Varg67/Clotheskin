@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { SLEEP_WAIT_MS, WATCHDOG_MS } from '../../run/limits.js';
 import { slotOf } from '../../src/core/clock/schedule.js';
 import { OFFLINE, failure, status } from '../helpers/fake-kindroid.js';
-import { at, resting, sleeper } from '../helpers/sleeper.js';
+import { at, resting, sleeper, until } from '../helpers/sleeper.js';
 
 const FILE = 'sleep.json';
 const NIGHT = 'Your last sleep was from about 23:15 to about 07:30.';
@@ -135,6 +135,14 @@ test('an answer that cannot be saved: a yes is followed by nothing, a no and no 
   }
 });
 
+test('a no after the night that cannot be saved is followed by the outfit: a dream is saved with its sleep', async () => {
+  const world = await resting();
+  failing(world, 'write');
+  assert.deepEqual([await until(world, at('07:35')), world.slept()], [['07:30 place outfit'], ['23:15', null]]);
+  world.broken = () => null;
+  assert.deepEqual([await until(world, at('08:35')), world.slept()], [['08:30 place dream'], ['23:15', '07:30']]);
+});
+
 test('a save refused for a moment is tried once more', async () => {
   for (const error of [OFFLINE, status(429), status(500)]) {
     const world = await secondYes((one) => failing(one, 'write', { times: 1, error }));
@@ -157,7 +165,7 @@ test('cut off between state.json and sleep.json: at 00:15 the rest stands, at 23
   const late = await cutAt(at('00:15'), at('23:20'));
   assert.equal(late.restUntil(), '07:30');
   await late.runUntil(at('07:50'));
-  assert.deepEqual([late.newSends(), late.slept(), late.told()], [['07:30 place outfit'], ['23:15', '07:30'], NIGHT]);
+  assert.deepEqual([late.newSends(), late.slept(), late.told()], [['07:30 place dream'], ['23:15', '07:30'], NIGHT]);
   const early = await cutAt(at('23:15'), at('23:10'));
   await early.runUntil(at('00:20'));
   assert.deepEqual([early.newSends(), early.slept(), early.restUntil()], [['00:15 place hour'], ['00:15', null], null]);

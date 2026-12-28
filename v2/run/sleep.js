@@ -1,11 +1,15 @@
 // sleep.json in one start: read once beside the other files, and changed only after a send. What an answer does, how long the
-// app rests and what follows is decided in src/core/sleep/sleep.js. A send never fails because of it.
+// app rests and what follows is decided in src/core/sleep/, and whether a dream is to be asked in src/core/dream/. A send never
+// fails because of it.
 import { REST_MAX } from '../src/core/clock/config.js';
+import { isDreamDue } from '../src/core/dream/dream.js';
 import { YES } from '../src/core/field.js';
 import { FILES } from '../src/core/saved.js';
 import { FOLLOWS } from '../src/core/sleep/config.js';
 import { savedSleep } from '../src/core/sleep/question.js';
-import { readSleeps, restAfter, sleepAfter, sleepNow, whatFollows, withOutfitAsked, withWakeTime } from '../src/core/sleep/sleep.js';
+import {
+  readSleeps, restAfter, sleepAfter, sleepNow, whatFollows, withDream, withOutfitAsked, withWakeTime,
+} from '../src/core/sleep/sleep.js';
 import { wakeTime } from '../src/core/sleep/wake-time.js';
 import { hasTimeToAsk } from './ask-kin.js';
 import { readEarly } from './files.js';
@@ -20,7 +24,7 @@ const SLEEP = { path: FILES.SLEEP, damagedPath: FILES.SLEEP_DAMAGED, key: 'sleep
  */
 function sleepInSend({ kinId, tz, slot }, early, io) {
   const file = savedByKin(SLEEP, { kinId, ...early }, io);
-  let last = null; // what the question knew: without the file there is no rest
+  let last = null; // what counts of the sleep: as the question knew it, then as the answer left it
 
   return {
     /** The sentence about the saved sleep, for the question, or null. */
@@ -29,21 +33,27 @@ function sleepInSend({ kinId, tz, slot }, early, io) {
       return savedSleep(last, tz);
     },
     /** Until when nothing is to be asked after this answer, or null. */
-    rest: (said) => restAfter(last, said, slot, tz),
+    rest: (said) => restAfter(last, said, slot, tz), // without the file nothing is known, so there is none
     /** Saves the answer, and returns the one question that follows. An outfit that is about to be asked is saved with it. */
     async keep(said) {
       let follows = FOLLOWS.OUTFIT;
       const isSaved = await file.keep((saved) => {
-        const entry = sleepAfter(sleepNow(saved, slot), said, slot);
-        follows = hasTimeToAsk(io) ? whatFollows(entry, said, tz) : FOLLOWS.NOTHING;
-        return { sleeps: follows === FOLLOWS.OUTFIT ? withOutfitAsked(entry) : entry };
+        last = sleepAfter(sleepNow(saved, slot), said, slot);
+        follows = hasTimeToAsk(io) ? whatFollows(last, said, tz, isDreamDue(last, slot)) : FOLLOWS.NOTHING;
+        return { sleeps: follows === FOLLOWS.OUTFIT ? withOutfitAsked(last) : last };
       });
-      return said === YES && !isSaved ? FOLLOWS.NOTHING : follows; // a count that is not saved would never end
+      if (isSaved) return follows;
+      if (said === YES) return FOLLOWS.NOTHING; // a count that is not saved would never end
+      return follows === FOLLOWS.DREAM ? FOLLOWS.OUTFIT : follows; // a dream is saved with its sleep
     },
+    /** What counts of the sleep: after `keep`, as the answer left it. */
+    last: () => last,
     /** Saves the hour of waking up as the Kin wrote it. One that cannot be used counts as a question too. */
     keepWakeTime: (text) => file.keep((entry) => ({
       sleeps: withWakeTime(entry, wakeTime(text, { slot, tz, maxMin: REST_MAX })),
     })),
+    /** Saves what the Kin said of the dream of that sleep: { said, text }. */
+    keepDream: (dream) => file.keep((entry) => ({ sleeps: withDream(entry, dream) })),
   };
 }
 

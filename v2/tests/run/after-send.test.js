@@ -14,7 +14,9 @@ async function askedAfter(follows) {
     ask: async (_kinId, question) => { asks.push(question); return '{}'; },
   };
   const io = { kin, elapsed: () => 1000, now: () => new Date('2026-12-23T02:16:00.000Z'), wait: async () => {}, log: () => {} };
-  await afterSend({ kinId: 'k1', tz: 'America/Sao_Paulo', follows, sleep: { keepWakeTime: async () => true } }, io);
+  const night = { since: '2026-12-23T02:15:00.000Z', until: '2026-12-23T10:30:00.000Z' };
+  const sleep = { last: () => night, keepWakeTime: async () => true, keepDream: async () => true };
+  await afterSend({ kinId: 'k1', tz: 'America/Sao_Paulo', follows, sleep }, io);
   return asks;
 }
 
@@ -23,5 +25,7 @@ test('each of them asks its one question, and nothing asks nothing', async () =>
   assert.match(hour, /At what time will you wake up\?/);
   const [outfit, ...norHere] = await askedAfter(FOLLOWS.OUTFIT);
   assert.match(outfit, /What are you wearing now\?/);
-  assert.deepEqual([noMore, norHere, await askedAfter(FOLLOWS.NOTHING)], [[], [], []]);
+  const [dream, ...norThere] = await askedAfter(FOLLOWS.DREAM);
+  assert.match(dream, /Do you remember a dream from this sleep\?/);
+  assert.deepEqual([noMore, norHere, norThere, await askedAfter(FOLLOWS.NOTHING)], [[], [], [], []]);
 });

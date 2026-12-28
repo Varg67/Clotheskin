@@ -61,6 +61,8 @@ In every other case what follows is what [sleep](sleep.md) says. A send never co
 | left out | `none`, or unknown | not known |
 | `unknown`, or no clear answer | anything | not known |
 
+`dreamed` is left out when the reply does not name it as a field: nowhere in quotes, and nowhere with a colon behind it, also not in other capitals or with a space, a hyphen or a backslash in it. The word alone does not count, for it is likely in the dream itself: `{"dream":"I dreamed of a beach"}` is a dream. This differs from `same_place` and `same_outfit`, whose names stand in no answer.
+
 `none` in any capitals and with a full stop is the same. Other words for it, such as `nothing` or `no dream`, are a text: the app does not read them. A text is kept up to 300 characters, as every other.
 
 ## Told to the Kin

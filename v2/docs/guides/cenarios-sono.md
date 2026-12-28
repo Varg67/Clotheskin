@@ -90,7 +90,7 @@ Todos partem do descanso iniciado às 00:15.
 |---|---|---|
 | 49 | Aberta às 03:00 | "Asleep", com 07:30, e a contagem até lá. O semáforo não muda. O cartão mostra desde quando e até quando |
 | 50 | Um toque no Play | Salvo no toque. A tela mostra o envio do próximo quarto de hora |
-| 51 | Aberta às 08:00 | "Awake", das 23:15 às 07:30 |
+| 51 | Aberta às 08:00 | "Awake", das 23:15 às 07:30. "No dream remembered.", porque não se lembra de nenhum sonho |
 | 52 | Resposta sem o campo | O cartão diz que a última resposta não disse se ele dorme |
 | 53 | Aberta com outro Kin | O cartão é do Kin escolhido |
 

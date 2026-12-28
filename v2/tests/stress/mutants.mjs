@@ -463,7 +463,6 @@ const OF_THE_REPLIES = [
   [JSON_IN, ':\\\\s*[${kind}]|', ''], // `sofa"x, mood:"ok`
   [JSON_IN, '|[${kind}]\\\\s*(?:[\\\\p{L}\\\\p{N}_\\\\\\\\]+\\\\s*)?:', ''],
   [JSON_IN, '|[${kind}]\\\\s*,', ''],
-  [JSON_IN, "raw.replace(/\\\\[^]/g, '')", 'raw'],
   [JSON_IN, "if (text[i] === '\\\\') i += 1;\n    else if", 'if'],
   [JSON_IN, `part === "\\\\'" ? "'" : `, ''],
   [JSON_IN, "part === '\"' ? '\\\\\"' : ", ''],

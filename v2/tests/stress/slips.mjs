@@ -32,21 +32,25 @@ const bodyOf = (text, { isRaw, texts }) => [...text].map((sign) => {
 /** A quote with one of these beside it looks as the end of the text, or as the beginning of another. */
 const LIKE_AN_END = /["'“”‘’]\s*(?:[,:]|[\p{L}\p{N}_]+\s*:)|:\s*["'“”‘’]/u;
 /** Whether these fields can be written so without a doubt. A brace in curly quotes is one: whether that is right JSON is not said. */
-function canWrite(fields, { texts, last }) {
+function canWrite(fields, { texts, isRaw, last }) {
+  const signs = [LIKE_AN_END, ...(isRaw || texts !== '"' ? [ENDS_EARLY] : []), ...(texts === '“' ? [/[{}“”]/] : [])];
   const isEven = (text) => text.split('"').length % 2 === 1;
-  const isClear = (text) => isEven(text) && ![ENDS_EARLY, LIKE_AN_END, ...(texts === '“' ? [/[{}“”]/] : [])].some((sign) => sign.test(text));
+  const isClear = (text) => isEven(text) && !signs.some((sign) => sign.test(text));
   const isPlain = ([, value]) => [null, true, false].includes(value) || (typeof value === 'string' && isClear(value));
   const [, end] = fields.at(-1);
   return fields.every(isPlain) && (last || typeof end !== 'string' || (texts !== "'" && !hasOwn(end, texts)));
 }
 
-/** `fields` as [name, value], in the order of the question, written with these slips, or null when that cannot be done without a doubt. */
-export function withSlips(fields, slips, { comma = ',', colon = ':' } = {}) {
-  if (!canWrite(fields, slips)) return null;
+/**
+ * `fields` as [name, value], in the order of the question, written with these slips, or null when that cannot be done without a doubt.
+ * `isCareless`: also then. `after`: what stands behind the last field. `asWord`: how a true, a false or a null is written.
+ */
+export function withSlips(fields, slips, { comma = ',', colon = ':', after = '', asWord = (word) => word, isCareless = false } = {}) {
+  if (!isCareless && !canWrite(fields, slips)) return null;
   const { names, texts, first, last, isWithin } = slips;
-  const valueOf = (value) => (typeof value === 'string' ? `${texts}${bodyOf(value, slips)}${CLOSING[texts]}` : String(value));
+  const valueOf = (value) => (typeof value === 'string' ? `${texts}${bodyOf(value, slips)}${CLOSING[texts]}` : asWord(String(value)));
   const row = fields.map(([name, value]) => `${names}${name}${CLOSING[names]}${colon}${valueOf(value)}`).join(comma);
-  const text = `${first ? '{' : ''}${row}${last ? '}' : ''}`;
+  const text = `${first ? '{' : ''}${row}${after}${last ? '}' : ''}`;
   return isWithin ? `{"answer":${text}}` : text;
 }
 

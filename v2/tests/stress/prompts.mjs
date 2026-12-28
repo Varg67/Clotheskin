@@ -111,11 +111,12 @@ const DOUBLED = 'twice, with another answer';
 const CUT_DOUBLE = 'twice, and the other answer cut off';
 /** Of a badly written reply. */
 const [MIXED, BESIDE, SLIP_TWICE] = ['some slips at once', 'right and wrong form together', 'a slip, twice with another answer'];
+const [LIKE_TWO, NOT_ALONE] = ['a slip, and a text that looks like two', 'inside another object, and not alone or deeper'];
 const [EVERY_CUT, EVERY_SIGN] = ['a slip, cut off at every point', 'a slip, with one sign wrong at every point'];
 const BROKEN_SLIPS = Object.fromEntries(Object.entries(BROKEN).map(([name, damage]) => [`a slip, ${name}`, damage]));
 const totals = Object.fromEntries([
   ...Object.keys(WHOLE), ...Object.keys(BROKEN), DOUBLED, CUT_DOUBLE, ...Object.keys(SLIPS), MIXED,
-  ...Object.keys(BROKEN_SLIPS), EVERY_CUT, EVERY_SIGN, BESIDE, SLIP_TWICE,
+  ...Object.keys(BROKEN_SLIPS), EVERY_CUT, EVERY_SIGN, BESIDE, SLIP_TWICE, LIKE_TWO, NOT_ALONE,
 ].map((name) => [name, 0]));
 /** Known limits, only counted: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
 /** Known limits too: a brace or a line break too many behind a quote in the last text, and a cut there or behind the last field asked. */
@@ -212,8 +213,14 @@ function checkDoubled(name, reply) {
 
 const TEXTS_OF_SLIPS = [
   'the kitchen', 'reading "Dune" on the sofa', 'white "NASA" shirt', "Isa's room", "it's the dogs' bed", 'comma, here,', 'it: is', 'café, 台所', '“quoted”', '{braces}', 'a\\b',
-  'line\none', '"home"', '[a] and [b]', 'home_office', 'in bed.', 'the end}', "rock 'n' roll", '',
+  'line\none', '"home"', '[a] and [b]', 'home_office', 'in bed.', 'the end}', "rock 'n' roll", '', '{"x"} here',
 ];
+const CAPITALS = [(word) => word, (word) => word.toUpperCase(), (word) => word[0].toUpperCase() + word.slice(1)];
+/** Spaces, a comma behind the last field and capitals, that all do no harm. An answer inside another object must be right JSON. */
+function formOf({ last, isWithin }) {
+  const form = { comma: random.pick([',', ', ', ',\n  ']), colon: random.pick([':', ': ', ' : ']) };
+  return isWithin ? form : { ...form, after: last && random.is(0.2) ? ',' : '', asWord: random.pick(CAPITALS) };
+}
 /** Fields filled in so that they can be written with these slips: { fields, all, says, row }, `row` the reply. */
 function newSlip(slips) {
   for (;;) {
@@ -227,7 +234,7 @@ function newSlip(slips) {
     const entries = Object.entries(all);
     const beside = random.is(0.2) ? [['note', "it's \"x\""]] : [];
     const ordered = [...beside, ...(slips.last && random.is(0.2) ? entries.reverse() : entries)];
-    const row = withSlips(ordered, slips, { comma: random.pick([',', ', ', ',\n  ']), colon: random.pick([':', ': ', ' : ']) });
+    const row = withSlips(ordered, slips, formOf(slips));
     if (row !== null) return { fields, all, says, row };
   }
 }
@@ -296,7 +303,7 @@ function checkEveryCut(name) {
   const slips = oneSlip();
   const { fields, says, row } = newSlip(slips);
   const right = trimmed(says);
-  const isWhole = (cut) => /^\s*\}*$/.test(row.slice(cut.length));
+  const isWhole = (cut) => /^\s*,?\s*\}*$/.test(row.slice(cut.length));
   for (let end = 0; end < row.length; end += 1) {
     const cut = row.slice(0, end);
     const answer = readIn(name, cut, fields);
@@ -327,7 +334,9 @@ function isNearly(one, other) {
 
 /** One sign gone or too many, at each point: a field may only be read as what it said, with that sign wrong in its own value or not. */
 function checkEverySign(name) {
-  const { fields, all, row } = newSlip(oneSlip());
+  let slip;
+  do slip = newSlip(oneSlip()); while (Object.values(slip.all).some((value) => /"\}/.test(value))); // without its backslash it ends an object
+  const { fields, all, row } = slip;
   const sign = random.pick(SIGNS);
   const alone = (field, value) => readAnswer(JSON.stringify({ [field]: value }), fields)[field];
   const usual = Object.fromEntries(Object.entries(all).map(([field, value]) => [field, alone(field, value)]));
@@ -382,7 +391,26 @@ function checkBeside(name) {
   if (!sameIn(fields, answer, right)) wrong(name, `it is read as ${JSON.stringify(answer)}, right is ${JSON.stringify(right)}`, text);
 }
 
-const CHECKS = { [EVERY_CUT]: checkEveryCut, [EVERY_SIGN]: checkEverySign, [BESIDE]: checkBeside, [SLIP_TWICE]: checkBeside };
+/** Texts of which nobody can tell whether they are one, by the document: with ` in place of the quotes of the row. */
+const LIKE_TWO_TEXTS = ['reading `Dune`, on the sofa', 'a sign that says: `open`', 'the `NASA`: a shirt', '`Dune` chapter: two', 'a 5" heel'];
+/** Nothing may be read: of a text that looks like two, and of an answer in an object with more in it. */
+function checkNothing(name) {
+  const { fields, all } = newSlip(SLIPS['quotes in the texts']);
+  let text = JSON.stringify(random.is(0.5) ? { answer: all, more: 'x' } : { more: { answer: all } });
+  if (name === LIKE_TWO) {
+    const slips = SLIPS[random.pick(['quotes in the texts', 'single quotes'])];
+    const odd = random.pick(LIKE_TWO_TEXTS).replaceAll('`', slips.texts);
+    text = withSlips(Object.entries({ ...all, [random.pick(Object.keys(fields))]: odd }), slips, { isCareless: true });
+  }
+  const answer = readIn(name, around(text, SLIPS['single quotes']), fields);
+  const isRead = Object.values(answer).some((value) => value !== null);
+  if (isRead) wrong(name, `it is read as ${JSON.stringify(answer)}, and nothing may be read`, text);
+}
+
+const CHECKS = {
+  [EVERY_CUT]: checkEveryCut, [EVERY_SIGN]: checkEverySign,
+  [BESIDE]: checkBeside, [SLIP_TWICE]: checkBeside, [LIKE_TWO]: checkNothing, [NOT_ALONE]: checkNothing,
+};
 /** The check of a badly written reply, or undefined for the others. */
 function checkOfSlips(name) {
   if (name in BROKEN_SLIPS) return checkBrokenSlip;

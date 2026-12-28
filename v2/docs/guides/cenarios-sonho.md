@@ -10,17 +10,17 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 |---|---|---|
 | 1 | Às 07:30 diz que acordou | Depois da resposta, o app pergunta o sonho, e não a roupa. A pergunta diz "You slept from about 23:15 to about 07:30." |
 | 2 | Envio das 08:30 | Pergunta a roupa, como sempre. O sonho não é perguntado de novo |
-| 3 | Início das 07:45 | O Kin recebe os dois avisos: o do sono, e "In your last sleep you dreamed this: I was walking on a beach." |
+| 3 | Início das 07:45 | O app conta os dois avisos: o do sono, e "In your last sleep you dreamed this: I was walking on a beach." |
 | 4 | O dia segue | Nenhum dos dois é contado de novo. Os dois são retirados às 19:30 |
-| 5 | Dorme de novo às 23:15 | Nada do sonho anterior vai em nenhuma pergunta. De manhã o app pergunta o sonho do sono novo |
-| 6 | Dorme de novo às 14:15, com os avisos ainda no Kin | Os dois são retirados às 14:30 |
+| 5 | Dorme de novo às 23:30 | Nada do sonho anterior vai em nenhuma pergunta. De manhã o app pergunta o sonho do sono novo |
+| 6 | Dorme de novo às 14:30, com os avisos ainda no Kin | Os dois são retirados às 14:45 |
 
 ## Quando não se pergunta
 
 | | O que acontece | O que tem que acontecer |
 |---|---|---|
-| 7 | Cochilo das 14:15 às 15:15 | Só a roupa. Nenhum aviso de sonho |
-| 8 | Régua em 15 minutos. Dorme às 14:00, diz 17:00 e acorda às 17:00 | São 3 horas exatas: o app pergunta o sonho |
+| 7 | Sem noite antes, com Play às 13:02: cochilo das 14:15 às 15:15 | Só a roupa. Nenhum aviso de sonho |
+| 8 | Sem noite antes, régua em 15 minutos. Dorme às 14:00, diz 17:00 e acorda às 17:00 | São 3 horas exatas: o app pergunta o sonho |
 | 9 | O mesmo, mas diz 16:45 e acorda às 16:45 | São 2 horas e 45 minutos: só a roupa |
 | 10 | Às 00:15 diz que não dorme, à 01:15 dorme de novo, e acorda às 07:30 | Às 00:15 o sono tem 1 hora: a roupa. Às 07:30 é o mesmo sono, desde as 23:15, e o app pergunta o sonho |
 | 11 | Um toque no Play às 03:05. Às 03:15 diz que não dorme e conta o sonho, às 04:15 dorme de novo e acorda às 07:30 | O sonho é perguntado só às 03:15. O aviso dele é contado às 03:30, sai às 04:30 e volta às 07:45, com o do sono |
@@ -71,12 +71,12 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 | 41 | A pergunta das 07:30 não chegou, tela às 08:00 | "Isa has not told a dream yet." |
 | 42 | O mesmo, com o app em Pause desde as 07:50, tela às 11:00 | A frase do sonho sumiu |
 | 43 | Depois do cochilo do cenário 7 | O cartão não fala de sonho |
-| 44 | Dorme de novo, tela às 23:40 | "Asleep", sem o sonho |
+| 44 | Dorme de novo às 23:30, tela às 23:40 | "Asleep", sem o sonho |
 | 45 | O sonho traz `<b>` ou uma frase muito longa | Aparece como texto, e cabe no celular |
 
 ## Sempre
 
-- O sonho é respondido no máximo uma vez por sono, e nunca é perguntado enquanto o Kin dorme.
+- Um sono guarda no máximo uma resposta sobre o sonho, e o sonho nunca é perguntado enquanto o Kin dorme.
 - Nunca mais de uma pergunta depois do envio.
 - O sonho nunca muda o resultado de um envio, o ritmo, o descanso nem o semáforo.
 - Um sonho nunca aparece com outro sono nem com outro Kin.

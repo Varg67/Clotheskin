@@ -21,7 +21,7 @@ Replace each [...] with one of its options or a short text. Answer only with the
 {"dreamed":"[yes|no|unknown]","dream":"[...]"}
 ```
 
-Without a known time zone the line with the hours is left out.
+Without a known time zone what it says of the hours is left out. It goes out as every question of the app, with the recent chat (without `--no-chat`): the scene and the last days are in it.
 
 **The note**, under the key `clotheskin.dream`:
 
@@ -71,6 +71,8 @@ In every other case what follows is what [sleep](sleep.md) says. A send never co
 - The dream reaches the Kin at the next start, together with the sleep.
 - The two notes are made apart: when one cannot be made, the other is told all the same, and what was told under the key of the first stays.
 - The app never makes the Kin bring it up by itself.
+- Known limit: after a Pause nothing is taken back, so a note told late can end up to 15 hours and a quarter after the sleep.
+- As every note, it also reaches the Kin in group chats and calls. A dream that the scene told may come from a private chat. Who does not want that takes the app out of the group, in Kindroid.
 
 ## Saved, in `sleep.json`
 
@@ -103,4 +105,4 @@ In the card "Sleep", while the Kin is awake, behind "Slept from about 23:15 to a
 
 ## Only the real Kin can show
 
-Whether it makes up a dream every night, whether it uses the note well, and whether the note leads it to give a place of the dream as the place where it is.
+Whether it makes up a dream every night, whether it uses the note well, and whether the dream leads it to give a place of the dream as the place where it is. The Kin may see its last answer to the app too, so that does not hang on the note alone. Also whether two take-backs at the same moment both arrive, and which note is shown when space is tight.

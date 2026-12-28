@@ -1,6 +1,7 @@
 // What the Kin should know in this start, as the modules want it. They are asked once, and their mistakes end here.
 import { KEYS } from '../src/core/communication/config.js';
 import { isGoodNote } from '../src/core/communication/notes.js';
+import { dreamNote } from '../src/core/dream/question.js';
 import { sleepNote } from '../src/core/sleep/question.js';
 import { sleepNow } from '../src/core/sleep/sleep.js';
 
@@ -14,14 +15,20 @@ function notesOf(found) {
   return Object.entries(found);
 }
 
+/** What `make` gives, or a note that is none when it fails: readWanted refuses that one, and it stops no other. */
+function madeApart(make) {
+  try { return make(); } catch { return {}; }
+}
+
 /**
- * All that the chosen Kin should know now: that it slept, once it woke up. It throws when nobody knows.
+ * All that the chosen Kin should know now: that it slept, once it woke up, and what it dreamed. It throws when nobody knows.
  * @param {{ kinId: string, now: Date, tz: string|null, sleepOf: (kinId: string) => object|null }} known
  *   `sleepOf`: what is saved of a Kin's sleep. It throws when that cannot be known
  */
 export function wantedNotes({ kinId, now, tz, sleepOf }) {
-  const note = sleepNote(sleepNow(sleepOf(kinId), now), { now, tz });
-  return note ? { [KEYS.SLEEP]: note } : {};
+  const sleep = sleepNow(sleepOf(kinId), now);
+  const notes = { [KEYS.SLEEP]: madeApart(() => sleepNote(sleep, { now, tz })), [KEYS.DREAM]: madeApart(() => dreamNote(sleep, now)) };
+  return Object.fromEntries(Object.entries(notes).filter(([, note]) => note !== null));
 }
 
 /** Asks for the notes. It never throws: when that fails, everything is unknown, and a bad note stops no other. */

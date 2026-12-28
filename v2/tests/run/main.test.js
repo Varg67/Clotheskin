@@ -172,6 +172,23 @@ test('the sleep from the real entry: the hour is asked after a yes, and a sleep 
   assert.match(told.at(-1), /^Your last sleep was from about \d\d:\d\d to about \d\d:\d\d\.$/);
 });
 
+test('the dream from the real entry: asked at the first no after a night, saved with the sleep, and told at the next start', () => {
+  const ago = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+  const night = { isAsleep: true, status: 'confirmed', checkedAt: ago(4), since: ago(9), until: null, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true, dream: null };
+  const answer = '{"place":"bed","asleep":"no","dreamed":"yes","dream":"PRIVATE beach"}';
+  const awake = run({ sleep: JSON.stringify({ v: 1, sleeps: { k1: night } }), env: { FAKE_ANSWER: answer } });
+  const questions = awake.calls.filter((c) => c[0] === 'ask');
+  assert.equal(questions.length, 2);
+  assert.match(questions[1].at(-1), /You slept from about \d\d:\d\d to about \d\d:\d\d\.\nDo you remember a dream from this sleep\?/);
+  assert.equal(questions[1].includes('--no-chat'), false);
+  assert.equal(awake.count('sleep.json'), 3, 'read once, and saved after each question');
+  const over = { ...night, isAsleep: false, until: ago(1), checkedAt: ago(1), dream: { said: 'yes', text: 'PRIVATE beach' } };
+  const next = run({ sleep: JSON.stringify({ v: 1, sleeps: { k1: over } }), env: { FAKE_ANSWER: answer } });
+  const told = next.calls.filter((c) => c[0] === 'tell').map((c) => [c[c.indexOf('--key') + 1], c.at(-1)]);
+  assert.deepEqual(told.map(([key]) => key).sort(), ['clotheskin.dream', 'clotheskin.sleep']);
+  assert.equal(Object.fromEntries(told)['clotheskin.dream'], 'In your last sleep you dreamed this: PRIVATE beach.');
+});
+
 test('the manifest asks for what the app uses and nothing else', () => {
   assert.deepEqual(manifest.triggers, [{ on: 'schedule', cron: '*/15 * * * *', tz: 'user' }]);
   assert.deepEqual(manifest.grants, ['kin:read', 'chat:read:2']);

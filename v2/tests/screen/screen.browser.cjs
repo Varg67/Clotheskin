@@ -58,6 +58,9 @@ const ASLEEP = {
   wakeQuestions: 1, isOutfitAsked: true, dream: null,
 };
 const AWAKE = { ...ASLEEP, isAsleep: false, checkedAt: at('07:30'), until: at('07:30') };
+const BEACH = 'I was walking on a beach at night and the sea was made of glass';
+/** The morning after, with a reply about the dream: what it said of one and, after a yes, the dream. */
+const dreamt = (said, text = null) => ({ ...AWAKE, dream: { said, text } });
 const NO_SLEEP = { ...AWAKE, since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
 /** The record after a good send, and then a rest until `restUntil`. `asleep` null: the reply left it out. */
 const sentAt = (time, asleep, restUntil = null) => ({
@@ -2301,7 +2304,7 @@ const tests = {
     assert.match(await p.text('costs'), /every 1 hour makes about 48 questions a day, fewer/);
     await p.close();
     const unknown = await open({ host: { read: 'refuse' } });
-    assert.match(await unknown.text('costs'), /^Each send asks your Kin two questions at most: where they are, what they are doing and if they are asleep, then what they are wearing or when they will wake up\. Kindroid starts/);
+    assert.match(await unknown.text('costs'), /^Each send asks your Kin two questions at most: where they are, what they are doing and if they are asleep, then what they are wearing, when they will wake up or what they dreamed\. Kindroid starts/);
     await unknown.close();
   },
   async 'the outfit belongs to its Kin, and choosing one reads nothing'() {
@@ -2578,9 +2581,10 @@ const tests = {
       return card;
     };
     const nothing = ['Sleep not known', 'The next send asks Isa if they are asleep.'];
+    const yet = 'Isa has not told a dream yet.';
     const unclear = 'The last reply did not say whether Isa is asleep. The app asks again at the next send.';
-    assert.deepEqual(await shown(AWAKE, { shot: 'awake' }), ['Awake', 'Slept from about 23:15 to about 07:30.'], 'story 51');
-    assert.deepEqual(await shown({ ...AWAKE, since: at('02:15') }), ['Awake', 'Slept from about 02:15 to about 07:30.']);
+    assert.deepEqual(await shown(AWAKE, { shot: 'awake' }), ['Awake', `Slept from about 23:15 to about 07:30. ${yet}`], 'story 51');
+    assert.deepEqual(await shown({ ...AWAKE, since: at('02:15') }), ['Awake', `Slept from about 02:15 to about 07:30. ${yet}`]);
     assert.deepEqual(await shown({ ...AWAKE, checkedAt: at('22:15') }, { now: at('23:14:50') }), ['Awake', 'Slept from about 23:15 to about 07:30.'], 'less than 24 hours after it');
     assert.deepEqual(await shown({ ...AWAKE, checkedAt: at('23:15') }, { now: at('23:15:30') }), ['Awake', 'Slept from about 21 Dec, 23:15 to about 07:30.']);
     assert.deepEqual(await shown(NO_SLEEP, { shot: 'awake-no-sleep' }), ['Awake', 'No sleep is known yet.']);
@@ -2588,7 +2592,7 @@ const tests = {
       ['Asleep', 'Since about 23:15. The time to wake up is not known.']);
     assert.deepEqual(await shown({ ...ASLEEP, status: 'unconfirmed', wakeAt: at('09:00') }, { shot: 'sleep-not-confirmed', state: sentAt('07:30', null) }),
       ['Asleep', `Since about 23:15. Wakes up at 09:00. ${unclear}`], 'story 52');
-    assert.deepEqual(await shown({ ...AWAKE, status: 'unconfirmed' }, { state: sentAt('07:45', 'unknown') }), ['Awake', `Slept from about 23:15 to about 07:30. ${unclear}`]);
+    assert.deepEqual(await shown({ ...AWAKE, status: 'unconfirmed' }, { state: sentAt('07:45', 'unknown') }), ['Awake', `Slept from about 23:15 to about 07:30. ${yet} ${unclear}`]);
     assert.deepEqual(await shown(null, { shot: 'sleep-nothing-yet', settings: null, state: null, places: null, outfits: null }), nothing);
     assert.equal((await shown(null, { settings: null, state: null, kins: [] }))[1], 'The next send asks the Kin if they are asleep.');
     assert.deepEqual(await shown(ASLEEP, { now: '2026-12-24T03:20:00Z', settings: { ...SETTINGS, run: 'stopped' }, state: sentAt('00:15', 'yes') }), nothing, 'story 31: a sleep of two days ago');
@@ -2751,6 +2755,87 @@ const tests = {
     await p.pass(2);
     assert.match(await p.frame.getByRole('status').first().innerText(), /^Running\s+Asks Isa at 03:15/);
     await p.close();
+  },
+  async 'stories 38 to 44: the dream stands behind the sleep that is over, and not while the Kin sleeps'() {
+    const slept = 'Slept from about 23:15 to about 07:30.';
+    const shown = async (sleep, { shot = null, ...rest } = {}) => {
+      const places = placesOf({ k1: { ...BEDROOM, checkedAt: at('07:30:09'), action: 'stretching', actionAt: at('07:30:09') } });
+      const p = await open({ ...NIGHT, now: at('08:00'), state: sentAt('07:30', 'no'), places, sleeps: sleepsOf({ k1: sleep }), ...rest });
+      const [title, sentence] = await p.sleep();
+      if (shot) await p.shot(shot);
+      await p.close();
+      return `${title}: ${sentence}`;
+    };
+    const beach = dreamt('yes', BEACH);
+    assert.equal(await shown(beach, { shot: 'dream' }), `Awake: ${slept} Dream: ${BEACH}.`);
+    assert.equal(await shown(dreamt('no'), { shot: 'dream-none' }), `Awake: ${slept} No dream remembered.`);
+    assert.equal(await shown(dreamt('unknown'), { shot: 'dream-not-known' }), `Awake: ${slept} The dream is not known.`);
+    assert.equal(await shown(AWAKE, { shot: 'dream-not-yet' }), `Awake: ${slept} Isa has not told a dream yet.`);
+    assert.equal(await shown(AWAKE, { kins: null }), `Awake: ${slept} The Kin has not told a dream yet.`);
+    const nap = { ...AWAKE, since: at('14:15'), until: at('15:15'), checkedAt: at('15:15'), wakeAt: null };
+    assert.equal(await shown(nap, { now: at('15:20'), state: sentAt('15:15', 'no') }), 'Awake: Slept from about 14:15 to about 15:15.', 'story 43');
+    const again = { ...beach, isAsleep: true, until: null, checkedAt: at('08:15'), wakeAt: null };
+    assert.equal(await shown(again, { now: at('08:20'), state: sentAt('08:15', 'yes') }), 'Asleep: Since about 23:15. The time to wake up is not known.', 'the same sleep goes on');
+    assert.equal(await shown({ ...beach, status: 'unconfirmed' }, { shot: 'dream-not-confirmed', now: at('08:35'), state: sentAt('08:30', 'unknown') }),
+      `Awake: ${slept} Dream: ${BEACH}. The last reply did not say whether Isa is asleep. The app asks again at the next send.`);
+    assert.equal(await shown(beach, { shot: 'dream-not-saved', now: at('08:35'), state: sentAt('08:30', 'yes') }),
+      `Sleep not confirmed: The 08:30 reply could not be saved. This is from 07:30: awake. ${slept} Dream: ${BEACH}.`);
+  },
+  async 'a dream that comes after the reply shows without closing the panel, and nothing else is written again'() {
+    const p = await open({ ...NIGHT, now: at('07:30:10') });
+    await p.state(sentAt('07:30', 'no'));
+    await p.file('sleep.json', sleepsOf({ k1: AWAKE }));
+    await p.steps(60);
+    assert.match((await p.sleep())[1], / Isa has not told a dream yet\.$/);
+    const sentence = p.$('sleep-sentence');
+    assert.equal(await sentence.evaluate((node) => node.closest('[role="status"], [role="alert"], [aria-live]')), null, 'it is found, not called out');
+    await sentence.evaluate((node) => {
+      window.written = 0;
+      new window.MutationObserver((all) => { window.written += all.length; }).observe(node.closest('section'), { subtree: true, childList: true, characterData: true, attributes: true });
+    });
+    await p.file('sleep.json', sleepsOf({ k1: dreamt('yes', BEACH) }));
+    await p.steps(60);
+    assert.ok((await p.sleep())[1].endsWith(` Dream: ${BEACH}.`));
+    await p.steps(60);
+    assert.equal(await sentence.evaluate(() => window.written), 1, 'only when the dream came');
+    await p.close();
+  },
+  async 'story 42: that no dream was told yet goes 3 hours after the sleep, without a reading'() {
+    const p = await open({ ...NIGHT, now: at('10:27'), settings: { ...NIGHT.settings, run: 'paused' }, state: sentAt('07:30', 'no'), sleeps: sleepsOf({ k1: AWAKE }) });
+    await p.steps(178);
+    assert.match((await p.sleep())[1], / Isa has not told a dream yet\.$/);
+    const reads = await p.reads('sleep.json');
+    await p.steps(3);
+    assert.deepEqual([(await p.sleep())[1], await p.reads('sleep.json')], ['Slept from about 23:15 to about 07:30.', reads]);
+    await p.close();
+  },
+  async 'story 45: a dream in any language and of any length is text, and fits also with large letters'() {
+    const dreams = {
+      html: '<b>I flew</b> <img src=x onerror="parent.hacked=1"> & "fell", said \'Bea\' </p><script>parent.hacked=1</script>',
+      emoji: `${'\u{1F30A}'.repeat(60)} ${'\u{1F469}\u200D\u{1F467}'.repeat(40)}`,
+      rtl: 'كنت أمشي على الشاطئ في الليل وكان البحر من زجاج',
+      word: 'x'.repeat(300),
+      lines: 'I ran.\n\n\tThen I fell\r\ninto the sea',
+      long: 'I was walking on a beach at night. '.repeat(9).slice(0, 300),
+    };
+    for (const [name, dream] of Object.entries(dreams)) {
+      const p = await open({ ...NIGHT, width: 320, now: at('08:35'), state: sentAt('08:30', 'unknown'), sleeps: sleepsOf({ k1: { ...dreamt('yes', dream), status: 'unconfirmed' } }) });
+      const line = dream.replace(/\s+/g, ' ').trim();
+      const text = await p.$('sleep-sentence').evaluate((node) => node.textContent);
+      assert.ok(text.includes(` Dream: ${line}${line.endsWith('.') ? '' : '.'} The last reply did not say`), `${name}: ${text}`);
+      assert.equal(await p.frame.locator('#sleep-sentence *').count(), 0, name);
+      assert.equal(await p.host(() => window.hacked), undefined, name);
+      for (const size of ['', '200%']) {
+        await p.frame.locator('html').evaluate((html, value) => { html.style.fontSize = value; }, size);
+        const [scroll, inner, box] = await p.frame.locator('html').evaluate((html) => {
+          const node = document.getElementById('sleep-sentence');
+          return [html.scrollWidth, node.scrollWidth, node.clientWidth];
+        });
+        assert.deepEqual([scroll, inner <= box], [320, true], `${name} ${size}`);
+        await p.shot(`dream-${name}-320${size && '-large'}`);
+      }
+      await p.close();
+    }
   },
   async 'opened outside Kindroid it says where to open it'() {
     const page = await browser.newPage();

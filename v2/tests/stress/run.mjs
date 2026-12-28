@@ -1,6 +1,9 @@
-// The stress battery of the clock, its connection, the notes to the Kin and its sleep: about two hours, and exit code 1
-// when any part finds something wrong.
-//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep]] [--seed <number>]
+// The stress battery of the clock, its connection, the notes to the Kin, its sleep and its dreams: more than two hours, and exit
+// code 1 when any part finds something wrong.
+//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep|dream]] [--seed <number>]
+//     [--block 1 --of 2] [--list]
+// `--block 1 --of 2` runs one half of the parts, about an hour on four processors, and `--block 2 --of 2` the other: together they
+// have every part once. Give both the same other options. `--list` only names the parts.
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives
 // other days than the usual ones. The parts that need the official `kin` find it with KIN_CLI, and those in WebKit and
 // Firefox find them in the folder ENGINES_PATH, where Playwright has put them.
@@ -9,8 +12,12 @@ import { ENGINES, hasEngine } from './browser.mjs';
 import { MINUTE } from './model.mjs';
 import { inParallel, runPart } from './parallel.mjs';
 
-const { values } = parseArgs({ options: { against: { type: 'string' }, explain: { type: 'string' }, seed: { type: 'string', default: '1' } } });
-const seed = Number(values.seed);
+const { values } = parseArgs({ options: {
+  against: { type: 'string' }, explain: { type: 'string' }, seed: { type: 'string', default: '1' },
+  block: { type: 'string', default: '1' }, of: { type: 'string', default: '1' }, list: { type: 'boolean', default: false },
+} });
+const [seed, block, blocks] = [values.seed, values.block, values.of].map(Number);
+if (!Number.isInteger(blocks) || !Number.isInteger(block) || block < 1 || block > blocks) throw new Error(`there is no block ${values.block} of ${values.of}`);
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
 /**
@@ -71,8 +78,8 @@ PARTS.push(...IN_OTHERS.filter(canRun));
 /** These go by the real clock and start many processes, so they come last, and only two at a time. */
 const REAL_TIME = [['network.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['panel-row.mjs', '--engine', engine])];
 const WITH_KIN = [
-  ...['question', 'before', 'after', 'notes', 'outfit', 'test', 'sleep', 'hour'].map((calls) => ['faults.mjs', '--calls', calls]),
-  ['app-load.mjs'], ['notes-load.mjs'], ['e2e.mjs'], ['e2e.mjs', '--notes', '--worlds', 2], ['e2e.mjs', '--sleep', '--worlds', 2], ...mutantsOf('panel'),
+  ...['question', 'before', 'after', 'notes', 'outfit', 'test', 'sleep', 'hour', 'dream'].map((calls) => ['faults.mjs', '--calls', calls]),
+  ['notes-both.mjs'], ['app-load.mjs'], ['notes-load.mjs'], ['e2e.mjs'], ['e2e.mjs', '--notes', '--worlds', 2], ['e2e.mjs', '--sleep', '--worlds', 2], ...mutantsOf('panel'),
 ];
 if (process.env.KIN_CLI) REAL_TIME.push(...WITH_KIN);
 
@@ -81,10 +88,23 @@ const ALONE = [['load.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['pane
 
 // These take no seed.
 const WITHOUT_CHANCE = [
-  'mutants.mjs', 'grid.mjs', 'notes-grid.mjs', 'notes-load.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
+  'mutants.mjs', 'grid.mjs', 'notes-grid.mjs', 'notes-both.mjs', 'notes-load.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
   'unused.mjs', 'load.mjs', 'sleep-night.mjs',
 ];
 const nameOf = (words) => words.join(' ');
+
+/** The lists in the order in which they run, each with how many parts go side by side: one for each processor when it does not say. */
+const LISTS = [[PARTS], [REAL_TIME, 2], [ALONE, 1]];
+/** Every so-manieth part of each list, so that the long ones and those that run alone are shared out too. */
+const inBlock = (list, n) => list.filter((_, i) => i % blocks === n - 1);
+/** Whether the blocks together have every part of the whole battery, and each of them once. */
+function areWhole() {
+  const names = (lists) => lists.flat().map(nameOf).sort().join('\n');
+  const all = LISTS.map(([list]) => list);
+  const shared = Array.from({ length: blocks }, (_, i) => all.flatMap((list) => inBlock(list, i + 1)));
+  return names(shared) === names(all) && new Set(all.flat().map(nameOf)).size === all.flat().length;
+}
+if (!areWhole()) throw new Error('the blocks together are not the whole battery, or a part is in it twice');
 
 const secondsSince = (moment) => Math.round((Date.now() - moment) / 1000);
 
@@ -97,13 +117,19 @@ async function run([script, ...args]) {
   if (!ok) failed.push(nameOf([script, ...args]));
   console.log(`${ok ? 'ok    ' : 'FAILED'} ${nameOf([script, ...args])} (${secondsSince(beganAt)} s)\n${said.trimEnd()}`);
 }
-await inParallel(PARTS, run);
-await inParallel(REAL_TIME, run, 2);
-await inParallel(ALONE, run, 1);
+const BLOCK = `block ${block} of ${blocks}`;
+const mine = LISTS.map(([list, workers]) => [inBlock(list, block), workers]);
+const count = mine.flatMap(([list]) => list).length;
+if (values.list) {
+  for (const words of mine.flatMap(([list]) => list)) console.log(nameOf(words));
+  process.exit();
+}
+console.log(`${BLOCK}: ${count} parts`);
+for (const [list, workers] of mine) await inParallel(list, run, workers);
 
 if (!values.against) console.log('left out: the comparison with an older version (--against <git revision>)');
 if (!process.env.KIN_CLI) for (const words of WITH_KIN) console.log(`left out: ${nameOf(words)}, that needs the official kin.mjs (KIN_CLI)`);
 for (const words of IN_OTHERS.filter((one) => !canRun(one))) console.log(`left out: ${nameOf(words)}, that needs this engine (ENGINES_PATH)`);
-console.log(`${PARTS.length + REAL_TIME.length + ALONE.length} parts, ${failed.length} failed, ${secondsSince(startedAt)} s`);
+console.log(`${BLOCK}: ${count} parts, ${failed.length} failed, ${secondsSince(startedAt)} s`);
 for (const name of failed) console.log(`  FAILED ${name}`);
 process.exitCode = failed.length ? 1 : 0;

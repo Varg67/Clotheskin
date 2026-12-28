@@ -143,7 +143,7 @@ const OF_THE_ANSWERS = [
   // an answer that leaves out whether it is the same
   [READING, '!isNamed(name, reply)', 'false'],
   [READING, '!isNamed(name, reply)', 'readAnswer(reply, fields)[name] === null'],
-  [READING, "name.replaceAll('_', '[\\\\s_\\\\\\\\\\\\p{Pd}]*')", 'name'],
+  [READING, "name.replaceAll('_', BETWEEN)", 'name'],
   [READING, '[\\\\s_\\\\\\\\\\\\p{Pd}]*', '[_\\\\\\\\\\\\p{Pd}]*'],
   [READING, '[\\\\s_\\\\\\\\\\\\p{Pd}]*', '[\\\\s_\\\\p{Pd}]*'],
   [FIELD, "text.toLowerCase().replace(/[\\s.]+/g, ' ').trim()", 'text'],

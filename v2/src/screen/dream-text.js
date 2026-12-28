@@ -1,7 +1,6 @@
 // What the card of the sleep says of a dream. The words are the owner's (docs/modules/dream.md).
 import { NO, UNKNOWN, YES } from '../core/field.js';
-import { isDreamDue } from '../core/dream/dream.js';
-import { dreamSentence } from '../core/dream/question.js';
+import { dreamSentence, isDreamDue } from '../core/dream/dream.js';
 import { kindroidTime } from './view.js';
 
 const NONE_TOLD = { [NO]: 'No dream remembered.', [UNKNOWN]: 'The dream is not known.' };

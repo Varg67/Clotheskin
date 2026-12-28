@@ -77,7 +77,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Se o Kindroid perder uma resposta bem na abertura da tela, ela avisa em 8 segundos e se recupera em até 1 minuto, ou com "Try again".
 - Depois de um Play sem resposta, um Stop recusado e outro Play recusado, a tela pode dizer só horas mais tarde, com a trava, que o Play não foi salvo. Nada se perde.
 - Durante a trava, Pause e depois Play não adiantam a tentativa: só um segundo toque no Play adianta.
-- Kin escolhido num celular adiantado em mais de 15 minutos: quando aquela hora chega, a contagem recomeça uma vez, e um ou dois envios podem ser pulados.
+- Kin, Play ou régua escolhidos num celular adiantado em mais de 15 minutos: quando aquela hora chega, a contagem recomeça uma vez, e um ou dois envios podem ser pulados.
 - Se o Kindroid salvar o Play e o Stop seguintes sem responder a nenhum dos dois, a tela pode dizer que o Stop não foi salvo, mesmo com o app parado. "Try again" resolve.
 - Depois de ligar o Kin de volta ao app, a próxima tentativa pode levar até 1 hora. O Play adianta.
 - Depois de uma noite sem resposta, o lugar e a roupa continuam como "confirmed", com a data ao lado.
@@ -113,4 +113,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Nada no momento.
+Sono: aceitar como limite ou corrigir quatro casos pequenos.
+
+- **Texto cortado:** no JSON mal escrito, uma `}` logo depois de uma aspa ou apóstrofo dentro do texto termina o texto ali.
+- **Campo repetido:** no JSON mal escrito, se o primeiro nome perdeu a aspa da frente e o Kin responde o campo de novo, vale a segunda resposta.
+- **Noite em pedaços:** com várias interrupções curtas, as três perguntas da hora acabam, e o app segue perguntando o lugar no ritmo até de manhã.
+- **"nothing" na roupa:** é salvo como se fosse uma peça, como já acontece com "N/A".

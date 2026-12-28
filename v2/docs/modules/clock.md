@@ -66,7 +66,7 @@ What the person chooses is in three files, one for each kind of choice (the owne
   - Only the list of Kins says whether a Kin is attached: one that is missing from it is `NO_KIN`. A 404, whatever call it answers, is `FAILED`, so the first one does not lock. A Kin that was detached after the list came is missing from it at the next try, and that locks.
   - A 408 is `FAILED`. The official guide does not name it.
   - An answer that is cut in the middle is a lost connection, like one that never began: `CONNECTION`, with the second try. The `kin` command ends with 1 and no status then, so `run/kin.js` has to tell it apart.
-- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes, but for a rest, which can last 12 hours and a quarter: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it. A choice made during that time counts from its own quarter hour, so then it can be 90.
+- A stored time in the future (a clock that jumped) never blocks sending for more than 75 minutes, but for a rest, which can last 12 hours and a quarter: a slot up to 15 minutes ahead is believed, and the longest interval or wait, an hour, counts from it. A choice made during that time counts from its own quarter hour, so then it can be 90. When the clock of Kindroid is put back, a send fails and a phone is ahead, all at once, it was 105 in one of 2,100 forced trials.
 
 ## Parts
 

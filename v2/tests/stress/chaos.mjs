@@ -1,14 +1,17 @@
 // Everything goes wrong at once: calls fail or are cut off, files are damaged, clocks jump, buttons are pressed on phones
 // that are wrong. Only what must always hold is checked. Then all is well again: the sends must come back in time, and the
-// safety lock must let go. With `--sleep` the Kins sleep, and say when they wake up.
+// safety lock must let go. With `--sleep` the Kins sleep, say when they wake up and what they dreamed.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
+import { DREAMT, NO_DREAM, TEXT_MAX, UNKNOWN } from './dream-model.mjs';
 import {
   BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, REST_BLOCKED_MAX, countedAt, isLockedAt, isLockedIn, isRestingAt, quarterOf, withCutOff,
 } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { PLACE, QUESTIONS_MAX, REST_MAX, SLEEP_FILE, WAKING, YES, isSleeping, recordOf as sleepOf, sleepsIn, topicOf } from './sleep-model.mjs';
+import {
+  DREAMING, PLACE, QUESTIONS_MAX, REST_MAX, SLEEP_FILE, WAKING, YES, isSleeping, recordOf as sleepOf, sleepsIn, topicOf,
+} from './sleep-model.mjs';
 import { KINS, PRIVATE, createWorld, failure, isUsable, loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 250, sleep: false });
@@ -37,6 +40,8 @@ const REPLIES = ['', `${PRIVATE} ok`, `{"same_place":"yes","place":"${PRIVATE}",
 /** What a Kin that sleeps may say: most times yes, and an hour that helps. */
 const SLEEPY = ['yes', 'yes', 'yes', 'yes', 'no', 'unknown'].map((asleep) => JSON.stringify({ place: `${PRIVATE} bed`, action: 'unknown', asleep }));
 const HOURS = ['07:30', '14:20', '22:00', '03:05', '7:30 PM', 'unknown'].map((hour) => JSON.stringify({ wake_at: hour }));
+const DREAMS = [['yes', `${PRIVATE} was flying at 03:05`], ['yes', PRIVATE.repeat(TEXT_MAX)], ['yes', 'none'], ['no', 'none'], ['unknown', '[...]'], [undefined, `${PRIVATE} fell`]]
+  .map(([dreamed, dream]) => JSON.stringify({ dreamed, dream }));
 const ZONES = ['America/Sao_Paulo', undefined, '', 'Nowhere/X', 'Asia/Kathmandu', 'UTC'];
 const JUMPS = [0, 0, HOUR, -HOUR, 20 * MINUTE, 3 * DAY, -3 * DAY, 400 * DAY];
 const BEDTIME = 9; // quarter hours in which it says yes twice, whatever the slider
@@ -47,7 +52,7 @@ const NEW_ENTRIES_MAX = 3; // of one start: a send that was cut off, the missed 
 const OTHERS = [FILES.SCENE, FILES.PLACE, FILES.OUTFIT, ...(part.sleep ? [SLEEP_FILE] : [])];
 
 const totals = { starts: 0, questions: 0, 'starts while locked': 0, 'tries of the lock': 0, 'choices during a question': 0, 'older run.json saved late': 0, 'cut off': 0 };
-if (part.sleep) Object.assign(totals, { 'rests begun': 0, 'starts in a rest': 0, 'questions about the hour': 0, 'returns from a rest': 0 });
+if (part.sleep) Object.assign(totals, { 'rests begun': 0, 'starts in a rest': 0, 'questions about the hour': 0, 'questions about the dream': 0, 'dreams saved': 0, 'returns from a rest': 0 });
 let longestMs = 0;
 let slowestReturn = 0;
 let current = part.seed;
@@ -64,7 +69,7 @@ const CHOSEN = {
 
 function replyTo(question, random) {
   if (!part.sleep || random.is(0.1)) return random.pick(REPLIES);
-  return random.pick({ [PLACE]: SLEEPY, [WAKING]: HOURS }[topicOf(question)] ?? REPLIES);
+  return random.pick({ [PLACE]: SLEEPY, [WAKING]: HOURS, [DREAMING]: DREAMS }[topicOf(question)] ?? REPLIES);
 }
 
 /**
@@ -191,13 +196,20 @@ function wrongRest(until, { kin, slot, reply, tz }) {
   return tz ? undefined : 'the time zone is not known';
 }
 
+/** Whether what is saved of a dream can be: nothing yet, or what the Kin said, with a text when it told one and only then. */
+function isDream(dream) {
+  if (dream === null) return true;
+  const hasText = typeof dream.text === 'string' && dream.text !== '' && [...dream.text].length <= TEXT_MAX;
+  return dream.said === DREAMT ? hasText : [NO_DREAM, UNKNOWN].includes(dream.said) && (dream.text ?? null) === null;
+}
+
 /** What sleep.json and the log may never hold. */
 function checkWritten({ writes, lines }, wrong) {
   for (const { text } of writes.filter(({ path }) => path === SLEEP_FILE)) {
     const kins = Object.values(sleepsIn(text) ?? { damaged: {} });
     const isCount = ({ wakeQuestions }) => wakeQuestions >= 0 && wakeQuestions <= QUESTIONS_MAX;
     const isInOrder = ({ since, until }) => until === null || until >= since;
-    if (!kins.every((kin) => isCount(kin) && isInOrder(kin))) wrong(`${SLEEP_FILE} is saved as ${text}`);
+    if (!kins.every((kin) => isCount(kin) && isInOrder(kin) && isDream(kin.dream ?? null))) wrong(`${SLEEP_FILE} is saved as ${text}`);
   }
   if (/\d:\d\d/.test(lines.join())) wrong(`an hour in a log: ${lines.join()}`);
 }
@@ -217,6 +229,15 @@ function checkRest(world, { record, asks, sleep, t, chosen }, wrong) {
   if (what) wrong(`it rests until ${restUntil}, but ${what}`);
 }
 
+/** The questions about the sleep, and the dreams that are new in sleep.json. `sleep`: what it held before the start. */
+function countSleep({ files }, { asks, sleep }) {
+  const timesAsked = (topic) => asks.filter(({ question }) => topicOf(question) === topic).length;
+  totals['questions about the hour'] += timesAsked(WAKING);
+  totals['questions about the dream'] += timesAsked(DREAMING);
+  const dreamsIn = (kins) => Object.values(kins ?? {}).filter(({ dream }) => dream).length;
+  totals['dreams saved'] += Math.max(0, dreamsIn(sleepsIn(files.get(SLEEP_FILE) ?? null)) - dreamsIn(sleep));
+}
+
 /** What holds after every start, whatever went wrong. */
 function checkStart(world, { choices, record, asks, end, sleep, t }, wrong) {
   const chosen = opened(choices);
@@ -227,7 +248,7 @@ function checkStart(world, { choices, record, asks, end, sleep, t }, wrong) {
     totals['tries of the lock'] += Math.min(1, world.tries);
   }
   if (part.sleep) {
-    totals['questions about the hour'] += asks.filter(({ question }) => topicOf(question) === WAKING).length;
+    countSleep(world, { asks, sleep });
     checkRest(world, { record, asks, sleep, t, chosen }, wrong);
     checkWritten(world, wrong);
   }

@@ -1,14 +1,14 @@
-// One start of the app, judged by what came of its calls: the sends by model.mjs, the sleep by sleep-model.mjs and the note by
-// notes-model.mjs. The calls may have gone wrong in any way. What came of each is seen, and never what the app should have done.
+// One start of the app, judged by what came of its calls: the sends by model.mjs, the sleep and its dream by sleep-model.mjs and the
+// notes by notes-model.mjs. The calls may have gone wrong in any way. What came of each is seen, and never what the app should have done.
 import { isDeepStrictEqual } from 'node:util';
 import { FILES } from '../../src/core/saved.js';
 import { MINUTE, Model, quarterOf } from './model.mjs';
 import { callsOf, compareCalls, compareScene, toldIn } from './notes-check.mjs';
-import { LATER_MAX, SLEEP, isBeforeQuestion, stepsOf } from './notes-model.mjs';
+import { LATER_MAX, isBeforeQuestion, stepsOf } from './notes-model.mjs';
 import { compareRecord } from './record-check.mjs';
 import {
-  NOTHING, OUTFIT, PLACE, SLEEP_COPY, SLEEP_FILE, WAIT_MAX, WAKING, YES, afterAnswer, afterWaking, followsAfter, followsUnread, noteAt,
-  placeQuestion, recordOf, restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
+  DREAMING, NOTHING, OUTFIT, PLACE, SLEEP_COPY, SLEEP_FILE, WAIT_MAX, WAKING, YES, afterAnswer, afterWaking, dreamQuestion, followsAfter,
+  followsUnread, followsUnsaved, notesAt, placeQuestion, recordOf, restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
 } from './sleep-model.mjs';
 import { PRIVATE, isUsable } from './world.mjs';
 
@@ -190,11 +190,13 @@ function compareDelay(trace, first, wrong) {
   if (later > (first.length ? LATER_MAX : 0)) wrong(`the question goes out ${later} ms after the list of Kins, with ${first.length} notes to take back`);
 }
 
-function compareWaking(start, ask, wrong) {
+/** The question that asks for something of a sleep, as `write(who, t, tz)` words it for the Kin with this `record`. */
+function compareWording(start, ask, { write, record }, wrong) {
   const { world, kin, tz, t } = start;
   const { name } = world.kins.find(({ id }) => id === kin);
-  const rights = minutesIn(t, ask.at).map((minute) => wakingQuestion({ name }, minute, tz));
-  if (!rights.includes(ask.question)) wrong(`the question about the hour is ${JSON.stringify(ask.question)}, right is ${JSON.stringify(rights[0])}`);
+  const rights = minutesIn(t, ask.at).map((minute) => write({ name, record }, minute, tz));
+  if (rights.includes(ask.question)) return;
+  wrong(`the question about the ${ask.topic} is ${JSON.stringify(ask.question)}, right is ${JSON.stringify(rights[0])}`);
 }
 
 // The sleep
@@ -261,14 +263,22 @@ function compareAnswer(start, trace, { known, right, follow }, wrong) {
 /** What may follow this reply: one of these. When the run ended meanwhile it may also be nothing. */
 function followsOf(start, trace, { known, right, said, isSaved, from }) {
   if (from - start.t > CANNOT_ASK) return [NOTHING];
-  const all = known.isRead ? [said === YES && !isSaved ? NOTHING : followsAfter(right, said, start)] : [followsUnread(said)];
-  const canAsk = !trace.reads(FILES.OUTFIT).length || trace.reads(FILES.OUTFIT).some(didWork); // else there is nothing to compare with
+  const all = known.isRead ? [(isSaved ? followsAfter : followsUnsaved)(right, said, start)] : [followsUnread(said)];
+  const reads = all.includes(OUTFIT) ? trace.reads(FILES.OUTFIT) : [];
+  const canAsk = !reads.length || reads.some(didWork); // else there is no outfit to compare with
   return from - start.t > CAN_ASK - CALL_MAX || trace.isCut || !canAsk ? [...all, NOTHING] : all;
 }
 
-/** The answer about the hour: what may be saved after it, and what must be. */
-function compareHour(start, trace, { ask, right, hour }, wrong) {
-  compareWaking(start, ask, wrong);
+/** How each question about a sleep is worded, and what is saved after its reply. */
+const ABOUT_SLEEP = {
+  [WAKING]: { write: wakingQuestion, after: (record, { hour }, start) => afterWaking(record, hour, start) },
+  [DREAMING]: { write: dreamQuestion, after: (record, { dream }) => ({ ...record, dream }) },
+};
+
+/** The answer to a question about a sleep: what may be saved after it, and what must be. */
+function compareSecond(start, trace, { ask, right, reading }, wrong) {
+  const { write, after } = ABOUT_SLEEP[ask.topic];
+  compareWording(start, ask, { write, record: right }, wrong);
   const saves = trace.saves(SLEEP_FILE).filter(({ at }) => at >= ask.at);
   if (ask.end !== 'ok') {
     if (saves.length) wrong(`a question that failed changed ${SLEEP_FILE}`);
@@ -279,8 +289,8 @@ function compareHour(start, trace, { ask, right, hour }, wrong) {
     if (saves.length) wrong(`an answer that is thrown away changed ${SLEEP_FILE}`);
     return;
   }
-  for (const save of saves) compareSave(start, save, [afterWaking(right, hour, start)], wrong);
-  if (!saves.length && !trace.isCut) wrong('the answer about the hour is not saved');
+  for (const save of saves) compareSave(start, save, [after(right, reading, start)], wrong);
+  if (!saves.length && !trace.isCut) wrong(`the answer about the ${ask.topic} is not saved`);
 }
 
 /** When the start made its last call before the question that follows, or its last of all without one. */
@@ -289,8 +299,9 @@ function lastCallBefore({ world, notesBefore }, trace, ask) {
   return Math.max(...[...world.calls, ...world.notes.slice(notesBefore)].map(({ at }) => at).filter((at) => at < until));
 }
 
-/** All that a reply that counts does with the sleep. `said` is what the Kin meant, and `hour` what it wrote as the hour. */
-function compareSleep(start, trace, { known, said, hour }, wrong) {
+/** All that a reply that counts does with the sleep. */
+function compareSleep(start, trace, { known, reading }, wrong) {
+  const { said } = reading;
   const right = afterAnswer(known.before, said, start.slot);
   const follow = known.isRead ? followsAfter(right, said, start) : null;
   const isSaved = known.isRead && compareAnswer(start, trace, { known, right, follow }, wrong);
@@ -300,7 +311,7 @@ function compareSleep(start, trace, { known, said, hour }, wrong) {
   if (trace.follows.length > 1) wrong(`${trace.follows.length} questions follow the send`);
   if (!rights.includes(is)) wrong(`after "${said}" follows: ${is}, right is ${rights.join(' or ')}`);
   if (follow === OUTFIT && said === YES && isSaved) compareMark(start, trace, ask, wrong);
-  if (is === WAKING && follow === WAKING) compareHour(start, trace, { ask, right, hour }, wrong);
+  if (is in ABOUT_SLEEP && is === follow) compareSecond(start, trace, { ask, right, reading }, wrong);
   return { after: right, follow: is };
 }
 
@@ -312,7 +323,7 @@ function compareMark(start, trace, ask, wrong) {
 }
 
 /** The order: the record, then the sleep beside the place, then the notes, then the one question. */
-function compareOrder(start, trace, { send: { savedAt }, known, said }, wrong) {
+function compareOrder(start, trace, { send: { savedAt }, known, reading: { said } }, wrong) {
   const [ask] = trace.follows;
   const saves = trace.saves(SLEEP_FILE);
   if (saves.some(({ at }) => at < savedAt)) wrong(`${SLEEP_FILE} was saved before the record`);
@@ -329,8 +340,7 @@ function notesOf(start, { isKnown, openedAt }) {
   const { run, kin, tz, told, t, world } = start;
   const record = recordOf(sleepsIn(start.sleepText)?.[kin] ?? null);
   const isClear = isKnown && sleepsIn(start.sleepText) !== null;
-  const note = isClear ? noteAt(record, { t, tz }) : null;
-  const wanted = isClear ? { ...(note && { [SLEEP]: note }) } : null;
+  const wanted = isClear ? notesAt(record, { t, tz }) : null;
   const stepsAt = (at) => stepsOf({ run, kin, wanted, told, t: at });
   const first = start.isDue ? stepsAt(t + world.callMs).filter((step) => isBeforeQuestion(step, kin)) : [];
   const isDone = (step) => first.some((one) => one.kinId === step.kinId && one.key === step.key);
@@ -397,27 +407,27 @@ function compareReply(start, trace, reply, wrong) {
 }
 
 /**
- * Judges a start that is over. `said`: what the Kin meant with its answer about the sleep, and `hour` what it wrote as the hour of
- * waking up. Returns { wrongs, clock, facts }: the clock after it, and what happened for a part to count. `pressed` is the clock
- * after what the person did meanwhile, and is not changed.
+ * Judges a start that is over. `reading`: { said, hour, dream }, what the Kin meant with its answer about the sleep, what it wrote as the
+ * hour of waking up, and its dream as it must be saved. Returns { wrongs, clock, facts }: the clock after it, and what happened for a
+ * part to count. `pressed` is the clock after what the person did meanwhile, and is not changed.
  */
-export function judgeStart(start, { clock: pressed, end, said, hour }) {
+export function judgeStart(start, { clock: pressed, end, reading }) {
   const wrongs = [];
   const wrong = (what) => { if (!wrongs.includes(what)) wrongs.push(what); };
   const trace = traceOf(start, end);
   const clock = new Model(pressed);
   const send = sendOf(start, trace);
-  const reading = send.how === 'nothing' ? { isRead: false } : readingOf(start, trace, wrong);
+  const file = send.how === 'nothing' ? { isRead: false } : readingOf(start, trace, wrong);
   if (send.how === null) wrong('a send was due, and no question went out');
   if (!start.isDue && trace.asks.length) wrong(`${trace.asks.length} questions, and none is due`);
   const known = send.how === 'reply' ? knownSleep(start, trace, send, wrong) : null;
-  settleClock(clock, start, send, restOf(known, said, start));
-  const notes = notesOf(start, { isKnown: reading.isRead, openedAt: send.savedAt ?? start.t });
+  settleClock(clock, start, send, restOf(known, reading.said, start));
+  const notes = notesOf(start, { isKnown: file.isRead, openedAt: send.savedAt ?? start.t });
   if (trace.places.length) {
-    comparePlace(start, trace, reading, wrong);
+    comparePlace(start, trace, file, wrong);
     compareDelay(trace, notes.first, wrong);
   }
-  const sleep = compareReply(start, trace, { send, known, said, hour }, wrong);
+  const sleep = compareReply(start, trace, { send, known, reading }, wrong);
   const calls = compareNotes(start, trace, { send, ...notes }, wrong);
   compareState(start, { send, clock, trace }, wrong);
   compareWords(start, trace, wrong);

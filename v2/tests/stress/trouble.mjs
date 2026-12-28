@@ -2,6 +2,7 @@
 // the start and the call alone. So a version that makes other calls beside it still meets the same.
 import { FILES } from '../../src/core/saved.js';
 import { chance } from './part.mjs';
+import { DREAMING, topicOf } from './sleep-model.mjs';
 import { failure } from './world.mjs';
 
 const STATUSES = [403, 404, 429, 500, 502, 504];
@@ -11,6 +12,7 @@ const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
 const ALL_CHOICES = 'settings.json';
 
 export const isOutfit = (question) => question.includes('What are you wearing');
+export const isDream = (question) => topicOf(question) === DREAMING;
 
 /** Chance that belongs to one call. */
 export function chanceOf(...names) {
@@ -61,7 +63,7 @@ export function openTrouble(seed, share, hasPlace = false) {
       return one;
     },
     onAsk(nth, question) {
-      const about = isOutfit(question);
+      const about = isOutfit(question) || isDream(question); // the dream goes out in its place
       const answer = about ? outfitAnswer(chanceOf(seed, trouble.n, 'outfit'), share) : answerOf(nth);
       if (about) trouble.outfitAnswered = answer;
       trouble.failed = (!about && answer.fails) || null;

@@ -2,22 +2,23 @@
 // 07:30. How one is lived is in stories.mjs. The stories 49 to 53 and 59 to 62 are about the panel: their place is panel-stories.mjs.
 import { FILES } from '../../src/core/saved.js';
 import { MINUTE, quarterOf } from './model.mjs';
-import { HOUR, SLEEP } from './notes-model.mjs';
+import { DREAM, HOUR, SLEEP } from './notes-model.mjs';
 import { SLIPS, withSlips } from './slips.mjs';
-import { NO, OUTFIT, PLACE, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAIT_MAX, WAKING, YES, topicOf } from './sleep-model.mjs';
+import { DREAMING, NO, OUTFIT, PLACE, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAIT_MAX, WAKING, YES, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, failure } from './world.mjs';
 
-const [A, B] = KINS.map(({ id }) => id);
+export const [A, B] = KINS.map(({ id }) => id);
 const NAMES = { [A]: 'A', [B]: 'B' };
-const OFFLINE = failure({ offline: true });
+export const OFFLINE = failure({ offline: true });
 const SLOW_FILE = 9000;
 const LONGEST_REST = 12.5 * HOUR;
 const SOON = 5000; // in ms from a start to its question, when nothing is slow
-const SHORT = { [OUTFIT]: 'outfit', [WAKING]: 'hour' };
+const SHORT = { [OUTFIT]: 'outfit', [WAKING]: 'hour', [DREAMING]: 'dream' };
 const WORN = { same_outfit: 'no', upper: 'shirt', lower: 'jeans', shoes: 'boots', accessories: 'none' };
+const NO_DREAM = { dreamed: 'no', dream: 'none' };
 
 /** What the Kin says, by the time from which it does. Before the first it is awake, and knows no hour. */
-const USUAL = { '23:15': YES, '31:30': NO };
+export const USUAL = { '23:15': YES, '31:30': NO };
 const RESTS_FROM = '24:15';
 const WAKES = '31:30';
 
@@ -40,11 +41,22 @@ async function inTheKitchen(story) {
   return night;
 }
 
+/** A note without the words that are always the same. */
+function inShort({ key, text, hours }) {
+  if (![SLEEP, DREAM].includes(key)) return key;
+  if (!hours) return 'back';
+  const what = text.replace(/^Your last sleep was from about (.*) to about (.*)\.$/, '$1 to $2').replace(/^In your last sleep you dreamed this: /, 'dreamed: ');
+  return `${what} for ${hours} h`;
+}
+
 /**
  * A story as the guide begins it: Play at 22:02, the slider at an hour, and Kin A that goes to bed at 23:15 and wakes up at 07:30.
- * `sleeps` and `hours`: what it says, by the time. `place`: what it says of its place, and `worn` of its outfit. `write`: how it writes.
+ * `sleeps`, `hours` and `dreams`: what it says, by the time; without `dreams` it remembers none. `place`: what it says of its place, and
+ * `worn` of its outfit. `write`: how it writes.
  */
-function nightOf(story, { sleeps = USUAL, hours = { '00:00': '07:30' }, place = {}, worn = {}, write = JSON.stringify, ...begin } = {}) {
+export function nightOf(story, {
+  sleeps = USUAL, hours = { '00:00': '07:30' }, dreams = { '00:00': NO_DREAM }, place = {}, worn = {}, write = JSON.stringify, ...begin
+} = {}) {
   story.begin({ play: '22:02', every: 60, isWhole: true, ...begin });
   const { world } = story;
   const at = (list, t) => Object.entries(list).findLast(([time]) => story.at(time) <= quarterOf(t))?.[1];
@@ -65,6 +77,7 @@ function nightOf(story, { sleeps = USUAL, hours = { '00:00': '07:30' }, place = 
     const texts = {
       [PLACE]: () => write({ place: 'bedroom', action: 'resting', ...place, ...(said !== UNCLEAR && { asleep: said }) }),
       [WAKING]: () => write({ wake_at: at(hours, world.t) }), [OUTFIT]: () => write({ ...WORN, ...worn }),
+      [DREAMING]: () => write(at(dreams, world.t)),
     };
     return { text: texts[topic](), ...ends[topic] };
   };
@@ -99,25 +112,26 @@ function nightOf(story, { sleeps = USUAL, hours = { '00:00': '07:30' }, place = 
     /** What is saved of the place, and of the outfit, in the fields that `right` names. */
     place: (right) => sameIn(story, savedOf(world, FILES.PLACE, 'places'), right),
     outfit: (right) => sameIn(story, savedOf(world, FILES.OUTFIT, 'outfits'), right),
-    /** The notes, such as "31:45 A 23:15 to 07:30, 43:30 A back". */
-    notes(right) {
-      const written = ({ startedAt, kinId, key, text, hours: lasts }) => `${clock(startedAt)} ${NAMES[kinId]} ${
-        key !== SLEEP ? key : lasts ? `${text.replace(/^Your last sleep was from about (.*) to about (.*)\.$/, '$1 to $2')} for ${lasts} h` : 'back'}`;
-      story.same('notes', world.notes.map(written).join(', '), right);
+    /** The notes, such as "31:45 A 23:15 to 07:30, 43:30 A back", and those of a dream, such as "31:45 A dreamed: I fell. for 12 h". */
+    notes(right, ofDreams = '') {
+      const written = (note) => `${clock(note.startedAt)} ${NAMES[note.kinId]} ${inShort(note)}`;
+      const [dreamt, others] = [true, false].map((isDream) => world.notes.filter(({ key }) => (key === DREAM) === isDream));
+      story.same('notes', others.map(written).join(', '), right);
+      story.same('notes of a dream', dreamt.map(written).join(', '), ofDreams);
     },
     missed: (right) => story.same('missed sends', story.record().log.reduce((sum, { result, count }) => sum + (result === 'missed' ? count : 0), 0), right),
   };
 }
 
 /** The usual night until it rests. */
-async function atRest(story, more) {
+export async function atRest(story, more) {
   const night = nightOf(story, more);
   await story.until(RESTS_FROM);
   story.next('07:30');
   return night;
 }
 const BEFORE = '22:15 23:15 24:15';
-const FOLLOWED = '22:15 outfit, 23:15 hour, 24:15 outfit';
+export const FOLLOWED = '22:15 outfit, 23:15 hour, 24:15 outfit';
 /** A whole night of a Kin that always writes its JSON wrong, in one way or more: it is as any other, and all that it says is saved. */
 async function badlyWritten(story, slips, { place = {}, worn = {} } = {}) {
   for (const slip of [slips].flat()) {
@@ -126,7 +140,7 @@ async function badlyWritten(story, slips, { place = {}, worn = {} } = {}) {
     night.outfit({ upper: 'shirt', shoes: 'boots', ...worn, status: 'confirmed' });
     await story.until('31:45');
     night.asked(`${BEFORE} 31:30`);
-    night.followed(`${FOLLOWED}, 31:30 outfit`);
+    night.followed(`${FOLLOWED}, 31:30 dream`);
     night.sleep('awake 23:15-31:30');
     night.notes('31:45 A 23:15 to 07:30 for 12 h');
   }
@@ -141,8 +155,8 @@ async function saysNothing(story, replies) {
   }
 }
 const isSave = (file) => (call, path) => call === 'write' && path === file;
-const isRead = (file) => (call, path) => call === 'read' && path === file;
-const savesSleep = isSave(SLEEP_FILE);
+export const isRead = (file) => (call, path) => call === 'read' && path === file;
+export const savesSleep = isSave(SLEEP_FILE);
 
 export const SLEEP_STORIES = {
   1: async (story) => {
@@ -168,7 +182,7 @@ export const SLEEP_STORIES = {
     await story.until('31:30');
     night.asked(`${BEFORE} 31:30`);
     night.sleep('awake 23:15-31:30');
-    night.followed(`${FOLLOWED}, 31:30 outfit`);
+    night.followed(`${FOLLOWED}, 31:30 dream`);
     story.next('08:30');
   },
   5: async (story) => {
@@ -508,7 +522,7 @@ export const SLEEP_STORIES = {
     await story.until('31:45');
     night.asked(`${BEFORE} 31:30`);
     night.sleep('awake 23:15-31:30');
-    night.followed('22:15 outfit, 23:15 hour, 31:30 outfit');
+    night.followed('22:15 outfit, 23:15 hour, 31:30 dream');
     night.notes('31:45 A 23:15 to 07:30 for 12 h');
     story.next('08:30');
   },
@@ -549,7 +563,7 @@ export const SLEEP_STORIES = {
     await story.until('26:30');
     night.asked('22:15 23:15 24:15 25:15 26:15');
     night.names('24:15', '');
-    night.followed('22:15 outfit, 23:15 outfit, 26:15 outfit');
+    night.followed('22:15 outfit, 23:15 outfit, 26:15 dream');
     night.notes('');
   },
   47: async (story) => {
@@ -641,7 +655,7 @@ export const SLEEP_STORIES = {
     const night = await atRest(story, { sleeps: says });
     await story.until('31:45');
     night.asked(`${BEFORE} 31:30`);
-    night.followed(`${FOLLOWED}, 31:30 outfit`);
+    night.followed(`${FOLLOWED}, 31:30 dream`);
     night.sleep('awake 23:15-31:30');
     night.notes('31:45 A 23:15 to 07:30 for 12 h');
   },

@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
+import { DREAMING, NO, REST_MAX, YES, clockAt, wakingTime } from './sleep-model.mjs';
 import { SleepLife, scripted } from './sleep-life.mjs';
-import { NO, REST_MAX, YES, clockAt, wakingTime } from './sleep-model.mjs';
 import { KINS, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, year: 2026 });
@@ -17,9 +17,10 @@ const DAY = 24 * HOUR;
 const [FROM, TO] = [Date.parse(`${part.year}-01-01T00:00:00Z`), Date.parse(`${part.year + 1}-01-01T00:00:00Z`)];
 const HOURS_ASKED = 6; // for each change
 const NIGHTS = 2;
+const BY_ONE_ALONE = 'sleeps that are 3 hours long only by the wall, or only by the time that went by';
 const totals = {
   'clocks forward': 0, 'clocks back': 0, 'hours of waking up': 0, 'hours that the clock skips': 0, 'hours that it shows twice': 0,
-  nights: 0, starts: 0, rests: 0,
+  nights: 0, starts: 0, rests: 0, dreams: 0, [BY_ONE_ALONE]: 0,
 };
 
 /** What the clocks of a zone show at each of these moments, by this computer. */
@@ -78,6 +79,13 @@ function compareHours(tz, { at }, random) {
   }
 }
 
+/** Whether a sleep is long enough for a dream by one of both clocks alone: what counts is the time that went by. */
+function isLongByOneAlone({ since, until }, tz) {
+  const long = 3 * HOUR;
+  const onWall = until - since + (offsetOf(until, tz) - offsetOf(since, tz)) * MINUTE;
+  return (until - since >= long) !== (onWall >= long);
+}
+
 /** A night from the evening before the change to the noon after it. */
 async function live(tz, { at }, random) {
   const evening = quarterOf(at - 2 * HOUR - random.below(5 * HOUR));
@@ -91,9 +99,11 @@ async function live(tz, { at }, random) {
   life.press('play');
   for (let slot = quarterOf(evening - HOUR) + QUARTER; slot < at + 12 * HOUR; slot += QUARTER) {
     life.world.t = Math.max(life.world.t, slot + random.below(MINUTE));
-    const { start } = await life.start();
+    const { start, follow, after, before } = await life.start();
     totals.starts += 1;
     totals.rests += start.isDue && life.clock.rest !== null;
+    totals.dreams += follow === DREAMING;
+    if (before?.isAsleep && after?.until) totals[BY_ONE_ALONE] += isLongByOneAlone(after, tz);
   }
   totals.nights += 1;
 }

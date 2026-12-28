@@ -7,11 +7,12 @@ import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { SCHEDULE, officialKin, openHome } from './app-process.mjs';
+import { DREAMT, TEXT_MAX } from './dream-model.mjs';
 import { LOG_LENGTH, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
-import { SLEEP_FILE, sleepFile, sleepsIn } from './sleep-model.mjs';
+import { DREAMING, SLEEP_FILE, sleepFile, sleepsIn, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, starts: 160 }); // the default is a sample: a thousand take minutes
@@ -26,6 +27,7 @@ const [KIN] = KINS;
 const KIN_TEST = { trigger: 'action', action: 'test_kin', input: { kinId: KIN.id } };
 
 const replyTo = (say) => ({ question }) => {
+  if (topicOf(question) === DREAMING) return JSON.stringify({ dreamed: 'yes', dream: say });
   if (question.includes('"upper"')) return JSON.stringify({ same_outfit: 'no', upper: say, lower: say, shoes: say, accessories: say });
   return JSON.stringify({ same_place: 'no', place: say, action: say, asleep: 'no' });
 };
@@ -79,7 +81,8 @@ async function lane(seed) {
   home.remove();
 }
 
-// Files at their largest: a long reply, a full log, and a place, an outfit and a sleep of very many Kins, that wake up
+// Files at their largest: a long reply, a full log, and a place, an outfit and a sleep with a dream of very many Kins. The chosen one
+// wakes up from a night, so it is asked for its dream, and one start later for the outfit
 
 const MANY_KINS = 1000;
 const LONG = 'word '.repeat(20000); // 100 KB, far more than a Kin writes
@@ -90,7 +93,11 @@ function largestFiles(now) {
   const ids = [KIN.id, ...Array.from({ length: MANY_KINS }, (_, i) => `kin-${i}`)];
   const byKin = (of) => Object.fromEntries(ids.map((id) => [id, { ...of, ...seen }]));
   const say = 'x'.repeat(200);
-  const asleep = { ...seen, isAsleep: true, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+  const asleep = {
+    ...seen, isAsleep: true, since: iso(quarterOf(now) - 8 * 60 * MINUTE), until: null, wakeAt: null, wakeQuestions: 0,
+    isOutfitAsked: false, dream: null,
+  };
+  const awake = { ...asleep, isAsleep: false, until: slots[0], dream: { said: DREAMT, text: 'x'.repeat(TEXT_MAX) } };
   return {
     ...choices(now),
     [FILES.STATE]: JSON.stringify({
@@ -98,8 +105,15 @@ function largestFiles(now) {
     }),
     [FILES.PLACE]: JSON.stringify({ v: 1, places: byKin({ place: say, action: say, actionAt: slots[0] }) }),
     [FILES.OUTFIT]: JSON.stringify({ v: 1, outfits: byKin({ upper: say, lower: say, shoes: say, accessories: say }) }),
-    [SLEEP_FILE]: sleepFile(Object.fromEntries(ids.map((id) => [id, asleep]))),
+    [SLEEP_FILE]: sleepFile(Object.fromEntries(ids.map((id) => [id, id === KIN.id ? asleep : awake]))),
   };
+}
+
+/** The start after the one with the dream asks for the outfit. */
+async function outfitAfter(home, platform, { t, wrong }) {
+  const next = await measured(home, platform, { t });
+  const { outfits } = JSON.parse(platform.files.get(FILES.OUTFIT));
+  if (next.code !== 0 || outfits[KIN.id].upper !== 'garden') wrong(`the outfit was not asked one start later: ${next.said}`);
 }
 
 async function largest() {
@@ -109,12 +123,16 @@ async function largest() {
   const platform = await openPlatform({ files: largestFiles(now), kins: KINS });
   Object.assign(platform, { reply: (body) => `${replyTo('garden')(body)}${LONG}`, now: withoutLimit() });
   const run = await measured(home, platform, { t: now + 1000 });
+  const dreamt = platform.calls.filter(({ call, body }) => call === 'ask' && topicOf(body.question) === DREAMING).length;
   const [place, outfit] = [FILES.PLACE, FILES.OUTFIT].map((name) => JSON.parse(platform.files.get(name)));
   const sleeps = sleepsIn(platform.files.get(SLEEP_FILE));
   const { log, lastSlot } = app.readState(platform.files.get(FILES.STATE));
   if (run.code !== 0 || lastSlot !== iso(now) || log[0].result !== 'ok') wrong(`the send went wrong: ${JSON.stringify(log[0])} ${run.said}`);
   if (Object.keys(place.places).length !== MANY_KINS + 1 || Object.keys(outfit.outfits).length !== MANY_KINS + 1) wrong('other Kins were lost');
   if (Object.keys(sleeps).length !== MANY_KINS + 1 || sleeps[KIN.id].isAsleep) wrong(`the sleep of ${Object.keys(sleeps).length} Kins, or it did not wake up`);
+  const { dream } = sleeps[KIN.id];
+  if (dreamt !== 1 || dream?.text !== 'garden') wrong(`${dreamt} questions about the dream, and ${JSON.stringify(dream)} is saved`);
+  await outfitAfter(home, platform, { t: now + QUARTER + 1000, wrong });
   if (home.leftovers().length) wrong(`temporary files stay behind: ${home.leftovers()}`);
   totals['runs with the largest files'] += 1;
   platform.close();

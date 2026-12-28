@@ -1,0 +1,48 @@
+// What a Kin writes when it is asked for a dream, in all the ways that count and in those that do not. What an answer means is known
+// before it is written. It imports nothing of the app.
+import { DREAMT, LEFT_OUT, NO_DREAM, TEXT_MAX, UNKNOWN, dreamOf, dreamText, isLeftOut } from './dream-model.mjs';
+import { NOT_CLEAR, NOT_KNOWN, explainedWaysOf, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
+import { PRIVATE } from './world.mjs';
+
+/** A dream that is told in more signs than are kept, with a letter at the last place that is. */
+const TOO_LONG = `${PRIVATE} was in a maze ${'and turned left '.repeat(17)}${'x'.repeat(TEXT_MAX)}`;
+/** Dreams. All hold what may never stand in a log. */
+export const DREAMS = [
+  ...['was walking on a beach', 'was walking on a beach at night and the sea was made of glass.', 'flew over the town!', 'was late, but for what?'],
+  ...['read "Dune" on the "sofa" again', "lost my dog's collar", 'dreamed of a dream, and dreamed on', 'saw a [red] door, {open}, and <b>bold</b> letters on it', 'fell; then: nothing'],
+  ...['wrote 1\n2\n3 on a wall', 'said yes, no, unknown', 'had no dream'],
+].map((what) => `${PRIVATE} ${what}`).concat(TOO_LONG);
+/** Words for no dream that the app does not read as such: they are a text like any other. */
+export const OTHER_WORDS = ['nothing', 'Nothing.', 'no dream', 'nothing I remember'];
+/** Dreams that hold the name of the other field as a name: beside no such field they are not known. */
+const NAMING = ['"dreamed" of a beach', 'dreamed: of a beach', 'DREAMED : of a beach'].map((what) => `${PRIVATE} ${what}`);
+export const NO_TEXT = ['none', 'none', 'None.', 'NONE', ' none ', '[none]', '[None].', ...NOT_KNOWN, '[...]', '', null, undefined];
+
+/** What stands in the field `dreamed`, by what it means. */
+export const WRITTEN = {
+  [DREAMT]: ['yes', 'yes', 'yes', ...waysOf('yes'), 'yes, a strange one'], [NO_DREAM]: ['no', 'no', 'no', ...waysOf('no')],
+  [UNKNOWN]: [...NOT_KNOWN, ...NOT_CLEAR, 'maybe', 'yes, no'], [LEFT_OUT]: [undefined],
+};
+const MEANINGS = [DREAMT, DREAMT, DREAMT, NO_DREAM, NO_DREAM, UNKNOWN, LEFT_OUT];
+
+/** What a dream looks like in a field, by how often this Kin puts it in brackets with a full stop. */
+function writeText(random, { stops }) {
+  if (random.is(0.05)) return random.pick(OTHER_WORDS);
+  const dream = random.pick(DREAMS);
+  if (dream.length > TEXT_MAX) return dream; // brackets would move the last sign
+  return random.is(stops) ? wrappedAndStopped(dream) : random.is(0.1) ? wrapped(dream) : dream;
+}
+
+/**
+ * An answer to the question for a dream: { fields, means }, the first as they are written, and the second as sleep.json holds it.
+ * `habit`: one of HABITS. Now and then the two fields contradict each other.
+ */
+export function dreamAnswer(random, habit) {
+  const dreamed = random.pick(MEANINGS);
+  const isTold = random.is([DREAMT, LEFT_OUT].includes(dreamed) ? 0.85 : 0.2);
+  const isNaming = isTold && dreamed === LEFT_OUT && random.is(0.15);
+  const dream = isNaming ? random.pick(NAMING) : isTold ? writeText(random, habit) : random.pick(NO_TEXT);
+  const ways = [DREAMT, NO_DREAM].includes(dreamed) && random.is(habit.explains) ? explainedWaysOf(dreamed) : WRITTEN[dreamed];
+  const said = isNaming && !isLeftOut(dream) ? UNKNOWN : dreamed;
+  return { fields: { dreamed: random.pick(ways), dream }, means: dreamOf(said, dreamText(dream)) };
+}

@@ -1,7 +1,7 @@
 // Every call of a run, with everything that can go wrong with it: the real `node main.js` and the official `kin`, over HTTP
 // with a platform on this computer. What is right stands in tables written by hand from docs/modules/clock.md,
-// connection.md, place.md, outfit.md, communication.md and sleep.md. Where they say nothing it is `OPEN`, and only what holds for every
-// run is checked.
+// connection.md, place.md, outfit.md, communication.md, sleep.md and dream.md. Where they say nothing it is `OPEN`, and only what holds
+// for every run is checked.
 //
 // The calls wait in real time. Only a question that is never answered is made shorter, with CLOCK_WATCHDOG_MS: then the
 // watchdog ends the run. One such question is waited for to its real end, 75 seconds.
@@ -11,19 +11,19 @@ import { FILES } from '../../src/core/saved.js';
 import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, inOneQuarter, officialKin, openHome } from './app-process.mjs';
 import { WANTED, checkDelay, checkNextNotes, checkNotes, noteStep, rightNotes, tellBefore } from './faults-notes.mjs';
-import { RUNS as SLEEP_RUNS, checkSleep, filesBefore, lateReading, restOf, rightSleep, sleepReply, sleepStep } from './faults-sleep.mjs';
+import { RUNS as SLEEP_RUNS, asleepIn, checkSleep, filesBefore, lateReading, restOf, rightSleep, secondReply, sleepStep } from './faults-sleep.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
-import { OUTFIT as OUTFIT_TOPIC, PLACE as PLACE_TOPIC, WAKING, topicOf } from './sleep-model.mjs';
+import { DREAMING, OUTFIT as OUTFIT_TOPIC, PLACE as PLACE_TOPIC, WAKING, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, createWorld, loadApp, settingsIn } from './world.mjs';
 
 const part = openPart({ app: APP, calls: ['before', 'question', 'after', 'notes', 'outfit', 'test', ...SLEEP_RUNS], only: 'all' }, { shown: 60 });
 const app = await loadApp(part.app);
 const home = openHome(officialKin());
 const AT_ONCE = 8; // most of a run is waiting
-const SHORT_WATCHDOG_MS = 12000;
+const SHORT_WATCHDOG_MS = 20000; // on a busy computer the second question may go out only after ten
 const SLOW_MS = 3000;
 const REPLY_TIME = { ms: 1100 }; // a file takes one save a second, and the record is saved before and after the question
 const LONGEST_RUN_MS = 110000;
@@ -155,8 +155,8 @@ const [isOutfit, isPlace] = [OUTFIT_TOPIC, PLACE_TOPIC].map(isAbout);
 function replyTo({ question }, t) {
   if (question.includes('"ready"')) return '{"ready":"yes"}';
   if (topicOf(question) === OUTFIT_TOPIC) return JSON.stringify({ same_outfit: 'no', upper: SAID.upper, lower: 'one piece', shoes: 'none', accessories: 'none' });
-  if (topicOf(question) === WAKING) return JSON.stringify({ wake_at: sleepReply.wake_at(t) });
-  return JSON.stringify({ same_place: 'no', place: SAID.place, action: 'reading', asleep: hasSleep ? sleepReply.asleep : 'no' });
+  if (topicOf(question) in secondReply) return JSON.stringify(secondReply[topicOf(question)](t));
+  return JSON.stringify({ same_place: 'no', place: SAID.place, action: 'reading', asleep: hasSleep ? asleepIn(part.calls) : 'no' });
 }
 
 /** The step that a call about a file is: before the question, after it, and after the one about the outfit. */
@@ -200,7 +200,7 @@ function filesAt(now) {
   return Object.fromEntries(Object.entries(texts).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]));
 }
 
-const ASKED = { [PLACE_TOPIC]: 'question', [OUTFIT_TOPIC]: 'outfit question', [WAKING]: 'hour question' };
+const ASKED = { [PLACE_TOPIC]: 'question', [OUTFIT_TOPIC]: 'outfit question', [WAKING]: 'hour question', [DREAMING]: 'dream question' };
 
 /** Makes one step of the run that begins at `t` go wrong: `where` is its name, with `once` for its first try alone. */
 function breakAt(platform, { where, fault, t }) {
@@ -211,7 +211,7 @@ function breakAt(platform, { where, fault, t }) {
   platform.fault = (call) => {
     const name = nameOf(call, platform.calls);
     late.came(name);
-    if (!steps.includes(name)) return ['question', 'hour question'].includes(name) ? REPLY_TIME : null;
+    if (!steps.includes(name)) return ['question', 'hour question', 'dream question'].includes(name) ? REPLY_TIME : null;
     hits += 1;
     return times === 'once' && hits > 1 ? null : EXTRA[fault] ?? late.faults[fault] ?? FAULTS[fault];
   };

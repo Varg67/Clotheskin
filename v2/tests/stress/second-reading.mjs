@@ -243,5 +243,6 @@ export function secondReading(reply, names) {
   // two rows, and only the later one answers: which of them counts is not said
   const isBelowAnother = rows.length > 0 && !asked(rows[0].fields).length;
   const isDoubtful = Boolean(read && (isHalf || read.isOpen || isBelowAnother));
-  return { json: read ? JSON.stringify(Object.fromEntries(read.fields)) : null, isOpen: isOpen || isDoubtful };
+  const isSwallowed = objects.some((object) => object.isOpen); // it may have ended inside a text of the row, which is then not looked at
+  return { json: read ? JSON.stringify(Object.fromEntries(read.fields)) : null, isOpen: isOpen || isDoubtful || isSwallowed };
 }

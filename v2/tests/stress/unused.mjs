@@ -168,7 +168,7 @@ const MOMENTS = [
   { files: damage(FILES.PLACE, FILES.SLEEP, FILES.OUTFIT) },
   { files: both(asleep({}), rests) }, { files: both(asleep({}), rests), kins: [] }, { files: asleep({ wakeAt: null, status: 'unconfirmed' }) },
   { files: asleep({ wakeAt: iso(slot - HOUR) }) }, { files: both(asleep({}), outfit({ status: 'unconfirmed' }), asked('failed')) },
-  { files: asleep(isAwake) }, { files: asleep({ ...isAwake, since: null, until: null }) },
+  ...[null, { said: 'yes', text: 'I was flying' }, { said: 'no' }, { said: 'unknown' }].map((dream) => ({ files: asleep({ ...isAwake, dream }) })), { files: asleep({ ...isAwake, since: null, until: null }) },
   { saved: { onAsk: said() }, files: asleep({ checkedAt: iso(slot - QUARTER) }), act: wait(5 * MINUTE) },
   { trouble: { kins: LOST }, files: both(asleep({}), rests) },
   { saved: { onAsk: said() }, files: both(place({ checkedAt: iso(slot - QUARTER), actionAt: iso(slot - QUARTER) }), asked('failed')), act: wait(5 * MINUTE) },
@@ -228,6 +228,9 @@ async function visit({ saved = {}, files: change = () => {}, kins = KINS, curren
   await panel.close();
 }
 
+/** What the app uses, by docs/modules/dream.md. */
+const USED = 'then what they are wearing, when they will wake up or what they dreamed.';
+
 /** The browser's names of keys. Nobody reads those. */
 const KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
 
@@ -257,7 +260,8 @@ const shown = [...words].join('\n');
 const folder = join(part.app, 'src/screen');
 const sentences = readdirSync(folder).flatMap((file) => sentencesOf(readFileSync(join(folder, file), 'utf8')).map((text) => [file, text]));
 const approved = [
-  EMPTY_GROUP, EMPTY_LIST, GOES_ON, GONE, GROUP, LOCK, NEXT_START, NOT_KNOWN, NOT_NEEDED, NO_ACCESS, NO_ANSWER, NO_LIST, SOONER, UNREAD,
+  EMPTY_GROUP, EMPTY_LIST, GOES_ON, GONE, GROUP, LOCK, NEXT_START, NOT_KNOWN, NOT_NEEDED, NO_ACCESS, NO_ANSWER, NO_LIST,
+  SOONER, UNREAD, USED,
 ].map((one) => ['the approved texts', one]);
 for (const [file, text] of [...sentences, ...approved]) if (!shown.includes(text)) wrong(`never shown, of ${file}: ${text}`);
 for (const id of known.ids) if (!seen.ids.has(id) && !isNamed(id)) wrong(`nothing uses the id ${id}`);

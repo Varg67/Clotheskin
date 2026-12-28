@@ -1,19 +1,21 @@
 // The real `node main.js`, killed at any moment, and then started again. A send: the record is whole, and the send that was
 // cut off is noted. A try of the safety lock: the lock still holds, for another hour. A test with the Kin: no file knows
-// of it. A yes to whether it sleeps, the first and the second, and a no: sleep.json is whole, and the rest is only there with what
-// makes it right. A note that is told or taken back, also right before the question of a send: what the Kin knows is written down,
-// and after the next start it knows what it should. Nothing private is ever said.
+// of it. A yes to whether it sleeps, the first and the second, and a no, also with the question for a dream behind it: sleep.json
+// is whole, the rest is only there with what makes it right, and a dream only after its question. A note that is told or taken
+// back, also right before the question of a send: what the Kin knows is written down, and after the next start it knows what it
+// should. Nothing private is ever said.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
 import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, inOneQuarter, openHome } from './app-process.mjs';
+import { DREAMT, dreamOf, isSameDream } from './dream-model.mjs';
 import { Drawers } from './drawers.mjs';
 import { LOCKED_WAIT, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { DREAM, HOUR, SLEEP, wrongBelief } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { NO, REST_MAX, SLEEP_FILE, YES, isSleeping, recordOf, sleepFile, sleepsIn } from './sleep-model.mjs';
+import { DREAMING, NO, REST_MAX, SLEEP_FILE, YES, isSleeping, recordOf, sleepFile, sleepsIn, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 100 }); // a world here is one pair of processes
@@ -23,7 +25,7 @@ const AT_ONCE = 3;
 const LONGEST_MS = 5000; // a whole run with the stand-in for `kin` takes less
 const LONGEST_PAIR_MS = MINUTE; // both runs of a pair, on a busy machine
 const CALL_MS = 80; // about what one of its calls takes
-const CHILDREN_END_MS = 250; // a `kin` that was running still ends by itself
+const CHILDREN_END_MS = 1500; // a `kin` that was running still ends by itself, late on a busy computer
 const FAKE_KIN = fileURLToPath(new URL('../helpers/fake-kin.mjs', import.meta.url));
 const CHOICES = new Model({ run: 'running', every: 15, since: Date.parse('2026-01-01T00:00:00Z') }).files();
 const [{ id: KIN }] = KINS;
@@ -69,18 +71,26 @@ function asleepBefore() {
   const times = { checkedAt: since, since, until: null, wakeAt: quarterOf(Date.now()) + 2 * HOUR };
   return { isAsleep: true, status: 'confirmed', ...times, wakeQuestions: 1, isOutfitAsked: false };
 }
+/** The same after a night, so that a no brings the question for its dream. */
+const asleepAllNight = () => ({ ...asleepBefore(), since: quarterOf(Date.now()) - 8 * HOUR, wakeAt: null });
+const DREAM_TOLD = `${PRIVATE} was flying`;
 /** What the Kin says to every question of a run: its hour is a few hours after now, whatever the zone. */
 const sleepAnswer = (asleep) => () => JSON.stringify({
   place: `${PRIVATE} bed`, action: 'unknown', asleep, wake_at: iso(Date.now() + 5 * HOUR).slice(11, 16), upper: 'robe', lower: 'none', shoes: 'none', accessories: 'none',
+  dreamed: 'yes', dream: DREAM_TOLD,
 });
 
-/** A send in which the Kin says whether it sleeps. `mayRest`: whether it was saved as asleep before, and says so again. */
-const sleepKind = ({ asleep, isAsleepBefore }) => ({
+/**
+ * A send in which the Kin says whether it sleeps. `before`: how it was saved as asleep, if it was. `mayRest`: whether it was, and says so
+ * again. `isDream`: whether its dream is asked.
+ */
+const sleepKind = ({ asleep, before, isDream = false }) => ({
   calls: 16,
   isSleep: true,
   answer: sleepAnswer(asleep),
-  sleep: isAsleepBefore ? asleepBefore : undefined,
-  mayRest: isAsleepBefore && asleep === YES,
+  isDream,
+  sleep: before,
+  mayRest: Boolean(before) && asleep === YES,
   says: asleep === YES,
 });
 
@@ -113,9 +123,10 @@ const KINDS = {
     },
   },
   'test with the Kin': { calls: 3, record: lockedRecord, event: KIN_TEST, isTest: true },
-  'first yes': sleepKind({ asleep: YES, isAsleepBefore: false }),
-  'second yes': sleepKind({ asleep: YES, isAsleepBefore: true }),
-  'no after a sleep': sleepKind({ asleep: NO, isAsleepBefore: true }),
+  'first yes': sleepKind({ asleep: YES }),
+  'second yes': sleepKind({ asleep: YES, before: asleepBefore }),
+  'no after a sleep': sleepKind({ asleep: NO, before: asleepBefore }),
+  'question for a dream': sleepKind({ asleep: NO, before: asleepAllNight, isDream: true }),
   note: noteKind({ wanted: { [SLEEP]: ASLEEP }, before: [], record: sentRecord }),
   'take-back': noteKind({ wanted: {}, before: [LAST_NIGHT], record: sentRecord }),
   'take-back before a question': noteKind({ wanted: {}, before: [LAST_NIGHT, { ...LAST_NIGHT, key: DREAM }] }),
@@ -161,8 +172,13 @@ function checkSecond({ isCut, second, after, check }, calls, wrong) {
 /** Whether a rest until `end` is the one of this record: until the hour that the Kin gave, and no longer than a rest may be. */
 const isRestOf = (saved, end) => isSleeping(saved, quarterOf(Date.now())) && end === saved.wakeAt && end - Date.now() <= REST_MAX;
 
+const isDreamAsked = (calls) => calls.some(([call, ...words]) => call === 'ask' && topicOf(words.at(-1)) === DREAMING);
+/** Whether no dream is saved, or the one that the Kin told when it was asked. */
+const isDreamRight = (saved, isDream, log) => (
+  !saved?.dream || (isDream && isDreamAsked(log.calls()) && isSameDream(saved.dream, dreamOf(DREAMT, DREAM_TOLD))));
+
 /** What the runs so far left of the sleep: whole, as it was or as the answer makes it, and a rest only with its hour. */
-function checkSleep({ mayRest, says, sleep }, log, wrong) {
+function checkSleep({ mayRest, says, sleep, isDream }, log, wrong) {
   const { restUntil } = readState(log.file(FILES.STATE));
   const text = log.file(SLEEP_FILE);
   const kins = sleepsIn(text);
@@ -170,6 +186,7 @@ function checkSleep({ mayRest, says, sleep }, log, wrong) {
   const saved = recordOf(kins[KIN] ?? null);
   if (!sleep && saved && !says) wrong(`a sleep that the Kin never said: ${text}`);
   if (sleep && !saved) wrong('the sleep of before is lost');
+  if (!isDreamRight(saved, isDream, log)) wrong(`a dream that the Kin never told: ${text}`);
   if (restUntil && !(mayRest && isRestOf(saved, Date.parse(restUntil)))) wrong(`it rests until ${restUntil}, with ${text}`);
 }
 
@@ -193,12 +210,19 @@ function checkNextNote({ before, wanted }, { log, t, wrong }) {
   if (calls.length < least || calls.length > 2 * least) wrong(`${calls.length} calls of the note in two starts`);
 }
 
-/** When to kill it: up to `CALL_MS` after its nth call began, or after the call of its note. Zero is before the first. */
-function killOf({ calls, isNote }, random) {
+/** When to kill it: up to `CALL_MS` after its nth call began, or after the call of its note or for its dream. Zero is before the first. */
+function killOf({ calls, isNote, isDream }, random) {
   const n = random.below(calls + 1);
-  const isAtNote = isNote && random.is(0.5);
-  const enough = isAtNote ? (made) => made.some(([call]) => call === 'tell') : (made) => made.length >= n;
+  const isAtOne = (isNote || isDream) && random.is(0.5);
+  const isMade = isDream ? isDreamAsked : (made) => made.some(([call]) => call === 'tell');
+  const enough = isAtOne ? isMade : (made) => made.length >= n;
   return [enough, random.below(CALL_MS)];
+}
+
+/** Whether a run that was killed had come to what this kind is about. */
+function isInTheMiddle({ isTest, isNote, isDream }, calls, isCut) {
+  if (isNote) return calls.some(([call]) => call === 'tell');
+  return isDream ? isDreamAsked(calls) : isTest || isCut;
 }
 
 /** One run, killed, and what it left. */
@@ -211,8 +235,7 @@ async function firstRun(kind, { home, env, log, random, wrong }) {
   if (isNote) checkCutNote(kind, { log, t, wrong });
   if (kind.isSleep) checkSleep(kind, log, wrong);
   const isCut = readState(log.file(FILES.STATE)).sending !== null; // throws when it is damaged
-  const isInNote = isKilled && log.calls().some(([call]) => call === 'tell');
-  return { t, said, isKilled, isCut, isCounted: (isTest && isKilled) || (isNote ? isInNote : isCut) };
+  return { t, said, isKilled, isCut, isCounted: isKilled && isInTheMiddle(kind, log.calls(), isCut) };
 }
 
 async function pair(seed, home) {

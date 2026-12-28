@@ -1,5 +1,5 @@
 // The stories of the guides that are about the app, each lived with starts at the quarter hour and with starts that come late.
-//   node v2/tests/stress/stories.mjs [--guide connection|clock|communication|sleep] [--story <number>]
+//   node v2/tests/stress/stories.mjs [--guide connection|clock|communication|sleep|dream] [--story <number>]
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { Drawers, wayOf } from './drawers.mjs';
@@ -7,11 +7,14 @@ import { MINUTE, Model, QUARTER, isHeldAt, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { CLOCK_STORIES } from './stories-clock.mjs';
 import { CONNECTION_STORIES } from './stories-connection.mjs';
+import { DREAM_STORIES } from './stories-dream.mjs';
 import { NOTES_STORIES } from './stories-notes.mjs';
 import { SLEEP_STORIES } from './stories-sleep.mjs';
 import { createWorld, loadApp, settingsIn } from './world.mjs';
 
-const GUIDES = { connection: CONNECTION_STORIES, clock: CLOCK_STORIES, communication: NOTES_STORIES, sleep: SLEEP_STORIES };
+const GUIDES = {
+  connection: CONNECTION_STORIES, clock: CLOCK_STORIES, communication: NOTES_STORIES, sleep: SLEEP_STORIES, dream: DREAM_STORIES,
+};
 const part = openPart({ app: APP, seed: 1, guide: ['all', ...Object.keys(GUIDES)], story: 'all' }, { shown: 48 });
 const app = await loadApp(part.app);
 const ALL_WAYS = 8; // in which Kindroid may treat a note

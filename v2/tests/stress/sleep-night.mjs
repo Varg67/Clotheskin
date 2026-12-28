@@ -1,13 +1,13 @@
 // The same few nights again and again, each time with one thing gone wrong: every call of every start that matters fails in every
 // way, comes late, lands without an answer, or is where the run ends. The start itself and all that follow it, until the next
-// noon, must be as the rules in sleep-model.mjs say.
+// noon, must be as the rules in sleep-model.mjs and dream-model.mjs say.
 import { MINUTE, QUARTER } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { NOTHING_WRONG, SleepLife, scripted } from './sleep-life.mjs';
 import { NO, YES } from './sleep-model.mjs';
 import { KINS, failure, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, night: ['all', 'usual', 'broken', 'still asleep'], start: 'all', fault: 'all' }, { shown: 20 });
+const part = openPart({ app: APP, night: ['all', 'usual', 'broken', 'still asleep', 'two halves'], start: 'all', fault: 'all' }, { shown: 20 });
 const app = await loadApp(part.app);
 const [{ id: A }, { id: B }] = KINS;
 const DAY = Date.parse('2026-12-22T00:00:00Z');
@@ -21,7 +21,7 @@ const DELAY = 1500; // of each start after its quarter hour
 const NIGHTS = {
   usual: {
     asleep: { '23:15': YES, '31:30': NO }, hours: { '00:00': '07:30' }, presses: { '27:05': ['play'], '33:05': ['choose', B], '34:05': ['choose', A] },
-    starts: ['23:15', '24:15', '27:15', '30:00', '31:30', '31:45', '33:15', '34:15'],
+    starts: ['23:15', '24:15', '27:15', '30:00', '31:30', '31:45', '32:30', '33:15', '34:15'],
   },
   broken: { // up in the middle of the night: the note is told, and taken back before the next question
     asleep: { '23:15': YES, '24:15': NO, '24:30': YES, '31:30': NO }, hours: { '00:00': '07:30' }, presses: { '24:32': ['stop'], '24:40': ['play'], '32:50': ['stop'] },
@@ -30,6 +30,10 @@ const NIGHTS = {
   'still asleep': { // no hour that helps, and then one that is over
     asleep: { '23:15': YES, '33:15': NO }, hours: { '00:00': 'unknown', '25:00': '01:30', '26:00': '09:00' }, presses: {},
     starts: ['24:15', '25:15', '26:15', '27:15', '33:15'],
+  },
+  'two halves': { // the dream of the first half is told, taken back, and told again: it was the same sleep
+    asleep: { '23:15': YES, '27:15': NO, '28:15': YES, '31:30': NO }, hours: { '00:00': '07:30' }, presses: { '27:05': ['play'] },
+    starts: ['27:15', '27:30', '28:15', '28:30', '31:30', '31:45'],
   },
 };
 const END = at('36:00');
@@ -48,7 +52,7 @@ const OF_A_CALL = Object.fromEntries([
 ]);
 const OF_A_QUESTION = Object.fromEntries([
   ...fails, ...KILLS, ...[30000, 73000, 90000].map((ms) => [`${ms} ms`, { ms }]), // in time, too late for anything after it, and never
-  ...['', 'I am asleep.', '{"asleep":', '{}', 'null', '{"asleep":{"asleep":"yes"},"wake_at":["07:30"]}'].map((text) => [`it says ${JSON.stringify(text)}`, { text }]),
+  ...['', 'I am asleep.', '{"asleep":', '{}', 'null', '{"asleep":{"asleep":"yes"},"wake_at":["07:30"],"dreamed":["yes"],"dream":{"text":"I fell"}}'].map((text) => [`it says ${JSON.stringify(text)}`, { text }]),
 ]);
 
 /** What may also go on for some starts. */

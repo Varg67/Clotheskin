@@ -1,18 +1,22 @@
 // The sleep in a run in which one call goes wrong, for faults.mjs: what sleep.json and the rest must be after it, and what
-// followed the send, by docs/modules/sleep.md. With `--calls sleep` the Kin was saved as asleep and says yes again, so the run
-// begins a rest and asks for the outfit. With `--calls hour` it says so for the first time, and the hour of waking up is asked.
+// followed the send, by docs/modules/sleep.md and dream.md. With `--calls sleep` the Kin was saved as asleep and says yes again, so the
+// run begins a rest and asks for the outfit. With `--calls hour` it says so for the first time, and the hour of waking up is asked. With
+// `--calls dream` it slept for 8 hours and says no, and its dream is asked. What is saved before is as a version without dreams left it.
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { TIME_ZONE } from './app-process.mjs';
+import { DREAMT, UNKNOWN, dreamOf, isSameDream } from './dream-model.mjs';
 import { quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { iso } from './part.mjs';
-import { OUTFIT, SLEEP_COPY, SLEEP_FILE, WAKING, YES, clockAt, recordOf, sleepFile, sleepsIn, topicOf } from './sleep-model.mjs';
-import { KINS } from './world.mjs';
+import { DREAMING, NO, OUTFIT, SLEEP_COPY, SLEEP_FILE, WAKING, YES, clockAt, recordOf, sleepFile, sleepsIn, topicOf } from './sleep-model.mjs';
+import { KINS, PRIVATE } from './world.mjs';
 
 const [{ id: KIN }, { id: OTHER }] = KINS;
 const wakesAt = (t) => quarterOf(t) + 2 * HOUR;
-export const RUNS = ['sleep', 'hour'];
+export const RUNS = ['sleep', 'hour', 'dream'];
+const A_NIGHT = 8 * HOUR;
+const DREAM = `${PRIVATE} was flying`;
 
 const [IN_TIME, TOO_LATE] = ['a little later than the others', 'only after the question'];
 const LITTLE_MS = 500; // a start waits 2 seconds longer for sleep.json than for its other files
@@ -34,17 +38,25 @@ export function lateReading() {
   };
 }
 
-/** What sleep.json holds before the run: the other Kin, and with `--calls sleep` the chosen one, asleep for an hour. */
+/** What sleep.json holds before the run: the other Kin, asleep for an hour, and the chosen one, asleep for as long or for the night. */
 export function filesBefore(calls, now) {
   const since = quarterOf(now) - HOUR;
-  const record = { status: 'confirmed', checkedAt: since, since, until: null, wakeQuestions: 1, isOutfitAsked: false, isAsleep: true, wakeAt: wakesAt(now) };
-  return { [SLEEP_FILE]: sleepFile({ [OTHER]: record, ...(calls === 'sleep' && { [KIN]: record }) }) };
+  const asked = { wakeQuestions: 1, isOutfitAsked: false };
+  const record = { status: 'confirmed', checkedAt: since, since, until: null, ...asked, isAsleep: true, wakeAt: wakesAt(now) };
+  const own = { sleep: record, dream: { ...record, since: quarterOf(now) - A_NIGHT, wakeAt: null } }[calls];
+  return { [SLEEP_FILE]: sleepFile({ [OTHER]: record, ...(own && { [KIN]: own }) }) };
 }
 
-/** What the Kin says in a run that began at `t`. */
-export const sleepReply = { asleep: YES, wake_at: (t) => clockAt(wakesAt(t), TIME_ZONE) };
+/** What the Kin says of its sleep, and to the question that follows. `t`: when the run began. */
+export const asleepIn = (calls) => (calls === 'dream' ? NO : YES);
+export const secondReply = {
+  [WAKING]: (t) => ({ wake_at: clockAt(wakesAt(t), TIME_ZONE) }), [DREAMING]: () => ({ dreamed: 'yes', dream: DREAM }),
+};
 
-/** What is right of the sleep: `kept` as it was, or { hasHour, wakeQuestions, isOutfitAsked }. `follows`: the topics after the send. */
+/**
+ * What is right of the sleep: `kept` as it was, or { isAsleep, hasHour, wakeQuestions, isOutfitAsked, dream }. `follows`: the topics
+ * after the send.
+ */
 const confirmed = { isAsleep: true, hasHour: true, wakeQuestions: 1, isOutfitAsked: true };
 const begun = { isAsleep: true, hasHour: false, wakeQuestions: 0, isOutfitAsked: false };
 const answered = { ...begun, hasHour: true, wakeQuestions: 1 };
@@ -56,6 +68,13 @@ const READ_LATE = sleep(confirmed, { follows: [OUTFIT] });
 const HOUR_KNOWN = sleep(answered, { follows: [WAKING] });
 const HOUR_LOST = sleep(begun, { follows: [WAKING] });
 const LOST = sleep('kept');
+
+/** After the night. Which questions count that were asked before is open when the file starts over. */
+const awake = { isAsleep: false, hasHour: false, wakeQuestions: 1, isOutfitAsked: false, dream: null };
+const DREAM_KNOWN = sleep({ ...awake, dream: dreamOf(DREAMT, DREAM) }, { follows: [DREAMING] });
+const DREAM_UNKNOWN = sleep({ ...awake, dream: dreamOf(UNKNOWN, null) }, { follows: [DREAMING] });
+const DREAM_LOST = sleep(awake, { follows: [DREAMING] });
+const NEVER_SLEPT = sleep({ ...awake, wakeQuestions: null, isOutfitAsked: null }, { isCopied: true, follows: [OUTFIT] });
 
 /** The steps of both runs, given what a run is in all by faults.mjs. */
 export function rightSleep({ GOOD, OPEN, NOT_ENDED, NOTHING, failing, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }) {
@@ -104,27 +123,60 @@ export function rightSleep({ GOOD, OPEN, NOT_ENDED, NOTHING, failing, each, REFU
       },
       'hour saved, once': all(['429'], NO_OUTFIT, HOUR_KNOWN),
     },
+    dream: rightDream({ GOOD, NO_OUTFIT, NOTHING, OPEN, closed, failing, all, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }),
   };
 }
+
+/** The steps of a run in which the dream is asked. Without the sleep, read or saved, the outfit follows as always. */
+function rightDream({ GOOD, NO_OUTFIT, NOTHING, OPEN, closed, failing, all, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }) {
+  const NO_REPLY = [...UNREAD.filter((name) => name !== 'never'), '404', ...DAMAGED];
+  const buttons = { ...all([...UNREAD, ...DAMAGED, 'slow'], NO_OUTFIT, DREAM_KNOWN), ...all(['closes'], closed, DREAM_LOST) };
+  return {
+    sleep: { ...all([...UNREAD, IN_TIME, TOO_LATE], NO_OUTFIT, DREAM_KNOWN), ...all(DAMAGED, GOOD, NEVER_SLEPT) },
+    'sleep, every time': all(UNREAD, GOOD, sleep('kept', { follows: [OUTFIT] })),
+    question: { ...all(['500'], failing('failed', 2), LOST), ...all(['reset'], failing('connection', 2), LOST) },
+    'state after': all(REFUSED, { ...NOTHING, send: 'open', questions: 1 }, LOST),
+    'sleep saved': {
+      ...all(REFUSED, GOOD, sleep('kept', { follows: [OUTFIT] })), ...all(ANSWERED, NO_OUTFIT, DREAM_KNOWN),
+      ...all(['lost'], GOOD, sleep({ ...awake, isOutfitAsked: OPEN }, { follows: [OUTFIT] })),
+      ...all(['closes'], { ...closed, place: OPEN }, sleep(awake)),
+    },
+    'sleep saved, once': all(['429'], NO_OUTFIT, DREAM_KNOWN),
+    'dream question': {
+      ...all(NO_REPLY, NO_OUTFIT, DREAM_LOST), ...all(['slow'], NO_OUTFIT, DREAM_KNOWN), ...all(['closes'], closed, DREAM_LOST),
+      ...all(['says nothing', 'says much'], NO_OUTFIT, DREAM_UNKNOWN), ...all(['never'], { ...NO_OUTFIT, end: 'failed' }, DREAM_LOST),
+    },
+    'dream question, once': all(TWICE, NO_OUTFIT, DREAM_LOST), // it is not asked again in the same run
+    ...each(['buttons for the dream', 'chosen Kin for the dream'], buttons),
+    'dream saved': {
+      ...all(REFUSED, NO_OUTFIT, DREAM_LOST), ...all([...ANSWERED, 'lost'], NO_OUTFIT, DREAM_KNOWN), ...all(['closes'], closed, DREAM_KNOWN),
+    },
+    'dream saved, once': all(['429'], NO_OUTFIT, DREAM_KNOWN),
+  };
+}
+
+const SECOND = { [WAKING]: 'hour', [DREAMING]: 'dream' };
 
 /** Which step of the sleep a call is, from the calls before it, or undefined. */
 export function sleepStep({ call, path, body }, calls) {
   const topics = calls.filter((one) => one.call === 'ask').map((one) => topicOf(one.body.question));
-  const isAfterHour = topics.includes(WAKING);
-  if (call === 'ask') return topicOf(body.question) === WAKING ? 'hour question' : undefined;
+  const second = SECOND[topics.find((topic) => topic in SECOND)]; // the one that was asked already
+  if (call === 'ask') return topicOf(body.question) in SECOND ? `${SECOND[topicOf(body.question)]} question` : undefined;
   if (path === SLEEP_COPY) return 'copy of a damaged sleep';
   if (path === SLEEP_FILE) {
-    if (call === 'write') return isAfterHour ? 'hour saved' : 'sleep saved';
+    if (call === 'write') return `${second ?? 'sleep'} saved`;
     return calls.some((one) => one.call === 'read' && one.path === path) ? 'sleep again' : 'sleep';
   }
-  return isAfterHour && call === 'read' ? { [FILES.RUN]: 'buttons for the hour', [FILES.CHOSEN_KIN]: 'chosen Kin for the hour' }[path] : undefined;
+  return second && call === 'read' ? { [FILES.RUN]: `buttons for the ${second}`, [FILES.CHOSEN_KIN]: `chosen Kin for the ${second}` }[path] : undefined;
 }
 
 /** When the next send is, after a run that began at `t` and rests. */
 export const restOf = (t) => wakesAt(t);
 
-function checkRecord({ isAsleep, wakeAt, wakeQuestions, isOutfitAsked }, right, t, same) {
+function checkRecord({ isAsleep, until, wakeAt, wakeQuestions, isOutfitAsked, dream = null }, right, t, same) {
   same('asleep', isAsleep, right.isAsleep);
+  if (!right.isAsleep && right.wakeQuestions !== null) same('the end of the sleep', until, quarterOf(t));
+  same(`the dream is ${JSON.stringify(right.dream ?? null)}`, isSameDream(dream, right.dream ?? null), true);
   same('the hour of waking up', wakeAt, right.hasHour ? wakesAt(t) : null);
   if (right.wakeQuestions !== null) same('counted questions about the hour', wakeQuestions, right.wakeQuestions); // else it is open
   if (right.isOutfitAsked !== null) same('the outfit counts as asked', isOutfitAsked, right.isOutfitAsked);
@@ -134,8 +186,8 @@ function checkRecord({ isAsleep, wakeAt, wakeQuestions, isOutfitAsked }, right, 
 export function checkSleep(platform, { saved, rests, isCopied, follows }, { t, before, said, same }) {
   const [now, last] = [platform.files.get(SLEEP_FILE), before[SLEEP_FILE]].map((text) => sleepsIn(text ?? null));
   const asked = platform.calls.filter(({ call }) => call === 'ask').map(({ body }) => topicOf(body.question)).slice(1);
-  same('what follows the send', [...new Set(asked.filter((topic) => [OUTFIT, WAKING].includes(topic)))].join(), follows.join());
-  same('questions about the hour', asked.filter((topic) => topic === WAKING).length <= 1, true);
+  same('what follows the send', [...new Set(asked.filter((topic) => [OUTFIT, WAKING, DREAMING].includes(topic)))].join(), follows.join());
+  for (const topic of [WAKING, DREAMING]) same(`one question about the ${SECOND[topic]}`, asked.filter((one) => one === topic).length <= 1, true);
   const { restUntil } = JSON.parse(platform.files.get(FILES.STATE));
   same('the rest', restUntil ?? null, rests ? iso(restOf(t)) : null);
   same(`a copy as ${SLEEP_COPY}`, platform.files.has(SLEEP_COPY), isCopied);

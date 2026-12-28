@@ -72,6 +72,7 @@ One question at most, after a send with a reply that counts:
 | yes, and the outfit was not asked in this sleep | the outfit, this once |
 | yes, otherwise | nothing |
 | no clear answer, and the Kin is saved as asleep | nothing |
+| no, and the dream of the last sleep is due | the [dream](dream.md), which says when that is |
 | everything else | the outfit, as always |
 
 - A question about the hour counts when it got a reply, whatever that says, also an empty one. One that is thrown away (Pause, Stop or another Kin) does not count.
@@ -107,11 +108,11 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 
 ## Saved, `sleep.json`
 
-`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, wakeAt, wakeQuestions, isOutfitAsked } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
+`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, wakeAt, wakeQuestions, isOutfitAsked, dream } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
 
 - `status`: `confirmed` or `unconfirmed`. `checkedAt`: the `T` of the last clear answer, never the moment of the reply.
 - `since`, `until`: the last sleep; `until` null while it goes on, both null when none is known.
-- `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep.
+- `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep. `dream`: what the Kin told of it, see [dream](dream.md).
 
 ## In the run
 

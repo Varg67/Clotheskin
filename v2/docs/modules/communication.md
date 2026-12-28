@@ -76,7 +76,7 @@ Known limits: a list, loose lines (`place: sofa`), texts without quotes, a comme
 - Nothing is told or taken back while a file of the choices is damaged, while `state.json` cannot be read or saved, or in a start that has no time left after the Kin's reply (some 65 s).
 - Logs and `kin end` never carry a note's text.
 
-[Sleep](sleep.md) tells one note, after the Kin woke up. The dream does not exist yet. What any module may do is proven with tests that play one: [the stories](../guides/cenarios-comunicacao.md).
+[Sleep](sleep.md) tells one note, after the Kin woke up. The [dream](dream.md) tells one too, after a long sleep. The two are made apart, so a mistake in one costs the other nothing. What any module may do is proven with tests that play one: [the stories](../guides/cenarios-comunicacao.md).
 
 ## What must not happen
 

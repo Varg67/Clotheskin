@@ -79,7 +79,7 @@ An answer that is thrown away after Pause, Stop or another Kin notes nothing.
 4. The outfit's own failures are not tried again in the same run, and never fail the run.
 5. Logs and `kin end` never carry an outfit.
 
-A send costs two questions at most: place, action and sleep, then the outfit or the hour of waking up. Known limit: after a first reply that took about 70 seconds there is no time for the outfit.
+A send costs two questions at most: place, action and sleep, then the outfit, the hour of waking up or the dream. Known limit: after a first reply that took about 70 seconds there is no time for the outfit.
 
 ## In the panel
 

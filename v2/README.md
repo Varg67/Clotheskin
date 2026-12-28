@@ -13,8 +13,8 @@ App do Kindroid que acompanha o seu Kin: onde está, o que faz, o que veste, qua
 | Conexão (o semáforo) | **Beta** (25/12/2026). Passou nos mesmos 15 tipos de teste, com a mesma ressalva |
 | Roupa | Pronta e aprovada em simulação |
 | Lugar e ação | Pronto e aprovado em simulação |
-| Sono | Construído. Já lê o JSON mal escrito. A rodada final em simulação (28/12/2026) passou: as 96 partes, sete delas rodadas à parte, depois de duas correções nos testes ou por falta de tempo. Falta a decisão do dono sobre quatro casos pequenos. Ainda não é beta. Os dois testes às cegas foram em versões anteriores às últimas correções, e os casos deles foram repetidos na versão final |
-| Sonho | A fazer |
+| Sono | **Beta** (28/12/2026). Lê também respostas com o JSON mal escrito. A rodada final em simulação passou: as 96 partes, sete delas rodadas à parte, depois de duas correções nos testes ou por falta de tempo. Os dois testes às cegas foram em versões anteriores às últimas correções, e os casos deles foram repetidos na versão final. Os casos pequenos que ficaram estão nos limites conhecidos |
+| Sonho | Em construção |
 
 **Beta** quer dizer: aprovado em tudo o que dá para testar em simulação. Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois de todos os módulos.
 

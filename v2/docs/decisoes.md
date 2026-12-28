@@ -62,6 +62,11 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 27/12/2026 | Uma resposta com o JSON mal escrito passa a ser lida quando não deixa dúvida: aspas dentro do texto, aspas simples, nomes sem aspas, chave faltando ou resposta dentro de outra. Uma cortada, não |
 | 27/12/2026 | No lugar e na roupa, um "yes" com explicação só confirma quando nenhum campo escrito difere do que está salvo. Um "yes" sozinho continua valendo sempre |
 | 26/12/2026 | Sem um terceiro teste às cegas do sono: depois destas correções, os casos dos dois são repetidos |
+| 28/12/2026 | Aceitos como limite os quatro casos pequenos do sono: texto cortado, campo repetido, noite em pedaços e "nothing" na roupa. O sono vira beta |
+| 28/12/2026 | O sonho e o sono são dois avisos, cada um com a sua key. O do sonho se explica sozinho, porque o Kindroid pode mostrar só um deles |
+| 28/12/2026 | O sonho só é perguntado depois de um sono de 3 horas ou mais, uma vez por sono, no lugar da pergunta da roupa daquele envio |
+| 28/12/2026 | O Kin diz se sonhou, com "yes" ou "no", e o sonho. Não diz quanto lembra |
+| 28/12/2026 | Aprovados a pergunta do sonho, o aviso ao Kin e as frases da tela |
 
 ## Limites conhecidos, deixados como estão
 
@@ -86,7 +91,10 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Os avisos ao Kin dividem espaço com os de outros apps. Quando falta espaço, o Kindroid pode deixar de fora até um aviso que ainda vale, e o app não fica sabendo.
 - Se o Kin contar outra coisa no formato do app, como `{"memory":{"place":"Paris"}}`, ela é lida como se fosse de agora, até o próximo envio.
 - Uma resposta cortada é lida quando o último campo da pergunta veio primeiro. O valor salvo é o que o Kin escreveu.
-- "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa.
+- "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa. "nothing" também, na roupa.
+- No JSON mal escrito, uma `}` logo depois de uma aspa ou de um apóstrofo dentro do texto termina o texto ali: "Isa's room" pode virar "Isa".
+- No JSON mal escrito, se o primeiro nome perdeu a aspa da frente e o Kin responde o campo de novo, vale a segunda resposta.
+- Numa noite com várias interrupções curtas, as três perguntas da hora acabam, e o app segue perguntando o lugar no ritmo até de manhã.
 - Com o app parado, o cartão do sono ainda pode dizer "The next send asks Isa if they are asleep."
 - Uma retirada de aviso que falha nos últimos segundos de um quarto de hora é tentada mais uma vez no mesmo início, e o aviso antigo pode ficar 15 minutos a mais.
 - A lista de envios não diz a qual Kin cada um foi.
@@ -113,9 +121,4 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-Sono: aceitar como limite ou corrigir quatro casos pequenos.
-
-- **Texto cortado:** no JSON mal escrito, uma `}` logo depois de uma aspa ou apóstrofo dentro do texto termina o texto ali.
-- **Campo repetido:** no JSON mal escrito, se o primeiro nome perdeu a aspa da frente e o Kin responde o campo de novo, vale a segunda resposta.
-- **Noite em pedaços:** com várias interrupções curtas, as três perguntas da hora acabam, e o app segue perguntando o lugar no ritmo até de manhã.
-- **"nothing" na roupa:** é salvo como se fosse uma peça, como já acontece com "N/A".
+- Nada no momento.

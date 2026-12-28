@@ -28,3 +28,12 @@ export function dreamOf({ dreamed, dream }) {
   const isTold = (dreamed === YES || dreamed === LEFT_OUT) && dream !== null && !isSameText(dream, NO_DREAM);
   return isTold ? { said: YES, text: dream } : { said: UNKNOWN, text: null };
 }
+
+// The end of a dream that needs no full stop: a sign that ends a sentence, and the quotes and brackets that close behind it.
+const ENDED = /[.?!…]["'\p{Pf}\p{Pe}]*$/u;
+
+/** A dream as the app writes it, in the note and on the panel: on one line, as a note must be, and with a full stop when it has no end. */
+export function dreamSentence(text) {
+  const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return ENDED.test(line) ? line : `${line}.`;
+}

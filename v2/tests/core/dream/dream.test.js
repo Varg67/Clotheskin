@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { closedPrompt, readCheck } from '../../../src/core/communication/ask.js';
-import { dreamOf, isDreamDue } from '../../../src/core/dream/dream.js';
+import { dreamOf, dreamSentence, isDreamDue } from '../../../src/core/dream/dream.js';
 import { dreamQuestion } from '../../../src/core/dream/question.js';
 import { readSleeps, sleepAfter, withDream } from '../../../src/core/sleep/sleep.js';
 
@@ -116,4 +116,17 @@ test('all that a reply saves can be read from sleep.json again', () => {
     const entry = withDream(NIGHT, saves(reply));
     assert.deepEqual(readSleeps(JSON.stringify({ v: 1, sleeps: { k1: entry } })).sleeps.k1, entry);
   }
+});
+
+test('a dream gets a full stop when it has no end of its own (story 24)', () => {
+  for (const text of ['I ran', 'I flew! And fell', 'She said "go"', 'I fell (again)', 'I ran, and', "They were my parents'"]) {
+    assert.equal(dreamSentence(text), `${text}.`);
+  }
+  assert.equal(dreamSentence('I ran '), 'I ran.');
+  for (const text of ['I ran.', 'Was it me?', 'I flew!', 'I fell...', 'I fell…', 'She said: "Go."', 'She said: “Go!”', 'She said: \'Go?\'', '(I fell…)',
+    'I fell (and she said "Go.")', 'She said: «Go.»', '[I ran.]']) assert.equal(dreamSentence(text), text);
+});
+
+test('a dream is on one line', () => {
+  assert.equal(dreamSentence('I ran.\nThen I\twoke\u0000 up'), 'I ran. Then I woke up.', 'a note may hold no other');
 });

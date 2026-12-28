@@ -83,6 +83,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Depois de uma noite sem resposta, o lugar e a roupa continuam como "confirmed", com a data ao lado.
 - Se o Kin diz só "yes" para o lugar ou a roupa e escreve outra coisa, vale o que ele disse: o mesmo.
 - Uma lista, linhas soltas, textos sem aspas, um comentário no meio do JSON ou a hora sozinha, sem JSON, não são lidos. O app pergunta de novo, e a tela mostra a resposta quando nada foi lido.
+- Os avisos ao Kin dividem espaço com os de outros apps. Quando falta espaço, o Kindroid pode deixar de fora até um aviso que ainda vale, e o app não fica sabendo.
+- Se o Kin contar outra coisa no formato do app, como `{"memory":{"place":"Paris"}}`, ela é lida como se fosse de agora, até o próximo envio.
+- Uma resposta cortada é lida quando o último campo da pergunta veio primeiro. O valor salvo é o que o Kin escreveu.
 - "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa.
 - Com o app parado, o cartão do sono ainda pode dizer "The next send asks Isa if they are asleep."
 - Uma retirada de aviso que falha nos últimos segundos de um quarto de hora é tentada mais uma vez no mesmo início, e o aviso antigo pode ficar 15 minutos a mais.

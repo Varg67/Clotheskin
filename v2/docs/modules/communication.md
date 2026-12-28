@@ -1,11 +1,12 @@
 # Communication
 
-The contract of the module. Sources: Kindroid's Workshop guide (tell: lines 136-147, ask: 148-155), the official `kin.mjs`, and KiStates (`src/core/communication/`, `needsTells.js`, `needsCommunication.js`).
+The contract of the module. Sources: Kindroid's Workshop guide (the one of 28 Dec 2026; tell: lines 136-151, ask: 152-159), the official `kin.mjs`, and KiStates (`src/core/communication/`, `needsTells.js`, `needsCommunication.js`).
 
 ## Two directions
 
 - **Ask** (`kin ask`): the app asks, the Kin answers, only the app sees the answer. Up to 8,000 characters. This is where the closed JSON prompts go. An ask has no key.
-- **Tell** (`kin tell`): the app gives the Kin a fact. Up to 1,000 characters, "rarely, never every run". Nothing comes back but that it was accepted. A tell can have a key. The Kin hears it in group chats and calls too, and may speak of it. What the Kin is shown costs credits, so a note that is in place may cost too; the guide does not say how much.
+- **Tell** (`kin tell`): the app gives the Kin a fact. Up to 1,000 characters, and short. The app tells only what is new. Nothing comes back but that it was accepted. A tell can have a key. The Kin hears it in group chats and calls too, and may speak of it. What the Kin is shown costs credits, so a note that is in place may cost too; the guide does not say how much.
+- **Notes share space with those of other apps.** When it is tight, "each app generally gets a chance to share one recent note before any gets extras", and "even a live note can be left out". The app cannot see it when that happens. So each note is useful on its own, and one fact never goes under two keys.
 
 ## What a key does
 
@@ -39,7 +40,7 @@ Finding the JSON in a reply has a file of its own. Beside the slips that never c
 - **An answer inside another object**, `{"answer":{...}}`: read when it is right JSON, the outer object has that one field alone, and it is one level deep.
 - **An asked field that is named anywhere else** with a colon, also only once, in a text or outside the row, or twice in the row: nothing is read.
 
-Known limits: a list, loose lines (`place: sofa`), texts without quotes, a comment between the fields, two slips in one that this does not name (single quotes inside another object, or without the last brace), and an hour alone without JSON are still not read. A text in single quotes that holds `', name:` ends there, and a reply that is cut off right behind a quote inside its very last text is taken for a whole one. With two signs wrong at once, one in the place of another, or two texts side by side (`"sofa" "mine"`), a wrong text is still possible. When the question went without `same_place` and the Kin names it all the same in a badly written reply, the panel may show the reply as not read although the run read it. The app asks again at its next time, and the panel shows a reply in which nothing could be read.
+Known limits: a list, loose lines (`place: sofa`), texts without quotes, a comment between the fields, two slips in one that this does not name (single quotes inside another object, or without the last brace), and an hour alone without JSON are still not read. A text in single quotes that holds `', name:` ends there, and a reply that is cut off right behind a quote inside its very last text is taken for a whole one. With two signs wrong at once, one in the place of another, or two texts side by side (`"sofa" "mine"`), a wrong text is still possible. When the question went without `same_place` and the Kin names it all the same in a badly written reply, the panel may show the reply as not read although the run read it. A reply that tells of something else in the form of the app, as in `{"memory of last year":{"place":"Paris"}}`, is taken for the Kin's own answer. A reply that is cut off is read when the last field of the question came first in it: the value is what the Kin wrote, and the other fields stay unknown. The rare sentence "could not be saved" without need, a limit of [the place](place.md), can also follow a badly written reply. The app asks again at its next time, and the panel shows a reply in which nothing could be read.
 
 ## Telling, `src/core/communication/notes.js` (pure)
 

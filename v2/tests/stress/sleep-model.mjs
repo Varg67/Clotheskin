@@ -23,7 +23,7 @@ const AHEAD = QUARTER;
 const DAY = 24 * HOUR;
 const HALF_DAY = DAY / 2;
 const TIMES = ['checkedAt', 'since', 'until', 'wakeAt'];
-const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked', 'dream'].sort();
+export const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked', 'dream'].sort();
 
 export const [YES, NO, UNCLEAR] = ['yes', 'no', 'no clear answer'];
 export const [PLACE, OUTFIT, WAKING, DREAMING, NOTHING] = ['place', 'outfit', 'hour of waking up', 'dream', 'nothing'];

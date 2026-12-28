@@ -1,10 +1,12 @@
 // The three files of the choices and state.json with random changes: each is valid or said to be damaged, and a valid one, however odd,
-// gives a next send that is a quarter hour and not far away.
+// gives a next send that is a quarter hour and not far away. sleep.json is changed in the same way, and a whole start goes over it.
+import { DREAMT, NO_DREAM, TEXT_MAX, UNKNOWN } from './dream-model.mjs';
 import { MINUTE, Model, QUARTER, REST_BLOCKED_MAX, BLOCKED_MAX, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { loadApp } from './world.mjs';
+import { DREAMING, FIELDS, PLACE, SLEEP_FILE, sleepsIn, topicOf } from './sleep-model.mjs';
+import { KINS, PRIVATE, createWorld, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, files: 400000 });
+const part = openPart({ app: APP, seed: 1, files: 400000, sleeps: 6000 });
 const app = await loadApp(part.app);
 const random = chance(part.seed);
 const NOW = Date.parse('2026-08-01T10:00:00Z');
@@ -22,7 +24,7 @@ const STATE = {
   v: 1, version: '2', tz: 'UTC', lastStartAt: iso(NOW), sending: null, lastSlot: iso(NOW - 30 * MINUTE), failures: 1, retrySlot: iso(NOW + QUARTER), restUntil: iso(NOW + 7 * 60 * MINUTE), problem: 'connection',
   reply: { kinId: 'k1', at: iso(NOW), ms: 5, text: 'a' }, log: [{ slot: iso(NOW), at: iso(NOW), ms: 3, result: 'ok' }],
 };
-const HOLDS_TIME = new Set(['since', 'changedAt', 'lastStartAt', 'lastSlot', 'retrySlot', 'restUntil', 'slot', 'at']);
+const HOLDS_TIME = new Set(['since', 'until', 'checkedAt', 'wakeAt', 'changedAt', 'lastStartAt', 'lastSlot', 'retrySlot', 'restUntil', 'slot', 'at']);
 
 /** Changes one value of an object, or of one inside it; most times to another time where a time belongs. */
 function changeOne(value) {
@@ -85,4 +87,52 @@ for (let n = 0; n < part.files; n += SAVED.length) {
     part.note(part.seed, `${error}: ${texts.join(' and ')}`);
   }
 }
-part.finish({ files: part.files, valid });
+
+// sleep.json, with a night in it that is over or not, and a dream or none
+
+const NIGHT = {
+  isAsleep: true, status: 'confirmed', checkedAt: iso(NOW - QUARTER), since: iso(NOW - 8 * 60 * MINUTE), until: null, wakeAt: null, wakeQuestions: 1,
+  isOutfitAsked: true, dream: null,
+};
+const OVER = { ...NIGHT, isAsleep: false, until: iso(NOW - 60 * MINUTE) };
+const NIGHTS = [NIGHT, OVER, { ...OVER, dream: { said: DREAMT, text: `${PRIVATE} fell` } }, { ...OVER, dream: { said: NO_DREAM, text: null } }];
+const REPLY = { [PLACE]: { place: 'bed', action: 'resting', asleep: 'no' }, [DREAMING]: { dreamed: 'yes', dream: `${PRIVATE} was flying` } };
+const CLOCK = new Model({ run: 'running', since: NOW - 60 * MINUTE });
+
+/** What is wrong with what the app saved of the Kin after a no, or null. */
+function wrongSleep(sleep) {
+  if (!sleep || !FIELDS.every((name) => name in sleep)) return `the fields ${Object.keys(sleep ?? {})}`;
+  const { isAsleep, dream } = sleep;
+  if (isAsleep) return 'it is still asleep after a no';
+  if (dream === null || ([NO_DREAM, UNKNOWN].includes(dream.said) && !dream.text)) return null;
+  return dream.said === DREAMT && typeof dream.text === 'string' && dream.text.length <= TEXT_MAX ? null : `the dream ${JSON.stringify(dream)}`;
+}
+
+const sleeps = { 'starts with a changed sleep.json': 0, 'of them with a dream asked': 0, 'files of a sleep started over': 0 };
+async function startOver(text) {
+  const world = createWorld(app, { t: NOW + MINUTE, tz: 'UTC', isWhole: true });
+  world.save({ ...CLOCK.files(), [SLEEP_FILE]: text });
+  world.onAsk = (n, question) => ({ text: JSON.stringify(REPLY[topicOf(question)] ?? {}) });
+  const end = await world.start();
+  const topics = world.asks.map(({ question }) => topicOf(question));
+  sleeps['starts with a changed sleep.json'] += 1;
+  sleeps['of them with a dream asked'] += topics.includes(DREAMING);
+  sleeps['files of a sleep started over'] += world.files.has(app.FILES.SLEEP_DAMAGED);
+  if (!end?.ok || topics[0] !== PLACE || topics.length !== 2) return `it ended with ${JSON.stringify(end)} after the questions ${topics}`;
+  if (JSON.stringify([end, world.lines]).includes(PRIVATE)) return 'private text in a log';
+  return wrongSleep(sleepsIn(world.files.get(SLEEP_FILE))?.[KINS[0].id]);
+}
+/** Any change, or a night of which one or two times alone are others, so that it can still be read. */
+function changedNight() {
+  const night = { ...random.pick(NIGHTS) };
+  const inFile = (sleep) => ({ v: 1, sleeps: { [KINS[0].id]: sleep } });
+  if (random.is(0.4)) return changed(inFile(night));
+  for (let times = 1 + random.below(2); times > 0; times -= 1) night[random.pick(['checkedAt', 'since', 'until', 'wakeAt'])] = random.pick(TIMES);
+  return JSON.stringify(inFile(night));
+}
+for (let n = 0; n < part.sleeps; n += 1) {
+  const text = changedNight();
+  const wrong = await startOver(text).catch((error) => `it threw ${error.stack}`);
+  if (wrong) part.note(part.seed, `${wrong}: ${text}`);
+}
+part.finish({ files: part.files, valid, ...sleeps });

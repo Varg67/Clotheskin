@@ -24,6 +24,7 @@ const SAVED_BY_KIN = 'run/saved-by-kin.js';
 const PLACE = 'run/place.js';
 const RUN_FILES = 'run/files.js';
 const READING = 'src/core/communication/ask.js';
+const JSON_IN = 'src/core/communication/json.js';
 const CHANGED_MIND = 'run/changed-mind.js';
 const NOTES = 'src/core/communication/notes.js';
 const NOTES_CONFIG = 'src/core/communication/config.js';
@@ -413,6 +414,8 @@ const OF_THE_CARDS = [
   [LAST_REPLY, '[said, { ...said, same_place: undefined }]', '[said]'],
   // a yes with an explanation, as the panel reads it
   [LAST_REPLY, 'same_place: STILL_SAME', 'same_place: [...STILL_SAME]'],
+  // a reply in badly written JSON, that the panel must read too
+  [LAST_REPLY, 'readCheck(reply.text, ASKED)', "readCheck(reply.text.startsWith('{\"') ? reply.text : '', ASKED)"],
   // a key at an end of the slider, after a choice that was not saved
   [SCREEN, 'if (key === still) choose();', ''],
   ...["'ArrowLeft', ", "'ArrowRight', ", "'Home', ", ", 'End'"].map((key) => ['src/screen/config.js', key, '']),
@@ -420,12 +423,12 @@ const OF_THE_CARDS = [
 /** How a reply to a closed question is read. */
 const OF_THE_REPLIES = [
   [READING, 'values.length === 1 ? values[0] : null', 'values[0] ?? null'],
-  [READING, 'mentions(text) === mentions(JSON.stringify(objects))', 'true'],
-  [READING, "if (inString && char === '\\\\') i += 1;\n    else if", 'if'],
+  [READING, 'mentions(text) === mentions(JSON.stringify(objects.map(({ object }) => object)))', 'true'],
+  [JSON_IN, "if (inString && char === '\\\\') i += 1;\n    else if", 'if'],
   [READING, 'value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length))', 'value[0] === name[0]'],
   [READING, 'value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length))', 'value.startsWith(name)'], // "yes sleeping"
   [READING, 'value.startsWith(name) && AFTER_OPTION.test(value.slice(name.length))', 'value === name'],
-  [READING, 'candidate of [text, mended(text), mended(', 'candidate of [text, mended('],
+  [JSON_IN, 'candidate of [text, mended(text), mended(', 'candidate of [text, mended('],
   [READING, '!isUnfilled(value, field)', 'true'],
   [READING, "? withoutSlot(value) : 'unknown'", "? value.trim() : 'unknown'"],
   [READING, "? withoutSlot(value) : 'unknown'", "? withoutStop(withoutSlot(value)) : 'unknown'"],
@@ -451,10 +454,46 @@ const OF_THE_REPLIES = [
   [READING, "word === 'false' ? NO : ", ''],
   [READING, '.replace(WORD, asOption)', ".replace(/^true\\b/, 'yes').replace(/^false\\b/, 'no')"], // "yes, false"
   // a name in another spelling, and the backslash of Markdown
-  [READING, "name.replaceAll('\\\\_', '_').toLowerCase()", "name.replaceAll('\\\\_', '_')"],
-  [READING, "part.replace('\\\\_', '_')", 'part'],
-  [READING, "'\\\\\\\\{0,2}_'", "'_'"],
+  [JSON_IN, "name.replaceAll('\\\\_', '_').toLowerCase()", "name.replaceAll('\\\\_', '_')"],
+  [JSON_IN, "part.replace('\\\\_', '_')", 'part'],
+  [JSON_IN, "'\\\\\\\\{0,2}_'", "'_'"],
   [READING, "'gi'))", "'g'))"],
+  // the second reading: where a text ends, and the signs that it ended in the wrong place
+  [JSON_IN, `text.split('"').length % 2 === 0 || `, ''],
+  [JSON_IN, ':\\\\s*[${kind}]|', ''], // `sofa"x, mood:"ok`
+  [JSON_IN, '|[${kind}]\\\\s*(?:[\\\\p{L}\\\\p{N}_\\\\\\\\]+\\\\s*)?:', ''],
+  [JSON_IN, '|[${kind}]\\\\s*,', ''],
+  [JSON_IN, "raw.replace(/\\\\[^]/g, '')", 'raw'],
+  [JSON_IN, "if (text[i] === '\\\\') i += 1;\n    else if", 'if'],
+  [JSON_IN, `part === "\\\\'" ? "'" : `, ''],
+  [JSON_IN, "part === '\"' ? '\\\\\"' : ", ''],
+  // what a row holds
+  [JSON_IN, 'if (!said) return null;', 'if (!said) return fields;'],
+  [JSON_IN, '/true|false|null/iy', '/true|false|null/y'],
+  [JSON_IN, '|[\\\\p{L}_][\\\\p{L}\\\\p{N}_\\\\\\\\]*)', ')'],
+  [JSON_IN, '\\s*(?:,\\s*)?\\}', '\\s*\\}'],
+  // cut off: without its last brace
+  [JSON_IN, 'isSameName(name, lastName)', 'true'],
+  [JSON_IN, 'isSameName(name, lastName)', 'false'],
+  [JSON_IN, 'mayBeLast && isFirst && ', 'mayBeLast && '],
+  [JSON_IN, ' && CLEAR_KINDS.includes(kind)', ''],
+  [JSON_IN, '(?:\\n|`|$)', ''],
+  // where a row begins
+  [JSON_IN, 'line && line.index < open ?', 'line ?'],
+  [JSON_IN, 'line && line.index < open ?', 'line && open === text.length && line.index === 0 ?'],
+  [JSON_IN, 'if (matchAt(NAME, text, brace + 1)) return brace + 1;', 'if (matchAt(NAME, text, brace + 1)) return text.lastIndexOf("{") + 1;'],
+  // once only, the template, and an answer inside another object
+  [JSON_IN, 'valuesOf(fields, name).length < 2 && ', ''],
+  [JSON_IN, ' && valuesOf(fields, name).length === timesNamed(said, name)', ''],
+  [JSON_IN, "'giu'))].length", "'gu'))].length"],
+  [JSON_IN, 'if (!asked.every(({ object }) => isTemplate(Object.entries(object)))) return null;', ''],
+  [JSON_IN, 'asked.every(({ object }) => isTemplate(Object.entries(object)))', '!asked.length'],
+  [JSON_IN, 'asked.reduce(without, text)', 'text'],
+  [JSON_IN, 'values.length === 1', 'values.length > 0'],
+  [JSON_IN, 'const fields = inside ?? ', 'const fields = '],
+  // names that were not asked
+  [JSON_IN, '(fields) => names.some(', '(fields) => names.every('],
+  [JSON_IN, 'names.every(isOnce) ? fields : null', 'names.every(isOnce) && fields.every(([name]) => names.includes(name.toLowerCase())) ? fields : null'],
 ];
 /** The `io` of a run, in which a save of a file goes another way. */
 const withWrite = (how) => `{ ...io, kin: { ...io.kin, write: async (...save) => { const { write } = io.kin; ${how} } } }`;
@@ -484,6 +523,7 @@ const OF_THE_COMPARISON = [
   [READING, 'explanation.includes(wordsOf(name))', 'false'],
   [FIELD, "!isSameText(text, 'same')", '!/^same|^kitchen$/i.test(text)'],
   [FIELD, 'asked === undefined ? null : saved', 'saved'],
+  [JSON_IN, 'fields.push([name, said.value])', "fields.push([name, said.value === 'garden' ? 'kitchen' : said.value])"], // badly written JSON
   [READING, 'const withoutSlot = (value) => value.trim()', "const withoutSlot = (value) => value.trim().replace('_', ' ')"],
 ];
 /** The send waits until place.json is read, or cannot be. */
@@ -529,7 +569,7 @@ const JUDGES = {
     judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), judge('sleep-answers.mjs', '--worlds', 30),
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
-  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'same', 'doubt', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
+  cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'same', 'doubt', 'slips', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
   prompts: [judge('prompts.mjs', '--replies', 40000)],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [

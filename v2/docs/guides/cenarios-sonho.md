@@ -36,7 +36,7 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 | 16 | "no" e "none" | Nenhum aviso de sonho. O do sono é contado como sempre |
 | 17 | "no" com um texto ao lado | Vale o "no" |
 | 18 | "yes" com "none", "None." ou sem o sonho | Não é conhecido. Nenhum aviso de sonho |
-| 19 | O sonho, sem o campo `dreamed` | Vale o sonho |
+| 19 | O sonho, sem o campo `dreamed`, também quando o texto diz "I dreamed of a beach" | Vale o sonho |
 | 20 | "unknown", "maybe" ou "yes, no", com um texto ao lado | Não é conhecido. Nenhum aviso de sonho |
 | 21 | "yes, a strange one" com o sonho | Vale o sonho |
 | 22 | Uma resposta vazia, ou sem JSON | Conta como resposta. Não é conhecido, e o app não pergunta de novo |

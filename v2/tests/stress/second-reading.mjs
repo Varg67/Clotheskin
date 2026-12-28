@@ -240,6 +240,8 @@ export function secondReading(reply, names) {
   const isAlone = (fields) => names.every((name) => timesIn(name) === fields.filter(([one]) => one === name).length)
     && new Set(asked(fields).map(([name]) => name)).size === asked(fields).length;
   const read = [...within, ...rows].find(({ fields }) => asked(fields).length && isAlone(fields));
-  const isDoubtful = Boolean(read && (isHalf || read.isOpen));
+  // two rows, and only the later one answers: which of them counts is not said
+  const isBelowAnother = rows.length > 0 && !asked(rows[0].fields).length;
+  const isDoubtful = Boolean(read && (isHalf || read.isOpen || isBelowAnother));
   return { json: read ? JSON.stringify(Object.fromEntries(read.fields)) : null, isOpen: isOpen || isDoubtful };
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
 import { GOES_ON, GONE, GROUP, LOCK, NO_ACCESS, NO_LIST, SOONER, TITLES } from './light-model.mjs';
-import { readChoice } from './browser.mjs';
+import { DREAM_LINE, readChoice } from './browser.mjs';
 import { EVERY, MINUTE } from './model.mjs';
 import { AHEAD, DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './panel-story.mjs';
 import { iso } from './part.mjs';
@@ -423,7 +423,7 @@ async function wrongClock(s) {
 // The sleep. The nights begin as the guide says: Play at 22:02, Isa asleep from 23:15 and awake at 07:30. Later hours count on.
 
 const AWAKE_AT = '31:30';
-const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(38, 53), '59', '60', 'lost', 'same', 'doubt', 'slips', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
+const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(38, 53), '42 without Pause', '59', '60', 'lost', 'same', 'doubt', 'slips', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
 const NO_DREAM = { dreamed: 'no', dream: 'none' };
 
 /**
@@ -457,51 +457,60 @@ const thePlace = (title, sentence) => ({ 'place-title': title, 'place-sentence':
 const RESTS = { title: 'Asleep', sentence: `${ISA.name} is asleep. The app asks again at 07:30. To ask sooner, press Play.` };
 const NOBODY_KNOWS = (name) => theSleep('Sleep not known', `The next send asks ${name} if they are asleep.`);
 
-/** What the card of the sleep says at 08:00 behind the hours of the night. */
-async function saysInTheMorning(s, right, more) {
+/** What the card of the sleep says at 08:00: its `text` behind the hours of the night, and the `line` of the dream. */
+async function saysInTheMorning(s, { text = '', line = '' }, more) {
   goesToBed(s, more);
   await openAt(s, '32:00');
-  await s.shows(theSleep('Awake', `${NIGHT} ${right}`));
+  await s.shows({ ...theSleep('Awake', [NIGHT, text].filter(Boolean).join(' ')), [DREAM_LINE]: line });
 }
 const NIGHT = 'Slept from about 23:15 to about 07:30.';
 const BEACH = 'I was walking on a beach';
+const NOT_YET = `${ISA.name} has not told a dream yet.`;
 const told = (dream) => ({ dream: { dreamed: 'yes', dream } });
 
 /** The stories of the dream: where nothing else is said, Isa was walking on a beach. */
 const DREAMS = {
-  38: (s) => saysInTheMorning(s, `Dream: ${BEACH}.`, told(BEACH)),
-  39: (s) => saysInTheMorning(s, 'No dream remembered.'),
-  40: (s) => saysInTheMorning(s, 'The dream is not known.', { ways: { [DREAMING]: { text: BEACH } } }),
-  41: (s) => saysInTheMorning(s, `${ISA.name} has not told a dream yet.`, { ways: { [DREAMING]: OFFLINE() } }),
+  38: (s) => saysInTheMorning(s, { line: `${BEACH}.` }, told(BEACH)),
+  39: (s) => saysInTheMorning(s, { text: 'No dream remembered.' }),
+  40: (s) => saysInTheMorning(s, { text: 'The dream is not known.' }, { ways: { [DREAMING]: { text: BEACH } } }),
+  41: (s) => saysInTheMorning(s, { text: NOT_YET }, { ways: { [DREAMING]: OFFLINE() } }),
   async 42(s) {
     goesToBed(s, { ways: { [DREAMING]: OFFLINE() } });
     await s.until('31:50');
     await s.tap('pause');
     await openAt(s, '34:00');
-    await s.shows(theSleep('Awake', `${NIGHT} ${ISA.name} has not told a dream yet.`));
+    await s.shows(theSleep('Awake', `${NIGHT} ${NOT_YET}`));
     await openAt(s, '35:00');
-    await s.shows(theSleep('Awake', NIGHT));
+    await s.shows({ ...theSleep('Awake', NIGHT), [DREAM_LINE]: '' });
+  },
+  async '42 without Pause'(s) {
+    goesToBed(s, { ways: { [DREAMING]: OFFLINE() } });
+    await openAt(s, '33:20');
+    await s.shows(theSleep('Awake', `${NIGHT} ${NOT_YET}`));
+    await openAt(s, '33:50'); // after the third
+    await s.shows({ ...theSleep('Awake', NIGHT), [DREAM_LINE]: '' });
   },
   async 43(s) {
     goesToBed(s, { sleeps: { '14:15': YES, '15:15': NO }, ...told(BEACH), ways: { [WAKING]: { text: '{"wake_at":"15:00"}' } } });
     await openAt(s, '15:40');
-    await s.shows(theSleep('Awake', 'Slept from about 14:15 to about 15:00.'));
+    await s.shows({ ...theSleep('Awake', 'Slept from about 14:15 to about 15:00.'), [DREAM_LINE]: '' });
   },
   async 44(s) {
     goesToBed(s, { sleeps: { '23:15': YES, [AWAKE_AT]: NO, '47:30': YES }, ...told(BEACH) });
     await openAt(s, '47:40');
-    await s.shows(theSleep('Asleep', 'Since about 23:30. Wakes up at 07:30.'));
+    await s.shows({ ...theSleep('Asleep', 'Since about 23:30. Wakes up at 07:30.'), [DREAM_LINE]: '' });
   },
 };
 /** Story 45: a dream with signs of a page in it, or a very long one. It is shown as text, and nothing is wider than the phone. */
 const STRANGE = ['<b>I fell</b><img src="x"> & "woke" up', `I ran ${'on and '.repeat(41)}on`, `I ran ${'o'.repeat(294)}`];
 const shownAsText = (dream) => async (s) => {
-  await saysInTheMorning(s, `Dream: ${dream}.`, told(dream));
+  await saysInTheMorning(s, { line: `${dream}.` }, told(dream));
   const { parts, isTooWide } = await s.panel.frame.evaluate(() => {
-    const [page, card] = [globalThis.document.documentElement, globalThis.document.getElementById('sleep-sentence')];
-    const { left, right } = card.getBoundingClientRect();
-    const isWider = [page, card].some(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth);
-    return { parts: card.childElementCount, isTooWide: isWider || left < 0 || right > page.clientWidth };
+    const page = globalThis.document.documentElement;
+    const line = [...globalThis.document.querySelectorAll('dt')].find((name) => name.textContent === 'Dream').nextElementSibling;
+    const { left, right } = line.getBoundingClientRect();
+    const isWider = [page, line].some(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth);
+    return { parts: line.childElementCount, isTooWide: isWider || left < 0 || right > page.clientWidth };
   });
   s.same('parts of a page in the dream', parts, 0);
   s.same('wider than the phone', isTooWide, false);

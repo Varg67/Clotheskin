@@ -2,7 +2,7 @@
 // for a week. Nothing may be wrong, slow to answer a tap, or grow.
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
-import { openPanel, readTexts } from './browser.mjs';
+import { DREAM_LINE, openPanel, readTexts } from './browser.mjs';
 import { appAt, clockOf } from './day.mjs';
 import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, iso, openPart } from './part.mjs';
@@ -57,7 +57,7 @@ const rowsOver = ({ frame }) => frame.evaluate(() => {
 /** A night that is over, with the longest dream. */
 const sleepOf = (dream) => ({
   isAsleep: false, status: 'confirmed', checkedAt: iso(quarterOf(FROM)), since: iso(FROM - 9 * HOUR), until: iso(FROM - HOUR), wakeAt: null,
-  wakeQuestions: 1, isOutfitAsked: true, dream: { said: 'yes', text: dream },
+  wakeQuestions: 1, isOutfitAsked: true, dream: { said: 'yes', text: dream }, dreamQuestions: 1,
 });
 
 /** Every file as large as it can be: 100 Kins with long names, each with its place, its outfit and its dream, and a full log. */
@@ -82,7 +82,7 @@ async function largest() {
     const texts = await readTexts(panel);
     if (texts.light !== 'green') wrong(`with ${name} the light is ${texts.light}: ${texts['light-sentence']}`);
     if (texts.upper.length !== LONGEST || texts.place.length !== LONGEST) wrong(`with ${name} the cards do not show the whole texts`);
-    if (!texts['sleep-sentence'].endsWith(` Dream: ${dream}`)) wrong(`with ${name} the card of the sleep says ${texts['sleep-sentence']}`);
+    if (texts[DREAM_LINE] !== dream) wrong(`with ${name} the line of the dream is ${JSON.stringify(texts[DREAM_LINE])}`);
     if (texts['reply-text'].length !== (state === unread ? REPLY.length : 0)) wrong(`with ${name} it shows ${texts['reply-text'].length} characters of it`);
     const over = await rowsOver(panel);
     if (over.length) wrong(`with ${name} these go over the edge: ${over}`);

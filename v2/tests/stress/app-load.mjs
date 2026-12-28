@@ -95,7 +95,7 @@ function largestFiles(now) {
   const say = 'x'.repeat(200);
   const asleep = {
     ...seen, isAsleep: true, since: iso(quarterOf(now) - 8 * 60 * MINUTE), until: null, wakeAt: null, wakeQuestions: 0,
-    isOutfitAsked: false, dream: null,
+    isOutfitAsked: false, dream: null, dreamQuestions: 0,
   };
   const awake = { ...asleep, isAsleep: false, until: slots[0], dream: { said: DREAMT, text: 'x'.repeat(TEXT_MAX) } };
   return {

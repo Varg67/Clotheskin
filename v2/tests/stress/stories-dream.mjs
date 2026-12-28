@@ -198,7 +198,15 @@ export const DREAM_STORIES = {
     const night = dreamingOf(story);
     night.end(DREAMING, { fails: OFFLINE });
     await story.until('36:30');
-    night.followed(`${FOLLOWED}, 31:30 dream, 32:30 dream, 33:30 dream, 34:30 dream, 35:30 outfit, 36:30 outfit`);
+    night.followed(`${FOLLOWED}, 31:30 dream, 32:30 dream, 33:30 dream, 34:30 outfit, 35:30 outfit, 36:30 outfit`);
+  },
+  '27 with 15 minutes': async (story) => {
+    const night = dreamingOf(story);
+    night.end(DREAMING, { fails: OFFLINE });
+    await story.until('31:30');
+    story.press('31:31', 'slide', 15);
+    await story.until('32:15');
+    night.followed(`${FOLLOWED}, 31:30 dream, 31:45 dream, 32:00 dream, 32:15 outfit`);
   },
   28: async (story) => {
     const night = dreamingOf(story);
@@ -251,6 +259,13 @@ export const DREAM_STORIES = {
     await story.until('32:30');
     night.asksDream('31:30 32:30');
     night.dream(`yes: ${BEACH}`);
+  },
+  '33, and never': async (story) => {
+    const night = await dreamt(story, '31:15');
+    night.calls((call, path, n) => savesSleep(call, path) && n > 1, { fails: OFFLINE });
+    await story.until('34:30');
+    night.followed(`${FOLLOWED}, 31:30 dream, 32:30 dream, 33:30 dream, 34:30 outfit`);
+    night.dream(null);
   },
   34: async (story) => {
     for (const kill of ['before', 'after']) {

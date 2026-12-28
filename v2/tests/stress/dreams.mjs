@@ -6,12 +6,15 @@ import { PRIVATE } from './world.mjs';
 
 /** A dream that is told in more signs than are kept, with a letter at the last place that is. */
 const TOO_LONG = `${PRIVATE} was in a maze ${'and turned left '.repeat(17)}${'x'.repeat(TEXT_MAX)}`;
+/** One of which the last sign that is kept is a space: no space may stand before its full stop. */
+const CUT_AT_A_SPACE = `${`${PRIVATE} ran ${'on and '.repeat(50)}`.slice(0, TEXT_MAX - 2)}n on and on`;
 /** Dreams. All hold what may never stand in a log. */
 export const DREAMS = [
   ...['was walking on a beach', 'was walking on a beach at night and the sea was made of glass.', 'flew over the town!', 'was late, but for what?'],
   ...['read "Dune" on the "sofa" again', "lost my dog's collar", 'dreamed of a dream, and dreamed on', 'saw a [red] door, {open}, and <b>bold</b> letters on it', 'fell; then: nothing'],
   ...['wrote 1\n2\n3 on a wall', 'said yes, no, unknown', 'had no dream'],
-].map((what) => `${PRIVATE} ${what}`).concat(TOO_LONG);
+  ...['heard "Go."', 'fell (or did I?)', 'ran and ran…', 'read [the end.]'], // each has an end of its own
+].map((what) => `${PRIVATE} ${what}`).concat(TOO_LONG, CUT_AT_A_SPACE);
 /** Words for no dream that the app does not read as such: they are a text like any other. */
 export const OTHER_WORDS = ['nothing', 'Nothing.', 'no dream', 'nothing I remember'];
 /** Dreams that hold the name of the other field as a name: beside no such field they are not known. */

@@ -32,7 +32,7 @@ function recordAt(now, isAsleep) {
   const until = quarterOf(now) - HOUR;
   const night = { since: until - 8 * HOUR, until, wakeAt: null, isAsleep: false, dream: { said: DREAMT, text: `${PRIVATE} was flying` } };
   const again = { since: quarterOf(now) - QUARTER, until: null, wakeAt: quarterOf(now) + 5 * HOUR, isAsleep: true, dream: null };
-  return { status: 'confirmed', checkedAt: quarterOf(now) - QUARTER, wakeQuestions: 1, isOutfitAsked: true, ...(isAsleep ? again : night) };
+  return { status: 'confirmed', checkedAt: quarterOf(now) - QUARTER, wakeQuestions: 1, isOutfitAsked: true, dreamQuestions: isAsleep ? 0 : 1, ...(isAsleep ? again : night) };
 }
 
 const replyTo = (isAsleep) => ({ question }) => JSON.stringify(topicOf(question) === PLACE

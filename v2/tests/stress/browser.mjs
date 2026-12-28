@@ -256,6 +256,13 @@ export const readChoice = ({ frame }) => frame.evaluate(() => {
   return { run: RUNS[id], every: Number(window.document.getElementById('interval').value) };
 });
 
-/** The texts and lights on a panel, by the id of their element. A text that is hidden is ''. */
-export const readTexts = ({ frame }) => frame.evaluate(() => Object.fromEntries([...window.document.querySelectorAll('[id]')]
-  .map((element) => [element.id, element.closest('[hidden]') ? '' : element.dataset.light ?? element.textContent])));
+/** The dream on a line of its own, in the texts of a panel. */
+export const DREAM_LINE = 'line Dream';
+/** The texts and lights on a panel, by the id of their element, and each line with a name as `line <name>`. A text that is hidden is ''. */
+export const readTexts = ({ frame }) => frame.evaluate(() => {
+  const said = (element) => (element.closest('[hidden]') ? '' : element.dataset.light ?? element.textContent);
+  const all = (selector, nameOf) => [...window.document.querySelectorAll(selector)].map((element) => [nameOf(element), element]);
+  const texts = all('[id]', ({ id }) => id).map(([name, element]) => [name, said(element)]);
+  const lines = all('dt', (name) => `line ${name.textContent}`).map(([name, element]) => [name, said(element.nextElementSibling)]);
+  return Object.fromEntries([...texts, ...lines]);
+});

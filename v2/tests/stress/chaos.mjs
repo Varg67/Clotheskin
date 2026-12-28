@@ -4,7 +4,7 @@
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
-import { DREAMT, NO_DREAM, TEXT_MAX, UNKNOWN } from './dream-model.mjs';
+import { DREAMT, DREAM_QUESTIONS_MAX, NO_DREAM, TEXT_MAX, UNKNOWN } from './dream-model.mjs';
 import {
   BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, REST_BLOCKED_MAX, countedAt, isLockedAt, isLockedIn, isRestingAt, quarterOf, withCutOff,
 } from './model.mjs';
@@ -200,16 +200,17 @@ function wrongRest(until, { kin, slot, reply, tz }) {
 function isDream(dream) {
   if (dream === null) return true;
   const hasText = typeof dream.text === 'string' && dream.text !== '' && [...dream.text].length <= TEXT_MAX;
-  return dream.said === DREAMT ? hasText : [NO_DREAM, UNKNOWN].includes(dream.said) && (dream.text ?? null) === null;
+  return dream.said === DREAMT ? hasText : [NO_DREAM, UNKNOWN].includes(dream.said) && dream.text === null;
 }
 
 /** What sleep.json and the log may never hold. */
 function checkWritten({ writes, lines }, wrong) {
   for (const { text } of writes.filter(({ path }) => path === SLEEP_FILE)) {
-    const kins = Object.values(sleepsIn(text) ?? { damaged: {} });
-    const isCount = ({ wakeQuestions }) => wakeQuestions >= 0 && wakeQuestions <= QUESTIONS_MAX;
+    const kins = Object.values(sleepsIn(text) ?? { damaged: { dream: null } });
+    const isCount = ({ wakeQuestions, dreamQuestions }) => (
+      wakeQuestions >= 0 && wakeQuestions <= QUESTIONS_MAX && dreamQuestions >= 0 && dreamQuestions <= DREAM_QUESTIONS_MAX);
     const isInOrder = ({ since, until }) => until === null || until >= since;
-    if (!kins.every((kin) => isCount(kin) && isInOrder(kin) && isDream(kin.dream ?? null))) wrong(`${SLEEP_FILE} is saved as ${text}`);
+    if (!kins.every((kin) => isCount(kin) && isInOrder(kin) && isDream(kin.dream))) wrong(`${SLEEP_FILE} is saved as ${text}`);
   }
   if (/\d:\d\d/.test(lines.join())) wrong(`an hour in a log: ${lines.join()}`);
 }

@@ -1,7 +1,7 @@
 // The sleep in a run in which one call goes wrong, for faults.mjs: what sleep.json and the rest must be after it, and what
 // followed the send, by docs/modules/sleep.md and dream.md. With `--calls sleep` the Kin was saved as asleep and says yes again, so the
 // run begins a rest and asks for the outfit. With `--calls hour` it says so for the first time, and the hour of waking up is asked. With
-// `--calls dream` it slept for 8 hours and says no, and its dream is asked. What is saved before is as a version without dreams left it.
+// `--calls dream` it slept for 8 hours and says no, and its dream is asked.
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { TIME_ZONE } from './app-process.mjs';
@@ -41,7 +41,7 @@ export function lateReading() {
 /** What sleep.json holds before the run: the other Kin, asleep for an hour, and the chosen one, asleep for as long or for the night. */
 export function filesBefore(calls, now) {
   const since = quarterOf(now) - HOUR;
-  const asked = { wakeQuestions: 1, isOutfitAsked: false };
+  const asked = { wakeQuestions: 1, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
   const record = { status: 'confirmed', checkedAt: since, since, until: null, ...asked, isAsleep: true, wakeAt: wakesAt(now) };
   const own = { sleep: record, dream: { ...record, since: quarterOf(now) - A_NIGHT, wakeAt: null } }[calls];
   return { [SLEEP_FILE]: sleepFile({ [OTHER]: record, ...(own && { [KIN]: own }) }) };
@@ -54,8 +54,8 @@ export const secondReply = {
 };
 
 /**
- * What is right of the sleep: `kept` as it was, or { isAsleep, hasHour, wakeQuestions, isOutfitAsked, dream }. `follows`: the topics
- * after the send.
+ * What is right of the sleep: `kept` as it was, or { isAsleep, hasHour, wakeQuestions, isOutfitAsked, dream, dreamQuestions }, without the
+ * last two where no dream is asked. `follows`: the topics after the send.
  */
 const confirmed = { isAsleep: true, hasHour: true, wakeQuestions: 1, isOutfitAsked: true };
 const begun = { isAsleep: true, hasHour: false, wakeQuestions: 0, isOutfitAsked: false };
@@ -70,11 +70,11 @@ const HOUR_LOST = sleep(begun, { follows: [WAKING] });
 const LOST = sleep('kept');
 
 /** After the night. Which questions count that were asked before is open when the file starts over. */
-const awake = { isAsleep: false, hasHour: false, wakeQuestions: 1, isOutfitAsked: false, dream: null };
+const awake = { isAsleep: false, hasHour: false, wakeQuestions: 1, isOutfitAsked: false, dream: null, dreamQuestions: 1 };
 const DREAM_KNOWN = sleep({ ...awake, dream: dreamOf(DREAMT, DREAM) }, { follows: [DREAMING] });
 const DREAM_UNKNOWN = sleep({ ...awake, dream: dreamOf(UNKNOWN, null) }, { follows: [DREAMING] });
 const DREAM_LOST = sleep(awake, { follows: [DREAMING] });
-const NEVER_SLEPT = sleep({ ...awake, wakeQuestions: null, isOutfitAsked: null }, { isCopied: true, follows: [OUTFIT] });
+const NEVER_SLEPT = sleep({ ...awake, wakeQuestions: null, isOutfitAsked: null, dreamQuestions: 0 }, { isCopied: true, follows: [OUTFIT] });
 
 /** The steps of both runs, given what a run is in all by faults.mjs. */
 export function rightSleep({ GOOD, OPEN, NOT_ENDED, NOTHING, failing, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }) {
@@ -173,10 +173,11 @@ export function sleepStep({ call, path, body }, calls) {
 /** When the next send is, after a run that began at `t` and rests. */
 export const restOf = (t) => wakesAt(t);
 
-function checkRecord({ isAsleep, until, wakeAt, wakeQuestions, isOutfitAsked, dream = null }, right, t, same) {
+function checkRecord({ isAsleep, until, wakeAt, wakeQuestions, isOutfitAsked, dream, dreamQuestions }, right, t, same) {
   same('asleep', isAsleep, right.isAsleep);
   if (!right.isAsleep && right.wakeQuestions !== null) same('the end of the sleep', until, quarterOf(t));
   same(`the dream is ${JSON.stringify(right.dream ?? null)}`, isSameDream(dream, right.dream ?? null), true);
+  same('counted questions for the dream', dreamQuestions, right.dreamQuestions ?? 0);
   same('the hour of waking up', wakeAt, right.hasHour ? wakesAt(t) : null);
   if (right.wakeQuestions !== null) same('counted questions about the hour', wakeQuestions, right.wakeQuestions); // else it is open
   if (right.isOutfitAsked !== null) same('the outfit counts as asked', isOutfitAsked, right.isOutfitAsked);

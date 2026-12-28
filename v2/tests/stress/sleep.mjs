@@ -44,7 +44,7 @@ const [readsSleep, savesSleep, savesRecord] = [isOf('read', SLEEP_FILE), isOf('w
 const planned = (isOne, how, nth) => ({ plan: (call, path, n) => (isOne(call, path) && (!nth || n === nth) ? how : {}) });
 const asked = (topic, how) => ({ onAsk: (one) => (one === topic ? how : {}) });
 
-/** What can go wrong with the question for a dream, which is asked once in a long sleep. */
+/** What can go wrong with the question for a dream, which is asked after a long sleep. */
 const OF_A_DREAM = {
   'the question about the dream fails': (random) => asked(DREAMING, { fails: random.pick(FAILURES), ms: 1000 }),
   'the dream is no JSON': () => asked(DREAMING, { text: `${PRIVATE} was walking on a beach` }),
@@ -100,10 +100,15 @@ const TROUBLES = {
   },
 };
 const NAMES = [...Object.keys(TROUBLES), ...Array.from({ length: 5 }, () => ALL_AT_ONCE)]; // it can be anything, so it comes more often
-const DAMAGED = ['', '{', 'null', '[]', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":{"k1":{"isAsleep":"yes"}}}'];
+/** A whole sleep, but for the two fields of its dream. */
+const WITHOUT_DREAM = JSON.stringify({ v: 1, sleeps: { k1: {
+  isAsleep: false, status: 'confirmed', checkedAt: iso(YEAR), since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false,
+} } });
+const DAMAGED = ['', '{', 'null', '[]', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":{"k1":{"isAsleep":"yes"}}}', WITHOUT_DREAM];
 
 const totals = { starts: 0, sends: 0 };
-const MUST_HAPPEN = [...NAMES, 'dreams saved', 'dreams told to the Kin', 'both notes told at once', 'one note told while the other fails'];
+const GIVEN_UP = 'a dream given up after its questions, and not for its hours';
+const MUST_HAPPEN = [...NAMES, 'dreams saved', 'dreams told to the Kin', 'both notes told at once', 'one note told while the other fails', GIVEN_UP];
 const happened = Object.fromEntries(MUST_HAPPEN.map((name) => [name, 0]));
 const LOST_ZONE = 'a yes with a saved hour in a zone that is not known any more';
 const count = (what, times = 1) => { if (times) happened[what] = (happened[what] ?? 0) + Number(times); };
@@ -157,10 +162,17 @@ function countDreamNotes({ start: { tz, kin }, calls }) {
   count('one note told while the other fails', ends.includes('ok') && ends.includes('failed'));
 }
 
+/** A dream without a reply that is not asked for any more. */
+function countGivenUp(after, slot) {
+  if (!after || after.isAsleep || isDreamDue(after, slot)) return;
+  count('a dream that is not asked for any more', isDreamDue({ ...after, until: slot, dreamQuestions: 0 }, slot));
+  count(GIVEN_UP, isDreamDue({ ...after, dreamQuestions: 0 }, slot));
+}
+
 /** What came of a dream in a start with a reply that counts. `now`: what is saved after it. */
 function countDream({ before, after, follow, start: { slot } }, now) {
   count('a dream asked for again', follow === DREAMING && !isSleeping(before, slot));
-  count('a dream that is not asked for any more', !after?.isAsleep && isDreamDue({ ...after, until: slot }, slot) && !isDreamDue(after, slot));
+  countGivenUp(after, slot);
   count('a sleep goes on that has its dream', after?.isAsleep && !isSleeping(before, slot) && after.dream !== null);
   if (follow === DREAMING && now?.dream) count(now.dream.said === DREAMT ? 'dreams saved' : `dreams saved as "${now.dream.said}"`);
 }
@@ -239,7 +251,8 @@ function hasBothToTell(life) {
 /** What goes wrong in a start, or null. After a question about the hour the outfit is next, and there a late reply matters most. */
 function troubleOf(life, random, share) {
   const { follow } = life;
-  if (random.is(share) && mayTellADream(life)) return random.pick([...Object.keys(OF_A_DREAM), LATE_REPLY]);
+  const isAgain = share > 0 && savedOf(life)?.dreamQuestions > 0; // so that some dreams go unanswered three times
+  if (random.is(isAgain ? 0.8 : share) && mayTellADream(life)) return random.pick([...Object.keys(OF_A_DREAM), LATE_REPLY]);
   if (follow === WAKING && random.is(0.6)) return LATE_REPLY;
   if (random.is(share) && hasBothToTell(life)) return ONE_NOTE;
   return random.is(share) ? random.pick(NAMES) : null;

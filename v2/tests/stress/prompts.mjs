@@ -111,7 +111,7 @@ const DOUBLED = 'twice, with another answer';
 const CUT_DOUBLE = 'twice, and the other answer cut off';
 /** Of a badly written reply. */
 const [MIXED, BESIDE, SLIP_TWICE] = ['some slips at once', 'right and wrong form together', 'a slip, twice with another answer'];
-const [LIKE_TWO, NOT_ALONE] = ['a slip, and a text that looks like two', 'inside another object, and not alone or deeper'];
+const [LIKE_TWO, NOT_ALONE] = ['a slip, and a text that looks like two', 'inside another object, and not alone, deeper or on a line of its own'];
 const [EVERY_CUT, EVERY_SIGN] = ['a slip, cut off at every point', 'a slip, with one sign wrong at every point'];
 const BROKEN_SLIPS = Object.fromEntries(Object.entries(BROKEN).map(([name, damage]) => [`a slip, ${name}`, damage]));
 const totals = Object.fromEntries([
@@ -119,14 +119,14 @@ const totals = Object.fromEntries([
   ...Object.keys(BROKEN_SLIPS), EVERY_CUT, EVERY_SIGN, BESIDE, SLIP_TWICE, LIKE_TWO, NOT_ALONE,
 ].map((name) => [name, 0]));
 /** Known limits, only counted: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
-/** Known limits too: a brace or a line break too many behind a quote in the last text, and a cut there or behind the last field asked. */
-const ENDED_EARLY = 'values lost in part, because one wrong sign ended the row in a text';
+/** Counted too: a text that ends at a quote in it, as one wrong sign made that the end of the row or of the object, and a cut there. */
+const [ONE_SIGN, ENDED_EARLY] = ['replies with one sign wrong', 'of them with a text cut short, because the row ended in it'];
 const CUT_AS_WHOLE = 'cuts that look like a whole reply';
 const [TWO_SIGNS, TWO_READ_WRONG] = ['replies with two signs wrong', 'of them with a value that was not said so'];
 const [SIDE_BY_SIDE, READ_AS_ONE] = ['replies with two texts side by side', 'of them read as one'];
 const more = {
   [SIDE_BY_SIDE]: 0, [READ_AS_ONE]: 0,
-  [TWO_SIGNS]: 0, [TWO_READ_WRONG]: 0, [ENDED_EARLY]: 0,
+  [ONE_SIGN]: 0, [ENDED_EARLY]: 0, [TWO_SIGNS]: 0, [TWO_READ_WRONG]: 0,
   [CUT_AS_WHOLE]: 0, 'badly written replies that the document does not settle': 0,
 };
 let read = 0;
@@ -308,7 +308,7 @@ function checkEveryCut(name) {
     const cut = row.slice(0, end);
     const answer = readIn(name, cut, fields);
     if (Object.values(answer).every((value) => value === null) || (isWhole(cut) && sameIn(fields, answer, right))) continue;
-    const looksWhole = /(?:["“”]|true|false|null)\s*$/.test(cut);
+    const looksWhole = /(?:["“”]|true|false|null)\s*$/i.test(cut);
     const byRules = looksWhole && bySecondReading(cut, fields);
     const last = Object.keys(fields).at(-1); // the last field of the question came first: that is what the Kin wrote
     const isRight = Object.keys(fields).every((field) => [null, right[field]].includes(answer[field]));
@@ -334,9 +334,7 @@ function isNearly(one, other) {
 
 /** One sign gone or too many, at each point: a field may only be read as what it said, with that sign wrong in its own value or not. */
 function checkEverySign(name) {
-  let slip;
-  do slip = newSlip(oneSlip()); while (Object.values(slip.all).some((value) => /"\}/.test(value))); // without its backslash it ends an object
-  const { fields, all, row } = slip;
+  const { fields, all, row } = newSlip(oneSlip());
   const sign = random.pick(SIGNS);
   const alone = (field, value) => readAnswer(JSON.stringify({ [field]: value }), fields)[field];
   const usual = Object.fromEntries(Object.entries(all).map(([field, value]) => [field, alone(field, value)]));
@@ -350,12 +348,13 @@ function checkEverySign(name) {
     const odd = Object.keys(fields).find((field) => ![null, usual[field]].includes(answer[field]) && !mayBe(field, answer[field]));
     return odd && `${odd} is read as ${JSON.stringify(answer[odd])}, and it said ${JSON.stringify(all[odd])}`;
   };
-  /** Whether each field that is not as usual is what it said, up to a quote. */
+  /** Whether each field that is not as usual is only the beginning of what it said, but for the wrong sign at its end. */
   const isBeginning = (text) => Object.entries(readAnswer(text, fields)).every(([field, said]) => (
-    said === null || said === usual[field] || /["'“”]/.test(String(all[field]).split(said)[1]?.trimStart()[0])));
+    said === null || said === usual[field] || (fields[field] === 'text' && String(all[field]).trim().startsWith(said.slice(0, -1)))));
   for (const text of [...withoutOne(row), ...withOne(row, sign)]) {
     const odd = oddIn(text);
-    if (odd && '}\n'.includes(sign) && /["'“”][}\n]/.test(text) && isBeginning(text)) more[ENDED_EARLY] += 1;
+    more[ONE_SIGN] += 1;
+    if (odd && /["'“”]\s*[}\n]/.test(text) && isBeginning(text)) more[ENDED_EARLY] += 1;
     else if (odd) wrong(name, odd, text);
   }
   const exchanged = withoutOne(row).map((one, i) => one.slice(0, i) + sign + one.slice(i));
@@ -393,10 +392,12 @@ function checkBeside(name) {
 
 /** Texts of which nobody can tell whether they are one, by the document: with ` in place of the quotes of the row. */
 const LIKE_TWO_TEXTS = ['reading `Dune`, on the sofa', 'a sign that says: `open`', 'the `NASA`: a shirt', '`Dune` chapter: two', 'a 5" heel'];
-/** Nothing may be read: of a text that looks like two, and of an answer in an object with more in it. */
+/** Nothing may be read: of a text that looks like two, of an answer in an object with more in it, and of a line below an open brace. */
 function checkNothing(name) {
   const { fields, all } = newSlip(SLIPS['quotes in the texts']);
-  let text = JSON.stringify(random.is(0.5) ? { answer: all, more: 'x' } : { more: { answer: all } });
+  let text = random.pick([
+    () => JSON.stringify({ answer: all, more: 'x' }), () => JSON.stringify({ more: { answer: all } }), () => `{ well,\n${JSON.stringify(all).slice(1, -1)}`,
+  ])();
   if (name === LIKE_TWO) {
     const slips = SLIPS[random.pick(['quotes in the texts', 'single quotes'])];
     const odd = random.pick(LIKE_TWO_TEXTS).replaceAll('`', slips.texts);

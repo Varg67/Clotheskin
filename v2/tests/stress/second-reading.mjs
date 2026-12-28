@@ -138,7 +138,7 @@ class Row {
 /** Right JSON, also with the slips that never cost an answer, or null. */
 function parsed(text) {
   const whole = text.replace(/("(?:[^"\\]|\\.)*")|,(\s*[}\]])/gs, (all, string, end) => (
-    string ? string.replace(/[\n\r\t]/g, (sign) => JSON.stringify(sign).slice(1, -1)) : end));
+    string ? string.replace(/\\.|[\n\r\t]/gs, (sign) => (sign[0] === '\\' ? sign : JSON.stringify(sign).slice(1, -1))) : end));
   try { return JSON.parse(whole); } catch { return null; }
 }
 

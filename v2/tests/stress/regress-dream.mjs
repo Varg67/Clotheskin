@@ -1,10 +1,10 @@
 // What `regress.mjs --explain dream` knows of the dream: Kins that sleep, for both versions, and what the older one is given by
 // docs/modules/dream.md. Four things may differ, and nothing else:
-//   1. a sleep in sleep.json has the field `dream`
+//   1. a sleep in sleep.json has the fields `dream` and `dreamQuestions`
 //   2. after a no, when the last sleep has a dream that is due, the question for it goes out in place of the one about the outfit: to the
 //      same Kin, at the same moment and with the same time to answer. So outfit.json stays as it was in that start
 //   3. while the Kin is awake it is told its dream as well, and that note is taken back as the one of the sleep is
-//   4. so the outfit is asked one send later, and until the dream has its reply for as long as it is due
+//   4. so the outfit is asked one send later, and until the dream has its reply, three sends later at most
 import { FILES } from '../../src/core/saved.js';
 import { DREAM } from './notes-model.mjs';
 import {
@@ -19,11 +19,12 @@ const NO_TIME = { ms: 0 };
 /** What the two versions tell apart of a start, by the numbers above. */
 export const [TOLD, IN_PLACE] = ['the Kin is told its dream', 'the dream is asked in place of the outfit'];
 
-/** The text of sleep.json without the dreams in it. Any other text stays. */
+const OF_A_DREAM = ['dream', 'dreamQuestions'];
+/** What sleep.json holds, without the dreams in it. */
 export function withoutDreams(text) {
-  const kins = sleepsIn(text ?? null);
-  if (kins === null) return text;
-  return JSON.stringify(Object.entries(kins).sort().map(([kin, sleep]) => [kin, Object.entries(sleep).filter(([name]) => name !== 'dream').sort()]));
+  const { sleeps } = JSON.parse(text ?? '{"sleeps":{}}');
+  const fieldsOf = (sleep) => Object.entries(sleep).filter(([name]) => !OF_A_DREAM.includes(name)).sort();
+  return JSON.stringify(Object.entries(sleeps).sort().map(([kin, sleep]) => [kin, fieldsOf(sleep)]));
 }
 
 /** The Kins of a world, and the trouble for both versions. `n` is the number of the start, `t` its moment and `kin` the chosen one. */

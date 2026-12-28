@@ -36,7 +36,10 @@ import { KINS, createWorld, failure, loadApp } from './world.mjs';
 const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'notes', 'files', 'lock', 'sleep', 'dream'] });
 const isSleep = part.explain === 'sleep';
 const hasDreams = part.explain === 'dream';
-const hasPlace = isSleep || hasDreams; // both versions have place.json
+const isExplained = part.explain !== 'nothing';
+/** Whether the Kins sleep: then both versions have the same files, sleep.json too, and meet the same trouble with each. */
+const isAsleepInBoth = hasDreams || !isExplained;
+const hasPlace = isSleep || isAsleepInBoth; // both versions have place.json
 /** Whether the older version reads scene.json only after the question of the clock. */
 const readsSceneLate = ['notes', 'files', 'lock'].includes(part.explain);
 
@@ -124,9 +127,12 @@ const alsoIn = ({ files, lines }, { linesBefore, logged }) => ({
   place: files.get(FILES.PLACE) ?? null, log: lines.slice(linesBefore).filter((line) => !logged?.includes(line)),
 });
 
-/** What else must be the same when the dream is explained: the place, the log, the sleeps but for their dreams, and the notes. */
+/**
+ * What else must be the same when the Kins sleep: the place, the log, the sleeps, the notes and the dreams. When the dream is explained,
+ * the sleeps go without it.
+ */
 const alsoWithDreams = (world, { all, linesBefore, notesBefore }) => ({
-  ...alsoIn(world, { linesBefore }), sleeps: withoutDreams(world.files.get(SLEEP_FILE)),
+  ...alsoIn(world, { linesBefore }), sleeps: hasDreams ? withoutDreams(world.files.get(SLEEP_FILE)) : world.files.get(SLEEP_FILE),
   notes: world.notes.slice(notesBefore).map(({ kinId, key, text, hours, startedAt }) => [kinId, key, text, hours, startedAt]),
   dreams: all.filter(({ question }) => isDream(question)).map(({ kinId, at, timeoutMs }) => [kinId, iso(at), timeoutMs]),
 });
@@ -148,9 +154,9 @@ async function startOf(world, logged = null) {
   const sleepSaves = saved.filter((path) => path === SLEEP_FILE).length;
   const outfit = { asks: aboutOutfit, saves: saved.filter((path) => path === FILES.OUTFIT).length, file: outfitsOf(world) };
   const saves = saved.filter((path) => ![FILES.OUTFIT, ...FILES_OF_THE_SLEEP].includes(path));
-  const also = hasDreams ? alsoWithDreams(world, { all, linesBefore, notesBefore })
+  const also = isAsleepInBoth ? alsoWithDreams(world, { all, linesBefore, notesBefore })
     : isSleep && alsoIn(world, { linesBefore, logged });
-  const notes = hasDreams ? null : world.notes.length; // else they are in `also`, each with its text
+  const notes = isAsleepInBoth ? null : world.notes.length; // else they are in `also`, each with its text
   return { tries: Math.max(world.tries, asks.length), end, asks, state, saves, notes, outfit, sleepSaves, also };
 }
 
@@ -405,7 +411,7 @@ async function startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t
 
 /** What the Kin says to the nth question of a start. `usual`: what it says without a sleep. */
 function textOf({ sleep, dreams }, [n, question], usual) {
-  if (hasDreams) return dreams.reply(n, question) ?? usual;
+  if (isAsleepInBoth) return dreams.reply(n, question) ?? usual;
   if (!isSleep) return usual;
   return isOutfit(question) ? sleep.outfit(usual) : sleep.reply(n);
 }
@@ -420,10 +426,10 @@ async function live(apps, seed) {
   const trouble = openTrouble(seed, random.next() * 0.25, hasPlace);
   const sleep = openSleepTrouble(seed);
   const usual = readsSceneLate ? withFirstReading(trouble) : trouble.plan;
-  const dreams = hasDreams ? new Dreams(seed, { from, days: DAYS, tz: ZONE }) : NO_DREAMS;
+  const dreams = isAsleepInBoth ? new Dreams(seed, { from, days: DAYS, tz: ZONE }) : NO_DREAMS;
   const planOfSleep = isSleep ? sleep.plan : () => ({ ms: 0 }); // nothing goes wrong with it, and it takes no time
   const ofFiles = (call, path, nth) => (FILES_OF_THE_SLEEP.includes(path) ? planOfSleep : usual)(call, path, nth);
-  const plan = hasDreams ? (...call) => dreams.plan(usual, call) : ofFiles;
+  const plan = isAsleepInBoth ? (...call) => dreams.plan(usual, call) : ofFiles;
   const onAsk = (n, question) => {
     const answer = trouble.onAsk(n, question);
     return { ...answer, text: textOf({ sleep, dreams }, [n, question], answer.text) };
@@ -485,7 +491,6 @@ try {
   for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) await live(apps, seed);
   if (isSleep) totals['starts in which the sleep was saved'] = awakeSaves;
   if (hasDreams) for (const name of [TOLD, IN_PLACE]) totals[`times that ${name}`] = explained[name] ?? 0;
-  const isExplained = part.explain !== 'nothing';
   const differences = Object.values(explained).reduce((sum, times) => sum + times, 0);
   part.finish({ worlds: part.worlds, ...totals, ...(isExplained && { [`differences that the ${part.explain} explains`]: differences }) }, explained);
 } finally {

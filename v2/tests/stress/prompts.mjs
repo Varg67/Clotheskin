@@ -19,10 +19,10 @@ const READ_MAX = 10000; // characters: no reply that is judged is longer
 
 /** Options of which no single wrong letter makes another one. */
 const OPTIONS = [['yes', 'no', 'unknown'], ['low', 'medium', 'high'], ['Red', 'BLUE', 'unknown'], ['asleep', 'awake', 'dreaming', 'unknown']];
-const NAMES = ['same_place', 'place', 'action', 'mood', 'upper', 'state', 'x1'];
+const NAMES = ['same_place', 'place', 'action', 'mood', 'upper', 'state', 'x1', 'dreamed', 'dream']; // two begin or end like another
 const TEXTS = [
   'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
-  '[a] and [b]', '[a] and [b].', 'in bed [now].', 'same as before', 'home_office', 'the [red] room', 'in bed.', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
+  '[a] and [b]', '[a] and [b].', 'in bed [now].', 'same as before', 'home_office', 'the [red] room', 'in bed.', 'I dreamed of a dream', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
 ];
 const NOT_KNOWN = [...UNKNOWN, 'null', null];
 const BEFORE = ['', '', '', 'Sure! ', '```json\n', '*smiles* ', 'Here it is:\n\n', '(smiles) ', 'I {smile} at you. ', '👗 ', '\n\n  ', 'My answer: '];

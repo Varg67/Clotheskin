@@ -557,7 +557,7 @@ const JUDGES = {
     judge('rules.mjs', '--worlds', 12, '--days', 4), judge('stories.mjs'), judge('fuzz.mjs', '--files', 40000),
     judge('chaos.mjs', '--worlds', 20), judge('grid.mjs'),
   ],
-  outfit: [judge('rules.mjs', '--outfit', '--worlds', 40, '--days', 4)],
+  outfit: [judge('rules.mjs', '--outfit', '--worlds', 100, '--days', 4)],
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [
     judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16), judge('notes-chaos.mjs', '--worlds', 40),

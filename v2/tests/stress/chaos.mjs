@@ -91,8 +91,9 @@ function choose(world, random, path, t) {
   if (path === FILES.RUN) world.runs.push(text);
   world.save({ [path]: text });
 }
+const PHONE_WRONG_MAX = 30; // minutes
 /** The time on a phone that is right, or up to half an hour wrong. */
-const phoneAt = (random, now) => now + random.pick([0, 0, 0, -1, 1]) * MINUTE * random.below(30);
+const phoneAt = (random, now) => now + random.pick([0, 0, 0, -1, 1]) * MINUTE * random.below(PHONE_WRONG_MAX);
 
 const choicesOf = (world) => new Map(CHOICES.map((path) => [path, world.files.get(path) ?? null]));
 
@@ -283,6 +284,12 @@ function longestWait(chosen, { lastSlot, restUntil }, from) {
   return isAhead ? BACK_AFTER_WRONG_CLOCK_MAX : BACK_MAX;
 }
 
+/** Which sends keep the rhythm: a phone that was ahead saved a choice for a time to come, and then the count begins once more. */
+function steadyOf(slots, { since, changedAt }, from) {
+  const believable = [...since, ...changedAt].filter((time) => time !== null && Date.parse(time) <= from + PHONE_WRONG_MAX * MINUTE);
+  return slots.filter((slot) => believable.every((time) => slot > Date.parse(time)));
+}
+
 /** Nothing fails and the clock is right again. A wrong saved time may cost its wait, and then the rhythm holds. */
 async function liveWell(world, random, from, wrong) {
   const every = random.pick(EVERY);
@@ -305,7 +312,8 @@ async function liveWell(world, random, from, wrong) {
   slowestReturn = Math.max(slowestReturn, waited);
   if (waited > longest) wrong(`the first send came after ${waited} minutes, with ${JSON.stringify(last)}`);
   if (isLockedIn(recordOf(world))) wrong('it is still locked although all is well');
-  const gaps = slots.slice(1).map((slot, i) => (slot - slots[i]) / MINUTE);
+  const steady = steadyOf(slots, last, from);
+  const gaps = steady.slice(1).map((slot, i) => (slot - steady[i]) / MINUTE);
   if (gaps.some((gap) => gap !== every)) wrong(`every ${every} minutes, but the gaps are ${gaps}`);
 }
 

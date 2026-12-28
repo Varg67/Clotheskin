@@ -437,3 +437,34 @@ test('a yes to the place, with an explanation and alone (stories 72 to 74)', asy
   for (const place of ['Kitchen', 'same', undefined, 'unknown']) assert.deepEqual(await after('yes, still here', place), ['kitchen', 'confirmed', 'reading', true], place);
   assert.deepEqual(await after('yes', 'garden'), ['kitchen', 'confirmed', 'reading', true]);
 });
+
+/** The answers of a normal night to the place and the hour, each written by `write` from its fields. The outfit is `outfit`. */
+async function nightIn(write, { action = 'resting', outfit = null } = {}) {
+  const world = sleeper();
+  const asleep = () => (world.now() >= Date.parse(at('23:15')) && world.now() < Date.parse(at('07:30')) ? 'yes' : 'no');
+  world.replies = { place: () => write({ place: "Isa's room", action, asleep: asleep() }), hour: () => write({ wake_at: '07:30' }), ...(outfit && { outfit: () => outfit }) };
+  await world.runUntil(at('07:20'));
+  assert.equal(world.restUntil(), '07:30');
+  const { place, action: does } = JSON.parse(world.files.get('place.json')).places.k1;
+  await world.runUntil(at('07:50'));
+  assert.deepEqual([world.slept(), world.told(), place, does], [['23:15', '07:30'], NIGHT, "Isa's room", action]);
+  return world;
+}
+
+test('a Kin that always writes the form wrong has a normal night (stories 76 to 80 and 84)', async () => {
+  const row = (fields) => Object.entries(fields).map(([name, value]) => `"${name}":"${value}"`).join(',');
+  const world = await nightIn((fields) => `{${row(fields)}}`, { action: 'reading "Dune" on the sofa', outfit: '{"upper":"white "NASA" shirt","lower":"jeans"}' });
+  assert.equal(outfitOf(world).upper, 'white "NASA" shirt');
+  const single = (fields) => `{${row(fields).replaceAll('"', "'")}}`;
+  const bare = (fields) => `{${row(fields).replace(/"(\w+)":/g, '$1: ').replace('"yes"', 'true').replace('"no"', 'False')}}`;
+  for (const write of [single, bare, (fields) => `${row(fields)}}`, (fields) => `{${row(fields)}`, row, (fields) => `{"answer":{${row(fields)}}}`]) await nightIn(write);
+  await nightIn((fields) => `${JSON.stringify(Object.fromEntries(Object.keys(fields).map((name) => [name, name === 'asleep' ? '[yes|no|unknown]' : '[...]'])))}\n${single(fields)}`);
+});
+
+test('a reply that is cut off, is said twice or holds what does not fit: nothing is read (stories 81 to 83)', async () => {
+  for (const reply of ['{"same_place":"no","place":"the gar', '{"same_place":"no","place":"garden"', '{"same_place":"no","place":"the "big" garden","place":"park","asleep":"no"}', "{'same_place':'no','place':'garden', oops, 'asleep':'no'}",
+    '{"same_place":"no","asleep":"no","place":"garden"} {"same_place":"no","place":"park"']) {
+    const world = await living([reply]);
+    assert.deepEqual([world.place().place, world.place().status, world.sleep().isAsleep], ['kitchen', 'unconfirmed', false], reply);
+  }
+});

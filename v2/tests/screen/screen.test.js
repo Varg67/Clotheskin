@@ -258,6 +258,7 @@ test('whether the last reply was saved: the panel comes to the same place as the
     '{"place":"same"}', '{"place":"Same.","action":"reading"}', '{"same_place":"yes","place":"same"}', '{"same_place":"no","place":"[same]."}', '{"same_place":"unknown","place":"same"}',
     '{"same_place":"yes, just moved","place":"office"}', '{"same_place":"yes, just moved","place":"office","action":"reading"}', '{"same_place":"yes, still here"}',
     '{"same_place":"yes, still here","place":"kitchen"}', '{"same_place":"yes"} {"same_place":"yes (now)","place":"office"}', '{"same_place":"yes, false","place":"office"}',
+    "{'same_place':'no','place':'office','action':'reading'}", "{'same_place':'yes','action':'the boys' game'}", '{"place":"the "big" office","asleep":"no"}', '{"answer":{"same_place":"no","place":"office"}}', '{same_place:"yes",asleep:FALSE',
     '{"SAME_PLACE":"no, I moved","Place":"office"}', '{"same\\_place":"yes (still)","action":"reading"}', '{"Same_Place":"yes, no","PLACE":"office"}',
   ];
   for (const [name, before] of Object.entries(befores)) for (const reply of replies) {

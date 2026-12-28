@@ -2,6 +2,7 @@
 import { LEFT_OUT, NO, STILL_SAME, TEXT, YES, YES_EXPLAINED } from '../field.js';
 import { ASK_LENGTH } from '../kindroid.js';
 import { ANSWER_LENGTH, REPLY_LENGTH } from './config.js';
+import { isSameName, nameIn, objectsIn, readAgain } from './json.js';
 
 const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
 
@@ -26,57 +27,12 @@ export function closedPrompt({ title, lines, fields }) {
   return prompt;
 }
 
-/** The text of the object that opens at `start`, or null when it never closes. */
-function objectAt(text, start) {
-  let depth = 0;
-  let inString = false;
-  for (let i = start; i < text.length; i += 1) {
-    const char = text[i];
-    if (inString && char === '\\') i += 1;
-    else if (char === '"') inString = !inString;
-    else if (!inString && char === '{') depth += 1;
-    else if (!inString && char === '}') depth -= 1;
-    if (depth === 0) return text.slice(start, i + 1);
-  }
-  return null;
-}
-
-/** What JSON has for a real line break or tab, and for the backslash that Markdown puts before an underscore. */
-const mendedChar = (part) => (part.startsWith('\\') ? part.replace('\\_', '_') : JSON.stringify(part).slice(1, -1));
-/** The three slips that leave no doubt: those inside a text or a name, and a comma after the last field. */
-const mended = (text) => text.replace(/"(?:\\.|[^"\\])*"|,(?=\s*\})/g, (part) => (
-  part === ',' ? '' : part.replace(/\\.|[\n\r\t]/g, mendedChar)));
-
-/** An object as JSON, also with the curly quotes that a phone or a model may put. */
-function parse(text) {
-  for (const candidate of [text, mended(text), mended(text.replace(/[“”]/g, '"'))]) {
-    try { return JSON.parse(candidate); } catch { /* the next one */ }
-  }
-  return null;
-}
-
-const LOOKS_LIKE_JSON = /^\{\s*(["“”']|[\w\\]+\s*:)/;
-const BEGINNING = 100; // characters that tell
-
-/** The objects of a reply. One that is broken or cut off is passed over whole: what is nested in it is not an answer. */
-function objectsIn(text) {
-  const found = [];
-  for (let start = text.indexOf('{'); start >= 0;) {
-    const source = objectAt(text, start);
-    const object = source && parse(source);
-    if (object) found.push(object);
-    const isJson = object || LOOKS_LIKE_JSON.test(text.slice(start, start + BEGINNING));
-    if (isJson && !source) break;
-    start = text.indexOf('{', isJson ? start + source.length : start + 1);
-  }
-  return found;
-}
-
 const compact = (text) => text.toLowerCase().replace(/\s/g, '');
 const withoutStop = (value) => value.trim().replace(/\.$/, '').trim();
-const isUnfilled = (value, field) => typeof value === 'string' && (field === TEXT
-  ? /^([\s[\].…]*|\[a short text\])$/i.test(withoutStop(value))
-  : compact(withoutStop(value)) === compact(slot(field)));
+/** Whether a value only repeats the template. */
+const repeatsSlot = (value, field) => typeof value === 'string' && compact(withoutStop(value)) === compact(withoutStop(slot(field)));
+const isUnfilled = (value, field) => repeatsSlot(value, field) ||
+  (field === TEXT && typeof value === 'string' && /^([\s[\].…]*|\[a short text\])$/i.test(withoutStop(value)));
 
 /** A value without the pair of brackets around the whole of it, that the Kin left from the template, or a full stop after them. */
 const withoutSlot = (value) => value.trim().replace(/^\[((?:[^[\]]|\[[^[\]]*\])*)\]\s*\.?$/, '$1').trim();
@@ -114,19 +70,20 @@ function understood(value, field) {
   return optionOf(said, field);
 }
 
-/** A name in one form: the Kin may write it in other capitals, or with the backslash of Markdown. */
-const plainName = (name) => name.replaceAll('\\_', '_').toLowerCase();
-/** The pattern of a name in the text of a reply, where JSON writes that backslash twice. */
-const nameIn = (name) => name.replaceAll('_', '\\\\{0,2}_');
-
-/** What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is broken. */
+/**
+ * What a reply fills in, by field: every different value once, null for unknown. None when it is said in a part that is
+ * broken, unless the second reading reads the whole of it.
+ */
 function saidIn(reply, fields) {
   const text = reply.slice(0, REPLY_LENGTH);
   const objects = objectsIn(text);
+  const again = readAgain(text, objects, Object.keys(fields), (name, value) => repeatsSlot(value, fields[name]));
+  const all = again ?? objects.flatMap(({ object }) => Object.entries(object));
   return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
-    const said = objects.flatMap(Object.entries).filter(([key]) => plainName(key) === plainName(name)).map(([, value]) => value);
+    const said = all.filter(([own]) => isSameName(own, name)).map(([, value]) => value);
     const mentions = (where) => [...where.matchAll(new RegExp(`["“”]${nameIn(name)}["“”]\\s*:`, 'gi'))].length;
-    const isClear = mentions(text) === mentions(JSON.stringify(objects)); // none said twice, or in a part that was not read
+    // None said twice, or in a part that was not read.
+    const isClear = again !== null || mentions(text) === mentions(JSON.stringify(objects.map(({ object }) => object)));
     const filled = new Set(said.filter((value) => !isUnfilled(value, field)).map((value) => understood(value, field)));
     if (filled.has(YES_EXPLAINED)) filled.delete(YES); // the same yes, once without the explanation
     return [name, isClear ? [...filled] : []];

@@ -140,7 +140,7 @@ async function badlyWritten(story, slips, { place = {}, worn = {} } = {}) {
     night.outfit({ upper: 'shirt', shoes: 'boots', ...worn, status: 'confirmed' });
     await story.until('31:45');
     night.asked(`${BEFORE} 31:30`);
-    night.followed(`${FOLLOWED}, 31:30 outfit`);
+    night.followed(`${FOLLOWED}, 31:30 dream`);
     night.sleep('awake 23:15-31:30');
     night.notes('31:45 A 23:15 to 07:30 for 12 h');
   }
@@ -182,7 +182,7 @@ export const SLEEP_STORIES = {
     await story.until('31:30');
     night.asked(`${BEFORE} 31:30`);
     night.sleep('awake 23:15-31:30');
-    night.followed(`${FOLLOWED}, 31:30 outfit`);
+    night.followed(`${FOLLOWED}, 31:30 dream`);
     story.next('08:30');
   },
   5: async (story) => {
@@ -522,7 +522,7 @@ export const SLEEP_STORIES = {
     await story.until('31:45');
     night.asked(`${BEFORE} 31:30`);
     night.sleep('awake 23:15-31:30');
-    night.followed('22:15 outfit, 23:15 hour, 31:30 outfit');
+    night.followed('22:15 outfit, 23:15 hour, 31:30 dream');
     night.notes('31:45 A 23:15 to 07:30 for 12 h');
     story.next('08:30');
   },
@@ -563,7 +563,7 @@ export const SLEEP_STORIES = {
     await story.until('26:30');
     night.asked('22:15 23:15 24:15 25:15 26:15');
     night.names('24:15', '');
-    night.followed('22:15 outfit, 23:15 outfit, 26:15 outfit');
+    night.followed('22:15 outfit, 23:15 outfit, 26:15 dream');
     night.notes('');
   },
   47: async (story) => {
@@ -655,7 +655,7 @@ export const SLEEP_STORIES = {
     const night = await atRest(story, { sleeps: says });
     await story.until('31:45');
     night.asked(`${BEFORE} 31:30`);
-    night.followed(`${FOLLOWED}, 31:30 outfit`);
+    night.followed(`${FOLLOWED}, 31:30 dream`);
     night.sleep('awake 23:15-31:30');
     night.notes('31:45 A 23:15 to 07:30 for 12 h');
   },

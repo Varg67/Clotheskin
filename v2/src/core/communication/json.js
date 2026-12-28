@@ -148,7 +148,7 @@ function startOfRow(text) {
 }
 
 /** How often a text names a field with a colon behind it, with or without quotes. */
-function timesNamed(text, name) {
+export function timesNamed(text, name) {
   const quoted = `[${ANY_QUOTE}]${nameIn(name)}\\\\?[${ANY_QUOTE}]`;
   const plain = `(?:^|[^\\p{L}\\p{N}_\\\\])${nameIn(name)}`; // a word of its own
   return [...text.matchAll(new RegExp(`(?:${quoted}|${plain})\\s*:`, 'giu'))].length;

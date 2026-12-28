@@ -2,7 +2,7 @@
 import { LEFT_OUT, NO, STILL_SAME, TEXT, YES, YES_EXPLAINED } from '../field.js';
 import { ASK_LENGTH } from '../kindroid.js';
 import { ANSWER_LENGTH, REPLY_LENGTH } from './config.js';
-import { isSameName, nameIn, objectsIn, readAgain } from './json.js';
+import { isSameName, nameIn, objectsIn, readAgain, timesNamed } from './json.js';
 
 const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
 
@@ -100,8 +100,12 @@ export function readAnswer(reply, fields) {
   return Object.fromEntries(Object.entries(saidIn(reply, fields)).map(([name, values]) => [name, values.length === 1 ? values[0] : null]));
 }
 
-/** Whether a reply names a field anywhere, also with a space, a hyphen, a backslash or nothing between its words. */
-const isNamed = (name, reply) => new RegExp(name.replaceAll('_', '[\\s_\\\\\\p{Pd}]*'), 'iu').test(reply);
+/**
+ * Whether a reply names a field anywhere, also with a space, a hyphen, a backslash or nothing between its words. A name of
+ * one word is a word of the Kin too ("I dreamed of..."): that one names the field only with a colon behind it.
+ */
+const isNamed = (name, reply) => (
+  name.includes('_') ? new RegExp(name.replaceAll('_', '[\\s_\\\\\\p{Pd}]*'), 'iu').test(reply) : timesNamed(reply, name) > 0);
 
 /**
  * readAnswer for a question about something saved: a field with options that the reply names nowhere, also not in a part

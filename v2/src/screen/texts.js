@@ -219,6 +219,6 @@ export function replyNote(reply, { kin, now, times }) {
 export function costsText(intervalMin) {
   const day = intervalMin
     ? ` Sending every ${everyText(intervalMin)} makes about ${(DAY_MIN / intervalMin) * SEND_QUESTIONS} questions a day, fewer when they sleep.` : '';
-  return `Each send asks your Kin two questions at most: where they are, what they are doing and if they are asleep, then what they are wearing or when they will wake up.${day}`
+  return `Each send asks your Kin two questions at most: where they are, what they are doing and if they are asleep, then what they are wearing, when they will wake up or what they dreamed.${day}`
     + ` Kindroid starts this app every ${everyText(SLOT_MIN)}, even when it is paused or stopped. Each start, each question and this panel while it is open use a little of your credits.`;
 }

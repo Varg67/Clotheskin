@@ -126,6 +126,6 @@ test('the countdown of a night has hours, and seconds only within the last one',
 });
 
 test('the foot of the panel says what a send asks, and that a night asks less', () => {
-  assert.match(costsText(30), /^Each send asks your Kin two questions at most: where they are, what they are doing and if they are asleep, then what they are wearing or when they will wake up\. Sending every 30 minutes makes about 96 questions a day, fewer when they sleep\. /);
+  assert.match(costsText(30), /^Each send asks your Kin two questions at most: where they are, what they are doing and if they are asleep, then what they are wearing, when they will wake up or what they dreamed\. Sending every 30 minutes makes about 96 questions a day, fewer when they sleep\. /);
   assert.doesNotMatch(costsText(null), /a day/);
 });

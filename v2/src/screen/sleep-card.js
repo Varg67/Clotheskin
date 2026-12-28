@@ -3,6 +3,7 @@
 import { ANSWER_STATUS } from '../core/field.js';
 import { sleepNow } from '../core/sleep/sleep.js';
 import { asksAgain, drawCard, savedIn, unsavedText } from './cards.js';
+import { dreamText } from './dream-text.js';
 import { unsavedSleep } from './last-reply.js';
 import { kindroidTime } from './view.js';
 
@@ -25,10 +26,13 @@ function wakeText(wakeAt, view) {
 }
 
 /** What is saved, as [title, sentence]. */
-function sleepText({ isAsleep, since, until, wakeAt }, view) {
+function sleepText(sleep, view) {
+  const { isAsleep, since, until, wakeAt } = sleep;
   const when = (at) => view.times.when(at, view.now);
   if (isAsleep) return ['Asleep', `Since about ${when(since)}. ${wakeText(wakeAt, view)}`];
-  return ['Awake', since === null ? 'No sleep is known yet.' : `Slept from about ${when(since)} to about ${when(until)}.`];
+  if (since === null) return ['Awake', 'No sleep is known yet.'];
+  const dream = dreamText(sleep, view);
+  return ['Awake', `Slept from about ${when(since)} to about ${when(until)}.${dream === null ? '' : ` ${dream}`}`];
 }
 
 function knownText(card, saved, view) {

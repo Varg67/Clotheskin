@@ -1,10 +1,11 @@
-// The rules of the sleep, written a second time from docs/modules/sleep.md, with the messages of sleep.md and place.md word for
-// word. It imports nothing of the app, not even a name of a file or a limit.
+// The rules of the sleep, written a second time from docs/modules/sleep.md, with the messages of sleep.md, place.md and dream.md word
+// for word. What the Kin dreamed has its rules in dream-model.mjs. It imports nothing of the app, not even a name of a file or a limit.
 //
 // A record here is what sleep.json holds of one Kin, with its times in ms. `slot` is the quarter hour of a send: by it, and not by
 // the moment of the reply, goes everything that is "now" or "still to come".
+import { dreamNote, isDreamDue, isSameDream } from './dream-model.mjs';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
-import { HOUR } from './notes-model.mjs';
+import { DREAM, HOUR, SLEEP } from './notes-model.mjs';
 import { unwrapped } from './reading.mjs';
 
 export const SLEEP_FILE = 'sleep.json';
@@ -22,14 +23,15 @@ const AHEAD = QUARTER;
 const DAY = 24 * HOUR;
 const HALF_DAY = DAY / 2;
 const TIMES = ['checkedAt', 'since', 'until', 'wakeAt'];
-const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked'].sort();
+const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked', 'dream'].sort();
 
 export const [YES, NO, UNCLEAR] = ['yes', 'no', 'no clear answer'];
-export const [PLACE, OUTFIT, WAKING, NOTHING] = ['place', 'outfit', 'hour of waking up', 'nothing'];
+export const [PLACE, OUTFIT, WAKING, DREAMING, NOTHING] = ['place', 'outfit', 'hour of waking up', 'dream', 'nothing'];
 
 /** What a question is about. */
 export function topicOf(question) {
   if (question.includes('At what time will you wake up?')) return WAKING;
+  if (question.includes('Do you remember a dream from this sleep?')) return DREAMING;
   return question.includes('What are you wearing') ? OUTFIT : PLACE;
 }
 
@@ -116,7 +118,7 @@ export function isCounted(record, slot) {
 
 const counted = (record, slot) => (isCounted(record, slot) ? record : null);
 export const isSleeping = (record, slot) => Boolean(counted(record, slot)?.isAsleep);
-const NEVER_SLEPT = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+const NEVER_SLEPT = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null };
 
 function fellAsleep(last, slot) {
   const now = { isAsleep: true, status: 'confirmed', checkedAt: slot };
@@ -159,20 +161,31 @@ export function restAfter(before, said, { slot, tz }) {
 /** The one question that follows a reply, with what is saved after it. */
 export function followsAfter(record, said, { slot, tz }) {
   if (said === UNCLEAR) return record?.isAsleep ? NOTHING : OUTFIT;
-  if (said === NO) return OUTFIT;
+  if (said === NO) return isDreamDue(record, slot) ? DREAMING : OUTFIT;
   if (tz !== null && !hasHour(record, slot) && record.wakeQuestions < QUESTIONS_MAX) return WAKING;
   return record.isOutfitAsked ? NOTHING : OUTFIT;
 }
 
 /** The same when sleep.json could not be read. */
 export const followsUnread = (said) => (said === YES ? NOTHING : OUTFIT);
+/** The same when `record` could not be saved: then the next send asks for the dream. */
+export function followsUnsaved(record, said, start) {
+  if (said === YES) return NOTHING;
+  return said === NO ? OUTFIT : followsAfter(record, said, start);
+}
 
-/** What the Kin should know at `t`, or null: a note belongs to a moment and to no send, so it does not go by a quarter hour. */
-export function noteAt(saved, { t, tz }) {
+/** What the Kin should know of its last sleep, or null. Without a zone nobody can write its hours. */
+function sleepNote({ since, until }, { t, tz }) {
+  if (tz === null || t >= until + NOTE_HOURS * HOUR) return null;
+  return { text: `Your last sleep was from about ${clockAt(since, tz)} to about ${clockAt(until, tz)}.`, hours: NOTE_HOURS };
+}
+
+/** What the Kin should know at `t`, by key. A note belongs to a moment and to no send, so it does not go by a quarter hour. */
+export function notesAt(saved, { t, tz }) {
   const record = counted(saved, t);
-  if (!record || record.isAsleep || record.since === null || record.until === null || tz === null) return null;
-  if (t >= record.until + NOTE_HOURS * HOUR) return null;
-  return { text: `Your last sleep was from about ${clockAt(record.since, tz)} to about ${clockAt(record.until, tz)}.`, hours: NOTE_HOURS };
+  if (!record || record.isAsleep || record.since === null || record.until === null) return {};
+  const [sleep, dream] = [sleepNote(record, { t, tz }), dreamNote(record, t)];
+  return { ...(sleep && { [SLEEP]: sleep }), ...(dream && { [DREAM]: dream }) };
 }
 
 // The questions, word for word
@@ -223,6 +236,21 @@ export function wakingQuestion({ name }, t, tz) {
   ].join('\n');
 }
 
+/** `record`: the sleep that is over. */
+export function dreamQuestion({ name, record }, t, tz) {
+  const hours = tz === null ? [] : [`${timeIs(t, tz)} You slept from about ${clockAt(record.since, tz)} to about ${clockAt(record.until, tz)}.`];
+  return [
+    DIRECTIVE, whoIs(name), ...hours,
+    'Do you remember a dream from this sleep?',
+    '- The scene told of one: that dream.',
+    '- If not: you decide, as your mood and your recent days make likely. Many nights leave no dream.',
+    '- Cannot tell: unknown.',
+    'In dream, write what happened in it: first person, past tense, at most 25 words. If there was none, write none.',
+    'Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.',
+    '{"dreamed":"[yes|no|unknown]","dream":"[...]"}',
+  ].join('\n');
+}
+
 // The file
 
 const msOf = (time) => (time === null ? null : Date.parse(time));
@@ -236,8 +264,10 @@ export function sleepsIn(text) {
   } catch { return null; }
 }
 
-/** A record as it is written, with its times in ms. */
-export const recordOf = (written) => written && { ...written, ...Object.fromEntries(TIMES.map((name) => [name, msOf(written[name])])) };
+/** A record as it is written, with its times in ms. One from before the app asked for dreams says nothing of any. */
+export const recordOf = (written) => written && {
+  ...written, dream: written.dream ?? null, ...Object.fromEntries(TIMES.map((name) => [name, msOf(written[name])])),
+};
 
 /** The file with these records, by Kin. */
 export function sleepFile(records) {
@@ -252,6 +282,7 @@ export function sleepFile(records) {
  */
 function isRight(name, found, right, slot) {
   const [is, should] = [found[name], right[name]];
+  if (name === 'dream') return isSameDream(is, should);
   if (is === should) return true;
   if (name === 'wakeAt') return is === null && should <= slot && !right.isAsleep;
   return right.since === null && ['wakeQuestions', 'isOutfitAsked'].includes(name);
@@ -265,7 +296,7 @@ export function wrongRecord(written, rights, slot) {
   const found = recordOf(written ?? null);
   const isSame = (right) => {
     if (!isCounted(right, slot)) return !isCounted(found, slot);
-    if (Object.keys(found ?? {}).sort().join() !== FIELDS.join()) return false;
+    if (Object.keys(written ?? {}).sort().join() !== FIELDS.join()) return false;
     return FIELDS.every((name) => isRight(name, found, right, slot));
   };
   if (rights.some(isSame)) return null;

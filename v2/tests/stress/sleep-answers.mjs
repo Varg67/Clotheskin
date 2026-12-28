@@ -1,13 +1,16 @@
-// The replies to both questions about the sleep, in every form that a model may give them: with words around the JSON, slips in it,
-// fields in another order, said twice, cut off or with letters lost. A reply in good form must be read as it was meant. One that is
-// damaged may also count as no clear answer, but never as another one.
+// The replies to the questions about the sleep, its hour and its dream, in every form that a model may give them: with words around the
+// JSON, slips in it, fields in another order, said twice, cut off or with letters lost. A reply in good form must be read as it was
+// meant. One that is damaged may also count as no clear answer, but never as another one.
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { APP, chance, openPart } from './part.mjs';
-import { renamed } from './reading.mjs';
-import { NOTHING_WRONG, SleepLife, scripted } from './sleep-life.mjs';
+import { DREAMT, UNKNOWN, dreamOf, dreamText } from './dream-model.mjs';
+import { dreamAnswer } from './dreams.mjs';
+import { HABITS, renamed } from './reading.mjs';
+import { timesNamed } from './second-reading.mjs';
+import { NOTHING_WRONG, NOT_TOLD, SleepLife, scripted } from './sleep-life.mjs';
 import { SLIP_NAMES, SOME_SLIPS, fits, inSlip } from './slips.mjs';
-import { NO, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES } from './sleep-model.mjs';
+import { DREAMING, NO, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, sleepFile } from './sleep-model.mjs';
 import { NO_HOURS, WRITTEN } from './sleeper.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
@@ -17,14 +20,18 @@ const [{ id: KIN }] = KINS;
 const DAY = Date.parse('2026-06-01T00:00:00Z');
 const REFUSED = 12000; // characters: more than the app reads of a reply
 
-const SLIPPED = 'of both in badly written JSON';
-const totals = { sends: 0, 'replies in good form': 0, 'hours in good form': 0, [SLIPPED]: 0, 'damaged replies': 0, 'of them understood': 0, 'of them not': 0 };
+const SLIPPED = 'of these in badly written JSON';
+const totals = { sends: 0, 'replies in good form': 0, 'hours in good form': 0, 'dreams in good form': 0, [SLIPPED]: 0, 'damaged replies': 0, 'of them understood': 0, 'of them not': 0 };
 
+const inCurly = (value) => JSON.stringify(value).replaceAll('"', (quote, at) => (at % 2 ? '“' : '”'));
 /** The JSON as text, in one of the ways that all mean the same. */
 const FORMS = [
   JSON.stringify, JSON.stringify, (value) => JSON.stringify(value, null, 2), (value) => JSON.stringify(value).replace(/}$/, ',}'),
-  (value) => JSON.stringify(value).replaceAll('"', (quote, at) => (at % 2 ? '“' : '”')), (value) => JSON.stringify(value).replaceAll(',"', ' ,\n\t"').replaceAll('":', '" : '),
+  inCurly, (value) => JSON.stringify(value).replaceAll(',"', ' ,\n\t"').replaceAll('":', '" : '),
 ];
+/** Signs that curly quotes around a text leave in doubt. */
+const hasOwnSigns = (value) => typeof value === 'string' && /["“”{}]/.test(value);
+const formsOf = (fields) => (Object.values(fields).some(hasOwnSigns) ? FORMS.filter((write) => write !== inCurly) : FORMS);
 const AROUND = [
   (text) => text, (text) => text, (text) => `Sure! ${text}`, (text) => `\`\`\`json\n${text}\n\`\`\``, (text) => `*yawns, {half asleep}* ${text} Good night!`,
   (text) => `${text}\n${text}`, // the same again
@@ -32,12 +39,12 @@ const AROUND = [
 ];
 const SIGNS = ['"', '{', '}', ',', ':', '\\', '\n', '[', ']', ' ', '\u0000'];
 /**
- * What must not hold a piece of the text itself: a letter is lost, a sign or a letter too many, or it is cut. `end`: where the value
+ * What must not hold a piece of the text itself: a letter is lost, a sign or a letter too many, or it is cut. `end`: where a value
  * ends. A letter there makes another word of its last one, so that "true, no" would be a yes.
  */
 const DAMAGES = [
   (random, text, { spots }) => { const at = random.pick(spots); return text.slice(0, at) + text.slice(at + 1); },
-  (random, text, { spots, end }) => { const at = random.pick(spots); return text.slice(0, at) + random.pick(at === end ? SIGNS : [...SIGNS, 'e']) + text.slice(at); },
+  (random, text, { spots, ends }) => { const at = random.pick(spots); return text.slice(0, at) + random.pick(ends.includes(at) ? SIGNS : [...SIGNS, 'e']) + text.slice(at); },
   (random, text) => text.slice(0, random.below(text.length)),
   (random, text) => text.slice(random.below(text.length)),
 ];
@@ -47,40 +54,51 @@ const withAnother = (text, fields, other) => ({ text: `${text} ${JSON.stringify(
 
 const BESIDE_SLIPS = [['', ''], ['Sure! ', ''], ['Here it is:\n', '\nGood night!'], ['```json\n', '\n```'], ['*yawns, {half asleep}* ', ' Good night!']];
 /** The reply of a Kin that writes its JSON wrong, as { text, isGood }, or null when these fields cannot be written so. */
-function slipped(random, fields) {
+function slipped(random, fields, { kept, isFragile }) {
   const { text, slips } = inSlip(random, random.pick([...SLIP_NAMES, SOME_SLIPS]), { said: fields, last: Object.keys(fields).at(-1) });
   if (!slips) return null;
   const [before, after] = random.pick(BESIDE_SLIPS.filter((words) => fits(slips, ...words)));
-  if (random.is(0.5)) {
+  if (isFragile || random.is(0.5)) {
     totals[SLIPPED] += 1;
     return { text: before + text + after, isGood: true };
   }
   totals['damaged replies'] += 1;
-  return { text: random.pick(DAMAGES)(random, text, spotsIn(text, Object.values(fields).at(-1))) ?? text, isGood: false };
+  return { text: random.pick(DAMAGES)(random, text, spotsIn(text, kept)) ?? text, isGood: false };
 }
 
-/** A reply as { text, isGood, isTwice }. `other` holds another value, that a second JSON may say: only beside a clear one. */
-function written(random, fields, { value, other }) {
-  const badly = random.is(0.3) && slipped(random, fields);
+/**
+ * A reply as { text, isGood, isTwice }. `kept`: what no damage may change, as spotsIn() takes it. `other` holds
+ * another value, that a second JSON may say: only beside a clear one. `isFragile`: damage could make another value of it, so there is none.
+ */
+function written(random, fields, { kept, other, isFragile = false }) {
+  const badly = random.is(0.3) && slipped(random, fields, { kept, isFragile });
   if (badly) return badly;
   const entries = Object.entries(fields);
   const ordered = Object.fromEntries(random.is(0.3) ? entries.reverse() : entries);
-  const form = random.pick(FORMS)(ordered);
+  const form = random.pick(formsOf(fields))(ordered);
   const text = random.is(0.2) ? renamed(random, form) : form;
-  if (random.is(0.5)) return { text: random.pick(AROUND)(text), isGood: true };
+  if (isFragile || random.is(0.5)) return { text: random.pick(AROUND)(text), isGood: true };
   totals['damaged replies'] += 1;
   if (other && random.is(0.2)) return withAnother(text, fields, other);
   let damaged = text;
-  for (let n = 1 + random.below(3); n > 0; n -= 1) damaged = random.pick(DAMAGES)(random, damaged, spotsIn(damaged, value)) ?? damaged;
+  for (let n = 1 + random.below(3); n > 0; n -= 1) damaged = random.pick(DAMAGES)(random, damaged, spotsIn(damaged, kept)) ?? damaged;
   return { text: damaged, isGood: false };
 }
 
-/** Where a letter may change without making another value of this one: not in the value itself, which has its `end` there. */
-function spotsIn(text, value) {
-  const from = typeof value === 'string' && value ? text.indexOf(value) : -1;
-  const all = Array.from({ length: text.length + 1 }, (_, i) => i);
-  const end = from < 0 ? null : from + value.length;
-  return { end, spots: end === null ? all : all.filter((i) => i < from || i >= end) };
+/** Where a value stands in a text, as [{ from, end }], or [] when it does not. */
+function placesOf(text, value) {
+  const inJson = typeof value === 'string' ? JSON.stringify(value).slice(1, -1) : '';
+  const from = inJson ? text.indexOf(inJson) : -1;
+  return from < 0 ? [] : [{ from, end: from + inJson.length }];
+}
+/**
+ * Where a letter may change without making another value of these: not in one itself. A sign may stand behind one of the `words`, at
+ * one of the `ends`. Behind one of the `texts` it would be a part of it.
+ */
+function spotsIn(text, { words = [], texts = [] }) {
+  const [wordsAt, textsAt] = [words, texts].map((values) => values.flatMap((value) => placesOf(text, value)));
+  const isFree = (i) => wordsAt.every(({ from, end }) => i < from || i >= end) && textsAt.every(({ from, end }) => i < from || i > end);
+  return { ends: wordsAt.map(({ end }) => end), spots: Array.from({ length: text.length + 1 }, (_, i) => i).filter(isFree) };
 }
 
 const twoDigits = (n) => String(n).padStart(2, '0');
@@ -103,7 +121,7 @@ function aboutSleep(random) {
   const means = random.pick([YES, YES, NO, UNCLEAR]);
   const value = random.pick(WRITTEN[means]);
   const other = means !== UNCLEAR && { asleep: means === YES ? 'no' : 'yes' };
-  const { text, isGood, isTwice } = written(random, { place: 'unknown', action: 'unknown', asleep: value }, { value, other });
+  const { text, isGood, isTwice } = written(random, { place: 'unknown', action: 'unknown', asleep: value }, { kept: { words: [value] }, other });
   if (isGood) totals['replies in good form'] += 1;
   if (isTwice) return { text, means: UNCLEAR };
   return { text, means: isGood ? means : [means, UNCLEAR] };
@@ -113,10 +131,33 @@ function aboutSleep(random) {
 function aboutHour(random) {
   const hour = hourOf(random);
   const other = !NO_HOURS.includes(hour) && { wake_at: hour === '12:34' ? '12:35' : '12:34' };
-  const { text, isGood, isTwice } = written(random, { wake_at: hour }, { value: hour, other });
+  const { text, isGood, isTwice } = written(random, { wake_at: hour }, { kept: { words: [hour] }, other });
   if (isGood) totals['hours in good form'] += 1;
   if (isTwice) return { text, hours: [undefined] };
   return { text, hours: isGood ? [hour] : [hour, undefined] };
+}
+
+/** A dream that has a quote of its own, at which damage could end it, or an empty one, that any sign would fill. */
+const isEasilyChanged = (dream) => typeof dream === 'string' && /^$|["'“”]/.test(dream);
+/** A reply about the dream, with the `dreams` that it may mean. */
+function aboutDream(random) {
+  const { fields, means } = dreamAnswer(random, HABITS.mixed);
+  const { dreamed, dream } = fields;
+  const kept = { words: [dreamed], texts: [dream] };
+  const other = means.said !== UNKNOWN && dreamed !== undefined && { dreamed: means.said === DREAMT ? 'no' : 'yes' };
+  const { text, isGood, isTwice } = written(random, fields, { kept, other, isFragile: isEasilyChanged(dream) });
+  if (isGood) totals['dreams in good form'] += 1;
+  if (isTwice) return { text, dreams: [NOT_TOLD] };
+  // without the name of the field what the Kin wrote counts
+  const isUnnamed = !isGood && timesNamed(text, 'dreamed') === 0;
+  return { text, dreams: isGood ? [means] : [means, NOT_TOLD, ...(isUnnamed ? [dreamOf(DREAMT, dreamText(dream))] : [])] };
+}
+
+/** The file with a sleep that is over since a while, of which no dream is asked yet. */
+function sleptBefore(random, slot) {
+  const until = slot - random.below(12) * QUARTER;
+  const about = { isAsleep: false, status: 'confirmed', checkedAt: until, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true, dream: null };
+  return sleepFile({ [KIN]: { ...about, since: until - 3 * HOUR - random.below(20) * QUARTER, until } });
 }
 
 async function live(seed) {
@@ -128,9 +169,11 @@ async function live(seed) {
     if (life.clock.isResting(slot) || !life.clock.isOn()) life.press('play'); // so that every start sends
     life.world.t = slot;
     if (random.is(0.6)) life.world.files.delete(SLEEP_FILE); // so that the hour is asked often
-    const about = aboutSleep(random);
+    const isOver = random.is(0.3);
+    if (isOver) life.world.files.set(SLEEP_FILE, sleptBefore(random, slot));
+    const about = isOver ? { text: '{"asleep":"no"}', means: NO } : aboutSleep(random);
     const { means: meant } = about;
-    const replies = { [PLACE]: () => about, [WAKING]: () => aboutHour(random) };
+    const replies = { [PLACE]: () => about, [WAKING]: () => aboutHour(random), [DREAMING]: () => aboutDream(random) };
     const { how } = await life.start({ ...NOTHING_WRONG, onAsk: (topic) => replies[topic]?.() });
     if (Array.isArray(meant) && meant[0] !== UNCLEAR) totals[life.said.said === meant[0] ? 'of them understood' : 'of them not'] += 1;
     totals.sends += how === 'reply';

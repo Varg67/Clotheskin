@@ -1,5 +1,7 @@
 // A Kin that sleeps: it goes to bed, wakes up early, late or on time, naps, and has broken nights. And how it answers whether it
-// sleeps and when it wakes up: honestly, with mistakes, or in no usable form. What an answer means is known before it is written.
+// sleeps, when it wakes up and what it dreamed: honestly, with mistakes, or in no usable form. What an answer means is known before
+// it is written.
+import { dreamAnswer } from './dreams.mjs';
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { HABITS, NOT_CLEAR, NOT_KNOWN, explainedWaysOf, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
@@ -104,6 +106,9 @@ export class Sleeper {
     const wakes = this.sleepAt(t)?.wakes ?? t + random.below(DAY / MINUTE) * MINUTE;
     return this.writeHour(clockAt(wakes, this.tz ?? 'UTC'));
   }
+
+  /** What it says of a dream, as dreamAnswer() gives it. */
+  dream() { return dreamAnswer(this.random, this.habit); }
 
   /** "07:30" in one of the ways that count. As on a dial "15:20" is "3:20", and that is another hour. */
   writeHour(clock) {

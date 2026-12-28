@@ -1,16 +1,17 @@
 // Weeks in which the Kins sleep and wake up as they like, and answer well or badly, while the person presses buttons and Kindroid
-// fails: after every start the questions, their words, sleep.json, the rest, the note to the Kin and the missed sends must be what the
-// rules in sleep-model.mjs say. 
+// fails: after every start the questions, their words, sleep.json with its dreams, the rest, the notes to the Kin and the missed sends
+// must be what the rules in sleep-model.mjs and dream-model.mjs say.
 // In many worlds the clocks change on the way.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
+import { DREAMT, isDreamDue } from './dream-model.mjs';
 import { EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
-import { HOUR } from './notes-model.mjs';
+import { DREAM, HOUR, KEYS } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { NOTHING_WRONG, SleepLife } from './sleep-life.mjs';
 import {
-  NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, clockAt, hourIn, isCounted, isSleeping, recordOf,
-  sleepsIn,
+  DREAMING, NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, clockAt, hourIn, isCounted,
+  isSleeping, recordOf, sleepsIn,
 } from './sleep-model.mjs';
 import { STYLE_NAMES, Sleeper } from './sleeper.mjs';
 import { KINS, PRIVATE, failure, loadApp } from './world.mjs';
@@ -42,6 +43,18 @@ const [readsSleep, savesSleep, savesRecord] = [isOf('read', SLEEP_FILE), isOf('w
 const planned = (isOne, how, nth) => ({ plan: (call, path, n) => (isOne(call, path) && (!nth || n === nth) ? how : {}) });
 const asked = (topic, how) => ({ onAsk: (one) => (one === topic ? how : {}) });
 
+/** What can go wrong with the question for a dream, which is asked once in a long sleep. */
+const OF_A_DREAM = {
+  'the question about the dream fails': (random) => asked(DREAMING, { fails: random.pick(FAILURES), ms: 1000 }),
+  'the dream is no JSON': () => asked(DREAMING, { text: `${PRIVATE} was walking on a beach` }),
+  'the dream is said twice': () => asked(DREAMING, { text: `{"dreamed":"yes","dream":"${PRIVATE} fell"} {"dreamed":"no","dream":"none"}` }),
+  'the dream gets an empty reply': () => asked(DREAMING, { text: '' }),
+  'the run ends in the question about the dream': (random) => asked(DREAMING, { kill: random.pick(['before', 'after']) }),
+  'only the first save of sleep.json works': (random) => {
+    const how = { fails: random.pick(FAILURES), lands: random.is(0.3) };
+    return { plan: (call, path, n) => (savesSleep(call, path) && n > 1 ? how : {}) };
+  },
+};
 const ALL_AT_ONCE = 'every call may fail or be slow';
 /** What can go wrong in a start, by its name. Each makes it anew, with the chance of the world. */
 const LATE_REPLY = 'the reply comes late';
@@ -55,6 +68,7 @@ const TROUBLES = {
   'the hour is said twice': () => asked(WAKING, { text: '{"wake_at":"07:30"} {"wake_at":"08:30"}' }),
   'the hour gets an empty reply': () => asked(WAKING, { text: '' }),
   'the run ends in the question about the hour': (random) => asked(WAKING, { kill: random.pick(['before', 'after']) }),
+  ...OF_A_DREAM,
   'the question about the outfit fails': (random) => asked(OUTFIT, { fails: random.pick(FAILURES), ms: 1000 }),
   'the run ends in the question about the outfit': (random) => asked(OUTFIT, { kill: random.pick(['before', 'after']) }),
   'sleep.json is not read at first': (random) => planned(readsSleep, { fails: random.pick([OFFLINE, failure({ status: 500 })]) }, 1),
@@ -124,6 +138,22 @@ const COUNTS = {
   [`${UNCLEAR} true`]: () => count('no clear answer in a sleep'),
 };
 
+function countDreamNotes({ start: { tz, kin }, calls }) {
+  const told = calls.filter(({ key, hours }) => key === DREAM && hours > 0);
+  count('dreams told to the Kin', told.length);
+  count('dreams told without a zone', tz === null && told.length);
+  const isBack = (key) => calls.some((call) => call.key === key && call.hours === 0 && call.kinId === kin);
+  count('both notes taken back at once', KEYS.every(isBack));
+}
+
+/** What came of a dream in a start with a reply that counts. `now`: what is saved after it. */
+function countDream({ before, after, follow, start: { slot } }, now) {
+  count('a dream asked for again', follow === DREAMING && !isSleeping(before, slot));
+  count('a dream that is not asked for any more', !after?.isAsleep && isDreamDue({ ...after, until: slot }, slot) && !isDreamDue(after, slot));
+  count('a sleep goes on that has its dream', after?.isAsleep && !isSleeping(before, slot) && after.dream !== null);
+  if (follow === DREAMING && now?.dream) count(now.dream.said === DREAMT ? 'dreams saved' : `dreams saved as "${now.dream.said}"`);
+}
+
 /** Whether the outfit was marked as asked in this start, and there was no time left to ask. */
 function isOutfitLost({ before, trace, start: { kin } }) {
   if (before?.isOutfitAsked || trace.follows.length || trace.reads(FILES.OUTFIT).length || trace.isCut) return false;
@@ -144,18 +174,20 @@ function countNap({ before, start: { slot, kin } }, said, { firstNo }) {
   count('a nap soon after the first no, long after the sleep', isAwake && slot - firstNo[kin] <= SAME_SLEEP && slot - before.until > SAME_SLEEP);
 }
 
-/** Counts what a start was, so that a rule which never came into play is seen. `hour`: what the Kin wrote as the hour. */
-function countStart(facts, { said, hour, rest }) {
+/** Counts what a start was, so that a rule which never came into play is seen. `hour`: what the Kin wrote. `saved`: its sleep now. */
+function countStart(facts, { said, hour, rest, saved }) {
   const { before, after, follow, start: { slot, isDue, missed, wasResting } } = facts;
   totals.starts += 1;
   totals.sends += isDue;
   count('starts in a rest', wasResting && !isDue);
   if (facts.wanted) countNotes(facts);
+  countDreamNotes(facts);
   if (!follow) return; // no reply that counts
   count('rests begun', rest !== null);
   count('missed sends', missed);
   count('an old sleep that does not count', before && !isCounted(before, slot));
   countZone(facts, said);
+  countDream(facts, saved);
   count(`${follow} after ${said === UNCLEAR ? said : `"${said}"`}`);
   count('an outfit that the time ran out for', isOutfitLost(facts));
   count('an hour that is 12 hours away or more', follow === WAKING && after.wakeAt === null && hourIn(hour) !== null);
@@ -173,8 +205,22 @@ function beginsLate(slot, tz) {
   return asked(WAKING, { text: JSON.stringify({ wake_at: hour }), hours: [hour] });
 }
 
+/** What is saved now of the sleep of the chosen Kin, or null. */
+const savedOf = ({ clock, world }) => recordOf(sleepsIn(world.files.get(SLEEP_FILE) ?? null)?.[clock.kin] ?? null);
+
+/** Whether the Kin may tell now that a long sleep is over. */
+function mayTellADream(life) {
+  const { clock, world, sleepers } = life;
+  const saved = savedOf(life);
+  if (!saved || sleepers[clock.kin].sleepAt(world.t)) return false;
+  const slot = quarterOf(world.t);
+  return isDreamDue(afterAnswer(saved, NO, slot), slot);
+}
+
 /** What goes wrong in a start, or null. After a question about the hour the outfit is next, and there a late reply matters most. */
-function troubleOf({ follow }, random, share) {
+function troubleOf(life, random, share) {
+  const { follow } = life;
+  if (random.is(share) && mayTellADream(life)) return random.pick([...Object.keys(OF_A_DREAM), LATE_REPLY]);
   if (follow === WAKING && random.is(0.6)) return LATE_REPLY;
   return random.is(share) ? random.pick(NAMES) : null;
 }
@@ -195,7 +241,7 @@ async function startOnce(life, random, share, usual = {}) {
   if (name && facts.start.isDue) count(name);
   count('damaged files that start over', facts.trace.saves(SLEEP_COPY).length);
   life.follow = facts.follow;
-  countStart(facts, { said: life.said.said, hour: life.said.hours[0], rest: life.clock.rest });
+  countStart(facts, { said: life.said.said, hour: life.said.hours[0], rest: life.clock.rest, saved: savedOf(life) });
   if (facts.follow) countNap(facts, life.said.said, life);
   return facts.after?.since === facts.start.slot; // it fell asleep now
 }
@@ -238,7 +284,7 @@ async function goBack(life, random) {
  */
 function pauseUntilNap(life, random) {
   const { clock, world, sleepers } = life;
-  const saved = recordOf(sleepsIn(world.files.get(SLEEP_FILE) ?? null)?.[clock.kin] ?? null);
+  const saved = savedOf(life);
   if (!clock.isOn() || !clock.isResting(world.t) || !saved?.isAsleep || !random.is(0.05)) return;
   const nap = sleepers[clock.kin].sleeps.find(({ from }) => from > saved.wakeAt + SAME_SLEEP);
   if (!nap || nap.from > saved.wakeAt + HALF_DAY) return;

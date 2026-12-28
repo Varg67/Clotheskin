@@ -46,7 +46,7 @@ Known limits: a list, loose lines (`place: sofa`), texts without quotes, a comme
 
 - `KEYS`: `clotheskin.sleep` and `clotheskin.dream`, nothing else (the owner's decision).
 - `planNotes(wanted, told, now, unknown)`: what to do now, takebacks first. `wanted` is `{ key: { text, hours } }`, `unknown` the keys of which nobody knows whether they are wanted.
-  - The same text still in place: nothing. The guide wants tells to be rare, so there is no renewal before the end.
+  - The same text still in place: nothing. The guide says to avoid repeating a note, so there is no renewal before the end.
   - Another text, or one of which the outcome is not known: tell. The key makes that safe.
   - In place, or perhaps in place, but no longer wanted: take back. Ended: only forgotten.
   - Nobody knows whether it is wanted, because the module failed: it stays until its end, and is only forgotten then.

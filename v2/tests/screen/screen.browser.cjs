@@ -55,7 +55,7 @@ const sleepsOf = (sleeps) => ({ v: 1, sleeps });
 const EVE = '2026-12-21T23:15:00.000Z';
 const ASLEEP = {
   isAsleep: true, status: 'confirmed', checkedAt: at('00:15'), since: EVE, until: null, wakeAt: at('07:30'),
-  wakeQuestions: 1, isOutfitAsked: true, dream: null,
+  wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0,
 };
 const AWAKE = { ...ASLEEP, isAsleep: false, checkedAt: at('07:30'), until: at('07:30') };
 const BEACH = 'I was walking on a beach at night and the sea was made of glass';

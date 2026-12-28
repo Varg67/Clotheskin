@@ -1,7 +1,7 @@
 // What the card of the sleep says of a dream, by docs/modules/dream.md. How it looks is tested in screen.browser.cjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sleepAfter, withDream } from '../../src/core/sleep/sleep.js';
+import { sleepAfter, withDream, withDreamAsked } from '../../src/core/sleep/sleep.js';
 import { dreamText, toldDream } from '../../src/screen/dream-text.js';
 
 const at = (time) => `2026-12-22T${time}.000Z`;
@@ -31,6 +31,11 @@ test('stories 41 and 42: without a reply it says so for 3 hours after the sleep'
   for (const time of ['07:30:00', '08:00:00', '10:30:00']) assert.equal(dreamText(NIGHT, viewAt(time)), YET, time);
   for (const time of ['10:30:01', '11:00:00']) assert.equal(dreamText(NIGHT, viewAt(time)), null, time);
   assert.equal(dreamText(NIGHT, viewAt('08:00:00', { kin: null })), 'The Kin has not told a dream yet.');
+});
+
+test('story 42: after the third question without a reply it says nothing any more', () => {
+  const asked = [1, 2, 3].reduce((all) => [...all, withDreamAsked(all.at(-1))], [NIGHT]);
+  assert.deepEqual(asked.map((sleep) => dreamText(sleep, viewAt('08:05:00'))), [YET, YET, YET, null]);
 });
 
 test('stories 8, 9 and 43: only a sleep of 3 hours or more has a dream to tell', () => {

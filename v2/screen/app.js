@@ -1025,6 +1025,7 @@ const isSleep = hasShape({
   wakeQuestions: isCount, // the ones about that hour that got a reply in this sleep
   isOutfitAsked: isYesNo, // in this sleep
   dream: orNull((v) => isDream(v) && (v.said === YES) === (v.text !== null)), // of this sleep; null while the Kin gave no reply about it
+  dreamQuestions: isCount, // the ones about the dream that went out in this sleep, with a reply or without
 });
 
 /** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has an end too. */
@@ -1045,7 +1046,7 @@ function sleepNow(saved, now) {
 // What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
 // else that is no clear answer.
 
-const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null };
+const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
 
 const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
 
@@ -1104,6 +1105,9 @@ const withWakeTime = (entry, wakeAt) => ({ ...entry, wakeAt, wakeQuestions: entr
 /** The sleep after a reply about its dream: { said, text }, with a text exactly when `said` is yes. */
 const withDream = (entry, dream) => ({ ...entry, dream });
 
+/** The sleep when its dream is about to be asked: that counts, whatever becomes of the question. */
+const withDreamAsked = (entry) => ({ ...entry, dreamQuestions: entry.dreamQuestions + 1 });
+
 /** The sleep when the outfit is about to be asked: that counts, also when the question then fails. Awake it is always asked. */
 const withOutfitAsked = (entry) => (entry?.isAsleep ? { ...entry, isOutfitAsked: true } : entry);
 
@@ -1115,6 +1119,9 @@ const DREAM_SLEEP_MS = 3 * HOUR_MS;
 
 /** After the end of the sleep, the dream is asked for this long. */
 const DREAM_ASK_MS = 3 * HOUR_MS;
+
+/** The questions about the dream of one sleep, with a reply or without. */
+const DREAM_QUESTIONS_MAX = 3;
 
 /** The Kin is told of its dream until this many hours after the end of the sleep. */
 const DREAM_NOTE_HOURS = 12;
@@ -1128,13 +1135,14 @@ const NO_DREAM = 'none';
 
 /**
  * Whether the dream of a sleep is to be asked at a moment (a Date or an ISO string): it was long enough, it ended a short
- * time before, and the Kin gave no reply about it yet. An end that is still to come was written by a clock that was ahead.
- * @param {{ since: string, until: string|null, dream: object|null }|null} sleep `until` is null while the Kin sleeps, and when
- *   no sleep is known
+ * time before, the Kin gave no reply about it yet, and it was not asked too often. An end that is still to come was written
+ * by a clock that was ahead.
+ * @param {{ since: string, until: string|null, dream: object|null, dreamQuestions: number }|null} sleep `until` is null while
+ *   the Kin sleeps, and when no sleep is known
  * @param {Date|string} at in a send its quarter hour, as for every rule of the sleep
  */
 function isDreamDue(sleep, at) {
-  if (!sleep || sleep.until === null || sleep.dream !== null) return false;
+  if (!sleep || sleep.until === null || sleep.dream !== null || sleep.dreamQuestions >= DREAM_QUESTIONS_MAX) return false;
   const end = Date.parse(sleep.until);
   const ago = new Date(at).getTime() - end;
   return end - Date.parse(sleep.since) >= DREAM_SLEEP_MS && ago >= 0 && ago <= DREAM_ASK_MS;

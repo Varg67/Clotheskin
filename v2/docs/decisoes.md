@@ -96,6 +96,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Uma resposta cortada é lida quando o último campo da pergunta veio primeiro. O valor salvo é o que o Kin escreveu.
 - Os avisos ao Kin valem também em conversas de grupo e em ligações. Um sonho pode trazer algo de uma cena particular. Quem não quiser tira o app do grupo nas configurações do Kindroid.
 - Quem dorme 3 horas ou mais, conta o sonho e dorme de novo em até 90 minutos está no mesmo sono: o app não pergunta outro sonho e volta a contar o primeiro.
+- Se o Kin leva perto de 1 minuto para responder e o Kindroid também está lento, uma das 3 perguntas do sonho pode ser contada sem sair.
 - "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa. "nothing" também, na roupa.
 - No JSON mal escrito, uma `}` logo depois de uma aspa ou de um apóstrofo dentro do texto termina o texto ali: "Isa's room" pode virar "Isa".
 - No JSON mal escrito, se o primeiro nome perdeu a aspa da frente e o Kin responde o campo de novo, vale a segunda resposta.

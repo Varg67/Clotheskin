@@ -260,7 +260,8 @@ const shown = [...words].join('\n');
 const folder = join(part.app, 'src/screen');
 const sentences = readdirSync(folder).flatMap((file) => sentencesOf(readFileSync(join(folder, file), 'utf8')).map((text) => [file, text]));
 const approved = [
-  EMPTY_GROUP, EMPTY_LIST, GOES_ON, GONE, GROUP, LOCK, NEXT_START, NOT_KNOWN, NOT_NEEDED, NO_ACCESS, NO_ANSWER, NO_LIST, SOONER, UNREAD, USED,
+  EMPTY_GROUP, EMPTY_LIST, GOES_ON, GONE, GROUP, LOCK, NEXT_START, NOT_KNOWN, NOT_NEEDED, NO_ACCESS, NO_ANSWER, NO_LIST,
+  SOONER, UNREAD, USED,
 ].map((one) => ['the approved texts', one]);
 for (const [file, text] of [...sentences, ...approved]) if (!shown.includes(text)) wrong(`never shown, of ${file}: ${text}`);
 for (const id of known.ids) if (!seen.ids.has(id) && !isNamed(id)) wrong(`nothing uses the id ${id}`);

@@ -4,10 +4,11 @@
 const CLOSING = { '"': '"', "'": "'", '“': '”', '‘': '’' };
 const ESCAPED = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 const NAME = /\s*(?:"([^"\n]*)"|'([^'\n]*)'|“([^“”\n]*)”|‘([^‘’\n]*)’|([\p{L}\p{N}_]+))\s*:/uy;
-/** Several words before a colon: whether that is a name without quotes is not said. */
-const WORDS = /\s*[\p{L}\p{N}_][\p{L}\p{N}_ -]*:/uy;
+/** Several words before a colon, or one with a backslash: whether that is a name without quotes is not said. */
+const WORDS = /\s*[\p{L}\p{N}_][\p{L}\p{N}_\\ -]*:/uy;
 const CLOSED = /\s*(,?)\s*\}/y;
 const LINE_ENDS = /[ \t]*(?:\r?\n|```|$)/y;
+const ONE_TICK = /[ \t]*`(?!``)/y; // whether that ends a code block is not said
 const LITERAL = /\s*(true|false|null)(?![\p{L}\p{N}_])/iuy;
 const WORD = /^[\p{L}\p{N}_]+$/u;
 /** A quote inside a text of its kind with a comma, a colon, or a word and a colon behind it, or a colon before it: a sign is wrong. */
@@ -24,7 +25,11 @@ const withoutMarkdown = (reply) => reply.replace(/\\{1,2}_/g, '_');
 
 /** How often a reply names a field with a colon behind it, in any form. */
 export const timesNamed = (reply, name) => (
-  [...withoutMarkdown(reply).matchAll(new RegExp(`(?<![\\p{L}\\p{N}_])${name}["'“”‘’]?\\s*:`, 'giu'))].length);
+  [...withoutMarkdown(reply).matchAll(new RegExp(`(?<![\\p{L}\\p{N}_])${name}(?:\\\\?["'“”‘’])?\\s*:`, 'giu'))].length);
+
+/** How often a quote stands only behind the name, as when what stood before is cut off: whether that names the field is not said. */
+const timesHalfNamed = (reply, name) => (
+  [...withoutMarkdown(reply).matchAll(new RegExp(`(?<![\\p{L}\\p{N}_"'“”‘’])${name}\\\\?["'“”‘’]\\s*:`, 'giu'))].length);
 
 /** One reading of a text. `isOpen`: something stood in the way of which the document does not say what it is. */
 class Row {
@@ -40,7 +45,7 @@ class Row {
       return null;
     }
     const name = match.slice(1).find((one) => one !== undefined);
-    if (!WORD.test(name)) this.doubt();
+    if (!WORD.test(name) || /^\d/.test(name)) this.doubt();
     return { name: name.toLowerCase(), end: NAME.lastIndex };
   }
 
@@ -50,6 +55,7 @@ class Row {
     if (matchAt(CLOSED, text, at)) return { how: '}', end: CLOSED.lastIndex };
     const comma = /\s*,/y;
     if (matchAt(comma, text, at) && this.nameAt(comma.lastIndex)) return { how: 'next', end: comma.lastIndex };
+    if (matchAt(ONE_TICK, text, at)) this.doubt();
     return matchAt(LINE_ENDS, text, at) ? { how: 'line', end: LINE_ENDS.lastIndex } : null;
   }
 
@@ -77,19 +83,19 @@ class Row {
     const own = [quote, CLOSING[quote]];
     const closed = (value, at, behind) => (this.isMisread(value, text.slice(from, at), quote) ? null : { value, ...behind });
     let value = '';
-    let quotes = 0; // of its own kind, inside
+    let [quotes, hasEscaped] = [0, false]; // of its own kind, inside
     for (let at = from; at < text.length;) {
       if (text[at] === '\\') {
         const { sign, end } = this.escapedAt(at);
         value += sign;
-        quotes += own.includes(sign);
+        hasEscaped ||= own.includes(sign);
         at = end;
         continue;
       }
       if (own.includes(text[at])) {
         const behind = this.behind(at + 1);
         if (behind && behind.how !== 'line') return closed(value, at, behind);
-        if (behind && isLast && this.endsAt(text[at], quote, quotes)) return closed(value, at, behind);
+        if (behind && isLast && this.endsAt(text[at], quote, { quotes, hasEscaped })) return closed(value, at, behind);
         quotes += 1;
       }
       if (text[at] < ' ' && !'\n\r\t'.includes(text[at])) this.doubt();
@@ -100,9 +106,9 @@ class Row {
   }
 
   /** Whether the last text may end at this quote without a brace behind it: in double or curly quotes, with none of them inside. */
-  endsAt(sign, quote, quotes) {
+  endsAt(sign, quote, { quotes, hasEscaped }) {
     if (!['"', '“'].includes(quote)) return false;
-    if (sign !== CLOSING[quote]) this.doubt();
+    if (sign !== CLOSING[quote] || hasEscaped) this.doubt(); // whether the text holds an escaped one is not said
     return quotes === 0;
   }
 
@@ -176,18 +182,35 @@ function beginningsIn(text) {
   return beginnings;
 }
 
-/** The rows of a text, outside its right objects. */
+const A_ROW_IN_BRACES = /\{\s*["'“‘]?[\p{L}\p{N}_]+["'”’]?\s*:/u;
+/** Whether the document leaves open that a row begins here. */
+function isOddPlace(text, { at, braces, last }) {
+  const [before, after] = [text.slice(0, at), text.slice(at)];
+  const isInSmile = braces.length > 0 && !braces.some((brace) => new Row(text, last).nameAt(brace + 1)); // it opens no object
+  const isOnFence = /```\w+$/.test(before) && !/^[ \t]*\r?\n/.test(after); // on the line of a code block, behind its language
+  const isAboveValue = !before.endsWith('{') && /^[^:]*:[ \t]*\r?\n/.test(after);
+  const hasBraces = !before.endsWith('{') && A_ROW_IN_BRACES.test(after); // a text that holds the beginning of another
+  return isInSmile || isOnFence || isAboveValue || hasBraces;
+}
+
+/** Whether a colon stands behind the language of a code block, as behind a name. */
+const isNamedByFence = (text, at) => /```\w+$/.test(text.slice(0, at)) && /^\s*:/.test(text.slice(at));
+
+/** Whether a row was meant here, and not the words of a line. */
+const isRowAt = (text, at) => text[at - 1] === '{' || new Row(text, '').nameAt(at) !== null || /^\s*[\p{L}\p{N}_\\]+\s*:/u.test(text.slice(at));
+
+/** The rows of a text, outside its right objects, as { fields, isOpen }. One below a part that began as a row and is none is in doubt. */
 function rowsIn(text, { last, objects }) {
   const rows = [];
-  let isOpen = false;
+  let [isOpen, isBroken] = [false, false];
   for (const { at, braces } of beginningsIn(text)) {
     if (objects.some(({ from, end }) => at > from && at < end)) continue;
     const row = new Row(text, last);
     const fields = row.fieldsAt(at);
-    const isInSmile = braces.length > 0 && !braces.some((brace) => new Row(text, last).nameAt(brace + 1)); // it opens no object
-    const isRow = text[at - 1] === '{' || new Row(text, last).nameAt(at) !== null; // and not the words of a line
-    isOpen ||= (isRow && row.isOpen) || (fields !== null && isInSmile);
-    if (fields && !braces.length) rows.push(fields);
+    const isMeant = isRowAt(text, at);
+    isOpen ||= isNamedByFence(text, at) || (isMeant && row.isOpen) || (fields !== null && isOddPlace(text, { at, braces, last }));
+    if (fields && !braces.length) rows.push({ fields, isOpen: isBroken });
+    isBroken ||= isMeant && !fields;
   }
   return { rows, isOpen };
 }
@@ -206,10 +229,17 @@ export function secondReading(reply, names) {
   if (right.length) return right.some((object) => object.isOpen) ? { json: null, isOpen: true } : { isFirst: true };
   for (const { from, end } of objects.filter(isTemplate)) text = `${text.slice(0, from)}${'#'.repeat(end - from)}${text.slice(end)}`;
 
-  const within = objects.filter(({ fields }) => fields.length === 1 && isObject(fields[0][1])).map(({ fields }) => entriesOf(fields[0][1]));
+  const bracesIn = (part, sign) => part.split(sign).length;
+  /** Whether an object before it that is broken may hold it. */
+  const isInside = ({ from }, before = text.slice(0, from)) => bracesIn(before, '{') > bracesIn(before, '}') || /\{\s*["'“”]/.test(before);
+  const within = objects.filter(({ fields }) => fields.length === 1 && isObject(fields[0][1]))
+    .map((object) => ({ fields: entriesOf(object.fields[0][1]), isOpen: isInside(object) }));
   const { rows, isOpen } = rowsIn(text, { last: names.at(-1), objects });
-  const isAlone = (fields) => names.every((name) => timesNamed(text, name) === fields.filter(([one]) => one === name).length)
+  const isHalf = names.some((name) => timesHalfNamed(text, name) > 0);
+  const timesIn = (name) => timesNamed(text, name) - timesHalfNamed(text, name);
+  const isAlone = (fields) => names.every((name) => timesIn(name) === fields.filter(([one]) => one === name).length)
     && new Set(asked(fields).map(([name]) => name)).size === asked(fields).length;
-  const fields = [...within, ...rows].find((one) => asked(one).length && isAlone(one));
-  return { json: fields ? JSON.stringify(Object.fromEntries(fields)) : null, isOpen };
+  const read = [...within, ...rows].find(({ fields }) => asked(fields).length && isAlone(fields));
+  const isDoubtful = Boolean(read && (isHalf || read.isOpen));
+  return { json: read ? JSON.stringify(Object.fromEntries(read.fields)) : null, isOpen: isOpen || isDoubtful };
 }

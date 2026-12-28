@@ -117,12 +117,14 @@ const totals = Object.fromEntries([
   ...Object.keys(WHOLE), ...Object.keys(BROKEN), DOUBLED, CUT_DOUBLE, ...Object.keys(SLIPS), MIXED,
   ...Object.keys(BROKEN_SLIPS), EVERY_CUT, EVERY_SIGN, BESIDE, SLIP_TWICE,
 ].map((name) => [name, 0]));
-/** A known limit, only counted: one sign exchanged for another, or two of them gone. */
+/** Known limits, only counted: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
 /** Known limits too: a brace or a line break too many behind a quote in the last text, and a cut there or behind the last field asked. */
 const ENDED_EARLY = 'values lost in part, because one wrong sign ended the row in a text';
 const CUT_AS_WHOLE = 'cuts that look like a whole reply';
 const [TWO_SIGNS, TWO_READ_WRONG] = ['replies with two signs wrong', 'of them with a value that was not said so'];
+const [SIDE_BY_SIDE, READ_AS_ONE] = ['replies with two texts side by side', 'of them read as one'];
 const more = {
+  [SIDE_BY_SIDE]: 0, [READ_AS_ONE]: 0,
   [TWO_SIGNS]: 0, [TWO_READ_WRONG]: 0, [ENDED_EARLY]: 0,
   [CUT_AS_WHOLE]: 0, 'badly written replies that the document does not settle': 0,
 };
@@ -272,7 +274,9 @@ function checkSlip(name) {
 function isThere(text, [field, kind], said) {
   if (said === null) return true;
   if (kind !== 'text') return new RegExp(`${field}["'”]?\\s*:\\s*["'“]?[\\s[]*(?:${{ yes: 'yes|true', no: 'no|false' }[said] ?? said})(?![\\p{L}\\p{N}])`, 'iu').test(namesOf(text));
-  return [said, JSON.stringify(said)].some((one) => plain(text).includes(plain(one))) && !NAMES.some((name) => timesNamed(said, name)) && !/["”]\s*:/.test(said);
+  const isWritten = [said, JSON.stringify(said)].some((one) => plain(text).includes(plain(one)));
+  const isEscaped = text.includes(JSON.stringify(said).slice(1, -1)); // then its quotes are no signs
+  return isWritten && !NAMES.some((name) => timesNamed(said, name)) && (isEscaped || !/["”]\s*:/.test(said));
 }
 
 function checkBrokenSlip(name) {
@@ -297,8 +301,12 @@ function checkEveryCut(name) {
     const cut = row.slice(0, end);
     const answer = readIn(name, cut, fields);
     if (Object.values(answer).every((value) => value === null) || (isWhole(cut) && sameIn(fields, answer, right))) continue;
-    const byRules = /(?:["“”]|true|false|null)\s*$/.test(cut) && bySecondReading(cut, fields);
-    if (byRules && sameIn(fields, answer, byRules)) more[CUT_AS_WHOLE] += 1; // a known limit
+    const looksWhole = /(?:["“”]|true|false|null)\s*$/.test(cut);
+    const byRules = looksWhole && bySecondReading(cut, fields);
+    const last = Object.keys(fields).at(-1); // the last field of the question came first: that is what the Kin wrote
+    const isRight = Object.keys(fields).every((field) => [null, right[field]].includes(answer[field]));
+    const isLastAlone = looksWhole && answer[last] !== null && isRight;
+    if (isLastAlone || (byRules && sameIn(fields, answer, byRules))) more[CUT_AS_WHOLE] += 1; // a known limit
     else wrong(name, `it is read as ${JSON.stringify(answer)}, and it is cut off from ${JSON.stringify(row).slice(-60)}`, cut);
   }
 }
@@ -342,6 +350,11 @@ function checkEverySign(name) {
     else if (odd) wrong(name, odd, text);
   }
   const exchanged = withoutOne(row).map((one, i) => one.slice(0, i) + sign + one.slice(i));
+  const doubled = row.replace(/(["”'])(\s*,\s*["'“]?\w+["'”]?\s*:)/, '$1 "mine"$2');
+  if (doubled !== row) {
+    more[SIDE_BY_SIDE] += 1;
+    more[READ_AS_ONE] += Object.values(readAnswer(doubled, fields)).some((said) => said?.includes('mine'));
+  }
   for (const text of [...exchanged, ...withoutOne(random.pick(withoutOne(row)))]) {
     more[TWO_SIGNS] += 1;
     more[TWO_READ_WRONG] += Boolean(oddIn(text));

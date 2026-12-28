@@ -604,6 +604,14 @@ const NIGHTS = {
       await isTold(false);
       hour += 1;
     }
+    for (const same of ["'same_place':'no'", "'same_place':'yes'", "'same_place':'no','same_place':'no'"]) { // it was not asked for
+      await s.day.put(FILES.PLACE, '{"v":1,"places":{}}');
+      says(`{${same},'place':'Isa's room','action':'reading "Dune" again','asleep':'no'}`);
+      await s.until(`${hour}:18`);
+      await s.shows({ place, action: 'reading "Dune" again' });
+      await isTold(false);
+      hour += 1;
+    }
     says("{'same_place':'no','place':'garden','action':'cooking','asleep':'no'}");
     s.world.plan = (call, path) => (call === 'write' && path === FILES.PLACE ? OFFLINE() : {});
     await s.until(`${hour}:18`);

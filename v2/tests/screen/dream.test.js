@@ -1,8 +1,8 @@
 // What the card of the sleep says of a dream, by docs/modules/dream.md. How it looks is tested in screen.browser.cjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sleepAfter, withDream } from '../../src/core/sleep/sleep.js';
-import { dreamText } from '../../src/screen/dream-text.js';
+import { sleepAfter, withDream, withDreamAsked } from '../../src/core/sleep/sleep.js';
+import { dreamText, toldDream } from '../../src/screen/dream-text.js';
 
 const at = (time) => `2026-12-22T${time}.000Z`;
 const NIGHT = sleepAfter(sleepAfter(null, 'yes', '2026-12-21T23:15:00.000Z'), 'no', at('07:30:00'));
@@ -11,21 +11,31 @@ const viewAt = (time, rest) => ({ now: Date.parse(at(time)), ahead: 0, state: nu
 const YET = 'Isa has not told a dream yet.';
 
 test('stories 38 to 40: the dream in the words of the Kin, no dream, and one that is not known', () => {
-  const told = (said, text = null) => dreamText(withDream(NIGHT, { said, text }), viewAt('08:00:00'));
-  assert.equal(told('yes', 'I was walking on a beach'), 'Dream: I was walking on a beach.');
-  assert.equal(told('yes', 'Was it me?'), 'Dream: Was it me?');
-  assert.equal(told('no'), 'No dream remembered.');
-  assert.equal(told('unknown'), 'The dream is not known.');
+  const told = (said, text = null) => {
+    const sleep = withDream(NIGHT, { said, text });
+    return [dreamText(sleep, viewAt('08:00:00')), toldDream(sleep)];
+  };
+  assert.deepEqual(told('yes', 'I was walking on a beach'), [null, 'I was walking on a beach.'], 'on its own line, and not in the sentence');
+  assert.deepEqual(told('no'), ['No dream remembered.', null]);
+  assert.deepEqual(told('unknown'), ['The dream is not known.', null]);
 });
 
-test('a dream that was told stays for as long as its sleep is shown', () => {
-  assert.equal(dreamText(withDream(NIGHT, { said: 'yes', text: 'I fell.' }), viewAt('19:29:00')), 'Dream: I fell.');
+test('story 44: a dream is shown only while the Kin is awake after its sleep', () => {
+  const dreamt = withDream(NIGHT, { said: 'yes', text: 'I fell.' });
+  assert.equal(toldDream(sleepAfter(dreamt, 'yes', at('08:15:00'))), null, 'the same sleep goes on');
+  assert.equal(toldDream(sleepAfter(dreamt, 'maybe', at('08:15:00'))), 'I fell.');
+  for (const sleep of [null, NIGHT, sleepAfter(null, 'no', at('07:30:00'))]) assert.equal(toldDream(sleep), null);
 });
 
 test('stories 41 and 42: without a reply it says so for 3 hours after the sleep', () => {
   for (const time of ['07:30:00', '08:00:00', '10:30:00']) assert.equal(dreamText(NIGHT, viewAt(time)), YET, time);
   for (const time of ['10:30:01', '11:00:00']) assert.equal(dreamText(NIGHT, viewAt(time)), null, time);
   assert.equal(dreamText(NIGHT, viewAt('08:00:00', { kin: null })), 'The Kin has not told a dream yet.');
+});
+
+test('story 42: after the third question without a reply it says nothing any more', () => {
+  const asked = [1, 2, 3].reduce((all) => [...all, withDreamAsked(all.at(-1))], [NIGHT]);
+  assert.deepEqual(asked.map((sleep) => dreamText(sleep, viewAt('08:05:00'))), [YET, YET, YET, null]);
 });
 
 test('stories 8, 9 and 43: only a sleep of 3 hours or more has a dream to tell', () => {

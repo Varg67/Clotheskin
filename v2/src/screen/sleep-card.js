@@ -3,7 +3,8 @@
 import { ANSWER_STATUS } from '../core/field.js';
 import { sleepNow } from '../core/sleep/sleep.js';
 import { asksAgain, drawCard, savedIn, unsavedText } from './cards.js';
-import { dreamText } from './dream-text.js';
+import { dreamText, toldDream } from './dream-text.js';
+import { $, setText } from './draw.js';
 import { unsavedSleep } from './last-reply.js';
 import { kindroidTime } from './view.js';
 
@@ -58,5 +59,8 @@ export function drawSleep(view, file) {
   const { times, now } = view;
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
   drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
+  const dream = toldDream(saved);
+  $('sleep-parts').hidden = dream === null;
+  setText('dream', dream ?? '');
   return saved;
 }

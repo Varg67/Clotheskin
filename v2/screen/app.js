@@ -1025,6 +1025,7 @@ const isSleep = hasShape({
   wakeQuestions: isCount, // the ones about that hour that got a reply in this sleep
   isOutfitAsked: isYesNo, // in this sleep
   dream: orNull((v) => isDream(v) && (v.said === YES) === (v.text !== null)), // of this sleep; null while the Kin gave no reply about it
+  dreamQuestions: isCount, // the ones about the dream that went out in this sleep, with a reply or without
 });
 
 /** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has an end too. */
@@ -1045,7 +1046,7 @@ function sleepNow(saved, now) {
 // What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
 // else that is no clear answer.
 
-const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null };
+const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
 
 const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
 
@@ -1104,6 +1105,9 @@ const withWakeTime = (entry, wakeAt) => ({ ...entry, wakeAt, wakeQuestions: entr
 /** The sleep after a reply about its dream: { said, text }, with a text exactly when `said` is yes. */
 const withDream = (entry, dream) => ({ ...entry, dream });
 
+/** The sleep when its dream is about to be asked: that counts, whatever becomes of the question. */
+const withDreamAsked = (entry) => ({ ...entry, dreamQuestions: entry.dreamQuestions + 1 });
+
 /** The sleep when the outfit is about to be asked: that counts, also when the question then fails. Awake it is always asked. */
 const withOutfitAsked = (entry) => (entry?.isAsleep ? { ...entry, isOutfitAsked: true } : entry);
 
@@ -1115,6 +1119,9 @@ const DREAM_SLEEP_MS = 3 * HOUR_MS;
 
 /** After the end of the sleep, the dream is asked for this long. */
 const DREAM_ASK_MS = 3 * HOUR_MS;
+
+/** The questions about the dream of one sleep, with a reply or without. */
+const DREAM_QUESTIONS_MAX = 3;
 
 /** The Kin is told of its dream until this many hours after the end of the sleep. */
 const DREAM_NOTE_HOURS = 12;
@@ -1128,13 +1135,14 @@ const NO_DREAM = 'none';
 
 /**
  * Whether the dream of a sleep is to be asked at a moment (a Date or an ISO string): it was long enough, it ended a short
- * time before, and the Kin gave no reply about it yet. An end that is still to come was written by a clock that was ahead.
- * @param {{ since: string, until: string|null, dream: object|null }|null} sleep `until` is null while the Kin sleeps, and when
- *   no sleep is known
+ * time before, the Kin gave no reply about it yet, and it was not asked too often. An end that is still to come was written
+ * by a clock that was ahead.
+ * @param {{ since: string, until: string|null, dream: object|null, dreamQuestions: number }|null} sleep `until` is null while
+ *   the Kin sleeps, and when no sleep is known
  * @param {Date|string} at in a send its quarter hour, as for every rule of the sleep
  */
 function isDreamDue(sleep, at) {
-  if (!sleep || sleep.until === null || sleep.dream !== null) return false;
+  if (!sleep || sleep.until === null || sleep.dream !== null || sleep.dreamQuestions >= DREAM_QUESTIONS_MAX) return false;
   const end = Date.parse(sleep.until);
   const ago = new Date(at).getTime() - end;
   return end - Date.parse(sleep.since) >= DREAM_SLEEP_MS && ago >= 0 && ago <= DREAM_ASK_MS;
@@ -1151,43 +1159,13 @@ function dreamOf({ dreamed, dream }) {
   return isTold ? { said: YES, text: dream } : { said: UNKNOWN, text: null };
 }
 
-// --- core/dream/question.js
-// What the Kin reads about its dream: in the question, and in the note. The words are the owner's: a change needs a new
-// approval.
-
-/** The question about the dream of a sleep that is over, for the directive. Its hours are left out when they cannot be written. */
-function dreamQuestion({ since, until }, tz) {
-  const clock = wallClock(tz);
-  return {
-    known: [clock && `You slept from about ${clock(since).time} to about ${clock(until).time}.`],
-    lines: [
-      'Do you remember a dream from this sleep?',
-      '- The scene told of one: that dream.',
-      '- If not: you decide, as your mood and your recent days make likely. Many nights leave no dream.',
-      '- Cannot tell: unknown.',
-      'In dream, write what happened in it: first person, past tense, at most 25 words. If there was none, write none.',
-    ],
-    fields: { dreamed: YES_OR_NO, dream: TEXT },
-  };
-}
+// The end of a dream that needs no full stop: a sign that ends a sentence, and the quotes and brackets that close behind it.
+const ENDED = /[.?!…]["'\p{Pf}\p{Pe}]*$/u;
 
 /** A dream as the app writes it, in the note and on the panel: on one line, as a note must be, and with a full stop when it has no end. */
 function dreamSentence(text) {
   const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
-  return /[.?!]$/.test(line) ? line : `${line}.`;
-}
-
-/**
- * The note that the Kin should have now, as { text, hours }, or null. Only while it is awake after that sleep, and only a
- * dream that it told.
- * @param {{ until: string|null, dream: { text: string|null }|null }|null} sleep what is saved of it, while it counts
- * @param {Date} now
- */
-function dreamNote(sleep, now) {
-  const text = sleep?.dream?.text ?? null;
-  if (!sleep || sleep.until === null || text === null) return null;
-  if (now.getTime() >= Date.parse(sleep.until) + DREAM_NOTE_HOURS * HOUR_MS) return null;
-  return { text: `In your last sleep you dreamed this: ${dreamSentence(text)}`, hours: DREAM_NOTE_HOURS };
+  return ENDED.test(line) ? line : `${line}.`;
 }
 
 // --- screen/config.js
@@ -2760,10 +2738,16 @@ function drawOutfit(view, file, sleep) {
 
 const NONE_TOLD = { [NO]: 'No dream remembered.', [UNKNOWN]: 'The dream is not known.' };
 
-/** The sentence about the dream of a sleep that is over, or null: without a reply only for as long as the app would ask. */
+/** The dream that the Kin told of a sleep that is over, as the app writes it, or null. `sleep` is null when none is known. */
+function toldDream(sleep) {
+  const text = sleep?.dream?.text ?? null;
+  return text === null || sleep.until === null ? null : dreamSentence(text);
+}
+
+/** What the card says in place of a dream, or null: without a reply only for as long as the app would ask. */
 function dreamText(sleep, view) {
   const { dream } = sleep;
-  if (dream) return dream.said === YES ? `Dream: ${dreamSentence(dream.text)}` : NONE_TOLD[dream.said];
+  if (dream) return NONE_TOLD[dream.said] ?? null;
   const isDue = isDreamDue(sleep, new Date(kindroidTime(view.now, view)));
   return isDue ? `${view.kin ? view.kin.name : 'The Kin'} has not told a dream yet.` : null;
 }
@@ -2823,6 +2807,9 @@ function drawSleep(view, file) {
   const { times, now } = view;
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
   drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
+  const dream = toldDream(saved);
+  $('sleep-parts').hidden = dream === null;
+  setText('dream', dream ?? '');
   return saved;
 }
 

@@ -7,7 +7,7 @@ import { LEFT_OUT } from '../../../src/core/field.js';
 import { DamagedFile } from '../../../src/core/saved.js';
 import { ANSWER_AHEAD_MAX_MS, FOLLOWS } from '../../../src/core/sleep/config.js';
 import { sleepNote } from '../../../src/core/sleep/question.js';
-import { readSleeps, restAfter, sleepAfter, sleepNow, whatFollows, withDream, withOutfitAsked, withWakeTime } from '../../../src/core/sleep/sleep.js';
+import { readSleeps, restAfter, sleepAfter, sleepNow, whatFollows, withDream, withDreamAsked, withOutfitAsked, withWakeTime } from '../../../src/core/sleep/sleep.js';
 import { wakeTime } from '../../../src/core/sleep/wake-time.js';
 
 const TZ = 'UTC'; // so that the hours of the stories are those of the ISO times
@@ -50,7 +50,7 @@ test('a normal night (stories 1 to 6)', () => {
   assert.deepEqual(night.send(at('07:30'), 'no'), [FOLLOWS.OUTFIT, null]);
   assert.deepEqual(night.entry, {
     isAsleep: false, status: 'confirmed', checkedAt: at('07:30'), since: at('23:15'), until: at('07:30'),
-    wakeAt: at('07:30'), wakeQuestions: 1, isOutfitAsked: true, dream: null,
+    wakeAt: at('07:30'), wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0,
   });
   assert.equal(night.told(at('07:45')), 'Your last sleep was from about 23:15 to about 07:30.');
   assert.deepEqual(night.send(at('08:30'), 'no'), [FOLLOWS.OUTFIT, null], 'awake it is asked every time');
@@ -62,7 +62,7 @@ test('a normal night (stories 1 to 6)', () => {
 test('a first yes: asleep since that send', () => {
   const asleep = {
     isAsleep: true, status: 'confirmed', checkedAt: at('23:15'), since: at('23:15'), until: null,
-    wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null,
+    wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0,
   };
   assert.deepEqual(sleepAfter(null, 'yes', at('23:15')), asleep);
   assert.deepEqual(sleepAfter(sleepAfter(null, 'no', at('22:15')), 'yes', at('23:15')), asleep);
@@ -286,6 +286,16 @@ test('the dream belongs to a sleep: it stays while the same one goes on, and a n
   assert.equal(sleepAfter(null, 'no', at('09:15')).dream, null);
 });
 
+test('the questions about the dream are counted by sleep, and a reply keeps the count', () => {
+  const awake = sleepAfter(sleepAfter(null, 'yes', at('23:15')), 'no', at('03:15'));
+  assert.equal(awake.dreamQuestions, 0);
+  const asked = withDreamAsked(withDreamAsked(awake));
+  assert.deepEqual(asked, { ...awake, dreamQuestions: 2 });
+  assert.equal(withDream(asked, DREAM).dreamQuestions, 2);
+  for (const said of ['yes', 'no', ...UNCLEAR]) assert.equal(sleepAfter(asked, said, at('04:45')).dreamQuestions, 2, String(said));
+  assert.equal(sleepAfter(asked, 'yes', at('05:00')).dreamQuestions, 0, 'another sleep');
+});
+
 test('a no is followed by the dream when it is due, and by the outfit otherwise; no other answer is', () => {
   const asleep = sleepAfter(null, 'yes', at('23:15'));
   const awake = sleepAfter(asleep, 'no', at('07:30'));
@@ -306,6 +316,7 @@ test('no answer changes the entry it was given', () => {
   for (const said of ['yes', 'no', ...UNCLEAR]) sleepAfter(entry, said, at('07:30'));
   withWakeTime(entry, at('09:00'));
   withDream(entry, DREAM);
+  withDreamAsked(entry);
   assert.equal(JSON.stringify(entry), before);
 });
 
@@ -320,6 +331,7 @@ test('sleep.json: missing is none, damaged is said to be damaged', () => {
   for (const good of [asleep, again, night.entry, sleepAfter(null, 'no', at('12:15')), ...told, withDream(asleep, DREAM)]) assert.deepEqual(readSleeps(file(good)).sleeps.k1, good);
   const wrong = [{ isAsleep: 'yes' }, { status: 'changed' }, { checkedAt: null }, { since: null }, { since: 'soon' }, { until: at('07:30') },
     { wakeAt: '07:30' }, { wakeQuestions: -1 }, { wakeQuestions: null }, { isOutfitAsked: undefined }, { dream: undefined }, { dream: 'a beach' },
+    { dreamQuestions: undefined }, { dreamQuestions: null }, { dreamQuestions: -1 },
     ...[{}, { said: 'yes' }, { said: 'yes', text: null }, { said: 'yes', text: '' }, { said: 'no', text: 'a beach' }, { said: 'unknown', text: 'a beach' },
       { said: 'no' }, { said: 'maybe', text: null }, { said: null, text: null }].map((dream) => ({ dream }))].map((fields) => ({ ...asleep, ...fields }));
   const wrongAwake = [{ since: null }, { until: null }].map((fields) => ({ ...night.entry, ...fields }));

@@ -8,7 +8,7 @@ import { FILES } from '../src/core/saved.js';
 import { FOLLOWS } from '../src/core/sleep/config.js';
 import { savedSleep } from '../src/core/sleep/question.js';
 import {
-  readSleeps, restAfter, sleepAfter, sleepNow, whatFollows, withDream, withOutfitAsked, withWakeTime,
+  readSleeps, restAfter, sleepAfter, sleepNow, whatFollows, withDream, withDreamAsked, withOutfitAsked, withWakeTime,
 } from '../src/core/sleep/sleep.js';
 import { wakeTime } from '../src/core/sleep/wake-time.js';
 import { hasTimeToAsk } from './ask-kin.js';
@@ -17,6 +17,8 @@ import { SLEEP_WAIT_MS } from './limits.js';
 import { savedByKin } from './saved-by-kin.js';
 
 const SLEEP = { path: FILES.SLEEP, damagedPath: FILES.SLEEP_DAMAGED, key: 'sleeps', read: readSleeps };
+/** What is saved of a question that is about to be asked. The one about the hour of waking up counts with its reply. */
+const AS_ASKED = { [FOLLOWS.OUTFIT]: withOutfitAsked, [FOLLOWS.DREAM]: withDreamAsked };
 
 /**
  * The sleep of one Kin in one send. `slot` is the quarter hour of the send: every rule goes by it.
@@ -34,13 +36,13 @@ function sleepInSend({ kinId, tz, slot }, early, io) {
     },
     /** Until when nothing is to be asked after this answer, or null. */
     rest: (said) => restAfter(last, said, slot, tz), // without the file nothing is known, so there is none
-    /** Saves the answer, and returns the one question that follows. An outfit that is about to be asked is saved with it. */
+    /** Saves the answer, and returns the one question that follows. That one is about to be asked, which is saved with it. */
     async keep(said) {
       let follows = FOLLOWS.OUTFIT;
       const isSaved = await file.keep((saved) => {
         last = sleepAfter(sleepNow(saved, slot), said, slot);
         follows = hasTimeToAsk(io) ? whatFollows(last, said, tz, isDreamDue(last, slot)) : FOLLOWS.NOTHING;
-        return { sleeps: follows === FOLLOWS.OUTFIT ? withOutfitAsked(last) : last };
+        return { sleeps: AS_ASKED[follows]?.(last) ?? last };
       });
       if (isSaved) return follows;
       if (said === YES) return FOLLOWS.NOTHING; // a count that is not saved would never end

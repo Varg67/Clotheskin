@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { closedPrompt, readAnswer } from '../../../src/core/communication/ask.js';
 import { directed } from '../../../src/core/communication/directive.js';
 import { isGoodNote, planNotes } from '../../../src/core/communication/notes.js';
-import { dreamNote, dreamQuestion, dreamSentence } from '../../../src/core/dream/question.js';
+import { dreamNote, dreamQuestion } from '../../../src/core/dream/question.js';
 import { sleepAfter, withDream } from '../../../src/core/sleep/sleep.js';
 
 const TZ = 'America/Sao_Paulo';
@@ -44,14 +44,6 @@ test('the hours are those of the person, also across a clock change', () => {
   assert.deepEqual(dreamQuestion(AWAKE, 'Asia/Kathmandu').known, ['You slept from about 08:00 to about 16:15.']);
 });
 
-test('a dream gets a full stop when it ends without a stop, a question mark or an exclamation mark', () => {
-  for (const [text, sentence] of [[BEACH, `${BEACH}.`], [`${BEACH} `, `${BEACH}.`], ['I ran.', 'I ran.'], ['Was it me?', 'Was it me?'],
-    ['I flew!', 'I flew!'], ['I flew! And fell', 'I flew! And fell.'], ['I fell...', 'I fell...']]) {
-    assert.equal(dreamSentence(text), sentence);
-  }
-  assert.equal(dreamSentence('I ran.\nThen I\twoke\u0000 up'), 'I ran. Then I woke up.', 'one line: a note may hold no other');
-});
-
 test('the dream is told after the sleep, until 12 hours after its end', () => {
   const at = (hours, ms = 0) => new Date(Date.parse(WOKE) + hours * HOUR_MS + ms);
   assert.deepEqual(dreamNote(dreamt(BEACH), at(0.25)), NOTE);
@@ -65,6 +57,10 @@ test('nothing is told while the Kin sleeps again, and the same sleep brings the 
   assert.equal(dreamNote(again, new Date('2026-12-23T11:45:00.000Z')), null);
   const over = sleepAfter(again, 'no', '2026-12-23T13:30:00.000Z');
   assert.deepEqual(dreamNote(over, new Date('2026-12-23T13:45:00.000Z')), NOTE);
+});
+
+test('the note writes the dream as the panel does', () => {
+  assert.ok(dreamNote(dreamt('She said:\n"Go."'), new Date(WOKE)).text.endsWith(' dreamed this: She said: "Go."'));
 });
 
 test('only a dream with a text is told', () => {

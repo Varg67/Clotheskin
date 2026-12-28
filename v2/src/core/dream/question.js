@@ -3,6 +3,7 @@
 import { TEXT, YES_OR_NO } from '../field.js';
 import { HOUR_MS, wallClock } from '../time.js';
 import { DREAM_NOTE_HOURS } from './config.js';
+import { dreamSentence } from './dream.js';
 
 /** The question about the dream of a sleep that is over, for the directive. Its hours are left out when they cannot be written. */
 export function dreamQuestion({ since, until }, tz) {
@@ -18,12 +19,6 @@ export function dreamQuestion({ since, until }, tz) {
     ],
     fields: { dreamed: YES_OR_NO, dream: TEXT },
   };
-}
-
-/** A dream as the app writes it, in the note and on the panel: on one line, as a note must be, and with a full stop when it has no end. */
-export function dreamSentence(text) {
-  const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
-  return /[.?!]$/.test(line) ? line : `${line}.`;
 }
 
 /**

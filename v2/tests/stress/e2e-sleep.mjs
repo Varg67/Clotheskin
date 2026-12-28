@@ -1,15 +1,18 @@
-// The sleep in e2e.mjs: a Kin that goes to bed twice, and what the official `kin` was asked and told, what sleep.json holds and what
-// the panel says, by the rules in sleep-model.mjs. Nothing is replaced here: the app tells its own note.
+// The sleep in e2e.mjs: a Kin that goes to bed twice and dreams, and what the official `kin` was asked and told, what sleep.json holds
+// and what the panel says, by the rules in sleep-model.mjs and dream-model.mjs. Nothing is replaced here: the app tells its own notes.
 import { countdownTo } from './day.mjs';
+import { DREAMT, dreamSentence } from './dream-model.mjs';
+import { dreamAnswer } from './dreams.mjs';
 import { NOTE_COUNTS, NOTES, NotesOfDay } from './e2e-notes.mjs';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
-import { HOUR, SLEEP } from './notes-model.mjs';
+import { DREAM, HOUR } from './notes-model.mjs';
 import { chance } from './part.mjs';
+import { FAULTS } from './platform.mjs';
 import { HABITS, wrappedAndStopped } from './reading.mjs';
 import { SLIP_NAMES, SOME_SLIPS, inSlip } from './slips.mjs';
 import {
-  NO, NOTHING, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, afterWaking, clockAt, followsAfter, isCounted, noteAt,
-  restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
+  DREAMING, NO, NOTHING, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, afterWaking, clockAt, dreamQuestion, followsAfter,
+  isCounted, notesAt, restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
 } from './sleep-model.mjs';
 
 const SECOND = 1000;
@@ -26,12 +29,13 @@ const DASH = '\u2014';
 
 const [RESTS, IN_REST, STATUSES, EVENING_STATUSES] = ['rests', 'starts in a rest', 'statuses of a rest', 'of them before midnight'];
 const HOUR_OVER = 'cards of a sleep with its hour over';
-const FOLLOWED = { [WAKING]: 'questions about the hour', [OUTFIT]: 'questions about the outfit' };
+const FOLLOWED = { [WAKING]: 'questions about the hour', [OUTFIT]: 'questions about the outfit', [DREAMING]: 'questions about the dream' };
+const [DREAMS_TOLD, DREAM_CARDS] = ['dreams told to the Kin', 'cards that tell of the dream'];
 const [ENDED, STILL] = ['rests that Play ended', 'times still asleep at the hour'];
 const KEPT = { slide: 'rests that the slider kept', pause: 'rests that a Pause kept' };
 /** What must have happened in the nights. */
 export const NIGHT_COUNTS = Object.fromEntries(
-  ['nights', RESTS, IN_REST, STATUSES, EVENING_STATUSES, HOUR_OVER, ...Object.values(FOLLOWED), ENDED, ...Object.values(KEPT), STILL, NOTES.TOLD, NOTES.TAKEN_BACK].map((name) => [name, 0]),
+  ['nights', RESTS, IN_REST, STATUSES, EVENING_STATUSES, HOUR_OVER, ...Object.values(FOLLOWED), ENDED, ...Object.values(KEPT), STILL, DREAMS_TOLD, DREAM_CARDS, NOTES.TOLD, NOTES.TAKEN_BACK].map((name) => [name, 0]),
 );
 
 /** The zone of a life with nights, and the evening in which it begins. */
@@ -49,8 +53,13 @@ export function habitOf(seed) {
   return seed % 2 ? HABITS[slips[((seed - 1) / 2) % slips.length]] : HABITS.usual;
 }
 
+/** Only the question for a dream does not come through. */
+const NO_DREAM_COMES = {
+  asks: 1, fault: ({ call, by, body }) => (call === 'ask' && by === 'run' && topicOf(body.question) === DREAMING ? FAULTS.reset : null),
+};
+
 export class SleepOfDay {
-  /** `says`: what the Kin says now, in the field `asleep` and as the hour. `record`: what must be saved. */
+  /** `says`: what the Kin says now: in the field `asleep`, as the hour, and of its `dream` by dreams.mjs. `record`: what must be saved. */
   constructor(day) {
     Object.assign(this, { day, says: { asleep: NO, hour: 'unknown' }, record: null, before: null, follow: NOTHING });
     this.noted = { ...NOTE_COUNTS }; // of this life alone
@@ -62,10 +71,7 @@ export class SleepOfDay {
 
   get name() { return this.day.platform.kins.find(({ id }) => id === this.day.model.kin).name; }
 
-  wishes() {
-    const note = noteAt(this.before, this.day);
-    return note ? { [SLEEP]: note } : {};
-  }
+  wishes() { return notesAt(this.before, this.day); }
 
   // A start
 
@@ -81,24 +87,27 @@ export class SleepOfDay {
     return { asleep: WRITTEN[this.says.asleep] };
   }
 
-  /** The question about the hour. */
-  wakingUp(question) {
-    const { name, day: { t, tz, platform } } = this;
+  /** The question about the hour, or that for a dream. */
+  second(question, topic) {
+    const { name, says, start, day: { t, tz, platform } } = this;
     const minutes = [t, platform.now()]; // the start may have passed a minute since
-    const isRight = minutes.some((minute) => wakingQuestion({ name }, minute, tz) === question);
-    if (!isRight) this.day.wrong(`the question about the hour is ${JSON.stringify(question)}`);
+    const [write, said] = topic === WAKING
+      ? [(minute) => wakingQuestion({ name }, minute, tz), { wake_at: says.hour }]
+      : [(minute) => dreamQuestion({ name, record: afterAnswer(this.before, says.asleep, start.slot) }, minute, tz), says.dream.fields];
+    if (!minutes.some((minute) => write(minute) === question)) this.day.wrong(`the question about the ${topic} is ${JSON.stringify(question)}`);
     const { place } = this.day.answers;
-    return inSlip(place.random, place.habit.slip, { said: { wake_at: this.says.hour }, last: 'wake_at' }).text;
+    return inSlip(place.random, place.habit.slip, { said, last: Object.keys(said).at(-1) }).text;
   }
 
   /** The send got its reply. */
   replied() {
-    const { before, says, start, day: { model, totals } } = this;
+    const { before, says, start, day: { model, totals, trouble } } = this;
     model.rest = restAfter(before, says.asleep, start);
     totals[RESTS] += model.rest !== null;
     this.record = afterAnswer(before, says.asleep, start.slot);
     this.follow = followsAfter(this.record, says.asleep, start);
     if (this.follow === WAKING) this.record = afterWaking(this.record, says.hour, start);
+    if (this.follow === DREAMING && trouble !== NO_DREAM_COMES) this.record = { ...this.record, dream: says.dream.means };
     if (this.follow === OUTFIT && this.record?.isAsleep) this.record = { ...this.record, isOutfitAsked: true };
   }
 
@@ -111,6 +120,7 @@ export class SleepOfDay {
     if (day.model.isResting(day.t) && !topics.length) day.totals[IN_REST] += 1;
     const what = wrongRecord(sleepsIn(day.platform.files.get(SLEEP_FILE) ?? null)?.[day.model.kin], [record], this.start.slot);
     if (what) day.wrong(what);
+    day.totals[DREAMS_TOLD] += calls.filter(({ call, body }) => call === 'tell' && body.key === DREAM && body.ttl_hours > 0).length;
     const { ...counted } = noted;
     this.notes.check(day.platform, day.model, calls);
     for (const name of [NOTES.TOLD, NOTES.TAKEN_BACK]) day.totals[name] += noted[name] - counted[name];
@@ -140,15 +150,26 @@ export class SleepOfDay {
       if (texts['sleep-title'] === 'Asleep') day.wrong('the card says "Asleep", and no sleep is known');
       return;
     }
-    const { isAsleep, since, until, wakeAt } = record;
-    const hour = (at) => this.hourOf(at);
-    const isOver = wakeAt !== null && wakeAt <= day.t;
-    const waking = wakeAt === null ? 'The time to wake up is not known.' : `${isOver ? 'Was to wake up' : 'Wakes up'} at ${hour(wakeAt)}.`;
-    day.totals[HOUR_OVER] += isAsleep && isOver;
-    const known = isAsleep ? `Since about ${hour(since)}. ${waking}` : `Slept from about ${hour(since)} to about ${hour(until)}.`;
+    const { isAsleep } = record;
+    const known = isAsleep ? this.asleepText(record) : this.awakeText(record);
     const unsaid = ` The last reply did not say whether ${this.name} is asleep. The app asks again at the next send.`;
     const right = `${known}${record.status === 'confirmed' ? '' : unsaid}`;
     day.same('the card of the sleep', [texts['sleep-title'], texts['sleep-sentence']], [isAsleep ? 'Asleep' : 'Awake', right]);
+  }
+
+  asleepText({ since, wakeAt }) {
+    const { t, totals } = this.day;
+    const isOver = wakeAt !== null && wakeAt <= t;
+    const waking = wakeAt === null ? 'The time to wake up is not known.' : `${isOver ? 'Was to wake up' : 'Wakes up'} at ${this.hourOf(wakeAt)}.`;
+    totals[HOUR_OVER] += isOver;
+    return `Since about ${this.hourOf(since)}. ${waking}`;
+  }
+
+  awakeText(record) {
+    const { t, totals } = this.day;
+    const dreamt = dreamSentence(record, { t, name: this.name });
+    totals[DREAM_CARDS] += dreamt !== '';
+    return [`Slept from about ${this.hourOf(record.since)} to about ${this.hourOf(record.until)}.`, dreamt].filter(Boolean).join(' ');
   }
 
   checkNext(texts) {
@@ -188,11 +209,15 @@ async function send(life) {
   await startUntil(life, () => model.last !== last);
 }
 
-/** What the Kin says from now on, with an hour that is so many hours away, or none. */
+/** What the Kin says from now on, with an hour that is so many hours away, or none. It dreams something else each time. */
 function say(life, asleep, hours = null) {
   const { sleep, random, t, tz } = life;
   const clock = clockAt(t + (hours ?? 0) * HOUR + random.below(60) * MINUTE, tz);
-  sleep.says = { asleep, hour: hours === null ? 'unknown' : random.pick([clock, `about ${clock}`, `${clock} (alarm)`, wrappedAndStopped(clock)]) };
+  const { habit } = life.answers.place;
+  sleep.says = {
+    asleep, dream: dreamAnswer(random, habit),
+    hour: hours === null ? 'unknown' : random.pick([clock, `about ${clock}`, `${clock} (alarm)`, wrappedAndStopped(clock)]),
+  };
 }
 
 /** Starts in the rest, until its last quarter hour or for `quarters`. The app must still be at rest one second before the hour. */
@@ -211,14 +236,19 @@ async function pressInRest(life, what, name) {
   life.totals[name] += 1;
 }
 
+/** It wakes up, and is asked for its dream until it answers. */
 async function wakeUp(life) {
-  say(life, NO);
   await startUntil(life, () => life.sleep.record?.isAsleep === false);
+  await life.begin('none', NO_TROUBLE);
+  await startUntil(life, () => life.sleep.record.dream !== null);
   await life.start(); // the Kin is told
   life.totals.nights += 1;
 }
 
-/** It says no hour, then nothing clear. Play in the middle of its rest, and the first send at the hour fails. */
+/**
+ * It says no hour, then nothing clear. Play in the middle of its rest, and the first send at the hour fails. So does the first question
+ * for its dream.
+ */
 async function firstNight(life) {
   say(life, YES);
   await send(life);
@@ -234,6 +264,8 @@ async function firstNight(life) {
   await life.begin('connection', 2);
   await life.start();
   await life.begin('none', NO_TROUBLE);
+  do say(life, NO); while (life.sleep.says.dream.means.said !== DREAMT);
+  life.trouble = NO_DREAM_COMES;
   await wakeUp(life);
 }
 
@@ -254,6 +286,7 @@ async function secondNight(life) {
   life.totals[STILL] += 1;
   await send(life);
   await restOn(life);
+  say(life, NO);
   await wakeUp(life);
 }
 

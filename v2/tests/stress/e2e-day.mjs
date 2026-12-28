@@ -13,7 +13,7 @@ import { MINUTE, Model, QUARTER } from './model.mjs';
 import { chance, iso } from './part.mjs';
 import { PlaceRead } from './place-read.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
-import { WAKING, clockAt, topicOf as subjectOf } from './sleep-model.mjs';
+import { DREAMING, WAKING, clockAt, topicOf as subjectOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, settingsIn } from './world.mjs';
 
 const FIRST = Date.parse('2026-09-01T00:02:00Z');
@@ -186,7 +186,7 @@ export class Day {
   answer({ question, kin }) {
     const topic = topicOf(question);
     if (topic === 'test') return READY;
-    if (topic === WAKING) return this.sleep.wakingUp(question);
+    if ([WAKING, DREAMING].includes(topic)) return this.sleep.second(question, topic);
     if (topic === 'place') this.checkPlaceRead(kin);
     const what = this.answers[topic].wrongWith(question, kin, topic === 'place' && this.placeRead.isLate);
     if (what) this.wrong(what);

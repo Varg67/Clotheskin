@@ -4,7 +4,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { openPanel, readTexts } from './browser.mjs';
 import { appAt, clockOf } from './day.mjs';
-import { MINUTE, Model, QUARTER } from './model.mjs';
+import { MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { createWorld, loadApp } from './world.mjs';
 
@@ -54,7 +54,13 @@ const rowsOver = ({ frame }) => frame.evaluate(() => {
   return [...document.querySelectorAll('main *')].filter(isOver).map(({ id, tagName }) => id || tagName);
 });
 
-/** Every file as large as it can be: 100 Kins with long names, each with its place and outfit, and a full log. */
+/** A night that is over, with the longest dream. */
+const sleepOf = (dream) => ({
+  isAsleep: false, status: 'confirmed', checkedAt: iso(quarterOf(FROM)), since: iso(FROM - 9 * HOUR), until: iso(FROM - HOUR), wakeAt: null,
+  wakeQuestions: 1, isOutfitAsked: true, dream: { said: 'yes', text: dream },
+});
+
+/** Every file as large as it can be: 100 Kins with long names, each with its place, its outfit and its dream, and a full log. */
 async function largest() {
   const kins = kinsOf(KINS);
   const world = await appAt(app, FROM, { kins, sends: LOG, onAsk: (n, question) => ({ text: answerOf(question) }) });
@@ -63,6 +69,8 @@ async function largest() {
     file[key] = Object.fromEntries(kins.map(({ id }) => [id, file[key].k1]));
     world.files.set(path, JSON.stringify(file));
   }
+  const dream = longText('Traumreise durch die Nacht ');
+  world.files.set(FILES.SLEEP, JSON.stringify({ v: 1, sleeps: Object.fromEntries(kins.map(({ id }) => [id, sleepOf(dream)])) }));
   const files = Object.fromEntries(world.files);
   if (JSON.parse(files[FILES.STATE]).log.length !== LOG) wrong('the log is not full');
   const reply = { kinId: 'k1', at: iso(FROM - MINUTE), ms: 9000, text: REPLY };
@@ -74,6 +82,7 @@ async function largest() {
     const texts = await readTexts(panel);
     if (texts.light !== 'green') wrong(`with ${name} the light is ${texts.light}: ${texts['light-sentence']}`);
     if (texts.upper.length !== LONGEST || texts.place.length !== LONGEST) wrong(`with ${name} the cards do not show the whole texts`);
+    if (!texts['sleep-sentence'].endsWith(` Dream: ${dream}`)) wrong(`with ${name} the card of the sleep says ${texts['sleep-sentence']}`);
     if (texts['reply-text'].length !== (state === unread ? REPLY.length : 0)) wrong(`with ${name} it shows ${texts['reply-text'].length} characters of it`);
     const over = await rowsOver(panel);
     if (over.length) wrong(`with ${name} these go over the edge: ${over}`);

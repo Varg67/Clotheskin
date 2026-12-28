@@ -46,6 +46,15 @@ const resting = (files) => {
   const state = { ...JSON.parse(files[FILES.STATE]), restUntil: until };
   return { ...files, [FILES.STATE]: JSON.stringify(state), [FILES.SLEEP]: JSON.stringify({ v: 1, sleeps: { k1: sleep } }) };
 };
+/** The Kin woke up from a night an hour ago, and its dream has a word without an end. */
+const dreamt = (files) => {
+  const [slot, since, until] = [AT, AT - 9 * HOUR, AT - HOUR].map((t) => iso(t - (t % QUARTER)));
+  const sleep = {
+    isAsleep: false, status: 'confirmed', checkedAt: slot, since, until, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true,
+    dream: { said: 'yes', text: `I was on a ${'Donaudampfschifffahrtsgesellschaft'.repeat(8)}` },
+  };
+  return { ...files, [FILES.SLEEP]: JSON.stringify({ v: 1, sleeps: { k1: sleep } }) };
+};
 /** What the panel can show: how the app got there, the light, and what the person did. */
 const STATES = {
   good: { light: 'green', title: TITLES.good, saved: {} },
@@ -66,6 +75,7 @@ const STATES = {
   },
   asleep: { light: 'green', title: TITLES.good, saved: {}, files: resting },
   'asleep, with long names': { light: 'green', saved: {}, files: resting, kins: longName },
+  'awake, with a long dream': { light: 'green', title: TITLES.good, saved: {}, files: dreamt },
   paused: { light: 'none', saved: {}, act: (panel) => panel.tap('pause') },
   'long texts': { light: 'green', saved: { onAsk: () => ({ text: 'Donaudampfschifffahrtsgesellschaft'.repeat(20) }) }, kins: longName },
   'a test without an answer': { light: 'green', saved: {}, later: { action: { fails: true } }, act: (panel) => panel.tap('test-kin') },

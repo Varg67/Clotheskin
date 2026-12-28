@@ -168,7 +168,7 @@ const MOMENTS = [
   { files: damage(FILES.PLACE, FILES.SLEEP, FILES.OUTFIT) },
   { files: both(asleep({}), rests) }, { files: both(asleep({}), rests), kins: [] }, { files: asleep({ wakeAt: null, status: 'unconfirmed' }) },
   { files: asleep({ wakeAt: iso(slot - HOUR) }) }, { files: both(asleep({}), outfit({ status: 'unconfirmed' }), asked('failed')) },
-  { files: asleep(isAwake) }, { files: asleep({ ...isAwake, since: null, until: null }) },
+  ...[null, { said: 'yes', text: 'I was flying' }, { said: 'no' }, { said: 'unknown' }].map((dream) => ({ files: asleep({ ...isAwake, dream }) })), { files: asleep({ ...isAwake, since: null, until: null }) },
   { saved: { onAsk: said() }, files: asleep({ checkedAt: iso(slot - QUARTER) }), act: wait(5 * MINUTE) },
   { trouble: { kins: LOST }, files: both(asleep({}), rests) },
   { saved: { onAsk: said() }, files: both(place({ checkedAt: iso(slot - QUARTER), actionAt: iso(slot - QUARTER) }), asked('failed')), act: wait(5 * MINUTE) },

@@ -4,10 +4,9 @@
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { APP, chance, openPart } from './part.mjs';
-import { DREAMT, UNKNOWN, dreamOf, dreamText } from './dream-model.mjs';
+import { DREAMT, UNKNOWN, dreamOf, dreamText, isLeftOut } from './dream-model.mjs';
 import { dreamAnswer } from './dreams.mjs';
 import { HABITS, renamed } from './reading.mjs';
-import { timesNamed } from './second-reading.mjs';
 import { NOTHING_WRONG, NOT_TOLD, SleepLife, scripted } from './sleep-life.mjs';
 import { SLIP_NAMES, SOME_SLIPS, fits, inSlip } from './slips.mjs';
 import { DREAMING, NO, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, sleepFile } from './sleep-model.mjs';
@@ -149,8 +148,7 @@ function aboutDream(random) {
   if (isGood) totals['dreams in good form'] += 1;
   if (isTwice) return { text, dreams: [NOT_TOLD] };
   // without the name of the field what the Kin wrote counts
-  const isUnnamed = !isGood && timesNamed(text, 'dreamed') === 0;
-  return { text, dreams: isGood ? [means] : [means, NOT_TOLD, ...(isUnnamed ? [dreamOf(DREAMT, dreamText(dream))] : [])] };
+  return { text, dreams: isGood ? [means] : [means, NOT_TOLD, ...(isLeftOut(text) ? [dreamOf(DREAMT, dreamText(dream))] : [])] };
 }
 
 /** The file with a sleep that is over since a while, of which no dream is asked yet. */

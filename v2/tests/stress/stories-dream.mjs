@@ -148,7 +148,9 @@ export const DREAM_STORIES = {
   16: async (story) => eachSaid(story, [{ dreamed: 'no', dream: 'none' }], { saved: 'no' }),
   17: async (story) => eachSaid(story, [{ dreamed: 'no', dream: BEACH }], { saved: 'no' }),
   18: async (story) => eachSaid(story, ['none', 'None.', undefined].map((dream) => ({ dreamed: 'yes', dream })), { saved: 'unknown' }),
-  19: async (story) => eachSaid(story, [{ dream: BEACH }], { saved: `yes: ${BEACH}`, told: `${BEACH}.` }),
+  19: async (story) => {
+    for (const dream of [BEACH, 'I dreamed of a beach']) await eachSaid(story, [{ dream }], { saved: `yes: ${dream}`, told: `${dream}.` });
+  },
   20: async (story) => eachSaid(story, ['unknown', 'maybe', 'yes, no'].map((dreamed) => ({ dreamed, dream: BEACH })), { saved: 'unknown' }),
   21: async (story) => eachSaid(story, [{ dreamed: 'yes, a strange one', dream: BEACH }], { saved: `yes: ${BEACH}`, told: `${BEACH}.` }),
   22: async (story) => {

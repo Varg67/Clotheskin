@@ -1,6 +1,6 @@
 // What a Kin writes when it is asked for a dream, in all the ways that count and in those that do not. What an answer means is known
 // before it is written. It imports nothing of the app.
-import { DREAMT, LEFT_OUT, NO_DREAM, TEXT_MAX, UNKNOWN, dreamOf, dreamText } from './dream-model.mjs';
+import { DREAMT, LEFT_OUT, NO_DREAM, TEXT_MAX, UNKNOWN, dreamOf, dreamText, isLeftOut } from './dream-model.mjs';
 import { NOT_CLEAR, NOT_KNOWN, explainedWaysOf, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
 import { PRIVATE } from './world.mjs';
 
@@ -14,6 +14,8 @@ export const DREAMS = [
 ].map((what) => `${PRIVATE} ${what}`).concat(TOO_LONG);
 /** Words for no dream that the app does not read as such: they are a text like any other. */
 export const OTHER_WORDS = ['nothing', 'Nothing.', 'no dream', 'nothing I remember'];
+/** Dreams that hold the name of the other field as a name: beside no such field they are not known. */
+const NAMING = ['"dreamed" of a beach', 'dreamed: of a beach', 'DREAMED : of a beach'].map((what) => `${PRIVATE} ${what}`);
 export const NO_TEXT = ['none', 'none', 'None.', 'NONE', ' none ', '[none]', '[None].', ...NOT_KNOWN, '[...]', '', null, undefined];
 
 /** What stands in the field `dreamed`, by what it means. */
@@ -38,7 +40,9 @@ function writeText(random, { stops }) {
 export function dreamAnswer(random, habit) {
   const dreamed = random.pick(MEANINGS);
   const isTold = random.is([DREAMT, LEFT_OUT].includes(dreamed) ? 0.85 : 0.2);
-  const dream = isTold ? writeText(random, habit) : random.pick(NO_TEXT);
+  const isNaming = isTold && dreamed === LEFT_OUT && random.is(0.15);
+  const dream = isNaming ? random.pick(NAMING) : isTold ? writeText(random, habit) : random.pick(NO_TEXT);
   const ways = [DREAMT, NO_DREAM].includes(dreamed) && random.is(habit.explains) ? explainedWaysOf(dreamed) : WRITTEN[dreamed];
-  return { fields: { dreamed: random.pick(ways), dream }, means: dreamOf(dreamed, dreamText(dream)) };
+  const said = isNaming && !isLeftOut(dream) ? UNKNOWN : dreamed;
+  return { fields: { dreamed: random.pick(ways), dream }, means: dreamOf(said, dreamText(dream)) };
 }

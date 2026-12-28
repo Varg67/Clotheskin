@@ -29,6 +29,12 @@ export function dreamText(written) {
   return /^(none\.?|unknown\.?|\.{3}|)$/i.test(text) ? null : [...text].slice(0, TEXT_MAX).join('');
 }
 
+const NAME = [...'dreamed'].join('[\\s\\p{Pd}\\\\]*');
+/** The field `dreamed` in quotes, or with a colon behind it. The word alone is likely in the dream itself, and names nothing. */
+const NAMED = new RegExp(`["“”]${NAME}\\\\?["“”]|(?<![\\p{L}\\p{N}])${NAME}(?:\\\\?["'“”‘’])?\\s*:`, 'iu');
+/** Whether the Kin left out that field in its reply. */
+export const isLeftOut = (reply) => !NAMED.test(reply);
+
 /** What is saved after a reply. `dreamed`: what that field means, and `text` as dreamText() gives it. */
 export function dreamOf(dreamed, text) {
   if (dreamed === NO_DREAM) return { said: NO_DREAM, text: null };

@@ -13,7 +13,7 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 | 3 | Início das 07:45 | O Kin recebe os dois avisos: o do sono, e "In your last sleep you dreamed this: I was walking on a beach." |
 | 4 | O dia segue | Nenhum dos dois é contado de novo. Os dois são retirados às 19:30 |
 | 5 | Dorme de novo às 23:15 | Nada do sonho anterior vai em nenhuma pergunta. De manhã o app pergunta o sonho do sono novo |
-| 6 | Dorme de novo às 14:15, com os avisos ainda no Kin | Os dois são retirados às 14:30, antes de qualquer pergunta |
+| 6 | Dorme de novo às 14:15, com os avisos ainda no Kin | Os dois são retirados às 14:30 |
 
 ## Quando não se pergunta
 
@@ -21,9 +21,9 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 |---|---|---|
 | 7 | Cochilo das 14:15 às 15:15 | Só a roupa. Nenhum aviso de sonho |
 | 8 | Régua em 15 minutos. Dorme às 14:00, diz 17:00 e acorda às 17:00 | São 3 horas exatas: o app pergunta o sonho |
-| 9 | O mesmo, mas acorda às 16:45 | São 2 horas e 45 minutos: só a roupa |
-| 10 | Dorme às 23:15, à 01:15 diz que não dorme, às 02:15 dorme de novo e acorda às 07:30 | À 01:15 o sono tem 2 horas: a roupa. Às 07:30 é o mesmo sono, e o app pergunta o sonho |
-| 11 | Dorme às 23:15, às 03:15 diz que não dorme e conta o sonho, às 04:15 dorme de novo e acorda às 07:30 | O sonho é perguntado só às 03:15. O aviso dele sai às 04:30 e volta às 07:45, com o do sono |
+| 9 | O mesmo, mas diz 16:45 e acorda às 16:45 | São 2 horas e 45 minutos: só a roupa |
+| 10 | Às 00:15 diz que não dorme, à 01:15 dorme de novo, e acorda às 07:30 | Às 00:15 o sono tem 1 hora: a roupa. Às 07:30 é o mesmo sono, desde as 23:15, e o app pergunta o sonho |
+| 11 | Um toque no Play às 03:05. Às 03:15 diz que não dorme e conta o sonho, às 04:15 dorme de novo e acorda às 07:30 | O sonho é perguntado só às 03:15. O aviso dele é contado às 03:30, sai às 04:30 e volta às 07:45, com o do sono |
 | 12 | Pause às 23:50 e Play às 09:50. Às 10:00 diz que acordou | O sono foi até as 07:30, há 2 horas e 30 minutos: o app pergunta o sonho |
 | 13 | O mesmo, com Play às 10:50 e envio às 11:00 | Passaram 3 horas e 30 minutos: só a roupa |
 | 14 | O Kin nunca diz que dorme | Tudo é como antes deste módulo |
@@ -58,7 +58,7 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 | 33 | `sleep.json` não pode ser salvo depois da resposta sobre o sonho | O sonho se perde, e o app pergunta de novo às 08:30 |
 | 34 | O app é interrompido durante a pergunta do sonho | Pergunta de novo às 08:30 |
 | 35 | Contar o aviso do sono falha às 07:45 | O do sonho é contado mesmo assim, e o contrário também |
-| 36 | O fuso não é conhecido | O sonho é perguntado, sem as horas. O aviso do sonho é contado, o do sono não |
+| 36 | O fuso nunca é conhecido. O Kin acorda às 07:30, e o envio das 08:15 fica sabendo | O sonho é perguntado, sem as horas. O aviso do sonho é contado, o do sono não |
 | 37 | A primeira resposta demora 70 segundos | Não sobra tempo. O sonho é perguntado no envio seguinte |
 
 ## Na tela

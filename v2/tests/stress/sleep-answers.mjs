@@ -6,6 +6,7 @@ import { HOUR } from './notes-model.mjs';
 import { APP, chance, openPart } from './part.mjs';
 import { renamed } from './reading.mjs';
 import { NOTHING_WRONG, SleepLife, scripted } from './sleep-life.mjs';
+import { SLIP_NAMES, SOME_SLIPS, fits, inSlip } from './slips.mjs';
 import { NO, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES } from './sleep-model.mjs';
 import { NO_HOURS, WRITTEN } from './sleeper.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
@@ -16,7 +17,8 @@ const [{ id: KIN }] = KINS;
 const DAY = Date.parse('2026-06-01T00:00:00Z');
 const REFUSED = 12000; // characters: more than the app reads of a reply
 
-const totals = { sends: 0, 'replies in good form': 0, 'hours in good form': 0, 'damaged replies': 0, 'of them understood': 0, 'of them not': 0 };
+const SLIPPED = 'of both in badly written JSON';
+const totals = { sends: 0, 'replies in good form': 0, 'hours in good form': 0, [SLIPPED]: 0, 'damaged replies': 0, 'of them understood': 0, 'of them not': 0 };
 
 /** The JSON as text, in one of the ways that all mean the same. */
 const FORMS = [
@@ -43,8 +45,24 @@ const DAMAGES = [
 /** Two answers in one reply are none. `text` holds the first. */
 const withAnother = (text, fields, other) => ({ text: `${text} ${JSON.stringify({ ...fields, ...other })}`, isTwice: true });
 
+const BESIDE_SLIPS = [['', ''], ['Sure! ', ''], ['Here it is:\n', '\nGood night!'], ['```json\n', '\n```'], ['*yawns, {half asleep}* ', ' Good night!']];
+/** The reply of a Kin that writes its JSON wrong, as { text, isGood }, or null when these fields cannot be written so. */
+function slipped(random, fields) {
+  const { text, slips } = inSlip(random, random.pick([...SLIP_NAMES, SOME_SLIPS]), { said: fields, last: Object.keys(fields).at(-1) });
+  if (!slips) return null;
+  const [before, after] = random.pick(BESIDE_SLIPS.filter((words) => fits(slips, ...words)));
+  if (random.is(0.5)) {
+    totals[SLIPPED] += 1;
+    return { text: before + text + after, isGood: true };
+  }
+  totals['damaged replies'] += 1;
+  return { text: random.pick(DAMAGES)(random, text, spotsIn(text, Object.values(fields).at(-1))) ?? text, isGood: false };
+}
+
 /** A reply as { text, isGood, isTwice }. `other` holds another value, that a second JSON may say: only beside a clear one. */
 function written(random, fields, { value, other }) {
+  const badly = random.is(0.3) && slipped(random, fields);
+  if (badly) return badly;
   const entries = Object.entries(fields);
   const ordered = Object.fromEntries(random.is(0.3) ? entries.reverse() : entries);
   const form = random.pick(FORMS)(ordered);

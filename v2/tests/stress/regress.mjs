@@ -13,7 +13,7 @@
 //          same: the sends, the questions about the outfit, the notes, place.json and the log. In the question of the clock only the
 //          words about the sleep are new. sleep.json comes late, fails or is damaged: a start waits for it 2 seconds longer than for its
 //          other files at most, and it is saved beside place.json (regress-sleep.mjs). More ways to write an answer are read now,
-//          about the place and the outfit too (READINGS), and the question says in which field the yes goes. Tried from af24983
+//          about the place and the outfit too (READING_RULES), and the question says in which field the yes goes. Tried from af24983
 // A rule is given to the older version, which then makes the same start again, or what it explains is worked out from the
 // rule. All the rest of the start must be the same: a change that comes along with an explained one is wrong.
 //   node v2/tests/stress/regress.mjs --against <git revision> [--explain notes|files|lock|sleep]
@@ -25,7 +25,7 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { EVERY, LOCKED_WAIT, LOG_LENGTH, MINUTE, Model, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, usualWait, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
-import { FILES_OF_THE_SLEEP, READINGS, mayLog, openSleepTrouble, saysWhere, waitAfter, waitBefore, withoutSleep } from './regress-sleep.mjs';
+import { FILES_OF_THE_SLEEP, READING_RULES, mayLog, openSleepTrouble, readBy, saysWhere, waitAfter, waitBefore, withoutSleep } from './regress-sleep.mjs';
 import { SLEEP_FILE } from './sleep-model.mjs';
 import { SAME_ALONE, isOutfit, openTrouble } from './trouble.mjs';
 import { KINS, createWorld, failure, loadApp } from './world.mjs';
@@ -267,16 +267,20 @@ function heldIn(question, files, kinId) {
   if (question.includes('"same_place"')) return JSON.parse(files.get(FILES.PLACE)).places[kinId];
   return question.includes('"same_outfit"') ? JSON.parse(files.get(FILES.OUTFIT)).outfits[kinId] : {};
 }
-const isAnswer = (text) => Boolean(text?.startsWith('{') && text.endsWith('}'));
+/** The fields that this version asks for with a question of the older one, in their order: about the place it asks for the sleep too. */
+function namesIn(question) {
+  const names = Object.keys(JSON.parse(question.split('\n').at(-1)));
+  return isOutfit(question) ? names : [...new Set([...names, 'asleep'])];
+}
 
-/** What the older version hears by these rules of READINGS. Its record must hold what the Kin wrote, but for a reply that was `found`. */
-function readBy(rules, { onAsk, found }, then) {
+/** What the older version hears by these reading rules. Its record must hold what the Kin wrote, but for a reply that was `found`. */
+function hearsBy(rules, { onAsk, found }, then) {
   const written = new Map();
   then.onAsk = (n, question) => {
     const answer = onAsk(n, question);
-    if (!isAnswer(answer.text)) return answer;
     const held = heldIn(question, then.files, then.asks.at(-1).kinId);
-    const text = rules.reduce((json, rule) => READINGS[rule](json, held), answer.text);
+    const text = readBy(rules, answer.text, { names: namesIn(question), held });
+    if (text === answer.text) return answer;
     written.set(text, answer.text);
     return { ...answer, text };
   };
@@ -291,7 +295,7 @@ function readBy(rules, { onAsk, found }, then) {
 async function withReadings(then, { names, olderStart }) {
   let start = then;
   const rules = [];
-  for (const rule of Object.keys(READINGS)) {
+  for (const rule of READING_RULES) {
     rules.push(rule);
     const next = await olderStart([], rules);
     if (told(next) !== told(start)) names.push(rule);
@@ -306,8 +310,8 @@ async function withReadings(then, { names, olderStart }) {
  */
 async function withTheSleep(older, worlds, { sleep, names, olderBy }) {
   const { onAsk } = worlds.then;
-  const olderStart = async (waits, rules = Object.keys(READINGS)) => {
-    const asWritten = readBy(rules, { onAsk, found: worlds.found }, worlds.then);
+  const olderStart = async (waits, rules = READING_RULES) => {
+    const asWritten = hearsBy(rules, { onAsk, found: worlds.found }, worlds.then);
     const isSame = (call) => (wait) => wait && call.join() === [wait.call, wait.path, wait.nth].join();
     return asWritten(await olderBy((...call) => waits.find(isSame(call))?.extra ?? 0));
   };

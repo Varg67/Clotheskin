@@ -1,6 +1,7 @@
 // The stories of docs/guides/cenarios-conexao.md on the real panel beside the real app, by their number, and from 49 on those of
 // cenarios-sono.md that are about the panel. For each: which sends went out, and what the panel says of it. Written from the guides
-// and the approved texts, not from the code. `cards`, `lost`, `same` and `doubt` are no stories: they hold other sentences of the cards.
+// and the approved texts, not from the code. `cards`, `lost`, `same`, `doubt` and `slips` are no stories: they hold other sentences of the
+// cards.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
@@ -10,10 +11,11 @@ import { EVERY, MINUTE } from './model.mjs';
 import { AHEAD, DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './panel-story.mjs';
 import { iso } from './part.mjs';
 import { NO, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, topicOf } from './sleep-model.mjs';
+import { SLIPS, withSlips } from './slips.mjs';
 import { KINS, failure } from './world.mjs';
 
 const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
-const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'lost', 'same', 'doubt', 'cards']);
+const part = openStories([...numbers(1, 28), ...numbers(49, 53), ...numbers(59, 62), 'lost', 'same', 'doubt', 'slips', 'cards']);
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
 const [ISA, BO] = KINS;
 
@@ -421,7 +423,7 @@ async function wrongClock(s) {
 // The sleep. The nights begin as the guide says: Play at 22:02, Isa asleep from 23:15 and awake at 07:30. Later hours count on.
 
 const AWAKE_AT = '31:30';
-const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'lost', 'same', 'doubt', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
+const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(49, 53), '59', '60', 'lost', 'same', 'doubt', 'slips', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
 
 /** What Isa says from 22:02 on. `sleeps`: of her sleep, by the time from which she does. `ways`: how a question goes, by its topic. */
 function goesToBed(s, { sleeps = { '23:15': YES, [AWAKE_AT]: NO }, ways = {} } = {}) {
@@ -581,6 +583,40 @@ const NIGHTS = {
     says({ same_place: 'yes, still here', place: 'bedroom' });
     await openAt(s, '26:18');
     await s.shows(thePlace('Place confirmed', 'Confirmed at 02:15. The same since 4 Aug, 22:15.'));
+  },
+  /**
+   * Badly written JSON: the panel reads what the run read. So it says that a reply could not be saved only when that is so, and shows
+   * one of which nothing was read.
+   */
+  async slips(s) {
+    const NOT_SAVED = 'could not be saved';
+    const says = (text) => s.kinIs((n, question) => ({ text: topicOf(question) === PLACE ? text : '{"same_outfit":"yes"}' }));
+    const isTold = async (right) => s.same(`"${NOT_SAVED}" on the panel`, Object.values(await s.day.texts()).some((text) => text.includes(NOT_SAVED)), right);
+    const place = "Isa's room";
+    const roomBy = (slip) => withSlips(Object.entries({ same_place: 'no', place, action: 'reading "Dune" again', asleep: 'no' }), SLIPS[slip]);
+    goesToBed(s);
+    await s.until('22:18');
+    let hour = 23;
+    for (const slip of Object.keys(SLIPS)) {
+      says(roomBy(slip));
+      await s.until(`${hour}:18`);
+      await s.shows({ 'place-title': 'Place confirmed', place, action: 'reading "Dune" again', 'sleep-title': 'Awake', 'reply-text': '' });
+      await isTold(false);
+      hour += 1;
+    }
+    says("{'same_place':'no','place':'garden','action':'cooking','asleep':'no'}");
+    s.world.plan = (call, path) => (call === 'write' && path === FILES.PLACE ? OFFLINE() : {});
+    await s.until(`${hour}:18`);
+    await s.shows({ place, 'reply-text': '' });
+    await isTold(true);
+    s.world.plan = () => ({});
+    for (const unread of ["{'same_place':'no','place':'garden','action':'cook", '{same_place:"no",place:"garden",place:"sofa",asleep:"no"}']) {
+      hour += 1;
+      says(unread);
+      await s.until(`${hour}:18`);
+      await s.shows({ 'place-title': 'Place not confirmed', place, 'reply-text': unread });
+      await isTold(false);
+    }
   },
   /** What the table "In the panel" of docs/modules/sleep.md says beside what the stories do. */
   async cards(s) {

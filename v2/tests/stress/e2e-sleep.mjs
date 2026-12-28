@@ -5,7 +5,8 @@ import { NOTE_COUNTS, NOTES, NotesOfDay } from './e2e-notes.mjs';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { HOUR, SLEEP } from './notes-model.mjs';
 import { chance } from './part.mjs';
-import { wrappedAndStopped } from './reading.mjs';
+import { HABITS, wrappedAndStopped } from './reading.mjs';
+import { SLIP_NAMES, SOME_SLIPS, inSlip } from './slips.mjs';
 import {
   NO, NOTHING, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, afterWaking, clockAt, followsAfter, isCounted, noteAt,
   restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
@@ -40,6 +41,12 @@ export function eveningOf(seed) {
   let t = FIRST;
   while (Number.parseInt(clockAt(t, tz), 10) !== BEDTIME) t += QUARTER;
   return { tz, t: t + random.below(6) * QUARTER };
+}
+
+/** Every other Kin that sleeps always writes its JSON wrong, each in another way. */
+export function habitOf(seed) {
+  const slips = [...SLIP_NAMES, SOME_SLIPS];
+  return seed % 2 ? HABITS[slips[((seed - 1) / 2) % slips.length]] : HABITS.usual;
 }
 
 export class SleepOfDay {
@@ -80,7 +87,8 @@ export class SleepOfDay {
     const minutes = [t, platform.now()]; // the start may have passed a minute since
     const isRight = minutes.some((minute) => wakingQuestion({ name }, minute, tz) === question);
     if (!isRight) this.day.wrong(`the question about the hour is ${JSON.stringify(question)}`);
-    return JSON.stringify({ wake_at: this.says.hour });
+    const { place } = this.day.answers;
+    return inSlip(place.random, place.habit.slip, { said: { wake_at: this.says.hour }, last: 'wake_at' }).text;
   }
 
   /** The send got its reply. */

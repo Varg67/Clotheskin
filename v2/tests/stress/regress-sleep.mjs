@@ -1,12 +1,14 @@
 // What `regress.mjs --explain sleep` knows of the sleep: what goes wrong with sleep.json and what the Kin says of its sleep, for this
 // version alone, and what the older version is given for it, by docs/modules/sleep.md: the words of the question that are new, and the
 // time that sleep.json may take. And by communication.md, how this version reads an answer: in brackets, with a full stop, with an
-// explanation, with names in another spelling, and one that says "same".
+// explanation, with names in another spelling, one that says "same", and one in badly written JSON.
 import { FILES } from '../../src/core/saved.js';
 import {
   NOT_CLEAR, NOT_KNOWN, SAME_WAYS, differs, isExplainedYes, isSame, renamed, unwrapped, waysOf, withUsualNames, withoutExplanation,
   withoutStop, wrapped, wrappedAndStopped,
 } from './reading.mjs';
+import { secondReading } from './second-reading.mjs';
+import { SLIP_NAMES, SOME_SLIPS, inSlip } from './slips.mjs';
 import { SLEEP_COPY, SLEEP_FILE, WAIT_MAX } from './sleep-model.mjs';
 import { FAILURES, chanceOf } from './trouble.mjs';
 
@@ -38,15 +40,19 @@ export function withoutSleep(question) {
 const NOT_ASLEEP = ['no', 'no', 'no', 'no', ...waysOf('no'), ...NOT_KNOWN, ...NOT_CLEAR, undefined];
 const NO_JSON = ['hello', '', '{"place":'];
 
+/** Now and then an answer with a slip in its JSON. */
+const slipped = (own, said, last) => inSlip(own, own.is(0.2) ? own.pick([...SLIP_NAMES, SOME_SLIPS]) : null, { said, last });
+
 /** The nth reply about the place in this start. */
 function replyOf(own) {
   if (own.is(0.2)) return own.pick(NO_JSON);
-  const json = JSON.stringify({
+  const said = {
     same_place: own.pick([own.pick(waysOf('yes')), own.pick(waysOf('no')), own.pick([...NOT_KNOWN, ...NOT_CLEAR]), undefined]),
     place: own.pick(['garden', 'kitchen', 'garden', 'kitchen', 'home_office', wrapped('garden'), wrappedAndStopped('kitchen'), own.pick(SAME_WAYS), 'unknown']),
-    action: own.pick(['reading', 'unknown']), asleep: own.pick(NOT_ASLEEP),
-  });
-  return own.is(0.2) ? renamed(own, json) : json;
+    action: own.pick(['reading', 'reading "Dune" again', 'unknown']), asleep: own.pick(NOT_ASLEEP),
+  };
+  const { text, slips } = slipped(own, said, 'asleep');
+  return !slips && own.is(0.2) ? renamed(own, text) : text;
 }
 
 const withValues = (json, change) => JSON.stringify(JSON.parse(json), (name, value) => (typeof value === 'string' ? change(value, name) : value));
@@ -61,6 +67,8 @@ const DECORATIONS = [
 function decorated(own, text) {
   if (!text?.startsWith('{')) return text;
   const written = own.is(0.6) ? withValues(text, own.pick(DECORATIONS)(own)) : text;
+  const { text: wrong, slips } = slipped(own, JSON.parse(written), 'accessories');
+  if (slips) return wrong;
   return own.is(0.2) ? renamed(own, written) : written;
 }
 
@@ -76,11 +84,21 @@ function isDoubtful(json, held) {
     && said.some(([name, value]) => KEEPS.includes(name) && differs(value, held[name]));
 }
 
+/** An answer in badly written JSON as the right one that it stands for. Any other stays, also one that the document does not settle. */
+function inRightJson(text, names) {
+  const { json, isOpen } = secondReading(text, names);
+  return json && !isOpen ? json : text;
+}
+const isObject = (text) => { try { return typeof JSON.parse(text) === 'object'; } catch { return false; } };
+/** The answer in a text as right JSON but for its names, or null. Curly quotes were always read. */
+const rightIn = (text) => [text, text?.replace(/[“”]/g, '"')].find((one) => one?.startsWith('{') && isObject(withUsualNames(one))) ?? null;
+const BADLY_WRITTEN = 'an answer in badly written JSON counts';
+
 /**
  * The rules by which this version reads more answers, one after the other: each gives a reply as the older version understands it, and
  * leaves any other as it is. `held`: what the question held, by the names of its fields.
  */
-export const READINGS = {
+const READINGS = {
   'a name in another spelling counts, and a backslash before an underscore goes': withUsualNames,
   'an answer in brackets counts': (json) => withValues(json, (value) => (value.trim().endsWith(']') ? unwrapped(value) : value)),
   'a full stop after the brackets does no harm': (json) => withValues(json, (value) => (value.trim().endsWith('].') ? unwrapped(value) : value)),
@@ -90,6 +108,14 @@ export const READINGS = {
   '"same" stands for what is saved': (json, held) => (
     withValues(json, (value, name) => (KEEPS.includes(name) && isSame(value) ? (held[name] ?? 'unknown') : value))),
 };
+
+export const READING_RULES = [BADLY_WRITTEN, ...Object.keys(READINGS)];
+/** A reply as the older version understands it by these rules. `names`: the fields of the question, `held`: what it held in them. */
+export function readBy(rules, text, { names, held }) {
+  const json = rightIn(rules.includes(BADLY_WRITTEN) && typeof text === 'string' ? inRightJson(text, names) : text);
+  if (json === null) return text;
+  return rules.filter((rule) => rule in READINGS).reduce((said, rule) => READINGS[rule](said, held), json);
+}
 
 /** What goes wrong with sleep.json, and what the Kin says, in the starts of a world. `n` is the number of the start. */
 export function openSleepTrouble(seed) {

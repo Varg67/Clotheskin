@@ -4,6 +4,7 @@
 import { FILES } from '../../src/core/saved.js';
 import { chance } from './part.mjs';
 import { HABITS, NOT_CLEAR, NOT_KNOWN, SAME_WAYS, explainedWaysOf, renamed, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
+import { fits, inSlip } from './slips.mjs';
 import { PRIVATE } from './world.mjs';
 
 const LEFT_OUT = 'left out';
@@ -28,6 +29,8 @@ const AS_ONE_PIECE = [(dress) => [dress, 'One-Piece'], (dress) => ['one piece', 
 const DRESSES = ['red dress', 'long robe'];
 
 const things = (...names) => names.map((name) => `${PRIVATE} ${name}`);
+/** The same things with quotes in their names, for a Kin that writes its JSON wrong. */
+const quoted = (all) => all.map((name) => (name.startsWith(PRIVATE) ? `${name}'s "old" one` : name));
 /** `parts`: what the Kin may say in each field. `needs`: without any of these an answer names nothing new. */
 const TOPICS = {
   place: { path: FILES.PLACE, key: 'places', needs: ['place'], parts: { place: things('kitchen', 'home_office', 'garden') } },
@@ -44,8 +47,9 @@ const NO_PLACE = { place: null, since: null, checkedAt: null, status: 'unconfirm
 /** What a Kin says and what is saved of it, about its `topic`: place or outfit. `habit`: how it writes, one of HABITS. */
 class Answers {
   constructor(topic, random) {
-    // `judged`: how many answers left out the field "same" and counted by what the Kin wrote
-    Object.assign(this, { ...TOPICS[topic], topic, random, byKin: {}, judged: 0, habit: HABITS[random.pick(Object.keys(HABITS))] });
+    // `judged`: how many answers left out the field "same" and counted by what the Kin wrote. `slipped`: how many were no right JSON
+    Object.assign(this, { ...TOPICS[topic], topic, random, byKin: {}, judged: 0, slipped: 0 });
+    this.habit = HABITS[random.pick(Object.keys(HABITS))];
   }
 
   names(said) { return this.needs.some((part) => said?.[part]); }
@@ -67,6 +71,15 @@ class Answers {
     const said = { thing, text: written.trim() };
     if (random.is(stops)) return [wrappedAndStopped(written), said];
     return [random.is(0.1) ? wrapped(written) : written, said];
+  }
+
+  /** The answer of a Kin that always makes this slip: with the names of the question, and nothing beside it. */
+  writeWrong(means, written, { slip }) {
+    const value = this.random.pick(SAME[means]);
+    const said = { [`same_${this.topic}`]: value, ...written };
+    const { text, slips } = inSlip(this.random, slip, { said, last: this.topic === 'place' ? 'asleep' : 'accessories' });
+    this.slipped += slips !== null;
+    return { text, slips, isClear: true, isExplained: YES_EXPLAINED.includes(value) };
   }
 
   /**
@@ -96,7 +109,7 @@ class Answers {
     const { random, parts } = this;
     const [written, said] = [{}, {}];
     for (const [part, all] of Object.entries(parts)) {
-      const others = habit.copies ? all : all.filter((one) => one !== saved?.[part]?.thing);
+      const others = (habit.slip ? quoted(all) : all).filter((one) => habit.copies || one !== saved?.[part]?.thing);
       const thing = random.is(0.15) ? null : (old?.[part]?.thing ?? random.pick(others));
       [written[part], said[part]] = random.is(habit.same) ? [random.pick(SAME_WAYS), SAVED] : this.tell(thing, habit);
     }
@@ -121,8 +134,10 @@ class Answers {
       [written[last], said[last]] = ['unknown', null];
     }
     const means = random.pick(MEANINGS);
-    const { text, isClear, isExplained } = this.write(means, written, habit);
-    return { means: isClear ? means : 'unclear', said, isExplained, text: `${random.pick(['', 'Sure! '])}${text}` };
+    const write = habit.slip ? 'writeWrong' : 'write';
+    const { text, slips = null, isClear, isExplained } = this[write](means, written, habit);
+    const before = random.pick(['', 'Sure! ']);
+    return { means: isClear ? means : 'unclear', said, isExplained, text: `${slips && !fits(slips, before, '') ? '' : before}${text}` };
   }
 
   /** Now and then the Kin wears one piece, and always when it names what is saved and that is one. */

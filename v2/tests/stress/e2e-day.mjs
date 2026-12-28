@@ -7,7 +7,7 @@ import { FILES } from '../../src/core/saved.js';
 import { answersOf } from './answers.mjs';
 import { openNetPanel, readChoice, readTexts } from './browser.mjs';
 import { NotesOfDay } from './e2e-notes.mjs';
-import { SleepOfDay } from './e2e-sleep.mjs';
+import { SleepOfDay, habitOf } from './e2e-sleep.mjs';
 import { TITLES, isKnownGone, rightLight } from './light-model.mjs';
 import { MINUTE, Model, QUARTER } from './model.mjs';
 import { chance, iso } from './part.mjs';
@@ -73,6 +73,7 @@ export class Day {
     Object.assign(this, { last: null, isHeldOnPanel: false, isRefusing: false, onCall: () => null });
     this.notes = withNotes ? new NotesOfDay(chance(seed), { totals, wrong: (what) => this.wrong(what) }) : null;
     this.sleep = evening ? new SleepOfDay(this) : null;
+    if (evening) this.answers.place.habit = habitOf(seed);
   }
 
   /** The same thing is told once a day. */
@@ -332,6 +333,9 @@ export class Day {
     this.same('light', texts.light, light);
     if (titles.length && !titles.includes(texts['light-title'])) this.wrong(`the light is called ${texts['light-title']}, right is ${titles.join(' or ')}`);
   }
+
+  /** How many answers were no right JSON. */
+  get slipped() { return this.answers.place.slipped + this.answers.outfit.slipped; }
 
   /** How many answers counted by what the Kin wrote, because they left out whether it was the same. */
   get judged() { return this.answers.place.judged + this.answers.outfit.judged; }

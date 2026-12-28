@@ -6,15 +6,16 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { DREAMT, isDreamDue } from './dream-model.mjs';
 import { EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
+import { toldIn } from './notes-check.mjs';
 import { DREAM, HOUR, KEYS } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { NOTHING_WRONG, SleepLife } from './sleep-life.mjs';
 import {
   DREAMING, NO, OUTFIT, PLACE, QUESTIONS_MAX, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, clockAt, hourIn, isCounted,
-  isSleeping, recordOf, sleepsIn,
+  isSleeping, notesAt, recordOf, sleepsIn,
 } from './sleep-model.mjs';
 import { STYLE_NAMES, Sleeper } from './sleeper.mjs';
-import { KINS, PRIVATE, failure, loadApp } from './world.mjs';
+import { KINS, PRIVATE, failure, isUsable, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 200, days: 7, style: ['any', ...STYLE_NAMES] });
 const app = await loadApp(part.app);
@@ -57,6 +58,7 @@ const OF_A_DREAM = {
 };
 const ALL_AT_ONCE = 'every call may fail or be slow';
 /** What can go wrong in a start, by its name. Each makes it anew, with the chance of the world. */
+const ONE_NOTE = 'one of the two notes fails';
 const LATE_REPLY = 'the reply comes late';
 const TROUBLES = {
   'the question of the clock fails': (random) => asked(PLACE, { fails: random.pick(FAILURES), ms: 1000 }),
@@ -81,6 +83,10 @@ const TROUBLES = {
   'the record is not saved after the reply': (random) => planned(savesRecord, { fails: random.pick(FAILURES), lands: random.is(0.5) }, 2),
   'the run ends at a save of the record': (random) => planned(savesRecord, { kill: random.pick(['before', 'after']) }, 1 + random.below(2)),
   'a note fails': (random) => planned((call) => ['tell', 'takeBack'].includes(call), { fails: random.pick(FAILURES), lands: random.is(0.3) }),
+  [ONE_NOTE]: (random) => {
+    const key = random.pick(KEYS);
+    return planned((call, path) => ['tell', 'takeBack'].includes(call) && path === key, { fails: random.pick(FAILURES), lands: random.is(0.3) });
+  },
   'the buttons are not read again': () => ({ plan: (call, path, n) => (isOf('read', FILES.RUN)(call, path) && n > 1 ? { fails: OFFLINE } : {}) }),
   [ALL_AT_ONCE]: (random) => {
     const share = random.pick([0.1, 0.3]);
@@ -97,7 +103,8 @@ const NAMES = [...Object.keys(TROUBLES), ...Array.from({ length: 5 }, () => ALL_
 const DAMAGED = ['', '{', 'null', '[]', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":{"k1":{"isAsleep":"yes"}}}'];
 
 const totals = { starts: 0, sends: 0 };
-const happened = Object.fromEntries(NAMES.map((name) => [name, 0]));
+const MUST_HAPPEN = [...NAMES, 'dreams saved', 'dreams told to the Kin', 'both notes told at once', 'one note told while the other fails'];
+const happened = Object.fromEntries(MUST_HAPPEN.map((name) => [name, 0]));
 const LOST_ZONE = 'a yes with a saved hour in a zone that is not known any more';
 const count = (what, times = 1) => { if (times) happened[what] = (happened[what] ?? 0) + Number(times); };
 
@@ -144,6 +151,10 @@ function countDreamNotes({ start: { tz, kin }, calls }) {
   count('dreams told without a zone', tz === null && told.length);
   const isBack = (key) => calls.some((call) => call.key === key && call.hours === 0 && call.kinId === kin);
   count('both notes taken back at once', KEYS.every(isBack));
+  const endOf = (one) => calls.find(({ key, hours, kinId }) => key === one && hours > 0 && kinId === kin)?.end;
+  const ends = KEYS.map(endOf);
+  count('both notes told at once', ends.every((end) => end === 'ok'));
+  count('one note told while the other fails', ends.includes('ok') && ends.includes('failed'));
 }
 
 /** What came of a dream in a start with a reply that counts. `now`: what is saved after it. */
@@ -217,11 +228,20 @@ function mayTellADream(life) {
   return isDreamDue(afterAnswer(saved, NO, slot), slot);
 }
 
+/** Whether the next start has both notes to tell. */
+function hasBothToTell(life) {
+  const { clock, world } = life;
+  const told = toldIn(world)[clock.kin] ?? {};
+  const wanted = notesAt(savedOf(life), { t: world.t, tz: isUsable(world.tz) ? world.tz : null });
+  return KEYS.every((key) => wanted[key] && !told[key]);
+}
+
 /** What goes wrong in a start, or null. After a question about the hour the outfit is next, and there a late reply matters most. */
 function troubleOf(life, random, share) {
   const { follow } = life;
   if (random.is(share) && mayTellADream(life)) return random.pick([...Object.keys(OF_A_DREAM), LATE_REPLY]);
   if (follow === WAKING && random.is(0.6)) return LATE_REPLY;
+  if (random.is(share) && hasBothToTell(life)) return ONE_NOTE;
   return random.is(share) ? random.pick(NAMES) : null;
 }
 

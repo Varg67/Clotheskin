@@ -33,6 +33,10 @@ test('only until 3 hours after its end (stories 12, 13 and 27)', () => {
   assert.equal(isDreamDue(NIGHT, plusMs(at('07:30'), HOURS_3 + 1)), false, 'one millisecond more');
 });
 
+test('only while fewer than 3 questions went out in that sleep (story 27)', () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map((dreamQuestions) => isDreamDue({ ...NIGHT, dreamQuestions }, at('07:45'))), [true, true, true, false, false]);
+});
+
 test('not with an end after the send, and not with one before its beginning: a clock stepped back', () => {
   assert.equal(isDreamDue(NIGHT, plusMs(at('07:30'), -1)), false);
   assert.equal(isDreamDue(NIGHT, at('07:15')), false);

@@ -146,17 +146,34 @@ test('a dream is told as the Kin wrote it (stories 19, 21 and 23 to 25)', async 
   for (const [reply, dream] of cases) assert.equal(await toldAfter(reply), `In your last sleep you dreamed this: ${dream}`);
 });
 
-test('a question without a reply: asked again at the next sends for 3 hours, and the outfit waits (stories 26 and 27)', async () => {
+test('a question without a reply: three times at most, and the outfit waits (stories 26 and 27)', async () => {
   const world = await night();
   world.replies.dream = () => { throw OFFLINE; };
   assert.deepEqual(await until(world, at('11:35')),
-    ['07:30 place dream', '08:30 place dream', '09:30 place dream', '10:30 place dream', '11:30 place outfit']);
+    ['07:30 place dream', '08:30 place dream', '09:30 place dream', '10:30 place outfit', '11:30 place outfit']);
   assert.ok(world.ends.every(({ ok }) => ok));
+  assert.deepEqual([world.sleep().dreamQuestions, world.sleep().dream], [3, null]);
+  const often = await night({ intervalMin: 15 });
+  often.replies.dream = () => { throw OFFLINE; };
+  assert.deepEqual(await until(often, at('08:35')), ['07:30 place dream', '07:45 place dream', '08:00 place dream', '08:15 place outfit', '08:30 place outfit']);
   const once = await night();
   once.replies.dream = () => { throw OFFLINE; };
   await once.runUntil(at('07:35'));
   delete once.replies.dream;
   assert.deepEqual(await until(once, at('09:35')), ['07:30 place dream', '08:30 place dream', '09:30 place outfit']);
+});
+
+test('the count goes on in the same sleep, and begins again with another (story 27)', async () => {
+  const says = [[at('23:15'), 'yes'], [at('03:15'), 'no'], [at('04:15'), 'yes'], [at('07:30'), 'no'], [at('10:30'), 'yes'], [next('13:30'), 'no']];
+  const world = await resting({ says });
+  world.replies.dream = () => { throw OFFLINE; };
+  await world.runUntil(at('03:05'));
+  world.play();
+  const followed = async (iso, by) => (await until(world, iso)).filter((send) => send.endsWith(by)).map((send) => send.slice(0, 5));
+  assert.deepEqual(await followed(at('10:20'), 'dream'), ['03:15', '07:30', '08:30']);
+  await world.runUntil(next('12:20'));
+  assert.deepEqual([world.slept(), world.sleep().dreamQuestions], [['10:30', null], 0]);
+  assert.deepEqual(await followed(next('16:50'), 'dream'), ['13:30', '14:30', '15:30']);
 });
 
 /** The send of 07:30, with something that happens while the question about the dream is out. */
@@ -173,7 +190,8 @@ test('Stop during the question: thrown away, and asked after the next Play (stor
   const world = await interrupted((one) => one.set({ run: 'stopped' }));
   await world.runUntil(at('08:05'));
   world.play();
-  assert.deepEqual([world.sleep().dream, await until(world, at('08:20'))], [null, ['08:15 place dream']]);
+  assert.deepEqual([world.sleep().dream, world.sleep().dreamQuestions], [null, 1], 'it counts');
+  assert.deepEqual(await until(world, at('08:20')), ['08:15 place dream']);
 });
 
 test('another Kin during the question: saved for neither, told to nobody (story 29)', async () => {
@@ -202,18 +220,24 @@ test('sleep.json cannot be read at 07:30: the outfit, and the dream at the next 
   assert.deepEqual(await until(world, at('08:35')), ['08:30 place dream']);
 });
 
-test('a dream that cannot be saved is lost, and asked again (story 33)', async () => {
-  const world = await interrupted((one) => { one.broken = (call, path) => (call === 'write' && path === FILE ? OFFLINE : null); });
+test('a dream that cannot be saved is lost, and asked again: three times in all (story 33)', async () => {
+  const refuse = (one) => { one.broken = (call, path) => (call === 'write' && path === FILE ? OFFLINE : null); };
+  const world = await interrupted(refuse);
   assert.deepEqual([world.sleep().dream, world.slept(), world.ends.at(-1).ok], [null, ['23:15', '07:30'], true]);
   world.broken = () => null;
   assert.deepEqual([await until(world, at('08:35')), world.sleep().dream.said], [['08:30 place dream'], 'yes']);
+  const never = await night();
+  never.during = (question) => { if (question.includes('Do you remember a dream')) refuse(never); };
+  assert.deepEqual(await until(never, at('10:35'), { before: () => { never.broken = () => null; } }),
+    ['07:30 place dream', '08:30 place dream', '09:30 place dream', '10:30 place outfit']);
 });
 
 test('cut off during the question: asked again (story 34)', async () => {
   let files;
   const world = await interrupted((one) => { files = new Map(one.files); });
   world.files = files; // nothing after that moment happened
-  assert.deepEqual([await until(world, at('08:35')), world.sleep().dream.said], [['08:30 place dream'], 'yes']);
+  assert.equal(world.sleep().dreamQuestions, 1, 'it counts');
+  assert.deepEqual([await until(world, at('08:35')), world.sleep().dream.said, world.sleep().dreamQuestions], [['08:30 place dream'], 'yes', 2]);
 });
 
 test('telling one of the notes fails: the other is told all the same (story 35)', async () => {
@@ -240,12 +264,12 @@ test('without a known time zone: asked without the hours, and only the dream is 
 test('no time left after a slow reply: nothing follows, and the dream comes with the next send (story 37)', async () => {
   const world = await night();
   world.replyMs = 70000;
-  assert.deepEqual(await until(world, at('07:35')), ['07:30 place']);
+  assert.deepEqual([await until(world, at('07:35')), world.sleep().dreamQuestions], [['07:30 place'], 0]);
   world.replyMs = 4000;
   assert.deepEqual(await until(world, at('08:35')), ['08:30 place dream']);
 });
 
-test('nights at random: one reply about a dream per sleep, never asked asleep, and the clock and the log know nothing of it', async () => {
+test('nights at random: one reply about a dream and three questions per sleep, never asked asleep, and the clock and the log know nothing of it', async () => {
   let seed = 7;
   const random = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
   let dreams = 0;
@@ -253,9 +277,12 @@ test('nights at random: one reply about a dream per sleep, never asked asleep, a
     const says = Array.from({ length: 30 }, (_, i) => [new Date(Date.parse(at('22:15')) + i * 1800000).toISOString(), ['yes', 'yes', 'yes', 'no', undefined][random(5)]]);
     const live = async (reply) => {
       const world = sleeper({ says, intervalMin: [15, 60][n % 2], wakes: ['07:30', '04:00', 'unknown'][n % 3] });
-      const replied = [];
+      const [asked, replied] = [[], []];
       world.replies.dream = () => {
-        assert.equal(world.sleep().isAsleep, false);
+        const { isAsleep, since, dreamQuestions } = world.sleep();
+        asked.push(since);
+        assert.deepEqual([isAsleep, dreamQuestions], [false, asked.filter((other) => other === since).length]);
+        assert.ok(dreamQuestions <= 3);
         const text = reply();
         replied.push(world.sleep().since);
         return text;

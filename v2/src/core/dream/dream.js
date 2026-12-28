@@ -1,17 +1,18 @@
 // The dream of a Kin's last sleep: when it is asked, and what a reply about it saves. Whether it dreamed is what the Kin
 // says, with yes or no: nothing is read from its other words.
 import { LEFT_OUT, NO, UNKNOWN, YES, isSameText } from '../field.js';
-import { DREAM_ASK_MS, DREAM_SLEEP_MS, NO_DREAM } from './config.js';
+import { DREAM_ASK_MS, DREAM_QUESTIONS_MAX, DREAM_SLEEP_MS, NO_DREAM } from './config.js';
 
 /**
  * Whether the dream of a sleep is to be asked at a moment (a Date or an ISO string): it was long enough, it ended a short
- * time before, and the Kin gave no reply about it yet. An end that is still to come was written by a clock that was ahead.
- * @param {{ since: string, until: string|null, dream: object|null }|null} sleep `until` is null while the Kin sleeps, and when
- *   no sleep is known
+ * time before, the Kin gave no reply about it yet, and it was not asked too often. An end that is still to come was written
+ * by a clock that was ahead.
+ * @param {{ since: string, until: string|null, dream: object|null, dreamQuestions: number }|null} sleep `until` is null while
+ *   the Kin sleeps, and when no sleep is known
  * @param {Date|string} at in a send its quarter hour, as for every rule of the sleep
  */
 export function isDreamDue(sleep, at) {
-  if (!sleep || sleep.until === null || sleep.dream !== null) return false;
+  if (!sleep || sleep.until === null || sleep.dream !== null || sleep.dreamQuestions >= DREAM_QUESTIONS_MAX) return false;
   const end = Date.parse(sleep.until);
   const ago = new Date(at).getTime() - end;
   return end - Date.parse(sleep.since) >= DREAM_SLEEP_MS && ago >= 0 && ago <= DREAM_ASK_MS;

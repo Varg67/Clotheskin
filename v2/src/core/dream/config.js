@@ -7,6 +7,9 @@ export const DREAM_SLEEP_MS = 3 * HOUR_MS;
 /** After the end of the sleep, the dream is asked for this long. */
 export const DREAM_ASK_MS = 3 * HOUR_MS;
 
+/** The questions about the dream of one sleep, with a reply or without. */
+export const DREAM_QUESTIONS_MAX = 3;
+
 /** The Kin is told of its dream until this many hours after the end of the sleep. */
 export const DREAM_NOTE_HOURS = 12;
 

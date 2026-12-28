@@ -18,6 +18,7 @@ const isSleep = hasShape({
   wakeQuestions: isCount, // the ones about that hour that got a reply in this sleep
   isOutfitAsked: isYesNo, // in this sleep
   dream: orNull((v) => isDream(v) && (v.said === YES) === (v.text !== null)), // of this sleep; null while the Kin gave no reply about it
+  dreamQuestions: isCount, // the ones about the dream that went out in this sleep, with a reply or without
 });
 
 /** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has an end too. */
@@ -38,7 +39,7 @@ export function sleepNow(saved, now) {
 // What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
 // else that is no clear answer.
 
-const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null };
+const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
 
 const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
 
@@ -96,6 +97,9 @@ export const withWakeTime = (entry, wakeAt) => ({ ...entry, wakeAt, wakeQuestion
 
 /** The sleep after a reply about its dream: { said, text }, with a text exactly when `said` is yes. */
 export const withDream = (entry, dream) => ({ ...entry, dream });
+
+/** The sleep when its dream is about to be asked: that counts, whatever becomes of the question. */
+export const withDreamAsked = (entry) => ({ ...entry, dreamQuestions: entry.dreamQuestions + 1 });
 
 /** The sleep when the outfit is about to be asked: that counts, also when the question then fails. Awake it is always asked. */
 export const withOutfitAsked = (entry) => (entry?.isAsleep ? { ...entry, isOutfitAsked: true } : entry);

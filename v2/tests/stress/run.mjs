@@ -17,7 +17,7 @@ const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
  * The groups of mutants.mjs, each in so many shares that none takes more than some 18 minutes beside three others.
  * `panel` needs the official `kin`.
  */
-const BROKEN = { clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 1, sleep: 5, cards: 2, regress: 2 };
+const BROKEN = { clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 2, sleep: 5, cards: 2, regress: 2 };
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
 const mutantsOf = (group, shares = 1) => Array.from({ length: shares }, (_, i) => (
   ['mutants.mjs', '--group', group, ...(shares > 1 ? ['--share', i + 1, '--of', shares] : [])]));

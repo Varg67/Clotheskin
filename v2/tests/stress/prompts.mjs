@@ -118,10 +118,10 @@ const totals = Object.fromEntries([
   ...Object.keys(WHOLE), ...Object.keys(BROKEN), DOUBLED, CUT_DOUBLE, ...Object.keys(SLIPS), MIXED,
   ...Object.keys(BROKEN_SLIPS), EVERY_CUT, EVERY_SIGN, BESIDE, SLIP_TWICE, LIKE_TWO, NOT_ALONE,
 ].map((name) => [name, 0]));
-/** Known limits, only counted: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
-/** Counted too: a text that ends at a quote in it, as one wrong sign made that the end of the row or of the object, and a cut there. */
+/** Only counted: a text that ends at a quote in it, as one wrong sign made that the end of the row or of the object, and a cut there. */
 const [ONE_SIGN, ENDED_EARLY] = ['replies with one sign wrong', 'of them with a text cut short, because the row ended in it'];
 const CUT_AS_WHOLE = 'cuts that look like a whole reply';
+/** Known limits, counted too: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
 const [TWO_SIGNS, TWO_READ_WRONG] = ['replies with two signs wrong', 'of them with a value that was not said so'];
 const [SIDE_BY_SIDE, READ_AS_ONE] = ['replies with two texts side by side', 'of them read as one'];
 const more = {

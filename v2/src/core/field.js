@@ -6,8 +6,10 @@ export const TEXT = 'text';
 
 export const YES = 'yes';
 export const NO = 'no';
-/** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
-export const YES_OR_NO = [YES, NO, 'unknown'];
+/** How the Kin says that it cannot tell. That is no answer. */
+export const UNKNOWN = 'unknown';
+/** The options of a question of yes or no. */
+export const YES_OR_NO = [YES, NO, UNKNOWN];
 /** The same options, for whether something is still as saved: only there a yes with an explanation is told apart. */
 export const STILL_SAME = [...YES_OR_NO];
 /** In place of a yes to that: the Kin explained it, and the explanation may take it back. checkedYes decides. */

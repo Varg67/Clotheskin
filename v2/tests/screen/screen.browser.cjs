@@ -55,7 +55,7 @@ const sleepsOf = (sleeps) => ({ v: 1, sleeps });
 const EVE = '2026-12-21T23:15:00.000Z';
 const ASLEEP = {
   isAsleep: true, status: 'confirmed', checkedAt: at('00:15'), since: EVE, until: null, wakeAt: at('07:30'),
-  wakeQuestions: 1, isOutfitAsked: true,
+  wakeQuestions: 1, isOutfitAsked: true, dream: null,
 };
 const AWAKE = { ...ASLEEP, isAsleep: false, checkedAt: at('07:30'), until: at('07:30') };
 const NO_SLEEP = { ...AWAKE, since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };

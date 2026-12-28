@@ -17,4 +17,4 @@ export const WAKE_QUESTIONS_MAX = 3;
 export const NOTE_HOURS = 12;
 
 /** The one question that may follow a send. */
-export const FOLLOWS = { WAKE_TIME: 'wake_time', OUTFIT: 'outfit', NOTHING: 'nothing' };
+export const FOLLOWS = { WAKE_TIME: 'wake_time', OUTFIT: 'outfit', DREAM: 'dream', NOTHING: 'nothing' };

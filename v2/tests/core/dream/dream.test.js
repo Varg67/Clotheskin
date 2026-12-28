@@ -1,0 +1,114 @@
+// When the dream is asked, and what a reply saves. The numbers are those of v2/docs/guides/cenarios-sonho.md.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { closedPrompt, readCheck } from '../../../src/core/communication/ask.js';
+import { dreamOf, isDreamDue } from '../../../src/core/dream/dream.js';
+import { dreamQuestion } from '../../../src/core/dream/question.js';
+import { readSleeps, sleepAfter, withDream } from '../../../src/core/sleep/sleep.js';
+
+/** An hour of the stories: the evening is the 22nd, what comes after midnight the 23rd. */
+const at = (time, day = time >= '12:00' ? 22 : 23) => `2026-12-${day}T${time}:00.000Z`;
+const plusMs = (iso, ms) => new Date(Date.parse(iso) + ms).toISOString();
+/** A sleep from one moment to another, after the no that ended it. */
+const slept = (since, until) => ({ ...sleepAfter(sleepAfter(null, 'yes', since), 'no', until), since, until });
+const NIGHT = slept(at('23:15'), at('07:30'));
+const HOURS_3 = 3 * 3600000;
+
+test('after a night the dream is due (story 1), also for a Date and for the quarter hour after a missed one', () => {
+  for (const slot of [at('07:30'), at('07:45'), at('10:00'), new Date(at('07:30'))]) assert.equal(isDreamDue(NIGHT, slot), true);
+});
+
+test('only a sleep of 3 hours or more (stories 7 to 9)', () => {
+  const due = (time) => isDreamDue(slept(at('14:00'), at(time)), at(time));
+  assert.deepEqual(['14:00', '15:15', '16:45', '17:00', '17:15'].map(due), [false, false, false, true, true]);
+  const end = at('17:00');
+  assert.equal(isDreamDue(slept(plusMs(end, -HOURS_3), end), end), true);
+  assert.equal(isDreamDue(slept(plusMs(end, 1 - HOURS_3), end), end), false, 'one millisecond less');
+});
+
+test('only until 3 hours after its end (stories 12, 13 and 27)', () => {
+  assert.deepEqual(['08:30', '09:30', '10:00', '10:30', '10:45', '11:00', '11:30'].map((time) => isDreamDue(NIGHT, at(time))),
+    [true, true, true, true, false, false, false]);
+  assert.equal(isDreamDue(NIGHT, plusMs(at('07:30'), HOURS_3)), true);
+  assert.equal(isDreamDue(NIGHT, plusMs(at('07:30'), HOURS_3 + 1)), false, 'one millisecond more');
+});
+
+test('not with an end after the send, and not with one before its beginning: a clock stepped back', () => {
+  assert.equal(isDreamDue(NIGHT, plusMs(at('07:30'), -1)), false);
+  assert.equal(isDreamDue(NIGHT, at('07:15')), false);
+  assert.equal(isDreamDue(slept(at('07:30'), at('23:15')), at('07:30')), false);
+  const back = sleepAfter(sleepAfter(null, 'yes', at('23:15')), 'no', at('23:00'));
+  assert.equal(isDreamDue(back, at('23:15')), false, 'a sleep of no length');
+});
+
+test('the length is that of the time that went by, not of the clock on the wall (daylight saving)', () => {
+  // In Lisbon 00:15 to 04:00 on the clock is 2 h 45 in spring, and 00:15 to 02:15 is 3 h in autumn.
+  assert.equal(isDreamDue(slept('2026-03-29T00:15:00.000Z', '2026-03-29T03:00:00.000Z'), '2026-03-29T03:00:00.000Z'), false);
+  assert.equal(isDreamDue(slept('2026-10-24T23:15:00.000Z', '2026-10-25T02:15:00.000Z'), '2026-10-25T02:15:00.000Z'), true);
+});
+
+test('not without a known sleep, while the Kin sleeps, or once it replied about this one (stories 2, 10, 11 and 14)', () => {
+  assert.equal(isDreamDue(null, at('07:30')), false);
+  assert.equal(isDreamDue(sleepAfter(null, 'no', at('07:30')), at('07:30')), false);
+  assert.equal(isDreamDue(sleepAfter(null, 'yes', at('23:15')), at('07:30')), false);
+  for (const dream of [{ said: 'yes', text: 'I ran' }, { said: 'no', text: null }, { said: 'unknown', text: null }]) {
+    const told = withDream(NIGHT, dream);
+    assert.equal(isDreamDue(told, at('08:30')), false);
+    const same = sleepAfter(sleepAfter(told, 'yes', at('09:00')), 'no', at('10:00'));
+    assert.equal(isDreamDue(same, at('10:00')), false, 'the same sleep went on');
+  }
+  const pieces = sleepAfter(sleepAfter(slept(at('23:15'), at('00:15')), 'yes', at('01:15')), 'no', at('07:30'));
+  assert.equal(isDreamDue(pieces, at('07:30')), true, 'it is one sleep since 23:15');
+});
+
+const FIELDS = /** @type {Record<string, string[]|'text'>} */ (dreamQuestion(NIGHT, null).fields);
+/** What a reply saves, from its text on. */
+const saves = (reply) => dreamOf(readCheck(typeof reply === 'string' ? reply : JSON.stringify(reply), FIELDS));
+const UNKNOWN = { said: 'unknown', text: null };
+const NO_DREAM = { said: 'no', text: null };
+const DREAM = { said: 'yes', text: 'I was walking on a beach' };
+const NONE = ['none', 'None.', 'NONE', ' none ', '[none]'];
+const NOT_WRITTEN = [undefined, null, 'unknown', 'Unknown.', '', '[...]', 7];
+
+test('yes, also explained: the dream, when there is a text (story 21)', () => {
+  for (const dreamed of ['yes', 'Yes.', '[yes]', true, 'yes, a strange one', 'yes (I think)']) {
+    assert.deepEqual(saves({ dreamed, dream: DREAM.text }), DREAM, String(dreamed));
+    for (const dream of [...NONE, ...NOT_WRITTEN]) assert.deepEqual(saves({ dreamed, dream }), UNKNOWN, `${dreamed}, ${dream}`);
+  }
+});
+
+test('no, also explained: no dream, whatever is written', () => {
+  for (const dreamed of ['no', 'No.', '[no]', false, 'no, I slept like a stone']) {
+    for (const dream of [DREAM.text, ...NONE, ...NOT_WRITTEN]) assert.deepEqual(saves({ dreamed, dream }), NO_DREAM, `${dreamed}, ${dream}`);
+  }
+});
+
+test('left out: what the Kin wrote counts, also when it writes that it dreamed', () => {
+  for (const text of [DREAM.text, 'I dreamed of a beach.', 'I had dreamed "of" a beach', 'Dreamed. I ran', 'dreamed']) {
+    assert.deepEqual(saves({ dream: text }), { said: 'yes', text });
+  }
+  for (const dream of [...NONE, ...NOT_WRITTEN]) assert.deepEqual(saves({ dream }), UNKNOWN, String(dream));
+});
+
+test('unknown or no clear answer: not known, whatever is written (story 20)', () => {
+  for (const dreamed of ['unknown', 'Unknown.', 'maybe', 'yes or no', '', null, 1, '[yes|no|unknown]']) {
+    for (const dream of [DREAM.text, 'I dreamed of a beach', ...NONE, ...NOT_WRITTEN]) assert.deepEqual(saves({ dreamed, dream }), UNKNOWN, `${dreamed}, ${dream}`);
+  }
+});
+
+test('a reply that is empty, cannot be read, or only repeats the question: not known (story 22)', () => {
+  const question = closedPrompt({ title: 'T', lines: [], fields: FIELDS });
+  for (const reply of ['', 'I dreamed of a beach.', '{"dreamed":"yes","dream":"I was', question]) assert.deepEqual(saves(reply), UNKNOWN, reply);
+});
+
+test('other words for none are a text, and a long one is kept up to 300 characters (story 25)', () => {
+  for (const text of ['nothing', 'no dream', 'none that I can tell', 'I met none']) assert.deepEqual(saves({ dreamed: 'yes', dream: text }), { said: 'yes', text });
+  assert.equal(saves({ dreamed: 'yes', dream: 'a'.repeat(400) }).text, 'a'.repeat(300));
+});
+
+test('all that a reply saves can be read from sleep.json again', () => {
+  for (const reply of [{ dreamed: 'yes', dream: 'I ran' }, { dreamed: 'no' }, {}]) {
+    const entry = withDream(NIGHT, saves(reply));
+    assert.deepEqual(readSleeps(JSON.stringify({ v: 1, sleeps: { k1: entry } })).sleeps.k1, entry);
+  }
+});

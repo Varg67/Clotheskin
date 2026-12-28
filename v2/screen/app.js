@@ -478,8 +478,10 @@ const TEXT = 'text';
 
 const YES = 'yes';
 const NO = 'no';
-/** The options of a question of yes or no. With `unknown` the Kin says that it cannot tell, and that is no answer. */
-const YES_OR_NO = [YES, NO, 'unknown'];
+/** How the Kin says that it cannot tell. That is no answer. */
+const UNKNOWN = 'unknown';
+/** The options of a question of yes or no. */
+const YES_OR_NO = [YES, NO, UNKNOWN];
 /** The same options, for whether something is still as saved: only there a yes with an explanation is told apart. */
 const STILL_SAME = [...YES_OR_NO];
 /** In place of a yes to that: the Kin explained it, and the explanation may take it back. checkedYes decides. */
@@ -1000,7 +1002,7 @@ const WAKE_QUESTIONS_MAX = 3;
 const NOTE_HOURS = 12;
 
 /** The one question that may follow a send. */
-const FOLLOWS = { WAKE_TIME: 'wake_time', OUTFIT: 'outfit', NOTHING: 'nothing' };
+const FOLLOWS = { WAKE_TIME: 'wake_time', OUTFIT: 'outfit', DREAM: 'dream', NOTHING: 'nothing' };
 
 // --- core/sleep/sleep.js
 // The sleep of each Kin, what an answer does to it, and what follows it. Whether it sleeps is what the Kin says, with yes
@@ -1009,6 +1011,7 @@ const FOLLOWS = { WAKE_TIME: 'wake_time', OUTFIT: 'outfit', NOTHING: 'nothing' }
 // `slot` is the quarter hour of the send, an ISO string: it is the "now" of an answer, not the moment of the reply.
 
 const isYesNo = isOneOf([true, false]);
+const isDream = hasShape({ said: isOneOf(YES_OR_NO), text: orNull(isText) });
 const isSleep = hasShape({
   isAsleep: isYesNo,
   status: isOneOf([ANSWER_STATUS.CONFIRMED, ANSWER_STATUS.UNCONFIRMED]),
@@ -1018,6 +1021,7 @@ const isSleep = hasShape({
   wakeAt: orNull(isIso), // the hour of waking up, as the Kin gave it
   wakeQuestions: isCount, // the ones about that hour that got a reply in this sleep
   isOutfitAsked: isYesNo, // in this sleep
+  dream: orNull((v) => isDream(v) && (v.said === YES) === (v.text !== null)), // of this sleep; null while the Kin gave no reply about it
 });
 
 /** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has an end too. */
@@ -1038,7 +1042,7 @@ function sleepNow(saved, now) {
 // What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
 // else that is no clear answer.
 
-const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null };
 
 const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
 
@@ -1080,9 +1084,11 @@ const restAfter = (last, said, slot, tz) => (tz && said === YES && last?.isAslee
 
 /**
  * The one question that follows a send: one of FOLLOWS. `entry` is what was saved after the answer; null also when it could
- * not be saved, and then a yes is followed by nothing.
+ * not be saved, and then a yes is followed by nothing. `isDreamDue`: whether the dream of that sleep is to be asked now, which
+ * the dream decides (src/core/dream/). It takes the place of the outfit after a no.
  */
-function whatFollows(entry, said, tz) {
+function whatFollows(entry, said, tz, isDreamDue = false) {
+  if (said === NO && isDreamDue) return FOLLOWS.DREAM;
   if (said !== YES) return entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT;
   if (entry === null) return FOLLOWS.NOTHING;
   if (tz && entry.wakeAt === null && entry.wakeQuestions < WAKE_QUESTIONS_MAX) return FOLLOWS.WAKE_TIME;
@@ -1091,6 +1097,9 @@ function whatFollows(entry, said, tz) {
 
 /** The sleep after a reply to the question about the hour of waking up. `wakeAt` null: the reply held no usable one. */
 const withWakeTime = (entry, wakeAt) => ({ ...entry, wakeAt, wakeQuestions: entry.wakeQuestions + 1 });
+
+/** The sleep after a reply about its dream: { said, text }, with a text exactly when `said` is yes. */
+const withDream = (entry, dream) => ({ ...entry, dream });
 
 /** The sleep when the outfit is about to be asked: that counts, also when the question then fails. Awake it is always asked. */
 const withOutfitAsked = (entry) => (entry?.isAsleep ? { ...entry, isOutfitAsked: true } : entry);

@@ -2,11 +2,12 @@
 // or no: nothing is read from its other words.
 //
 // `slot` is the quarter hour of the send, an ISO string: it is the "now" of an answer, not the moment of the reply.
-import { ANSWER_STATUS, NO, YES } from '../field.js';
-import { hasShape, isCount, isIso, isOneOf, orNull, readByKin } from '../saved.js';
+import { ANSWER_STATUS, NO, YES, YES_OR_NO } from '../field.js';
+import { hasShape, isCount, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
 import { ANSWER_AHEAD_MAX_MS, COUNTS_MS, FOLLOWS, SAME_SLEEP_MS, WAKE_QUESTIONS_MAX } from './config.js';
 
 const isYesNo = isOneOf([true, false]);
+const isDream = hasShape({ said: isOneOf(YES_OR_NO), text: orNull(isText) });
 const isSleep = hasShape({
   isAsleep: isYesNo,
   status: isOneOf([ANSWER_STATUS.CONFIRMED, ANSWER_STATUS.UNCONFIRMED]),
@@ -16,6 +17,7 @@ const isSleep = hasShape({
   wakeAt: orNull(isIso), // the hour of waking up, as the Kin gave it
   wakeQuestions: isCount, // the ones about that hour that got a reply in this sleep
   isOutfitAsked: isYesNo, // in this sleep
+  dream: orNull((v) => isDream(v) && (v.said === YES) === (v.text !== null)), // of this sleep; null while the Kin gave no reply about it
 });
 
 /** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has an end too. */
@@ -36,7 +38,7 @@ export function sleepNow(saved, now) {
 // What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
 // else that is no clear answer.
 
-const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
+const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null };
 
 const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
 
@@ -78,9 +80,11 @@ export const restAfter = (last, said, slot, tz) => (tz && said === YES && last?.
 
 /**
  * The one question that follows a send: one of FOLLOWS. `entry` is what was saved after the answer; null also when it could
- * not be saved, and then a yes is followed by nothing.
+ * not be saved, and then a yes is followed by nothing. `isDreamDue`: whether the dream of that sleep is to be asked now, which
+ * the dream decides (src/core/dream/). It takes the place of the outfit after a no.
  */
-export function whatFollows(entry, said, tz) {
+export function whatFollows(entry, said, tz, isDreamDue = false) {
+  if (said === NO && isDreamDue) return FOLLOWS.DREAM;
   if (said !== YES) return entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT;
   if (entry === null) return FOLLOWS.NOTHING;
   if (tz && entry.wakeAt === null && entry.wakeQuestions < WAKE_QUESTIONS_MAX) return FOLLOWS.WAKE_TIME;
@@ -89,6 +93,9 @@ export function whatFollows(entry, said, tz) {
 
 /** The sleep after a reply to the question about the hour of waking up. `wakeAt` null: the reply held no usable one. */
 export const withWakeTime = (entry, wakeAt) => ({ ...entry, wakeAt, wakeQuestions: entry.wakeQuestions + 1 });
+
+/** The sleep after a reply about its dream: { said, text }, with a text exactly when `said` is yes. */
+export const withDream = (entry, dream) => ({ ...entry, dream });
 
 /** The sleep when the outfit is about to be asked: that counts, also when the question then fails. Awake it is always asked. */
 export const withOutfitAsked = (entry) => (entry?.isAsleep ? { ...entry, isOutfitAsked: true } : entry);

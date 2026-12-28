@@ -14,9 +14,11 @@
 //          words about the sleep are new. sleep.json comes late, fails or is damaged: a start waits for it 2 seconds longer than for its
 //          other files at most, and it is saved beside place.json (regress-sleep.mjs). More ways to write an answer are read now,
 //          about the place and the outfit too (READING_RULES), and the question says in which field the yes goes. Tried from af24983
+//   dream  the Kins sleep in both versions, and in this one they dream. What may differ is in regress-dream.mjs, word for word. Tried
+//          from 5b8a8d9
 // A rule is given to the older version, which then makes the same start again, or what it explains is worked out from the
 // rule. All the rest of the start must be the same: a change that comes along with an explained one is wrong.
-//   node v2/tests/stress/regress.mjs --against <git revision> [--explain notes|files|lock|sleep]
+//   node v2/tests/stress/regress.mjs --against <git revision> [--explain notes|files|lock|sleep|dream]
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,13 +27,16 @@ import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { EVERY, LOCKED_WAIT, LOG_LENGTH, MINUTE, Model, QUARTER, countedAt, isLockedAt, isLockedIn, quarterOf, usualWait, withCutOff } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
+import { Dreams, IN_PLACE, NO_DREAMS, TOLD, inPlaceOfTheOutfit, withTheDream, withoutDreams } from './regress-dream.mjs';
 import { FILES_OF_THE_SLEEP, READING_RULES, mayLog, openSleepTrouble, readBy, saysWhere, waitAfter, waitBefore, withoutSleep } from './regress-sleep.mjs';
 import { SLEEP_FILE } from './sleep-model.mjs';
-import { SAME_ALONE, isOutfit, openTrouble } from './trouble.mjs';
+import { SAME_ALONE, isDream, isOutfit, openTrouble } from './trouble.mjs';
 import { KINS, createWorld, failure, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'notes', 'files', 'lock', 'sleep'] });
+const part = openPart({ app: APP, seed: 1, worlds: 250, against: '', explain: ['nothing', 'notes', 'files', 'lock', 'sleep', 'dream'] });
 const isSleep = part.explain === 'sleep';
+const hasDreams = part.explain === 'dream';
+const hasPlace = isSleep || hasDreams; // both versions have place.json
 /** Whether the older version reads scene.json only after the question of the clock. */
 const readsSceneLate = ['notes', 'files', 'lock'].includes(part.explain);
 
@@ -47,7 +52,9 @@ function checkOut(revision) {
 const hasOneFile = ['files', 'lock'].includes(part.explain);
 
 const FIRST = Date.parse('2026-06-01T00:00:00Z');
-const QUARTERS = 3 * 96;
+const ZONE = 'America/Sao_Paulo';
+const DAYS = 3;
+const QUARTERS = DAYS * 96;
 const play = (model, random, t, isHeld) => model.play(t, isHeld);
 const PRESSES = [play, play, (model) => model.pause(),
   (model) => model.stop(),
@@ -117,13 +124,21 @@ const alsoIn = ({ files, lines }, { linesBefore, logged }) => ({
   place: files.get(FILES.PLACE) ?? null, log: lines.slice(linesBefore).filter((line) => !logged?.includes(line)),
 });
 
+/** What else must be the same when the dream is explained: the place, the log, the sleeps but for their dreams, and the notes. */
+const alsoWithDreams = (world, { all, linesBefore, notesBefore }) => ({
+  ...alsoIn(world, { linesBefore }), sleeps: withoutDreams(world.files.get(SLEEP_FILE)),
+  notes: world.notes.slice(notesBefore).map(({ kinId, key, text, hours, startedAt }) => [kinId, key, text, hours, startedAt]),
+  dreams: all.filter(({ question }) => isDream(question)).map(({ kinId, at, timeoutMs }) => [kinId, iso(at), timeoutMs]),
+});
+
 /** One start of a version: what it told, asked and saved. `logged`: for this version, the lines that it alone may log. */
 async function startOf(world, logged = null) {
-  const [before, savedBefore, linesBefore] = [world.asks.length, world.writes.length, world.lines.length];
+  const lengthOf = ({ length }) => length;
+  const [before, savedBefore, linesBefore, notesBefore] = [world.asks, world.writes, world.lines, world.notes].map(lengthOf);
   const asOlder = (question) => isSleep && (logged ? withoutSleep(question) : question);
   const end = await world.start();
   const all = world.asks.slice(before);
-  const ofTheClock = all.filter(({ question }) => !isOutfit(question));
+  const ofTheClock = all.filter(({ question }) => !isOutfit(question) && !isDream(question));
   const asks = ofTheClock.map(({ kinId, at, timeoutMs, question }) => [kinId, iso(at), timeoutMs, asOlder(question)]);
   const aboutOutfit = all.filter(({ question }) => isOutfit(question))
     .map(({ kinId, at, timeoutMs, question }) => [kinId, iso(at), timeoutMs, question]);
@@ -133,8 +148,10 @@ async function startOf(world, logged = null) {
   const sleepSaves = saved.filter((path) => path === SLEEP_FILE).length;
   const outfit = { asks: aboutOutfit, saves: saved.filter((path) => path === FILES.OUTFIT).length, file: outfitsOf(world) };
   const saves = saved.filter((path) => ![FILES.OUTFIT, ...FILES_OF_THE_SLEEP].includes(path));
-  const also = isSleep && alsoIn(world, { linesBefore, logged });
-  return { tries: Math.max(world.tries, asks.length), end, asks, state, saves, notes: world.notes.length, outfit, sleepSaves, also };
+  const also = hasDreams ? alsoWithDreams(world, { all, linesBefore, notesBefore })
+    : isSleep && alsoIn(world, { linesBefore, logged });
+  const notes = hasDreams ? null : world.notes.length; // else they are in `also`, each with its text
+  return { tries: Math.max(world.tries, asks.length), end, asks, state, saves, notes, outfit, sleepSaves, also };
 }
 
 const told = ({ tries, end, asks, state, saves, notes, outfit, also }) => (
@@ -323,14 +340,39 @@ async function withTheSleep(older, worlds, { sleep, names, olderBy }) {
   return start;
 }
 
+/** The older start with the dream: first it is told to the Kin, and then asked for in place of the outfit. */
+async function withDreams(older, then, { newer, isDue, before, names, olderStart }) {
+  if (told(newer) === told(older)) return older;
+  then.wantedNotes = withTheDream(then.givenNotes);
+  let start = await olderStart();
+  if (told(start) !== told(older)) names.push(TOLD);
+  if (isDue) {
+    start = inPlaceOfTheOutfit(await olderStart({ isInPlace: true }), before);
+    names.push(IN_PLACE);
+  }
+  then.wantedNotes = undefined;
+  return start;
+}
+
+/** The older start with the times that this version takes, and with its rules of the lock. */
+async function withTimesAndLock({ now, then }, { choices, t, found, settings, names, olderStart }) {
+  const otherTimes = hasOneFile && told(now) !== told(then) ? choices.otherTimes(t) : null;
+  const older = otherTimes ? await olderStart(otherTimes) : then;
+  if (told(older) !== told(then)) names.push('the latest time counts, not the last one written');
+  if (part.explain !== 'lock' || !isLockedAt(t, withCutOff(found), settings)) return older;
+  return underTheLock({ now, then: older }, { found, files: otherTimes ?? choices.oneFile(), names, olderStart });
+}
+
 /** One start of both versions, from the files of this one. Compared after the rules that `--explain` names are given to the older. */
-async function startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }) {
+async function startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t, kins }) {
   const files = new Map(now.files);
   /** A start of the older version with some files changed. With `hasOneTry` a failure comes back in place of the second try. */
   let readsScene = true;
-  const olderStart = (changed, { hasOneTry = false, plan = trouble.plan } = {}) => {
+  const olderStart = (changed, { hasOneTry = false, plan = trouble.plan, isInPlace = false } = {}) => {
     trouble.isNotFound = false;
-    then.plan = readsScene ? plan : (...call) => (isSceneRead(...call) ? { ms: 0 } : plan(...call));
+    dreams.begin(isInPlace);
+    const planned = readsScene ? plan : (...call) => (isSceneRead(...call) ? { ms: 0 } : plan(...call));
+    then.plan = (...call) => dreams.plan(planned, call);
     Object.assign(then, { t, kins, files: new Map(files), beforeWait: () => { if (hasOneTry && trouble.failed) throw trouble.failed; } });
     then.save(changed);
     return startOf(then);
@@ -338,9 +380,10 @@ async function startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }
   const [found, before, settings, names] = [recordOf(now), outfitsOf(now), choices.settings(), []];
   Object.assign(now, { t, kins });
   const asksBefore = now.asks.length;
+  dreams.begin();
   const newer = await startOf(now, mayLog(sleep, now.files.get(SLEEP_FILE) === DAMAGED));
   const { outfitAnswered } = trouble;
-  let oneFile = choices.oneFile();
+  const oneFile = choices.oneFile();
   let older = await olderStart(oneFile);
   if (readsSceneLate && !trouble.isFirstLost && told(newer) !== told(older)) {
     readsScene = false; // it has the file from the start
@@ -352,17 +395,19 @@ async function startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }
     const olderBy = (extraOf) => olderStart(oneFile, { plan: (...call) => ({ ...trouble.plan(...call), extra: extraOf(...call) }) });
     older = await withTheSleep(older, { now, then, asksBefore, found }, { sleep, names, olderBy });
   }
-  const otherTimes = hasOneFile ? choices.otherTimes(t) : null;
-  if (otherTimes && told(newer) !== told(older)) {
-    oneFile = otherTimes;
-    const again = await olderStart(oneFile);
-    if (told(again) !== told(older)) names.push('the latest time counts, not the last one written');
-    older = again;
+  if (hasDreams) {
+    const isDue = newer.also.dreams.length > 0 && dreams.isDue(files, settings.kinId, quarterOf(t));
+    older = await withDreams(older, then, { newer, isDue, before, names, olderStart: (how) => olderStart(oneFile, how) });
   }
-  if (part.explain === 'lock' && isLockedAt(t, withCutOff(found), settings)) {
-    older = await underTheLock({ now: newer, then: older }, { found, files: oneFile, names, olderStart });
-  }
+  older = await withTimesAndLock({ now: newer, then: older }, { choices, t, found, settings, names, olderStart });
   return { now: newer, then: older, found, before, settings, t, names, outfitAnswered, isNotFound: trouble.isNotFound };
+}
+
+/** What the Kin says to the nth question of a start. `usual`: what it says without a sleep. */
+function textOf({ sleep, dreams }, [n, question], usual) {
+  if (hasDreams) return dreams.reply(n, question) ?? usual;
+  if (!isSleep) return usual;
+  return isOutfit(question) ? sleep.outfit(usual) : sleep.reply(n);
 }
 
 /**
@@ -372,17 +417,19 @@ async function startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }
 async function live(apps, seed) {
   const random = chance(seed);
   const from = FIRST + random.below(100 * 96) * QUARTER;
-  const trouble = openTrouble(seed, random.next() * 0.25, isSleep);
+  const trouble = openTrouble(seed, random.next() * 0.25, hasPlace);
   const sleep = openSleepTrouble(seed);
   const usual = readsSceneLate ? withFirstReading(trouble) : trouble.plan;
+  const dreams = hasDreams ? new Dreams(seed, { from, days: DAYS, tz: ZONE }) : NO_DREAMS;
   const planOfSleep = isSleep ? sleep.plan : () => ({ ms: 0 }); // nothing goes wrong with it, and it takes no time
-  const plan = (call, path, nth) => (FILES_OF_THE_SLEEP.includes(path) ? planOfSleep : usual)(call, path, nth);
+  const ofFiles = (call, path, nth) => (FILES_OF_THE_SLEEP.includes(path) ? planOfSleep : usual)(call, path, nth);
+  const plan = hasDreams ? (...call) => dreams.plan(usual, call) : ofFiles;
   const onAsk = (n, question) => {
     const answer = trouble.onAsk(n, question);
-    if (!isSleep) return answer;
-    return { ...answer, text: isOutfit(question) ? sleep.outfit(answer.text) : sleep.reply(n) };
+    return { ...answer, text: textOf({ sleep, dreams }, [n, question], answer.text) };
   };
-  const [now, then] = apps.map((app) => Object.assign(createWorld(app, { t: from, isWhole: true }), { plan, onAsk }));
+  const [now, then] = apps.map((app) => Object.assign(createWorld(app, { t: from, tz: ZONE, isWhole: true }), { plan, onAsk }));
+  then.givenNotes = apps[1].given.wantedNotes;
   const choices = openChoices(random, from);
   for (let n = 0; n < QUARTERS; n += 1) {
     const slot = from + (n + 1) * QUARTER;
@@ -398,7 +445,8 @@ async function live(apps, seed) {
     const t = quarterOf(slot) + random.below(START_DELAY_MS + 1);
     const kins = random.is(0.02) ? [KINS[1]] : KINS;
     if (random.is(0.03)) continue;
-    compare(await startBoth({ now, then }, { trouble, sleep }, { choices, t, kins }), seed);
+    Object.assign(dreams, { n, t, kin: choices.settings().kinId });
+    compare(await startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t, kins }), seed);
   }
 }
 
@@ -436,6 +484,7 @@ try {
   const apps = [await loadApp(part.app), await loadApp(join(folder, 'v2'))];
   for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) await live(apps, seed);
   if (isSleep) totals['starts in which the sleep was saved'] = awakeSaves;
+  if (hasDreams) for (const name of [TOLD, IN_PLACE]) totals[`times that ${name}`] = explained[name] ?? 0;
   const isExplained = part.explain !== 'nothing';
   const differences = Object.values(explained).reduce((sum, times) => sum + times, 0);
   part.finish({ worlds: part.worlds, ...totals, ...(isExplained && { [`differences that the ${part.explain} explains`]: differences }) }, explained);

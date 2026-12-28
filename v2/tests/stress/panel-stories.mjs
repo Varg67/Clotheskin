@@ -528,7 +528,7 @@ const NIGHTS = {
   async 51(s) {
     goesToBed(s);
     await openAt(s, '32:00');
-    await s.shows(theSleep('Awake', 'Slept from about 23:15 to about 07:30.'));
+    await s.shows(theSleep('Awake', `${NIGHT} No dream remembered.`));
   },
   async 52(s) {
     goesToBed(s, { sleeps: { '23:15': YES, '24:15': UNCLEAR } });

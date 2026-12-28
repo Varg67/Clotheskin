@@ -157,9 +157,9 @@ function compareReply(isKept, { isReply, hasChanged }, wrong) {
 }
 
 const isOutfit = (question) => question.includes('What are you wearing');
-const JUDGED = 'answers judged without a yes or no';
+const [JUDGED, SLIPPED] = ['answers judged without a yes or no', 'answers in badly written JSON'];
 const UNREAD = 'questions without the saved place, because place.json could not be read';
-const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0, [JUDGED]: 0, [UNREAD]: 0 }) };
+const totals = { starts: 0, sends: 0, ...(part.outfit && { 'questions about the outfit': 0, [JUDGED]: 0, [SLIPPED]: 0, [UNREAD]: 0 }) };
 
 /** Every question that holds what is saved asks whether that is still the same, and no other. */
 function compareQuestions(world, asks, { kin, isUnread }, wrong) {
@@ -303,7 +303,11 @@ async function live(seed) {
       await startOnce(world, model, isCalm ? 'ok' : random.pick(NAMES), { random, seed });
     }
   }
-  if (part.outfit) totals[JUDGED] += world.answers.place.judged + world.answers.outfit.judged;
+  if (part.outfit) {
+    const { place, outfit } = world.answers;
+    totals[JUDGED] += place.judged + outfit.judged;
+    totals[SLIPPED] += place.slipped + outfit.slipped;
+  }
   if (world.lines.join().includes(PRIVATE)) part.note(seed, 'private text in the log lines');
   if (part.quiet) checkGaps(world, model, seed);
 }

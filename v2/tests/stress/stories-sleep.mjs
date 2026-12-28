@@ -3,6 +3,7 @@
 import { FILES } from '../../src/core/saved.js';
 import { MINUTE, quarterOf } from './model.mjs';
 import { HOUR, SLEEP } from './notes-model.mjs';
+import { SLIPS, withSlips } from './slips.mjs';
 import { NO, OUTFIT, PLACE, SLEEP_COPY, SLEEP_FILE, UNCLEAR, WAIT_MAX, WAKING, YES, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, failure } from './world.mjs';
 
@@ -13,7 +14,7 @@ const SLOW_FILE = 9000;
 const LONGEST_REST = 12.5 * HOUR;
 const SOON = 5000; // in ms from a start to its question, when nothing is slow
 const SHORT = { [OUTFIT]: 'outfit', [WAKING]: 'hour' };
-const WORN = JSON.stringify({ same_outfit: 'no', upper: 'shirt', lower: 'jeans', shoes: 'boots', accessories: 'none' });
+const WORN = { same_outfit: 'no', upper: 'shirt', lower: 'jeans', shoes: 'boots', accessories: 'none' };
 
 /** What the Kin says, by the time from which it does. Before the first it is awake, and knows no hour. */
 const USUAL = { '23:15': YES, '31:30': NO };
@@ -41,9 +42,9 @@ async function inTheKitchen(story) {
 
 /**
  * A story as the guide begins it: Play at 22:02, the slider at an hour, and Kin A that goes to bed at 23:15 and wakes up at 07:30.
- * `sleeps` and `hours`: what it says, by the time. `place`: what it says of its place.
+ * `sleeps` and `hours`: what it says, by the time. `place`: what it says of its place, and `worn` of its outfit. `write`: how it writes.
  */
-function nightOf(story, { sleeps = USUAL, hours = { '00:00': '07:30' }, place = {}, ...begin } = {}) {
+function nightOf(story, { sleeps = USUAL, hours = { '00:00': '07:30' }, place = {}, worn = {}, write = JSON.stringify, ...begin } = {}) {
   story.begin({ play: '22:02', every: 60, isWhole: true, ...begin });
   const { world } = story;
   const at = (list, t) => Object.entries(list).findLast(([time]) => story.at(time) <= quarterOf(t))?.[1];
@@ -62,8 +63,8 @@ function nightOf(story, { sleeps = USUAL, hours = { '00:00': '07:30' }, place = 
     const { kinId } = world.asks.at(-1);
     const said = at(says[kinId], world.t) ?? NO;
     const texts = {
-      [PLACE]: () => JSON.stringify({ place: 'bedroom', action: 'resting', ...place, ...(said !== UNCLEAR && { asleep: said }) }),
-      [WAKING]: () => JSON.stringify({ wake_at: at(hours, world.t) }), [OUTFIT]: () => WORN,
+      [PLACE]: () => write({ place: 'bedroom', action: 'resting', ...place, ...(said !== UNCLEAR && { asleep: said }) }),
+      [WAKING]: () => write({ wake_at: at(hours, world.t) }), [OUTFIT]: () => write({ ...WORN, ...worn }),
     };
     return { text: texts[topic](), ...ends[topic] };
   };
@@ -117,6 +118,28 @@ async function atRest(story, more) {
 }
 const BEFORE = '22:15 23:15 24:15';
 const FOLLOWED = '22:15 outfit, 23:15 hour, 24:15 outfit';
+/** A whole night of a Kin that always writes its JSON wrong, in one way or more: it is as any other, and all that it says is saved. */
+async function badlyWritten(story, slips, { place = {}, worn = {} } = {}) {
+  for (const slip of [slips].flat()) {
+    const night = await atRest(story, { place, worn, write: (said) => withSlips(Object.entries(said), SLIPS[slip]) });
+    night.place({ place: 'bedroom', action: 'resting', ...place, status: 'confirmed' });
+    night.outfit({ upper: 'shirt', shoes: 'boots', ...worn, status: 'confirmed' });
+    await story.until('31:45');
+    night.asked(`${BEFORE} 31:30`);
+    night.followed(`${FOLLOWED}, 31:30 outfit`);
+    night.sleep('awake 23:15-31:30');
+    night.notes('31:45 A 23:15 to 07:30 for 12 h');
+  }
+}
+/** In the kitchen the Kin gives each of these replies to the question about the place, once. The kitchen stays, not confirmed. */
+async function saysNothing(story, replies) {
+  for (const text of replies) {
+    const night = await inTheKitchen(story);
+    night.end(PLACE, { text });
+    await story.until('23:15');
+    night.place({ place: 'kitchen', status: 'unconfirmed', action: null });
+  }
+}
 const isSave = (file) => (call, path) => call === 'write' && path === file;
 const isRead = (file) => (call, path) => call === 'read' && path === file;
 const savesSleep = isSave(SLEEP_FILE);
@@ -744,5 +767,36 @@ export const SLEEP_STORIES = {
       night.field('status', 'unconfirmed');
       story.next('01:15');
     }
+  },
+  76: (story) => badlyWritten(story, 'quotes in the texts', { place: { action: 'reading "Dune" on the sofa' }, worn: { upper: 'white "NASA" shirt' } }),
+  77: (story) => badlyWritten(story, 'single quotes', { place: { place: "Isa's room" } }),
+  78: async (story) => {
+    await badlyWritten(story, 'names without quotes');
+    const night = nightOf(story);
+    await story.until('22:15');
+    night.end(PLACE, { text: '{place: "sofa", asleep: true}' });
+    await story.until('23:15');
+    night.place({ place: 'sofa', status: 'confirmed' });
+    night.sleep('asleep 23:15-');
+  },
+  79: (story) => badlyWritten(story, ['no first brace', 'no last brace', 'no braces']),
+  80: (story) => badlyWritten(story, 'inside another object'),
+  81: (story) => saysNothing(story, [
+    '{"same_place":"no","place":"the gar', '{"same_place":"no","place":"garden"', "{'same_place':'no','place':'garden'", '{same_place:"no",place:"garden",', '"same_place":"no","place":"garden"',
+  ]),
+  82: (story) => saysNothing(story, [
+    `${placed({ same_place: 'no', place: 'garden', action: 'reading' })}\n{"same_place":"no","place":"sofa","action":"cooking","asleep":"no"`,
+  ]),
+  83: (story) => saysNothing(story, [
+    "{'same_place':'no','place':'garden','place':'sofa','asleep':'no'}", '{same_place:"no",place:"garden",place:"garden",asleep:"no"}',
+    "{'same_place':'no','place':'garden', (I think) 'asleep':'no'}", '{same_place:"no",place:"garden",mood:7,asleep:"no"}', "{'same_place':'no','place':'garden' and 'asleep':'no'}",
+  ]),
+  84: async (story) => {
+    const night = await inTheKitchen(story);
+    const template = '{"same_place":"[yes|no|unknown]","place":"[...]","action":"[...]","asleep":"[yes|no|unknown]"}';
+    night.end(PLACE, { text: `${template}\n{'same_place':'no','place':'garden','action':'reading','asleep':'yes'}` });
+    await story.until('23:15');
+    night.place({ place: 'garden', action: 'reading', status: 'confirmed' });
+    night.sleep('asleep 23:15-');
   },
 };

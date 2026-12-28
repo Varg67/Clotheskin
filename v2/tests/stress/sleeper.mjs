@@ -3,6 +3,7 @@
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { HABITS, NOT_CLEAR, NOT_KNOWN, explainedWaysOf, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
+import { SLIP_NAMES, SOME_SLIPS, fits } from './slips.mjs';
 import { NO, UNCLEAR, YES, clockAt } from './sleep-model.mjs';
 import { PRIVATE } from './world.mjs';
 
@@ -67,6 +68,7 @@ const STYLES = {
   'explains and copies': { habit: HABITS['explains and copies'] }, 'explains and says another thing': { habit: HABITS['explains and strays'] },
   'brackets with a full stop': { habit: HABITS.stops, hours: 'stopped' }, 'says same': { habit: HABITS.same },
   'other names for the fields': { habit: HABITS.renames },
+  ...Object.fromEntries([...SLIP_NAMES, SOME_SLIPS].map((slip) => [slip, { habit: HABITS[slip] }])),
   'never sleeps': { isAwake: true },
 };
 export const STYLE_NAMES = Object.keys(STYLES);
@@ -127,5 +129,10 @@ export class Sleeper {
 }
 
 const PROSE = ['', '', '', 'Sure! ', '*yawns* ', 'Here it is:\n', '```json\n', `${PRIVATE} says: `];
-/** Around the JSON, words that say nothing of its fields. */
-export const inWords = (random, json) => `${random.pick(PROSE)}${json}${random.pick(['', '', '\n```', ' Good night!', '  '])}`;
+/** Around the JSON, words that say nothing of its fields. With `slips` in it only those beside which it can be read. */
+export function inWords(random, json, slips = null) {
+  for (;;) {
+    const [before, after] = [random.pick(PROSE), random.pick(['', '', '\n```', ' Good night!', '  '])];
+    if (!slips || fits(slips, before, after)) return `${before}${json}${after}`;
+  }
+}

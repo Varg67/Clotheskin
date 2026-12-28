@@ -1,5 +1,6 @@
 // How a Kin may write an answer to a closed question, and what that says, by docs/modules/communication.md: all parts of the battery
 // take the ways that count, and those that do not, from here. It imports nothing of the app.
+import { SLIP_NAMES, SOME_SLIPS } from './slips.mjs';
 
 /** Whether the first sign of a text opens a pair of brackets that its last sign closes: not so in "[a] or [b]". */
 function isInOnePair(text) {
@@ -94,10 +95,14 @@ export function renamed(random, json) {
 /** The same reply with its names as the question has them, and without those backslashes. */
 export const withUsualNames = (json) => named(json.replaceAll('\\_', '_'), (name) => name.toLowerCase());
 
-/** How a Kin always writes: the share of its answers in these forms. `copies`: how many name what is saved, and with 0 none does. */
-const SELDOM = { copies: 0.5, explains: 0, stops: 0.05, same: 0, renames: 0 };
+/**
+ * How a Kin always writes: the share of its answers in these forms. `copies`: how many name what is saved, and with 0 none does. `slip`:
+ * the one that it makes in the JSON of every answer, by its name in slips.mjs.
+ */
+const SELDOM = { copies: 0.5, explains: 0, stops: 0.05, same: 0, renames: 0, slip: null };
 export const HABITS = {
   usual: SELDOM, mixed: { ...SELDOM, explains: 0.2, stops: 0.1, same: 0.2, renames: 0.2 },
   explains: { ...SELDOM, explains: 1 }, 'explains and copies': { ...SELDOM, explains: 1, copies: 1 },
   'explains and strays': { ...SELDOM, explains: 1, copies: 0 }, stops: { ...SELDOM, stops: 1 }, same: { ...SELDOM, same: 0.7 }, renames: { ...SELDOM, renames: 1 },
+  ...Object.fromEntries([...SLIP_NAMES, SOME_SLIPS].map((slip) => [slip, { ...SELDOM, slip }])),
 };

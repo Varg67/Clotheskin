@@ -4,11 +4,12 @@ import { answersOf } from './answers.mjs';
 import { Model } from './model.mjs';
 import { judgeStart, openStart } from './sleep-judge.mjs';
 import { HABITS, renamed } from './reading.mjs';
+import { inSlip } from './slips.mjs';
 import { NO, OUTFIT, PLACE, UNCLEAR, topicOf } from './sleep-model.mjs';
 import { inWords } from './sleeper.mjs';
 import { createWorld } from './world.mjs';
 
-const WORN = JSON.stringify({ same_outfit: 'no', upper: 'shirt', lower: 'jeans', shoes: 'none', accessories: 'none' });
+const WORN = { same_outfit: 'no', upper: 'shirt', lower: 'jeans', shoes: 'none', accessories: 'none' };
 const PLACE_FILE = 'place.json';
 /** What a start is when nothing goes wrong in it. */
 export const NOTHING_WRONG = { plan: () => ({}), onAsk: () => ({}), during: () => {} };
@@ -34,8 +35,9 @@ export class SleepLife {
   answerTo(question) {
     const { world, clock: { kin }, random } = this;
     const topic = topicOf(question);
-    if (topic === OUTFIT) return WORN;
     const sleeper = this.sleepers[kin];
+    const { renames, slip } = sleeper.habit;
+    if (topic === OUTFIT) return inSlip(random, slip, { said: WORN, last: 'accessories' }).text;
     if (topic === PLACE) {
       const { means, written } = sleeper.answer(world.t);
       const place = this.answers.answer(kin, { asleep: written, habit: sleeper.habit });
@@ -43,8 +45,8 @@ export class SleepLife {
       return place.text;
     }
     this.said.hours = [sleeper.hour(world.t)];
-    const json = JSON.stringify({ wake_at: this.said.hours[0] });
-    return inWords(random, random.is(sleeper.habit.renames) ? renamed(random, json) : json);
+    const { text, slips } = inSlip(random, slip, { said: { wake_at: this.said.hours[0] }, last: 'wake_at' });
+    return inWords(random, random.is(renames) ? renamed(random, text) : text, slips);
   }
 
   /** What the Kin may have meant in this start: more than one when a part wrote a reply that nobody can be sure of. */

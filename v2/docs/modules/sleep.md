@@ -77,7 +77,7 @@ One question at most, after a send with a reply that counts:
 
 - A question about the hour counts when it got a reply, whatever that says, also an empty one. One that is thrown away (Pause, Stop or another Kin) does not count.
 - The outfit counts as asked when it is about to be asked, also when it then fails, when `outfit.json` cannot be read, or when the time of the start runs out just before it (a first reply that took more than about a minute).
-- When `sleep.json` could not be read or saved, a yes is followed by nothing. When it could not be read, any other reply is followed by the outfit; when only the save failed, the table holds for it.
+- When `sleep.json` could not be read or saved, a yes is followed by nothing. When it could not be read, any other reply is followed by the outfit; when only the save failed, the table holds for it, but in place of the dream the outfit follows: a dream is saved with its sleep.
 
 ## The rest
 
@@ -108,11 +108,11 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 
 ## Saved, `sleep.json`
 
-`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, wakeAt, wakeQuestions, isOutfitAsked, dream } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
+`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, wakeAt, wakeQuestions, isOutfitAsked, dream, dreamQuestions } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
 
 - `status`: `confirmed` or `unconfirmed`. `checkedAt`: the `T` of the last clear answer, never the moment of the reply.
 - `since`, `until`: the last sleep; `until` null while it goes on, both null when none is known.
-- `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep. `dream`: what the Kin told of it, see [dream](dream.md).
+- `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep. `dream`, `dreamQuestions`: what the Kin told of its dream, and how often it was asked, see [dream](dream.md).
 
 ## In the run
 

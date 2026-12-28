@@ -67,6 +67,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 28/12/2026 | O sonho só é perguntado depois de um sono de 3 horas ou mais, uma vez por sono, no lugar da pergunta da roupa daquele envio |
 | 28/12/2026 | O Kin diz se sonhou, com "yes" ou "no", e o sonho. Não diz quanto lembra |
 | 28/12/2026 | Aprovados a pergunta do sonho, o aviso ao Kin e as frases da tela |
+| 28/12/2026 | A pergunta do sonho sem resposta sai no máximo 3 vezes, e nunca mais de 3 horas depois de acordar |
+| 28/12/2026 | O sonho tem uma linha própria no cartão do sono, com o nome "Dream" |
+| 28/12/2026 | Aprovada a frase de apresentação do app que fala do sonho |
 
 ## Limites conhecidos, deixados como estão
 
@@ -91,6 +94,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Os avisos ao Kin dividem espaço com os de outros apps. Quando falta espaço, o Kindroid pode deixar de fora até um aviso que ainda vale, e o app não fica sabendo.
 - Se o Kin contar outra coisa no formato do app, como `{"memory":{"place":"Paris"}}`, ela é lida como se fosse de agora, até o próximo envio.
 - Uma resposta cortada é lida quando o último campo da pergunta veio primeiro. O valor salvo é o que o Kin escreveu.
+- Os avisos ao Kin valem também em conversas de grupo e em ligações. Um sonho pode trazer algo de uma cena particular. Quem não quiser tira o app do grupo nas configurações do Kindroid.
+- Quem dorme 3 horas ou mais, conta o sonho e dorme de novo em até 90 minutos está no mesmo sono: o app não pergunta outro sonho e volta a contar o primeiro.
 - "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa. "nothing" também, na roupa.
 - No JSON mal escrito, uma `}` logo depois de uma aspa ou de um apóstrofo dentro do texto termina o texto ali: "Isa's room" pode virar "Isa".
 - No JSON mal escrito, se o primeiro nome perdeu a aspa da frente e o Kin responde o campo de novo, vale a segunda resposta.

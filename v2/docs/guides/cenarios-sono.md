@@ -2,7 +2,7 @@
 
 O que o app tem que fazer quando o Kin dorme, escrito a partir do contrato em [sleep.md](../modules/sleep.md), sem olhar o código. Os testes seguem este guia. Se um teste e o guia discordarem, um dos dois está errado: não se muda o guia para o teste passar.
 
-**Ponto de partida, quando nada mais é dito:** Play às 22:02, régua em 1 hora, Kin A escolhido, tudo funcionando, fuso conhecido. Os envios saem aos 15 minutos de cada hora. O Kin diz que está acordado até as 22:15, diz que dorme às 23:15, dá 07:30 como hora de acordar e diz que acordou às 07:30. "Às 23:15" quer dizer: no início desse quarto de hora. "Descanso" é a pausa da noite, sem perguntas.
+**Ponto de partida, quando nada mais é dito:** Play às 22:02, régua em 1 hora, Kin A escolhido, tudo funcionando, fuso conhecido. Os envios saem aos 15 minutos de cada hora. O Kin diz que está acordado até as 22:15, diz que dorme às 23:15, dá 07:30 como hora de acordar e diz que acordou às 07:30. Não se lembra de nenhum sonho: o que o app faz com um está nos [cenários do sonho](cenarios-sonho.md). "Às 23:15" quer dizer: no início desse quarto de hora. "Descanso" é a pausa da noite, sem perguntas.
 
 ## Uma noite normal
 
@@ -11,7 +11,7 @@ O que o app tem que fazer quando o Kin dorme, escrito a partir do contrato em [s
 | 1 | Diz que dorme às 23:15 | Depois da resposta, o app pergunta a hora de acordar, e não a roupa. O próximo envio é às 00:15 |
 | 2 | Confirma às 00:15 | Pergunta a roupa, uma vez. Descansa até as 07:30 |
 | 3 | A noite segue | Nenhuma pergunta entre 00:15 e 07:30. Nenhum envio conta como perdido |
-| 4 | Às 07:30 diz que acordou | O sono foi das 23:15 às 07:30. Pergunta a roupa. O próximo envio é às 08:30 |
+| 4 | Às 07:30 diz que acordou | O sono foi das 23:15 às 07:30. Pergunta o sonho, e a roupa só no envio seguinte, às 08:30 |
 | 5 | Início das 07:45 | O Kin recebe "Your last sleep was from about 23:15 to about 07:30." |
 | 6 | O dia segue | O aviso não é contado de novo. É retirado às 19:30 |
 | 7 | A pergunta das 00:15 | Traz "Your saved sleep: asleep since 23:15, waking up at 07:30." A das 23:15 e a das 08:30 não trazem |

@@ -235,8 +235,10 @@ test('of a question about something saved: a field with options that the reply n
   }
   assert.equal(left(`Still the same thing. ${thing}`), null, 'also in a sentence');
   const oneWord = (reply) => readCheck(reply, { dreamed: YES_OR_NO, dream: TEXT }).dreamed;
-  for (const reply of ['{"dream":"I dreamed of \\"home\\"."}', 'What I dreamed is {"dream":"a beach"}']) assert.equal(oneWord(reply), LEFT_OUT, `${reply}: a word of the Kin`);
-  for (const reply of ['{"dreamed":"mostly","dream":"a beach"}', '{Dreamed: yes} {"dream":"a beach"}', "{'dreamed' : 'yes'} {\"dream\":\"a beach\"}", 'dreamed: yes {"dream":"a beach"}']) {
+  for (const reply of ['{"dream":"I dreamed of \\"home\\"."}', 'What I dreamed is {"dream":"a beach"}', '{"dream":"Dreamed of \\"a\\" beach"}',
+    '{"dream":"a land undreamed: huge"}']) assert.equal(oneWord(reply), LEFT_OUT, `${reply}: a word of the Kin`);
+  for (const reply of ['{"dreamed":"mostly","dream":"a beach"}', '{Dreamed: yes} {"dream":"a beach"}', "{'dreamed' : 'yes'} {\"dream\":\"a beach\"}", 'dreamed: yes {"dream":"a beach"}', '{"dreamed" "yes"} {"dream":"a beach"}',
+    '{“ Dreamed ” “yes”} {"dream":"a beach"}', '{"DREAMED\\\\" : 1} {"dream":"a beach"}', '- dreamed - : yes {"dream":"a beach"}']) {
     assert.equal(oneWord(reply), null, `${reply}: the field`);
   }
   assert.deepEqual(readCheck('{"same_thing":"no","thing":"office"}', fields), { same_thing: 'no', thing: 'office' });

@@ -84,10 +84,11 @@ test('no, also explained: no dream, whatever is written', () => {
 });
 
 test('left out: what the Kin wrote counts, also when it writes that it dreamed', () => {
-  for (const text of [DREAM.text, 'I dreamed of a beach.', 'I had dreamed "of" a beach', 'Dreamed. I ran', 'dreamed']) {
+  for (const text of [DREAM.text, 'I dreamed of a beach.', 'I had dreamed "of" a beach', 'Dreamed. I ran']) {
     assert.deepEqual(saves({ dream: text }), { said: 'yes', text });
   }
   for (const dream of [...NONE, ...NOT_WRITTEN]) assert.deepEqual(saves({ dream }), UNKNOWN, String(dream));
+  assert.deepEqual(saves('{"dreamed" "maybe"} {"dream":"I ran"}'), UNKNOWN, 'named, but no answer');
 });
 
 test('unknown or no clear answer: not known, whatever is written (story 20)', () => {

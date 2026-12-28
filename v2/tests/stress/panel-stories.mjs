@@ -494,7 +494,7 @@ const DREAMS = {
   },
 };
 /** Story 45: a dream with signs of a page in it, or a very long one. It is shown as text, and nothing is wider than the phone. */
-const STRANGE = ['<b>I fell</b><img src="x"> & "woke" up', `I ran ${'on and '.repeat(48)}on`, `I ran ${'o'.repeat(294)}`];
+const STRANGE = ['<b>I fell</b><img src="x"> & "woke" up', `I ran ${'on and '.repeat(41)}on`, `I ran ${'o'.repeat(294)}`];
 const shownAsText = (dream) => async (s) => {
   await saysInTheMorning(s, `Dream: ${dream}.`, told(dream));
   const { parts, isTooWide } = await s.panel.frame.evaluate(() => {

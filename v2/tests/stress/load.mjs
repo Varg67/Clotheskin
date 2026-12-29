@@ -57,7 +57,7 @@ const rowsOver = ({ frame }) => frame.evaluate(() => {
 /** A night that is over, with the longest dream. */
 const sleepOf = (dream) => ({
   isAsleep: false, status: 'confirmed', checkedAt: iso(quarterOf(FROM)), since: iso(FROM - 9 * HOUR), until: iso(FROM - HOUR), wakeAt: null,
-  wakeQuestions: 1, isOutfitAsked: true, dream: { said: 'yes', text: dream }, dreamQuestions: 1,
+  wakeQuestions: 1, isOutfitAsked: true, dream: { said: 'yes', text: dream }, dreamQuestions: 1, earlierDream: null,
 });
 
 /** Every file as large as it can be: 100 Kins with long names, each with its place, its outfit and its dream, and a full log. */

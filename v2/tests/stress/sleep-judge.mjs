@@ -20,7 +20,7 @@ const [CAN_ASK, CANNOT_ASK] = [69000, 71000];
 const CALL_MAX = 8000; // no call of a file takes longer
 const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
 /** What the record is made of, in a Model. */
-const OF_THE_RECORD = ['last', 'retry', 'rest', 'failures', 'isLocked', 'cut', 'cutKin'];
+const OF_THE_RECORD = ['last', 'retry', 'rest', 'failures', 'isLocked', 'cut', 'cutKin', 'sent'];
 const UPDATING = [502, 503];
 const REFUSED = [401, 403];
 
@@ -275,13 +275,16 @@ const ABOUT_SLEEP = {
   [DREAMING]: { write: dreamQuestion, after: (record, { dream }) => ({ ...record, dream }) },
 };
 
+/** Whether this reply is none: only one about the dream can be. */
+const isUnreadable = ({ topic }, { dream }) => topic === DREAMING && dream === null;
+
 /** The answer to a question about a sleep: what may be saved after it, and what must be. */
 function compareSecond(start, trace, { ask, right, reading }, wrong) {
   const { write, after } = ABOUT_SLEEP[ask.topic];
   compareWording(start, ask, { write, record: right }, wrong);
   const saves = trace.saves(SLEEP_FILE).filter(({ at }) => at >= ask.at);
-  if (ask.end !== 'ok') {
-    if (saves.length) wrong(`a question that failed changed ${SLEEP_FILE}`);
+  if (ask.end !== 'ok' || isUnreadable(ask, reading)) {
+    if (saves.length) wrong(`a question ${ask.end === 'ok' ? 'with a reply that cannot be read' : 'that failed'} changed ${SLEEP_FILE}`);
     return;
   }
   if (!trace.isCut) compareLooks(trace, ask.endedAt, wrong);
@@ -408,8 +411,8 @@ function compareReply(start, trace, reply, wrong) {
 
 /**
  * Judges a start that is over. `reading`: { said, hour, dream }, what the Kin meant with its answer about the sleep, what it wrote as the
- * hour of waking up, and its dream as it must be saved. Returns { wrongs, clock, facts }: the clock after it, and what happened for a
- * part to count. `pressed` is the clock after what the person did meanwhile, and is not changed.
+ * hour of waking up, and its dream as it must be saved, null when that reply cannot be read. Returns { wrongs, clock, facts }: the clock
+ * after it, and what happened for a part to count. `pressed` is the clock after what the person did meanwhile, and is not changed.
  */
 export function judgeStart(start, { clock: pressed, end, reading }) {
   const wrongs = [];

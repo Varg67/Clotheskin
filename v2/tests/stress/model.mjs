@@ -31,7 +31,9 @@ export function isLockedIn({ failures, log }) {
 /** A record as the next start finds it: a send that was cut off is one more failure. */
 export function withCutOff(state) {
   if (!state.sending) return state;
-  return { ...state, restUntil: null, lastSlot: state.sending.slot, failures: state.failures + 1, log: [{ result: 'interrupted' }, ...state.log] };
+  const { slot, kinId } = state.sending;
+  const entry = { slot, result: 'interrupted', kinId };
+  return { ...state, restUntil: null, lastSlot: slot, failures: state.failures + 1, log: [entry, ...state.log].slice(0, LOG_LENGTH) };
 }
 
 /**
@@ -76,6 +78,7 @@ export class Model {
     // `cut`: the quarter hour of a send that was cut off, and `cutKin` the Kin that it asked.
     // `isLocked`: the safety lock, that only a reply or a new count ends. `rest`: until when nothing is asked
     Object.assign(this, { last: null, retry: null, rest: null, failures: 0, isLocked: false, cut: null, cutKin: null });
+    this.sent = []; // the last sends as { slot, kin }, newest first, `kin` the one that was asked
     this.lastQuestion = {}; // how the last question about the outfit went, by Kin
     Object.assign(this, fields);
   }
@@ -175,7 +178,9 @@ export class Model {
 
   began(t) {
     if (this.isNewCount()) this.replied();
-    Object.assign(this, { last: quarterOf(t), rest: null });
+    const last = quarterOf(t);
+    const sent = [{ slot: last, kin: this.kin }, ...this.sent].slice(0, LOG_LENGTH);
+    Object.assign(this, { last, rest: null, sent });
   }
 
   replied() { Object.assign(this, { failures: 0, retry: null, isLocked: false }); }

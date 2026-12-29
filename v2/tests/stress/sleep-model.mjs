@@ -3,7 +3,7 @@
 //
 // A record here is what sleep.json holds of one Kin, with its times in ms. `slot` is the quarter hour of a send: by it, and not by
 // the moment of the reply, goes everything that is "now" or "still to come".
-import { dreamNote, isDreamDue, isSameDream } from './dream-model.mjs';
+import { countingDream, dreamNote, isDreamDue, isSameDream } from './dream-model.mjs';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { DREAM, HOUR, SLEEP } from './notes-model.mjs';
 import { unwrapped } from './reading.mjs';
@@ -23,7 +23,7 @@ const AHEAD = QUARTER;
 const DAY = 24 * HOUR;
 const HALF_DAY = DAY / 2;
 const TIMES = ['checkedAt', 'since', 'until', 'wakeAt'];
-export const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked', 'dream', 'dreamQuestions'].sort();
+export const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked', 'dream', 'dreamQuestions', 'earlierDream'].sort();
 
 export const [YES, NO, UNCLEAR] = ['yes', 'no', 'no clear answer'];
 export const [PLACE, OUTFIT, WAKING, DREAMING, NOTHING] = ['place', 'outfit', 'hour of waking up', 'dream', 'nothing'];
@@ -118,12 +118,14 @@ export function isCounted(record, slot) {
 
 const counted = (record, slot) => (isCounted(record, slot) ? record : null);
 export const isSleeping = (record, slot) => Boolean(counted(record, slot)?.isAsleep);
-const NEVER_SLEPT = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
+const NEVER_SLEPT = {
+  since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0, earlierDream: null,
+};
 
 function fellAsleep(last, slot) {
   const now = { isAsleep: true, status: 'confirmed', checkedAt: slot };
   const goesOn = Boolean(last?.since) && slot - last.until <= SAME_SLEEP;
-  if (!goesOn) return { ...now, ...NEVER_SLEPT, since: slot };
+  if (!goesOn) return { ...now, ...NEVER_SLEPT, since: slot, earlierDream: countingDream(last, slot) };
   return { ...last, ...now, until: null, wakeAt: stillToCome(last.wakeAt, slot) };
 }
 
@@ -272,15 +274,20 @@ export function sleepsIn(text) {
   } catch { return null; }
 }
 
+/** The end of the sleep of an earlier dream in another form, if there is one. */
+const withEnd = (dream, write) => (dream ? { ...dream, until: write(dream.until) } : dream);
+
 /** A record as it is written, with its times in ms. */
 export const recordOf = (written) => written && {
-  ...written, ...Object.fromEntries(TIMES.map((name) => [name, msOf(written[name])])),
+  ...written, ...Object.fromEntries(TIMES.map((name) => [name, msOf(written[name])])), earlierDream: withEnd(written.earlierDream, msOf),
 };
 
 /** The file with these records, by Kin. */
 export function sleepFile(records) {
   const isoOf = (time) => (time === null ? null : new Date(time).toISOString());
-  const written = (record) => ({ ...record, ...Object.fromEntries(TIMES.map((name) => [name, isoOf(record[name])])) });
+  const written = (record) => ({
+    ...record, ...Object.fromEntries(TIMES.map((name) => [name, isoOf(record[name])])), earlierDream: withEnd(record.earlierDream, isoOf),
+  });
   return JSON.stringify({ v: 1, sleeps: Object.fromEntries(Object.entries(records).map(([kin, record]) => [kin, written(record)])) });
 }
 
@@ -290,7 +297,7 @@ export function sleepFile(records) {
  */
 function isRight(name, found, right, slot) {
   const [is, should] = [found[name], right[name]];
-  if (name === 'dream') return isSameDream(is, should);
+  if (['dream', 'earlierDream'].includes(name)) return isSameDream(is, should);
   if (is === should) return true;
   if (name === 'wakeAt') return is === null && should <= slot && !right.isAsleep;
   return right.since === null && ['wakeQuestions', 'isOutfitAsked'].includes(name);

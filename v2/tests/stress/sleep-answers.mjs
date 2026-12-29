@@ -4,10 +4,10 @@
 import { MINUTE, QUARTER } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { APP, chance, openPart } from './part.mjs';
-import { DREAMT, UNKNOWN, dreamOf, dreamText, isLeftOut } from './dream-model.mjs';
-import { dreamAnswer } from './dreams.mjs';
+import { DREAMT, UNKNOWN, dreamOf, dreamText, isLeftOut, isReply } from './dream-model.mjs';
+import { dreamAnswer, meansIn } from './dreams.mjs';
 import { HABITS, renamed } from './reading.mjs';
-import { NOTHING_WRONG, NOT_TOLD, SleepLife, scripted } from './sleep-life.mjs';
+import { NOTHING_WRONG, SleepLife, scripted } from './sleep-life.mjs';
 import { SLIP_NAMES, SOME_SLIPS, fits, inSlip } from './slips.mjs';
 import { DREAMING, NO, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, sleepFile } from './sleep-model.mjs';
 import { NO_HOURS, WRITTEN } from './sleeper.mjs';
@@ -20,7 +20,7 @@ const DAY = Date.parse('2026-06-01T00:00:00Z');
 const REFUSED = 12000; // characters: more than the app reads of a reply
 
 const SLIPPED = 'of these in badly written JSON';
-const totals = { sends: 0, 'replies in good form': 0, 'hours in good form': 0, 'dreams in good form': 0, [SLIPPED]: 0, 'damaged replies': 0, 'of them understood': 0, 'of them not': 0 };
+const totals = { sends: 0, 'replies in good form': 0, 'hours in good form': 0, 'dreams in good form': 0, [SLIPPED]: 0, 'damaged replies': 0, 'damaged names': 0, 'dreams told twice': 0, 'of them understood': 0, 'of them not': 0 };
 
 const inCurly = (value) => JSON.stringify(value).replaceAll('"', (quote, at) => (at % 2 ? '“' : '”'));
 /** The JSON as text, in one of the ways that all mean the same. */
@@ -84,11 +84,13 @@ function written(random, fields, { kept, other, isFragile = false }) {
   return { text: damaged, isGood: false };
 }
 
-/** Where a value stands in a text, as [{ from, end }], or [] when it does not. */
+/** Where a value stands in a text, as [{ from, end }]: also inside another one. */
 function placesOf(text, value) {
   const inJson = typeof value === 'string' ? JSON.stringify(value).slice(1, -1) : '';
-  const from = inJson ? text.indexOf(inJson) : -1;
-  return from < 0 ? [] : [{ from, end: from + inJson.length }];
+  if (!inJson) return [];
+  const places = [];
+  for (let from = text.indexOf(inJson); from >= 0; from = text.indexOf(inJson, from + 1)) places.push({ from, end: from + inJson.length });
+  return places;
 }
 /**
  * Where a letter may change without making another value of these: not in one itself. A sign may stand behind one of the `words`, at
@@ -138,23 +140,57 @@ function aboutHour(random) {
 
 /** A dream that has a quote of its own, at which damage could end it, or an empty one, that any sign would fill. */
 const isEasilyChanged = (dream) => typeof dream === 'string' && /^$|["'“”]/.test(dream);
+const [NOT_TOLD, NO_REPLY] = [dreamOf(UNKNOWN, null), null];
+/** The name of the field `dreamed` with a sign too many: right JSON, in which that field is named and says nothing. */
+const ODD_NAMES = ['dream-ed', 'dr eamed', ',dreamed', 'dreamed?', 'Dream - Ed', 'd.r.e.a.m.e.d', '(dreamed)', 'dream_ed'];
+/** The same without one of its quotes: no JSON, so nothing is read. */
+const TORN_NAMES = [',dreamed"', 'dreamed"', '"dreamed'];
+/** A dream beside such a name, or behind what is left of an answer with it: whatever stands in that field, the dream is not told. */
+function besideOddName(random, { dreamed = 'no', dream }) {
+  totals['damaged names'] += 1;
+  const [said, told] = [JSON.stringify(dreamed), JSON.stringify({ dream })];
+  const row = (name) => `{${name}:${said}${told === '{}' ? '}' : `,${told.slice(1)}`}`;
+  const beside = isReply({ dream }) ? NOT_TOLD : NO_REPLY;
+  return random.pick([
+    () => ({ text: row(JSON.stringify(random.pick(ODD_NAMES))), dreams: [beside] }),
+    () => ({ text: `${random.pick([',dreamed"', 'dreamed"'])}:${said}}\n${told}`, dreams: [beside] }),
+    () => ({ text: `${random.pick(['"dreamed"', '“dreamed”', '“Dream-ed”'])} ${dreamed}\n${told}`, dreams: [beside] }), // without a colon
+    () => ({ text: row(random.pick(TORN_NAMES)), dreams: [NO_REPLY] }),
+  ])();
+}
+
+/** A dream that is told twice. Two texts are the same only letter for letter, and `dreamed` knows its value in two spellings. */
+function toldTwice(random) {
+  totals['dreams told twice'] += 1;
+  const dream = `${PRIVATE} fell`;
+  const other = random.pick([dream, `${dream}.`, `${PRIVATE} Fell`, 'none']);
+  const [first, second] = random.pick([[undefined, undefined], ['yes', 'yes'], ['yes', 'Yes.'], ['yes', undefined], ['yes', 'no']]);
+  const text = [{ dreamed: first, dream }, { dreamed: second, dream: other }].map((fields) => JSON.stringify(fields)).join(random.pick(['\n', ' or ']));
+  const isOneDream = other === dream;
+  if (second === 'no') return { text, dreams: [isOneDream ? NOT_TOLD : NO_REPLY] };
+  return { text, dreams: [isOneDream ? dreamOf(DREAMT, dream) : first ? NOT_TOLD : NO_REPLY] };
+}
+
 /** A reply about the dream, with the `dreams` that it may mean. */
 function aboutDream(random) {
   const { fields, means } = dreamAnswer(random, HABITS.mixed);
   const { dreamed, dream } = fields;
+  if (random.is(0.1)) return besideOddName(random, fields);
+  if (random.is(0.05)) return toldTwice(random);
   const kept = { words: [dreamed], texts: [dream] };
-  const other = means.said !== UNKNOWN && dreamed !== undefined && { dreamed: means.said === DREAMT ? 'no' : 'yes' };
+  const other = ![undefined, UNKNOWN].includes(means?.said) && dreamed !== undefined && { dreamed: means.said === DREAMT ? 'no' : 'yes' };
   const { text, isGood, isTwice } = written(random, fields, { kept, other, isFragile: isEasilyChanged(dream) });
   if (isGood) totals['dreams in good form'] += 1;
-  if (isTwice) return { text, dreams: [NOT_TOLD] };
+  if (isTwice) return { text, dreams: [isReply({ dream }) ? NOT_TOLD : NO_REPLY] };
   // without the name of the field what the Kin wrote counts
-  return { text, dreams: isGood ? [means] : [means, NOT_TOLD, ...(isLeftOut(text) ? [dreamOf(DREAMT, dreamText(dream))] : [])] };
+  if (isGood) return { text, dreams: [meansIn(text, { fields, means })] };
+  return { text, dreams: [means, NOT_TOLD, NO_REPLY, ...(isLeftOut(text) ? [dreamOf(DREAMT, dreamText(dream))] : [])] };
 }
 
 /** The file with a sleep that is over since a while, of which no dream is asked yet. */
 function sleptBefore(random, slot) {
   const until = slot - random.below(12) * QUARTER;
-  const about = { isAsleep: false, status: 'confirmed', checkedAt: until, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0 };
+  const about = { isAsleep: false, status: 'confirmed', checkedAt: until, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0, earlierDream: null };
   return sleepFile({ [KIN]: { ...about, since: until - 3 * HOUR - random.below(20) * QUARTER, until } });
 }
 

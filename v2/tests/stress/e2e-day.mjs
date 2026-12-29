@@ -5,7 +5,7 @@
 // runs at its real pace: only the time between two starts is left out.
 import { FILES } from '../../src/core/saved.js';
 import { answersOf } from './answers.mjs';
-import { openNetPanel, readChoice, readTexts } from './browser.mjs';
+import { nameIn, openNetPanel, promisesIn, readChoice, readTexts, whoseSend } from './browser.mjs';
 import { NotesOfDay } from './e2e-notes.mjs';
 import { SleepOfDay, habitOf } from './e2e-sleep.mjs';
 import { TITLES, isKnownGone, rightLight } from './light-model.mjs';
@@ -294,11 +294,13 @@ export class Day {
     this.same('failures in state.json', state.failures, model.failures);
     this.same('rest in state.json', state.restUntil, isoOrNull(model.rest));
     if (this.last) this.same('result in state.json', state.log[0].result, this.last.problem ?? 'ok');
+    if (this.last) this.same('its Kin in state.json', state.log[0].kinId, model.sent[0].kin);
     const isNew = model.isNewCount();
     if (!trouble.isPanelLost) {
       this.same('next send on the panel', /\d\d:\d\d/.exec(texts.next)?.[0] ?? null, model.next() && clockAt(model.next(), this.tz));
       this.checkKins(texts, state);
       this.checkCards(texts);
+      this.checkName(texts);
       this.sleep?.checkPanel(texts);
     }
     this.checkLight(texts, {
@@ -315,6 +317,14 @@ export class Day {
     const cardOf = (id) => `the card of the ${id}, which says "${texts[`${id}-sentence`]}"`; // whether a read failed, or it is only old
     this.same(cardOf('place'), [texts['place-title'], texts.place], [is && !is.place ? 'Place not known' : titleOf(is, 'Place'), is ? is.place?.text ?? 'Not known' : '']);
     this.same(cardOf('outfit'), [texts['outfit-title'], texts.upper], [titleOf(wears, 'Outfit'), wears ? wears.upper?.text ?? 'Not known' : '']);
+  }
+
+  /** The last send has the name of its Kin when that is another than the chosen one. A card promises a question only while the app runs. */
+  checkName(texts) {
+    const { model, platform } = this;
+    const { kins } = this.from === FROM.NO_LIST ? { kins: [] } : platform.given(platform.kins);
+    if (model.sent.length) this.same('the name in the last send', nameIn(texts['last-result']), whoseSend(model.sent[0].kin, { chosen: model.kin, kins }));
+    if (model.run !== 'running') this.same('promises of an app that does not run', promisesIn(texts), []);
   }
 
   /** What the panel says of the chosen Kin: that it is gone only when it or the record knows it, and what it cannot know. */

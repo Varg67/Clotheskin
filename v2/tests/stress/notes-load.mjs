@@ -51,7 +51,7 @@ const more = { 'ms in the longest run': 0, 'ms from the list of Kins to a questi
 function filesOf(t, { ends, isDue }) {
   const slot = iso(quarterOf(t));
   const files = new Model({ run: 'running', every: 15, since: quarterOf(t) - 1 }).files(); // Play was just before
-  if (!isDue) files[FILES.STATE] = JSON.stringify({ v: 1, lastSlot: slot, log: [{ slot, at: slot, ms: 3000, result: 'ok' }] });
+  if (!isDue) files[FILES.STATE] = JSON.stringify({ v: 1, lastSlot: slot, log: [{ slot, at: slot, ms: 3000, result: 'ok', kinId: KIN }] });
   if (ends === undefined) return files;
   const note = { text: OLD_TEXT, until: iso(t + ends * HOUR), sure: true };
   const told = Object.fromEntries([KIN, ...OTHERS].map((id) => [id, { [SLEEP]: note, [DREAM]: note }]));

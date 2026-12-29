@@ -16,6 +16,21 @@ export function unwrapped(text) {
   const pair = text.trim().replace(/\]\.$/, ']');
   return (isInOnePair(pair) ? pair.slice(1, -1) : text).trim();
 }
+
+/** Characters of a text that are kept, with the sign for the rest. Each is one code point. */
+export const TEXT_MAX = 300;
+const REST = '…';
+/** A text as it is kept: a longer one ends after a whole word, or in the first one when that alone is too long. */
+export function kept(text) {
+  const signs = [...text];
+  if (signs.length <= TEXT_MAX) return text;
+  const [fits, next] = [signs.slice(0, TEXT_MAX - 1).join(''), signs[TEXT_MAX - 1]];
+  const words = /\s/.test(next) ? fits : fits.replace(/\S+$/, '');
+  return `${words.trimEnd() || fits}${REST}`;
+}
+/** A kept text without the sign for its rest, which the Kin did not write: also a short one, when its second word has no end. */
+export const withoutRest = (text) => (text.endsWith(REST) ? text.slice(0, -1) : text);
+
 export const wrapped = (text) => `[${text}]`;
 export const wrappedAndStopped = (text) => `[${text}].`;
 /** An option without the full stop that a Kin may put behind it. */

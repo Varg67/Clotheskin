@@ -1,12 +1,13 @@
 // The stories of docs/guides/cenarios-conexao.md on the real panel beside the real app, by their number, from 38 to 45 those of
-// cenarios-sonho.md that are about the panel, and from 49 on those of cenarios-sono.md. For each: which sends went out, and what the
+// cenarios-sonho.md that are about the panel, and from 49 on those of cenarios-sono.md. The later stories of cenarios-sonho.md have
+// numbers that are taken here: they are called `dream-52` to `dream-55`. For each: which sends went out, and what the
 // panel says of it. Written from the guides and the approved texts, not from the code. `cards`, `lost`, `same`, `doubt` and `slips` are
 // no stories: they hold other sentences of the cards.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES } from '../../src/core/saved.js';
 import { GOES_ON, GONE, GROUP, LOCK, NO_ACCESS, NO_LIST, SOONER, TITLES } from './light-model.mjs';
-import { DREAM_LINE, readChoice } from './browser.mjs';
+import { DREAM_FROM, DREAM_LINE, nameIn, promisesIn, readChoice } from './browser.mjs';
 import { EVERY, MINUTE } from './model.mjs';
 import { AHEAD, DARK, GOOD, OFFLINE, SECOND, green, openStories, tellStories } from './panel-story.mjs';
 import { iso } from './part.mjs';
@@ -15,7 +16,8 @@ import { SLIPS, withSlips } from './slips.mjs';
 import { KINS, failure } from './world.mjs';
 
 const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
-const part = openStories([...numbers(1, 28), ...numbers(38, 45), ...numbers(49, 53), ...numbers(59, 62), 'lost', 'same', 'doubt', 'slips', 'cards']);
+const DREAM_STORIES = numbers(52, 55).map((number) => `dream-${number}`);
+const part = openStories([...numbers(1, 28), ...numbers(38, 45), ...numbers(49, 53), ...numbers(59, 62), ...DREAM_STORIES, 'lost', 'same', 'doubt', 'slips', 'cards']);
 const { testKin } = await import(pathToFileURL(join(part.app, 'run/test-kin.js')).href);
 const [ISA, BO] = KINS;
 
@@ -423,7 +425,7 @@ async function wrongClock(s) {
 // The sleep. The nights begin as the guide says: Play at 22:02, Isa asleep from 23:15 and awake at 07:30. Later hours count on.
 
 const AWAKE_AT = '31:30';
-const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(38, 53), '59', '60', 'lost', 'same', 'doubt', 'slips', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
+const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(38, 53), '59', '60', ...DREAM_STORIES, 'lost', 'same', 'doubt', 'slips', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
 const NO_DREAM = { dreamed: 'no', dream: 'none' };
 
 /**
@@ -461,7 +463,7 @@ const NOBODY_KNOWS = (name) => theSleep('Sleep not known', `The next send asks $
 async function saysInTheMorning(s, { text = '', line = '' }, more) {
   goesToBed(s, more);
   await openAt(s, '32:00');
-  await s.shows({ ...theSleep('Awake', [NIGHT, text].filter(Boolean).join(' ')), [DREAM_LINE]: line });
+  await s.shows({ ...theSleep('Awake', [NIGHT, text].filter(Boolean).join(' ')), [DREAM_LINE]: line, [DREAM_FROM]: '' });
 }
 const NIGHT = 'Slept from about 23:15 to about 07:30.';
 const BEACH = 'I was walking on a beach';
@@ -472,7 +474,7 @@ const told = (dream) => ({ dream: { dreamed: 'yes', dream } });
 const DREAMS = {
   38: (s) => saysInTheMorning(s, { line: `${BEACH}.` }, told(BEACH)),
   39: (s) => saysInTheMorning(s, { text: 'No dream remembered.' }),
-  40: (s) => saysInTheMorning(s, { text: 'The dream is not known.' }, { ways: { [DREAMING]: { text: BEACH } } }),
+  40: (s) => saysInTheMorning(s, { text: 'The dream is not known.' }, { dream: { dreamed: 'unknown', dream: 'unknown' } }),
   41: (s) => saysInTheMorning(s, { text: NOT_YET }, { ways: { [DREAMING]: OFFLINE() } }),
   async 42(s) {
     goesToBed(s, { ways: { [DREAMING]: OFFLINE() } });
@@ -494,6 +496,10 @@ const DREAMS = {
     await s.shows({ ...theSleep('Asleep', 'Since about 23:30. Wakes up at 07:30.'), [DREAM_LINE]: '' });
   },
 };
+/** Beside story 41: replies that cannot be read are none. The last one is a text in good JSON that repeats what was asked for. */
+const unreadable = [BEACH, '', '{"dreamed":"yes","dream":"I was', '{"dreamed":"[yes|no|unknown]","dream":"[...]"}'].map((text) => (
+  (s) => saysInTheMorning(s, { text: NOT_YET }, { ways: { [DREAMING]: { text } } })));
+
 /** Story 42 without Pause: the sentence goes with the third question that gets no reply. */
 async function afterTheThird(s) {
   goesToBed(s, { ways: { [DREAMING]: OFFLINE() } });
@@ -511,7 +517,7 @@ async function asleepAgain(s) {
   await openAt(s, '32:40');
   await s.shows({ ...theSleep('Asleep', `${SINCE} The time to wake up is not known.`), [DREAM_LINE]: '' });
   await openAt(s, '34:40');
-  await s.shows({ ...theSleep('Awake', 'Slept from about 23:15 to about 10:30.'), [DREAM_LINE]: `${BEACH}.` });
+  await s.shows({ ...theSleep('Awake', 'Slept from about 23:15 to about 10:30.'), [DREAM_LINE]: `${BEACH}.`, [DREAM_FROM]: '' });
 }
 
 /** Story 45: a dream with signs of a page in it, or a very long one. It is shown as text, and nothing is wider than the phone. */
@@ -527,6 +533,162 @@ const shownAsText = (dream) => async (s) => {
   });
   s.same('parts of a page in the dream', parts, 0);
   s.same('wider than the phone', isTooWide, false);
+};
+
+/** The night of story 38 and the nap of story 46, from 14:30 to 15:30. It says nothing of a dream after that. */
+const napsAfterNoon = (s) => goesToBed(s, { sleeps: { '23:15': YES, [AWAKE_AT]: NO, '38:30': YES, '39:30': NO }, ...told(BEACH) });
+const OF_THE_NAP = 'Slept from about 14:30 to about 15:30.';
+const OF_THE_NIGHT = 'From the sleep that ended at about 07:30.';
+
+/** Whether the small line stands below the dream, and in smaller letters. Null when it is not there. */
+const lookOfTheDream = ({ frame }) => frame.evaluate((sentence) => {
+  const { document, getComputedStyle } = globalThis;
+  const dream = [...document.querySelectorAll('dt')].find((name) => name.textContent === 'Dream').nextElementSibling;
+  const small = [...document.querySelectorAll('body *')].find((element) => !element.childElementCount && element.textContent === sentence);
+  if (!small) return null;
+  const [sizeOfDream, sizeOfSmall] = [dream, small].map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  return { isBelow: small.getBoundingClientRect().top >= dream.getBoundingClientRect().bottom, isSmaller: sizeOfSmall < sizeOfDream };
+}, OF_THE_NIGHT);
+
+/** A promise on each of the three cards: two that are not confirmed, and a question for the outfit that did not get through. */
+const PROMISED = {
+  place: 'The app asks again at the next send.', sleep: 'The app asks again at the next send.', outfit: 'The app asks again after the next reply.',
+};
+const sentencesOf = async (s) => {
+  const texts = await s.day.texts();
+  return Object.keys(PROMISED).map((name) => [name, texts[`${name}-sentence`]]);
+};
+/** Compares the end of each card, and what stands in front of it: that stays. Nothing on the page may promise a question of itself. */
+async function promises(s, isPromised, before) {
+  const now = await sentencesOf(s);
+  for (const [name, sentence] of now) s.same(`a promise on the card of the ${name}: "${sentence}"`, sentence.endsWith(PROMISED[name]), isPromised);
+  const kept = now.map(([name, sentence]) => sentence.replace(PROMISED[name], '').trim());
+  if (before) s.same('the rest of the cards', kept.join(' | '), before.join(' | '));
+  if (!isPromised) s.same('promises on the page', promisesIn(await s.day.texts()).join(' | '), '');
+  return kept;
+}
+
+/** Until 22:50 three cards promise a question: what Isa says now is not clear, and the question for the outfit does not get through. */
+async function promising(s) {
+  goesToBed(s);
+  await s.until('22:18');
+  s.kinIs((n, question) => (topicOf(question) === OUTFIT ? OFFLINE() : { text: '{"place":"unknown","action":"unknown"}' }));
+  await s.until('23:18');
+}
+
+/** Story 55: what the last send and the list say, as "Isa" for a send with her name. */
+const namesOfSends = async ({ panel, day }) => {
+  const list = await panel.frame.locator('#log li').allTextContents();
+  const last = (await day.texts())['last-result'];
+  return [last, ...list].map((line) => nameIn(line.replace(/^.*\d\d:\d\d/, '')).replace(' \u00b7 ', ''));
+};
+
+/** Beside story 52: a nap over midnight. The hour of the sleep before goes without its day. */
+async function napsOverMidnight(s) {
+  const ways = { [WAKING]: { text: '{"wake_at":"unknown"}' } };
+  goesToBed(s, { sleeps: { '14:15': YES, '19:15': NO, '23:15': YES, '24:15': NO }, ...told(BEACH), ways });
+  await openAt(s, '24:35');
+  await s.shows({ ...theSleep('Awake', 'Slept from about 23:15 to about 00:15.'), [DREAM_LINE]: `${BEACH}.` });
+  await s.shows({ [DREAM_FROM]: 'From the sleep that ended at about 19:15.' });
+}
+
+const LATER_DREAMS = {
+  async 'dream-52'(s) {
+    napsAfterNoon(s);
+    await openAt(s, '39:50');
+    await s.shows({ ...theSleep('Awake', OF_THE_NAP), [DREAM_LINE]: `${BEACH}.`, [DREAM_FROM]: OF_THE_NIGHT });
+    s.same('its small line', JSON.stringify(await lookOfTheDream(s.panel)), JSON.stringify({ isBelow: true, isSmaller: true }));
+    await openAt(s, '43:25'); // 5 minutes before the end of its 12 hours
+    await s.shows({ [DREAM_LINE]: `${BEACH}.`, [DREAM_FROM]: OF_THE_NIGHT });
+    await s.until('43:31'); // the panel is open: it goes without a new reply
+    await s.shows({ ...theSleep('Awake', OF_THE_NAP), [DREAM_LINE]: '', [DREAM_FROM]: '' });
+  },
+  async 'dream-53'(s) {
+    napsAfterNoon(s);
+    await openAt(s, '43:35');
+    await s.shows({ ...theSleep('Awake', OF_THE_NAP), [DREAM_LINE]: '', [DREAM_FROM]: '' });
+  },
+  async 'dream-54'(s) {
+    await promising(s);
+    const cards = await promises(s, true);
+    for (const id of ['pause', 'play', 'stop']) {
+      await s.panel.tap(id);
+      await promises(s, id === 'play', cards); // from the tap on
+      await s.day.wait(2 * SECOND);
+      await promises(s, id === 'play', cards);
+    }
+    await openAt(s, '23:40');
+    await promises(s, false, cards);
+    await s.tap('play');
+    await promises(s, true, cards);
+  },
+  async 'dream-55'(s) {
+    goesToBed(s);
+    await openAt(s, '32:00');
+    s.same('names', String(await namesOfSends(s)), String(Array.from({ length: 5 }, () => '')));
+    await s.panel.frame.selectOption('#kin', BO.id);
+    s.same('names from the tap on', String(await namesOfSends(s)), String(Array.from({ length: 5 }, () => ISA.name)));
+    await s.until('32:33');
+    s.same('names after a send to the other', String(await namesOfSends(s)), String(['', '', ...Array.from({ length: 4 }, () => ISA.name)]));
+    s.same('the last send', /^Reply in \d+ s$/.test((await s.day.texts())['last-result']), true);
+    await s.panel.frame.selectOption('#kin', ISA.id);
+    s.same('names when the first is chosen again', String(await namesOfSends(s)), String([BO.name, BO.name, '', '', '', '']));
+  },
+};
+
+/** Beside story 54: Stop is not saved, so the app goes on, and the promise comes back. */
+async function stopIsLost(s) {
+  await promising(s);
+  const cards = await promises(s, true);
+  await s.panel.setTrouble({ 'files.write': { fails: true } });
+  await s.panel.tap('stop');
+  await promises(s, false, cards);
+  await s.day.wait(20 * SECOND);
+  await promises(s, true, cards);
+}
+
+/** Beside story 54: the choices cannot be read. The last known one holds, and a panel that never read any promises nothing. */
+async function choicesAreLost(s) {
+  await promising(s);
+  const cards = await promises(s, true);
+  await s.panel.setTrouble({ 'files.read': { fails: true } });
+  await s.day.wait(2 * MINUTE);
+  await promises(s, true, cards);
+  await s.panel.setTrouble({});
+  await s.day.put(FILES.RUN, '{');
+  await s.day.wait(2 * MINUTE);
+  await promises(s, false, cards);
+}
+
+/** Beside story 54: with damaged files the app starts over, and in Pause it promises no question. */
+async function damagedInPause(s) {
+  await s.tap('pause');
+  for (const path of [FILES.PLACE, SLEEP_FILE, FILES.OUTFIT]) await s.day.put(path, '{');
+  await s.day.wait(MINUTE + SECOND);
+  const text = 'None can be shown. The app starts over.';
+  await s.shows({ 'place-sentence': text, 'sleep-sentence': text, 'outfit-sentence': text });
+}
+
+/** Beside story 55: sends to a Kin that is not in the list, or before the list came, and a failed one. */
+async function anotherKin(s) {
+  s.kinIs(OFFLINE);
+  await s.until('10:18');
+  const last = async () => (await s.day.texts())['last-result'];
+  s.same('a failed send to the chosen Kin', nameIn(await last()), '');
+  await s.panel.frame.selectOption('#kin', BO.id);
+  s.same('a failed send to another', nameIn(await last()), `${ISA.name} \u00b7 `);
+  await s.day.attach([BO]);
+  await s.day.wait(2 * MINUTE);
+  s.same('a send to a Kin that is not in the list', nameIn(await last()), 'Another Kin \u00b7 ');
+}
+
+/** Beside story 55: without a chosen Kin each send has its name, and before the list came nobody knows it. */
+const nobodyChosen = (whose) => async (s) => {
+  await s.until('10:18');
+  s.same('a send to the chosen Kin', nameIn((await s.day.texts())['last-result']), '');
+  await s.day.put(FILES.CHOSEN_KIN, JSON.stringify({ ...JSON.parse(await s.panel.file(FILES.CHOSEN_KIN)), kinId: null }));
+  await s.day.wait(MINUTE + SECOND);
+  s.same('a send, and no Kin is chosen', nameIn((await s.day.texts())['last-result']), `${whose} \u00b7 `);
 };
 
 const NIGHTS = {
@@ -605,6 +767,7 @@ const NIGHTS = {
     await s.shows(RESTS);
   },
   ...DREAMS,
+  ...LATER_DREAMS,
   /** The no of the morning is not saved, so the card tells what was saved in the evening, with an hour that is over. */
   async lost(s) {
     goesToBed(s);
@@ -768,6 +931,9 @@ const RUNS = [
   ...[AHEAD.fast, AHEAD.slow].map((ahead) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead }]),
   ...Object.entries(NIGHTS).map(([number, tell]) => [number, tell, { play: PLAY[number] ?? '22:02', every: OF_THE_SLEEP[number] }]),
   ['42', afterTheThird, { play: '22:02', every: 60 }], ['44', asleepAgain, { play: '22:02', every: 60 }],
+  ...unreadable.map((tell) => ['41', tell, { play: '22:02', every: 60 }]),
+  ...[stopIsLost, choicesAreLost, damagedInPause].map((tell) => ['dream-54', tell, { play: '22:02', every: 60 }]), ['dream-55', anotherKin, { every: 15 }],
+  ['dream-52', napsOverMidnight, { play: '13:02', every: 60 }], ['dream-55', nobodyChosen(ISA.name)], ['dream-55', nobodyChosen('Another Kin'), { isRunning: true, trouble: { kins: { silent: true } } }],
   ...STRANGE.map((dream) => ['45', shownAsText(dream), { play: '22:02', every: 60 }]),
   ...[byKey, byHomeAndEnd, byFinger].flatMap((hand) => [15, 60].map((every) => ['62', backAgain(hand), { every }])),
 ];

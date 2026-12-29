@@ -130,7 +130,7 @@ const openAlone = async ({ page }) => {
   await page.goto(new URL('/index.html', page.url()).href);
   await note({ frame: page.mainFrame() });
 };
-const missed = (n, count) => ({ slot: iso(slot - n * QUARTER), at: iso(slot), ms: null, result: 'missed', count });
+const missed = (n, count) => ({ slot: iso(slot - n * QUARTER), at: iso(slot), ms: null, result: 'missed', count, kinId: null });
 const without = (...names) => (files) => { for (const name of names) delete files[name]; };
 const damage = (...names) => (files) => { for (const name of names) files[name] = '{'; };
 const both = (...changes) => (files) => changes.forEach((change) => change(files));
@@ -145,10 +145,11 @@ const HOUR = 60 * MINUTE;
 const asleep = (saved) => (files) => {
   const usual = {
     isAsleep: true, status: 'confirmed', checkedAt: iso(slot), since: iso(slot - 8 * HOUR), until: null, wakeAt: iso(slot + HOUR),
-    wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0,
+    wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0, earlierDream: null,
   };
   files[FILES.SLEEP] = JSON.stringify({ v: 1, sleeps: { k1: { ...usual, ...saved } } });
 };
+const DREAM = { said: 'yes', text: 'I was flying' };
 const isAwake = { isAsleep: false, until: iso(slot - HOUR) };
 const rests = record({ restUntil: iso(slot + HOUR) });
 
@@ -165,10 +166,11 @@ const MOMENTS = [
   { saved: { onAsk: said() }, files: both(place({ status: 'unconfirmed' }), outfit({ status: 'unconfirmed' })) },
   { saved: { onAsk: said() }, files: place({ place: null, checkedAt: null, since: null, status: 'unconfirmed' }) },
   { saved: { onAsk: said(), sends: 4 }, act: lose(2 * MINUTE) },
-  { files: damage(FILES.PLACE, FILES.SLEEP, FILES.OUTFIT) },
+  ...[() => {}, isPaused].map((run) => ({ files: both(run, damage(FILES.PLACE, FILES.SLEEP, FILES.OUTFIT)) })),
   { files: both(asleep({}), rests) }, { files: both(asleep({}), rests), kins: [] }, { files: asleep({ wakeAt: null, status: 'unconfirmed' }) },
   { files: asleep({ wakeAt: iso(slot - HOUR) }) }, { files: both(asleep({}), outfit({ status: 'unconfirmed' }), asked('failed')) },
-  ...[null, { said: 'yes', text: 'I was flying' }, { said: 'no', text: null }, { said: 'unknown', text: null }].map((dream) => ({ files: asleep({ ...isAwake, dream }) })), { files: asleep({ ...isAwake, since: null, until: null }) },
+  ...[null, DREAM, { said: 'no', text: null }, { said: 'unknown', text: null }].map((dream) => ({ files: asleep({ ...isAwake, dream }) })), { files: asleep({ ...isAwake, since: null, until: null }) },
+  { files: asleep({ ...isAwake, since: iso(slot - 2 * HOUR), earlierDream: { text: DREAM.text, until: iso(slot - 8 * HOUR) } }) },
   { saved: { onAsk: said() }, files: asleep({ checkedAt: iso(slot - QUARTER) }), act: wait(5 * MINUTE) },
   { trouble: { kins: LOST }, files: both(asleep({}), rests) },
   { saved: { onAsk: said() }, files: both(place({ checkedAt: iso(slot - QUARTER), actionAt: iso(slot - QUARTER) }), asked('failed')), act: wait(5 * MINUTE) },
@@ -195,7 +197,7 @@ const MOMENTS = [
   { files: isOut, act: (panel) => panel.frame.selectOption('#kin', BO.id) }, { files: isOutTo('k9') },
   { files: isOut, act: lose(4 * MINUTE) },
   { files: record({ log: [missed(1, 3), missed(2, 1)] }) },
-  { files: record({ log: [{ slot: iso(slot), at: iso(AT), ms: 4000, result: 'discarded' }] }) },
+  { files: record({ log: [{ slot: iso(slot), at: iso(AT), ms: 4000, result: 'discarded', kinId: 'k9' }] }) },
   { act: press(['', 10 * MINUTE + 20000], ['', 4 * MINUTE], ['', 4 * MINUTE]) },
   { act: lose(16 * MINUTE) }, { act: sleep(16 * MINUTE) }, { files: isOut, act: sleep(4 * MINUTE) },
   { act: press(['pause', 2000], ['', 14 * MINUTE], ['stop', 2000]) },

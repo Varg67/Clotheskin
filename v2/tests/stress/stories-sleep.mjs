@@ -45,7 +45,7 @@ async function inTheKitchen(story) {
 function inShort({ key, text, hours }) {
   if (![SLEEP, DREAM].includes(key)) return key;
   if (!hours) return 'back';
-  const what = text.replace(/^Your last sleep was from about (.*) to about (.*)\.$/, '$1 to $2').replace(/^In your last sleep you dreamed this: /, 'dreamed: ');
+  const what = text.replace(/^Your last sleep was from about (.*) to about (.*)\.$/, '$1 to $2').replace(/^Earlier, while you slept, you dreamed this: /, 'dreamed: ');
   return `${what} for ${hours} h`;
 }
 

@@ -1,7 +1,8 @@
 // The life of a person whose Kins sleep, in a Kindroid in memory: buttons, starts and answers, each start judged by the rules. What
 // goes wrong in a start comes from the part that lives it.
 import { answersOf } from './answers.mjs';
-import { DREAMT, UNKNOWN, dreamOf } from './dream-model.mjs';
+import { DREAMT, dreamOf } from './dream-model.mjs';
+import { meansIn } from './dreams.mjs';
 import { Model } from './model.mjs';
 import { judgeStart, openStart } from './sleep-judge.mjs';
 import { HABITS, renamed } from './reading.mjs';
@@ -12,8 +13,8 @@ import { PRIVATE, createWorld } from './world.mjs';
 
 const WORN = { same_outfit: 'no', upper: 'shirt', lower: 'jeans', shoes: 'none', accessories: 'none' };
 const PLACE_FILE = 'place.json';
-/** A reply in which nothing of a dream can be read. */
-export const NOT_TOLD = dreamOf(UNKNOWN, null);
+/** What a reply about a dream means that cannot be read: it is no reply. */
+const NO_REPLY = null;
 /** What a start is when nothing goes wrong in it. */
 export const NOTHING_WRONG = { plan: () => ({}), onAsk: () => ({}), during: () => {} };
 
@@ -47,20 +48,16 @@ export class SleepLife {
       Object.assign(this.said, { said: means, place });
       return place.text;
     }
-    const said = topic === DREAMING ? this.dreamTo(sleeper) : this.hourTo(sleeper);
+    const dreamt = topic === DREAMING ? sleeper.dream() : null;
+    const said = dreamt?.fields ?? this.hourTo(sleeper);
     const { text, slips } = inSlip(random, slip, { said, last: Object.keys(said).at(-1) });
+    if (dreamt) this.said.dreams = [meansIn(text, dreamt)];
     return inWords(random, random.is(renames) ? renamed(random, text) : text, slips);
   }
 
   hourTo(sleeper) {
     this.said.hours = [sleeper.hour(this.world.t)];
     return { wake_at: this.said.hours[0] };
-  }
-
-  dreamTo(sleeper) {
-    const { fields, means } = sleeper.dream();
-    this.said.dreams = [means];
-    return fields;
   }
 
   /** What the Kin may have meant in this start: more than one when a part wrote a reply that nobody can be sure of. */
@@ -76,7 +73,7 @@ export class SleepLife {
   async start({ plan, onAsk, during } = NOTHING_WRONG) {
     const { app, world, clock } = this;
     // `said` is a list too when it may be more than one thing
-    this.said = { said: UNCLEAR, hours: [undefined], dreams: [NOT_TOLD], place: undefined };
+    this.said = { said: UNCLEAR, hours: [undefined], dreams: [NO_REPLY], place: undefined };
     Object.assign(world, { lines: [], notes: [], asks: [], writes: [] });
     world.plan = plan;
     world.onAsk = (n, question) => {
@@ -99,7 +96,7 @@ export class SleepLife {
   }
 
   /** The part wrote this reply itself: `means`, or a list of what that may be, and the lists `hours` and `dreams` tell what it says. */
-  say(topic, { means = UNCLEAR, hours = [undefined], dreams = [NOT_TOLD] }) {
+  say(topic, { means = UNCLEAR, hours = [undefined], dreams = [NO_REPLY] }) {
     if (topic === PLACE) Object.assign(this.said, { said: means, place: undefined });
     else Object.assign(this.said, topic === DREAMING ? { dreams } : { hours });
   }

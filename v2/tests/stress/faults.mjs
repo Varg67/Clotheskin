@@ -192,7 +192,7 @@ function filesAt(now) {
   const byKin = (of) => ({ [KIN]: of, [OTHER]: of });
   const texts = {
     ...new Model({ run: 'running', every: 15, since: now - 24 * 60 * MINUTE }).files(),
-    [FILES.STATE]: { v: 1, lastSlot: last, reply: { kinId: KIN, at: last, ms: 5000, text: `${PRIVATE} old` }, log: [{ slot: last, at: last, ms: 5000, result: 'ok' }] },
+    [FILES.STATE]: { v: 1, lastSlot: last, reply: { kinId: KIN, at: last, ms: 5000, text: `${PRIVATE} old` }, log: [{ slot: last, at: last, ms: 5000, result: 'ok', kinId: KIN }] },
     [FILES.PLACE]: { v: 1, places: byKin({ place: `${PRIVATE} kitchen`, action: null, actionAt: null, ...seen }) },
     [FILES.OUTFIT]: { v: 1, outfits: byKin({ upper: `${PRIVATE} shirt`, lower: 'jeans', shoes: 'none', accessories: 'none', ...seen }), lastQuestion: { [OTHER]: 'failed' } },
   };
@@ -235,7 +235,8 @@ function checkRecord(platform, right, before, same) {
   same('open send', JSON.stringify(state.sending && [state.sending.slot, state.sending.kinId]), JSON.stringify(right.send === 'open' ? [slot, KIN] : null));
   if (right.send === 'open') return;
   const isFailure = right.send !== 'ok';
-  same('result in the log', state.log[0]?.result, right.send);
+  const [last = {}] = state.log;
+  same('result in the log, and its Kin', [last.result, last.kinId].join(), [right.send, KIN].join());
   same('failures', state.failures, Number(isFailure));
   same('problem', state.problem, isFailure ? right.send : null);
   same('minutes to the next try', state.retrySlot && (Date.parse(state.retrySlot) - Date.parse(slot)) / MINUTE, isFailure ? WAIT[right.send] ?? FIRST_WAIT : null);

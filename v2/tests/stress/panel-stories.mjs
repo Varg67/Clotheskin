@@ -583,6 +583,15 @@ const namesOfSends = async ({ panel, day }) => {
   return [last, ...list].map((line) => nameIn(line.replace(/^.*\d\d:\d\d/, '')).replace(' \u00b7 ', ''));
 };
 
+/** Beside story 52: a nap over midnight. The hour of the sleep before goes without its day. */
+async function napsOverMidnight(s) {
+  const ways = { [WAKING]: { text: '{"wake_at":"unknown"}' } };
+  goesToBed(s, { sleeps: { '14:15': YES, '19:15': NO, '23:15': YES, '24:15': NO }, ...told(BEACH), ways });
+  await openAt(s, '24:35');
+  await s.shows({ ...theSleep('Awake', 'Slept from about 23:15 to about 00:15.'), [DREAM_LINE]: `${BEACH}.` });
+  await s.shows({ [DREAM_FROM]: 'From the sleep that ended at about 19:15.' });
+}
+
 const LATER_DREAMS = {
   async 'dream-52'(s) {
     napsAfterNoon(s);
@@ -924,7 +933,7 @@ const RUNS = [
   ['42', afterTheThird, { play: '22:02', every: 60 }], ['44', asleepAgain, { play: '22:02', every: 60 }],
   ...unreadable.map((tell) => ['41', tell, { play: '22:02', every: 60 }]),
   ...[stopIsLost, choicesAreLost, damagedInPause].map((tell) => ['dream-54', tell, { play: '22:02', every: 60 }]), ['dream-55', anotherKin, { every: 15 }],
-  ['dream-55', nobodyChosen(ISA.name)], ['dream-55', nobodyChosen('Another Kin'), { isRunning: true, trouble: { kins: { silent: true } } }],
+  ['dream-52', napsOverMidnight, { play: '13:02', every: 60 }], ['dream-55', nobodyChosen(ISA.name)], ['dream-55', nobodyChosen('Another Kin'), { isRunning: true, trouble: { kins: { silent: true } } }],
   ...STRANGE.map((dream) => ['45', shownAsText(dream), { play: '22:02', every: 60 }]),
   ...[byKey, byHomeAndEnd, byFinger].flatMap((hand) => [15, 60].map((every) => ['62', backAgain(hand), { every }])),
 ];

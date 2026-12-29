@@ -41,20 +41,28 @@ const resting = (files) => {
   const [slot, until] = [AT - (AT % QUARTER), AT + 6 * HOUR].map((t) => iso(t - (t % QUARTER)));
   const sleep = {
     isAsleep: true, status: 'unconfirmed', checkedAt: slot, since: iso(AT - 20 * HOUR), until: null, wakeAt: until,
-    wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0,
+    wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0, earlierDream: null,
   };
   const state = { ...JSON.parse(files[FILES.STATE]), restUntil: until };
   return { ...files, [FILES.STATE]: JSON.stringify(state), [FILES.SLEEP]: JSON.stringify({ v: 1, sleeps: { k1: sleep } }) };
 };
-/** The Kin woke up from a night an hour ago, and its dream has a word without an end. */
-const dreamt = (files) => {
-  const [slot, since, until] = [AT, AT - 9 * HOUR, AT - HOUR].map((t) => iso(t - (t % QUARTER)));
-  const sleep = {
-    isAsleep: false, status: 'confirmed', checkedAt: slot, since, until, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true,
-    dream: { said: 'yes', text: `I was on a ${'Donaudampfschifffahrtsgesellschaft'.repeat(8)}` }, dreamQuestions: 1,
+const agoOf = (ms) => iso(AT - ms - (AT % QUARTER));
+/** A dream with a word that has no end. */
+const LONG_DREAM = `I was on a ${'Donaudampfschifffahrtsgesellschaft'.repeat(8)}`;
+/** The Kin woke up from a sleep an hour ago. */
+const awake = (sleep) => (files) => {
+  const usual = {
+    isAsleep: false, status: 'confirmed', checkedAt: agoOf(0), until: agoOf(HOUR), wakeAt: null, wakeQuestions: 1,
+    isOutfitAsked: true,
   };
-  return { ...files, [FILES.SLEEP]: JSON.stringify({ v: 1, sleeps: { k1: sleep } }) };
+  return { ...files, [FILES.SLEEP]: JSON.stringify({ v: 1, sleeps: { k1: { ...usual, ...sleep } } }) };
 };
+const dreamt = awake({ since: agoOf(9 * HOUR), dream: { said: 'yes', text: LONG_DREAM }, dreamQuestions: 1, earlierDream: null });
+const ofTheNight = { text: LONG_DREAM, until: agoOf(8 * HOUR) };
+const napped = awake({ since: agoOf(2 * HOUR), dream: null, dreamQuestions: 0, earlierDream: ofTheNight });
+/** Another Kin was just chosen: the sends to the first one have its name. */
+const chosenAnother = ({ [FILES.CHOSEN_KIN]: chosen, ...files }) => (
+  { ...files, [FILES.CHOSEN_KIN]: JSON.stringify({ ...JSON.parse(chosen), kinId: 'k2' }) });
 /** What the panel can show: how the app got there, the light, and what the person did. */
 const STATES = {
   good: { light: 'green', title: TITLES.good, saved: {} },
@@ -76,6 +84,8 @@ const STATES = {
   asleep: { light: 'green', title: TITLES.good, saved: {}, files: resting },
   'asleep, with long names': { light: 'green', saved: {}, files: resting, kins: longName },
   'awake, with a long dream': { light: 'green', title: TITLES.good, saved: {}, files: dreamt },
+  'awake after a nap, with the dream of the night': { light: 'green', title: TITLES.good, saved: {}, files: napped },
+  'sends to another Kin': { light: 'green', saved: { sends: 8 }, files: chosenAnother, kins: longName },
   paused: { light: 'none', saved: {}, act: (panel) => panel.tap('pause') },
   'long texts': { light: 'green', saved: { onAsk: () => ({ text: 'Donaudampfschifffahrtsgesellschaft'.repeat(20) }) }, kins: longName },
   'a test without an answer': { light: 'green', saved: {}, later: { action: { fails: true } }, act: (panel) => panel.tap('test-kin') },

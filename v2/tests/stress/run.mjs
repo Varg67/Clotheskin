@@ -25,7 +25,7 @@ const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
  * `panel` needs the official `kin`.
  */
 const BROKEN = {
-  clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 2, sleep: 5, dream: 5, cards: 2, 'dream-cards': 3,
+  clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 4, sleep: 5, dream: 6, cards: 2, 'dream-cards': 1,
   regress: 2, 'dream-regress': 1, 'fixes-regress': 1,
 };
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts

@@ -499,7 +499,6 @@ const OF_THE_DREAM = [
   [DREAM, "[.?!…][\"'\\p{Pf}\\p{Pe}]*$", '[.?!][\"\'\\p{Pf}\\p{Pe}]*$'],
   [DREAM, "[\"'\\p{Pf}\\p{Pe}]*$", '$'],
   [DREAM, 'ENDED.test(line) ? line : `${line}.`', '`${line}.`'],
-  [DREAM, ".replace(/[\\s\\p{Cc}]+/gu, ' ').trim()", ".replace(/[\\s\\p{Cc}]+/gu, ' ')"], // cut off at a space
   [WANTED, '[KEYS.DREAM]: madeApart(() => dreamNote(sleep, now))', '[KEYS.DREAM]: null'],
   [WANTED, 'madeApart(() => dreamNote(sleep, now))', 'tz && madeApart(() => dreamNote(sleep, now))'],
   [WANTED, '{ [KEYS.SLEEP]: madeApart(() => sleepNote(sleep, { now, tz })), [KEYS.DREAM]: madeApart(() => dreamNote(sleep, now)) }',

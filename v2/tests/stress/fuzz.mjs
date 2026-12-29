@@ -150,4 +150,11 @@ for (let n = 0; n < part.sleeps; n += 1) {
   const wrong = await startOver(text).catch((error) => `it threw ${error.stack}`);
   if (wrong) part.note(part.seed, `${wrong}: ${text}`);
 }
+// a night without one of its fields is damaged
+for (const name of FIELDS) {
+  const before = sleeps['files of a sleep started over'];
+  const text = JSON.stringify({ v: 1, sleeps: { [KINS[0].id]: { ...OVER, [name]: undefined } } });
+  const wrong = await startOver(text).catch((error) => `it threw ${error.stack}`);
+  if (wrong || sleeps['files of a sleep started over'] === before) part.note(part.seed, `without ${name}: ${wrong ?? 'it is no damage'}`);
+}
 part.finish({ files: part.files, valid, ...sleeps });

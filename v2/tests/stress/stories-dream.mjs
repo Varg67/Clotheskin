@@ -441,6 +441,16 @@ export const DREAM_STORIES = {
     night.earlier('null');
     notesOfBoth(night, ', 34:15 A back', ', 39:30 B 14:15 to 15:15 for 12 h');
   },
+  '46, and another Kin after that': async (story) => { // the dream of before the nap stays with the one that had it
+    const night = await napping(story, '39:45');
+    night.says[B] = { '40:00': NO, '41:00': YES, '42:00': NO };
+    story.press('39:50', 'choose', B);
+    await story.until('43:00');
+    night.earlier(`${BEACH}, 31:30`);
+    night.earlier('null', B);
+    night.notes(`31:45 A ${TOLD_IN.night} for 12 h, 38:45 A back, 39:45 A ${NAP} for 12 h, 40:00 A back, 42:15 B 17:00 to 18:00 for 12 h`,
+      `${TWICE_TOLD}, 40:00 A back`);
+  },
 };
 
 /** The person presses Pause at 23:50, and Play at this time. */

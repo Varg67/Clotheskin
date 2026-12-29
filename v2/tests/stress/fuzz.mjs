@@ -33,6 +33,7 @@ function changeOne(value) {
   const inner = Array.isArray(value[key]) ? value[key][0] : value[key];
   if (inner && typeof inner === 'object' && random.is(0.6)) changeOne(inner);
   else if (key === 'sending' && random.is(0.6)) value[key] = { slot: random.pick(TIMES), at: random.pick(TIMES), kinId: random.pick(['k1', 'k1', null, 1]) };
+  else if (key === 'said') value[key] = random.pick([DREAMT, NO_DREAM, UNKNOWN, null, 1]); // a yes without a dream, or a no with one
   else if (random.is(0.05)) delete value[key];
   else value[key] = random.pick(HOLDS_TIME.has(key) && random.is(0.8) ? TIMES : odd());
 }

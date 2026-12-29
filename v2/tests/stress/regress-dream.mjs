@@ -72,7 +72,8 @@ export function logWithoutKins(log, found, chosen) {
   return log.every((entry) => entry.kinId === kinOf(entry)) ? log.map(withoutKin) : log;
 }
 
-const LONG = `${'over and over '.repeat(40)}again`;
+/** The end of a text that is too long, and of one for which there is just room. */
+const LONG = [40, 20].map((times) => `${'over and over '.repeat(times)}again`);
 /** A long text as this version keeps it, so that the older one has nothing left to cut. */
 const shortOf = (value) => (typeof value === 'string' && [...unwrapped(value)].length > TEXT_MAX ? kept(unwrapped(value)) : value);
 const shortened = (said) => Object.fromEntries(Object.entries(said).map(([name, value]) => [name, shortOf(value)]));
@@ -97,6 +98,8 @@ export class Dreams {
   plan(usual, [call, path, nth]) {
     return this.isAnswered || (this.isInPlace && path === FILES.OUTFIT) ? NO_TIME : usual(call, path, nth);
   }
+
+  long() { return chanceOf(this.seed, this.n, 'long').pick(LONG); }
 
   /** What the Kin writes to the nth question of a start: the same in both versions, or null when the outfit is asked. */
   reply(nth, question) {
@@ -125,7 +128,7 @@ export class Dreams {
   asleep(sleeper) {
     const { means, written } = sleeper.answer(this.t);
     this.said = means;
-    return { place: 'bedroom', action: chanceOf(this.seed, this.n, 'action').is(0.1) ? `resting ${LONG}` : 'resting', asleep: written };
+    return { place: 'bedroom', action: chanceOf(this.seed, this.n, 'action').is(0.1) ? `resting ${this.long()}` : 'resting', asleep: written };
   }
 
   /** Its dream. Now and then it only repeats the template, which is no reply. */
@@ -137,7 +140,7 @@ export class Dreams {
 
   /** What the Kin says of its clothes: now and then a lot. */
   outfit(usual) {
-    const worn = chanceOf(this.seed, this.n, 'worn').is(0.2) ? `a robe ${LONG}` : 'a robe';
+    const worn = chanceOf(this.seed, this.n, 'worn').is(0.2) ? `a robe ${this.long()}` : 'a robe';
     return usual.replace('a robe', this.isShort ? shortOf(worn) : worn);
   }
 

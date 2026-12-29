@@ -7,8 +7,9 @@ import { callsOf, compareCalls, compareScene, toldIn } from './notes-check.mjs';
 import { LATER_MAX, isBeforeQuestion, stepsOf } from './notes-model.mjs';
 import { compareRecord } from './record-check.mjs';
 import {
-  DREAMING, NOTHING, OUTFIT, PLACE, SLEEP_COPY, SLEEP_FILE, WAIT_MAX, WAKING, YES, afterAnswer, afterWaking, dreamQuestion, followsAfter,
-  followsUnread, followsUnsaved, notesAt, placeQuestion, recordOf, restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
+  DREAMING, NOTHING, OUTFIT, PLACE, SLEEP_COPY, SLEEP_FILE, WAIT_MAX, WAKING, YES, afterAnswer, afterWaking, countedFor, dreamQuestion,
+  followsAfter, followsUnread, followsUnsaved, notesAt, placeQuestion, recordOf, restAfter, sleepSentence, sleepsIn, topicOf,
+  wakingQuestion, wrongRecord,
 } from './sleep-model.mjs';
 import { PRIVATE, isUsable } from './world.mjs';
 
@@ -235,18 +236,17 @@ function compareCopy(start, trace, { isRead, isDamaged }, wrong) {
   if (isDamaged && saves.some(({ at }) => !(at >= copied?.endedAt))) wrong(`a damaged ${SLEEP_FILE} was saved over without a copy`);
 }
 
-const marked = (record) => record && { ...record, isOutfitAsked: true };
-
 /** Whether an answer leaves something to save: not when it says once more, in the same quarter hour, what is there. */
 const isNews = (right, before) => right !== null && !isDeepStrictEqual(right, before);
 
 /** Whether the run went on to its save. A damaged file that could not be copied is not saved over. */
 const canSave = (trace) => !trace.isCut && (!trace.saves(SLEEP_COPY).length || trace.saves(SLEEP_COPY).some(didWork));
 
-/** What a save of the answer may hold. The outfit counts as asked when there is time to ask about it. */
+/** What a save of the answer may hold. What follows counts as asked when there is time to ask it. */
 function rightsAt(took, { right, follow }) {
-  if (follow !== OUTFIT || !right?.isAsleep) return [right];
-  return [took <= CANNOT_ASK && marked(right), took > CAN_ASK && right].filter(Boolean);
+  const counted = countedFor(right, follow);
+  if (counted === right) return [right];
+  return [took <= CANNOT_ASK && counted, took > CAN_ASK && right].filter(Boolean);
 }
 
 /** The saves of the answer itself, before anything else is asked. Returns whether it is saved. */
@@ -311,7 +311,7 @@ function compareSleep(start, trace, { known, reading }, wrong) {
   if (trace.follows.length > 1) wrong(`${trace.follows.length} questions follow the send`);
   if (!rights.includes(is)) wrong(`after "${said}" follows: ${is}, right is ${rights.join(' or ')}`);
   if (follow === OUTFIT && said === YES && isSaved) compareMark(start, trace, ask, wrong);
-  if (is in ABOUT_SLEEP && is === follow) compareSecond(start, trace, { ask, right, reading }, wrong);
+  if (is in ABOUT_SLEEP && is === follow) compareSecond(start, trace, { ask, right: countedFor(right, is), reading }, wrong);
   return { after: right, follow: is };
 }
 

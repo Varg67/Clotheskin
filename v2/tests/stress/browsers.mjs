@@ -41,7 +41,7 @@ const resting = (files) => {
   const [slot, until] = [AT - (AT % QUARTER), AT + 6 * HOUR].map((t) => iso(t - (t % QUARTER)));
   const sleep = {
     isAsleep: true, status: 'unconfirmed', checkedAt: slot, since: iso(AT - 20 * HOUR), until: null, wakeAt: until,
-    wakeQuestions: 1, isOutfitAsked: true,
+    wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0,
   };
   const state = { ...JSON.parse(files[FILES.STATE]), restUntil: until };
   return { ...files, [FILES.STATE]: JSON.stringify(state), [FILES.SLEEP]: JSON.stringify({ v: 1, sleeps: { k1: sleep } }) };
@@ -51,7 +51,7 @@ const dreamt = (files) => {
   const [slot, since, until] = [AT, AT - 9 * HOUR, AT - HOUR].map((t) => iso(t - (t % QUARTER)));
   const sleep = {
     isAsleep: false, status: 'confirmed', checkedAt: slot, since, until, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true,
-    dream: { said: 'yes', text: `I was on a ${'Donaudampfschifffahrtsgesellschaft'.repeat(8)}` },
+    dream: { said: 'yes', text: `I was on a ${'Donaudampfschifffahrtsgesellschaft'.repeat(8)}` }, dreamQuestions: 1,
   };
   return { ...files, [FILES.SLEEP]: JSON.stringify({ v: 1, sleeps: { k1: sleep } }) };
 };
@@ -162,7 +162,7 @@ async function checkLook(state, look) {
   const where = `${state}, ${look}`;
   const { light, title } = STATES[state];
   const panel = await open(STATES[state], LOOKS[look], (message) => wrong(`${where}: an error in the page: ${message}`));
-  const texts = { ...await readTexts(panel), ping: '' }; // the ping hangs on how fast this computer is
+  const texts = { ...await readTexts(panel), ping: '', 'line Panel to Kindroid': '' }; // the ping hangs on how fast this computer is
   if (texts.light !== light || (title && !title.includes(texts['light-title']))) wrong(`${where}: it shows ${texts.light}, ${texts['light-title']}`);
   const { count, found } = await checkTexts(panel, WORD);
   const { colour, found: more } = await checkPage(panel, TOUCH);

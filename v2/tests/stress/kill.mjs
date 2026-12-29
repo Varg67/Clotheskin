@@ -69,7 +69,7 @@ const writtenNote = ({ key, text, hours, t }) => [key, { text, until: iso(t + ho
 function asleepBefore() {
   const since = quarterOf(Date.now()) - HOUR;
   const times = { checkedAt: since, since, until: null, wakeAt: quarterOf(Date.now()) + 2 * HOUR };
-  return { isAsleep: true, status: 'confirmed', ...times, wakeQuestions: 1, isOutfitAsked: false };
+  return { isAsleep: true, status: 'confirmed', ...times, wakeQuestions: 1, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
 }
 /** The same after a night, so that a no brings the question for its dream. */
 const asleepAllNight = () => ({ ...asleepBefore(), since: quarterOf(Date.now()) - 8 * HOUR, wakeAt: null });
@@ -172,10 +172,18 @@ function checkSecond({ isCut, second, after, check }, calls, wrong) {
 /** Whether a rest until `end` is the one of this record: until the hour that the Kin gave, and no longer than a rest may be. */
 const isRestOf = (saved, end) => isSleeping(saved, quarterOf(Date.now())) && end === saved.wakeAt && end - Date.now() <= REST_MAX;
 
-const isDreamAsked = (calls) => calls.some(([call, ...words]) => call === 'ask' && topicOf(words.at(-1)) === DREAMING);
+const dreamAsks = (calls) => calls.filter(([call, ...words]) => call === 'ask' && topicOf(words.at(-1)) === DREAMING).length;
+const isDreamAsked = (calls) => dreamAsks(calls) > 0;
 /** Whether no dream is saved, or the one that the Kin told when it was asked. */
 const isDreamRight = (saved, isDream, log) => (
-  !saved?.dream || (isDream && isDreamAsked(log.calls()) && isSameDream(saved.dream, dreamOf(DREAMT, DREAM_TOLD))));
+  saved.dream === null || (isDream && isDreamAsked(log.calls()) && isSameDream(saved.dream, dreamOf(DREAMT, DREAM_TOLD))));
+
+/** A dream only when the Kin told it, and every question for it is counted before it goes out. */
+function checkDream(saved, isDream, log, wrong) {
+  if (!isDreamRight(saved, isDream, log)) wrong(`a dream that the Kin never told: ${JSON.stringify(saved.dream)}`);
+  const asked = dreamAsks(log.calls());
+  if (saved.dreamQuestions < asked) wrong(`${asked} questions for a dream, and ${saved.dreamQuestions} are counted`);
+}
 
 /** What the runs so far left of the sleep: whole, as it was or as the answer makes it, and a rest only with its hour. */
 function checkSleep({ mayRest, says, sleep, isDream }, log, wrong) {
@@ -186,7 +194,7 @@ function checkSleep({ mayRest, says, sleep, isDream }, log, wrong) {
   const saved = recordOf(kins[KIN] ?? null);
   if (!sleep && saved && !says) wrong(`a sleep that the Kin never said: ${text}`);
   if (sleep && !saved) wrong('the sleep of before is lost');
-  if (!isDreamRight(saved, isDream, log)) wrong(`a dream that the Kin never told: ${text}`);
+  if (saved) checkDream(saved, isDream, log, wrong);
   if (restUntil && !(mayRest && isRestOf(saved, Date.parse(restUntil)))) wrong(`it rests until ${restUntil}, with ${text}`);
 }
 

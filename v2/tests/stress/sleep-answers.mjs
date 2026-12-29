@@ -154,7 +154,7 @@ function aboutDream(random) {
 /** The file with a sleep that is over since a while, of which no dream is asked yet. */
 function sleptBefore(random, slot) {
   const until = slot - random.below(12) * QUARTER;
-  const about = { isAsleep: false, status: 'confirmed', checkedAt: until, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true, dream: null };
+  const about = { isAsleep: false, status: 'confirmed', checkedAt: until, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0 };
   return sleepFile({ [KIN]: { ...about, since: until - 3 * HOUR - random.below(20) * QUARTER, until } });
 }
 

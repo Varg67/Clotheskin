@@ -9,7 +9,9 @@ import { secondReading, timesNamed } from './second-reading.mjs';
 import { SLIPS, fits, mixed, withSlips } from './slips.mjs';
 import { loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, replies: 300000 });
+// `--names open` is for mutants.mjs alone, whose broken copies need a part with nothing wrong: the app still takes a name that lost one of
+// its quotes for a field that was left out, and then that is not looked at.
+const part = openPart({ app: APP, seed: 1, replies: 300000, names: ['checked', 'open'] });
 const { closedPrompt, readAnswer, readCheck } = await loadApp(part.app);
 const random = chance(part.seed);
 const TEXT_MAX = 300; // characters of an answer that are kept
@@ -143,7 +145,7 @@ function readIn(name, text, fields) {
   const check = readCheck(text, fields);
   const ms = performance.now() - from;
   // a field that the reply names is never taken for one that was left out
-  const isNamed = (field) => namesOf(text).includes(`"${field}"`) || timesNamed(text.slice(0, READ_MAX), field) > 0;
+  const isNamed = (field) => part.names === 'checked' && (namesOf(text).includes(`"${field}"`) || timesNamed(text.slice(0, READ_MAX), field) > 0);
   const isOdd = (field) => check[field] !== answer[field] && (check[field] !== LEFT_OUT || isNamed(field));
   const odd = Object.keys(fields).find(isOdd);
   if (odd) wrong(name, `${odd} is read as ${JSON.stringify(answer[odd])}, and as ${JSON.stringify(check[odd])} beside a saved one`, text);

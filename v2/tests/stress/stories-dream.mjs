@@ -1,5 +1,6 @@
 // The stories 1 to 37 of docs/guides/cenarios-sonho.md, by their numbers and with their times, in the nights of stories-sleep.mjs. A
 // time after midnight counts on: 31:30 is 07:30. The stories 38 to 45 are about the panel: their place is panel-stories.mjs.
+import { FILES } from '../../src/core/saved.js';
 import { TEXT_MAX } from './dream-model.mjs';
 import { DREAM, SLEEP } from './notes-model.mjs';
 import { SLIPS, withSlips } from './slips.mjs';
@@ -71,6 +72,7 @@ export const DREAM_STORIES = {
     night.notes('');
     await story.until('31:45');
     notesOfBoth(night);
+    story.same('the order of the notes', story.world.notes.map(({ key }) => key).join(), [SLEEP, DREAM].join());
   },
   4: async (story) => notesOfBoth(await dreamt(story, '45:00'), ', 43:30 A back'),
   5: async (story) => {
@@ -145,6 +147,12 @@ export const DREAM_STORIES = {
       night.asksDream('32:30');
     }
   },
+  '15, awake already': async (story) => { // the dream waits for a clear no
+    const night = dreamingOf(story, { sleeps: { ...USUAL, '32:30': UNCLEAR, '33:30': NO } });
+    night.end(DREAMING, { fails: OFFLINE });
+    await story.until('33:30');
+    night.followed(`${FOLLOWED}, 31:30 dream, 32:30 outfit, 33:30 dream`);
+  },
   16: async (story) => eachSaid(story, [{ dreamed: 'no', dream: 'none' }], { saved: 'no' }),
   17: async (story) => eachSaid(story, [{ dreamed: 'no', dream: BEACH }], { saved: 'no' }),
   18: async (story) => eachSaid(story, ['none', 'None.', undefined].map((dream) => ({ dreamed: 'yes', dream })), { saved: 'unknown' }),
@@ -198,7 +206,23 @@ export const DREAM_STORIES = {
     const night = dreamingOf(story);
     night.end(DREAMING, { fails: OFFLINE });
     await story.until('36:30');
-    night.followed(`${FOLLOWED}, 31:30 dream, 32:30 dream, 33:30 dream, 34:30 dream, 35:30 outfit, 36:30 outfit`);
+    night.followed(`${FOLLOWED}, 31:30 dream, 32:30 dream, 33:30 dream, 34:30 outfit, 35:30 outfit, 36:30 outfit`);
+  },
+  '27 with 15 minutes': async (story) => {
+    const night = dreamingOf(story);
+    night.end(DREAMING, { fails: OFFLINE });
+    await story.until('31:30');
+    story.press('31:31', 'slide', 15);
+    await story.until('32:15');
+    night.followed(`${FOLLOWED}, 31:30 dream, 31:45 dream, 32:00 dream, 32:15 outfit`);
+  },
+  '27, and the clock was ahead': async (story) => { // it is put back, and the end of the sleep is still to come
+    const night = dreamingOf(story, { sleeps: { ...USUAL, '31:15': NO } });
+    night.end(DREAMING, { fails: OFFLINE });
+    await story.until('31:30');
+    story.world.files.delete(FILES.STATE);
+    await story.startAt('31:16');
+    night.followed(`${FOLLOWED}, 31:30 dream, 31:15 outfit`);
   },
   28: async (story) => {
     const night = dreamingOf(story);
@@ -251,6 +275,13 @@ export const DREAM_STORIES = {
     await story.until('32:30');
     night.asksDream('31:30 32:30');
     night.dream(`yes: ${BEACH}`);
+  },
+  '33, and never': async (story) => {
+    const night = await dreamt(story, '31:15');
+    night.calls((call, path, n) => savesSleep(call, path) && n > 1, { fails: OFFLINE });
+    await story.until('34:30');
+    night.followed(`${FOLLOWED}, 31:30 dream, 32:30 dream, 33:30 dream, 34:30 outfit`);
+    night.dream(null);
   },
   34: async (story) => {
     for (const kill of ['before', 'after']) {

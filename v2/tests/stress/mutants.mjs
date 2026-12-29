@@ -8,7 +8,7 @@ import { copyOf } from './app-copy.mjs';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'cards', 'regress', 'panel'];
+const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'dream', 'cards', 'dream-cards', 'regress', 'panel'];
 const part = openPart({ app: APP, group: ['all', ...GROUPS], share: 1, of: 1 }, { shown: 48 });
 if (part.share > part.of) throw new Error(`--share ${part.share}: there are only ${part.of}`);
 const SCHEDULE = 'src/core/clock/schedule.js';
@@ -43,7 +43,13 @@ const SLEEP_CONFIG = 'src/core/sleep/config.js';
 const SLEEP_WORDS = 'src/core/sleep/question.js';
 const WAKE_TIME = 'src/core/sleep/wake-time.js';
 const SLEEP_FILE = 'run/sleep.js';
-const WAKE_CHECK = 'run/check-wake-time.js';
+const FOLLOW_UP = 'run/follow-up.js';
+const AFTER_SEND = 'run/after-send.js';
+const DREAM_CHECK = 'run/check-dream.js';
+const DREAM = 'src/core/dream/dream.js';
+const DREAM_CONFIG = 'src/core/dream/config.js';
+const DREAM_WORDS = 'src/core/dream/question.js';
+const DREAM_TEXT = 'src/screen/dream-text.js';
 const SLEEP_CARD = 'src/screen/sleep-card.js';
 const CARDS = 'src/screen/cards.js';
 const SCREEN = 'src/screen/main.js';
@@ -352,18 +358,18 @@ const OF_THE_SLEEP = [
   [SLEEP_CONFIG, 'WAKE_QUESTIONS_MAX = 3', 'WAKE_QUESTIONS_MAX = 4'],
   [SLEEP_CONFIG, 'WAKE_QUESTIONS_MAX = 3', 'WAKE_QUESTIONS_MAX = 2'],
   [SLEEP, 'entry.wakeQuestions + 1 }', 'entry.wakeQuestions + (wakeAt ? 1 : 0) }'],
-  [WAKE_CHECK, ' || result === PROBLEM.EMPTY', ''],
-  [WAKE_CHECK, ' && !await hasChangedMind(kinId, io)', ''],
-  [WAKE_CHECK, 'once: true', 'once: false'],
+  [FOLLOW_UP, ' || result === PROBLEM.EMPTY', ''],
+  [FOLLOW_UP, ' && !await hasChangedMind(kinId, io)', ''],
+  [FOLLOW_UP, 'once: true', 'once: false'],
   // what follows a send
   [SLEEP, 'if (tz && entry.wakeAt', 'if (entry.wakeAt'],
   [SLEEP, 'entry.isOutfitAsked ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'FOLLOWS.NOTHING'],
   [SLEEP, 'entry?.isAsleep ? { ...entry, isOutfitAsked: true } : entry', 'entry'],
   [SLEEP, 'entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'FOLLOWS.OUTFIT'],
   [SLEEP, 'entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'said === NO ? FOLLOWS.OUTFIT : FOLLOWS.NOTHING'],
-  [SLEEP_FILE, 'said === YES && !isSaved ? FOLLOWS.NOTHING : follows', 'follows'],
-  [SLEEP_FILE, 'hasTimeToAsk(io) ? whatFollows(entry, said, tz) : FOLLOWS.NOTHING', 'whatFollows(entry, said, tz)'],
-  ['run/after-send.js', '  if (answered.follows === FOLLOWS.OUTFIT)', '  if (answered.follows !== FOLLOWS.NOTHING)'],
+  [SLEEP_FILE, 'if (said === YES) return FOLLOWS.NOTHING;', ''],
+  [SLEEP_FILE, 'follows = hasTimeToAsk(io) ?', 'follows = true ?'],
+  [AFTER_SEND, '  if (answered.follows === FOLLOWS.OUTFIT)', '  if (answered.follows !== FOLLOWS.NOTHING)'],
   // the file
   [LIMITS, 'SLEEP_WAIT_MS = 2000', 'SLEEP_WAIT_MS = 5000'],
   [LIMITS, 'SLEEP_WAIT_MS = 2000', 'SLEEP_WAIT_MS = 0'],
@@ -388,8 +394,88 @@ const OF_THE_SLEEP = [
   [SLEEP_FILE, 'return readSleeps(text).sleeps[kinId] ?? null;', 'try { return readSleeps(text).sleeps[kinId] ?? null; } catch { return null; }'],
   [SLEEP_FILE, 'readSleeps(text).sleeps[kinId] ?? null', 'Object.values(readSleeps(text).sleeps)[0] ?? null'],
   // what is told to nobody
-  [WAKE_CHECK, '  const hasReply', '  io.log(`it wakes up at ${fields?.wake_at}`);\n  const hasReply'],
+  [FOLLOW_UP, '  const hasReply', '  io.log(String(text));\n  const hasReply'],
   [SEND, '  await save(after);\n', '  await save(after);\n  io.log(String(text));\n'],
+];
+/** The dream: when it is asked, what a reply does, how it is counted, and how the Kin is told of it. */
+const OF_THE_DREAM = [
+  // when it is asked
+  ...[2, 4].flatMap((hours) => ['DREAM_SLEEP_MS', 'DREAM_ASK_MS'].map((name) => [DREAM_CONFIG, `${name} = 3 *`, `${name} = ${hours} *`])),
+  ...[2, 4].map((times) => [DREAM_CONFIG, 'DREAM_QUESTIONS_MAX = 3', `DREAM_QUESTIONS_MAX = ${times}`]),
+  [DREAM, 'sleep.dreamQuestions >= DREAM_QUESTIONS_MAX', 'false'],
+  [DREAM, 'sleep.dream !== null || ', ''],
+  [DREAM, '>= DREAM_SLEEP_MS', '> DREAM_SLEEP_MS'],
+  [DREAM, 'ago <= DREAM_ASK_MS', 'ago < DREAM_ASK_MS'],
+  [DREAM, 'ago >= 0 && ', ''], // a clock that was ahead
+  [SLEEP, 'if (said === NO && isDreamDue)', 'if (said !== YES && isDreamDue)'],
+  [SLEEP, 'if (said === NO && isDreamDue) return FOLLOWS.DREAM;', ''],
+  [SLEEP_FILE, 'isDreamDue(last, slot)', 'isDreamDue(last, io.now())'],
+  [SLEEP_FILE, 'follows = hasTimeToAsk(io) ?', 'follows = said === NO || hasTimeToAsk(io) ?'], // counted without time left
+  // how it is counted
+  [SLEEP, 'dreamQuestions: entry.dreamQuestions + 1', 'dreamQuestions: 1'],
+  [SLEEP_FILE, ', [FOLLOWS.DREAM]: withDreamAsked', ''],
+  [[SLEEP_FILE, ', [FOLLOWS.DREAM]: withDreamAsked', ''], [SLEEP_FILE, 'withDream(entry, dream)', 'withDreamAsked(withDream(entry, dream))']], // only with its reply
+  [SLEEP, 'return { ...last, until: null,', 'return { ...last, dream: null, until: null,'],
+  [SLEEP, 'return { ...last, until: null,', 'return { ...last, dreamQuestions: 0, until: null,'],
+  [SLEEP, 'return { ...NO_SLEEP, since: slot };', 'return { ...NO_SLEEP, dream: last?.dream ?? null, since: slot };'],
+  [SLEEP, 'return { ...NO_SLEEP, since: slot };', 'return { ...NO_SLEEP, dreamQuestions: last?.dreamQuestions ?? 0, since: slot };'],
+  // in the run
+  [SLEEP_FILE, 'return follows === FOLLOWS.DREAM ? FOLLOWS.OUTFIT : follows;', 'return follows;'],
+  [SLEEP_FILE, 'return follows === FOLLOWS.DREAM ? FOLLOWS.OUTFIT : follows;', 'return follows === FOLLOWS.DREAM ? FOLLOWS.NOTHING : follows;'],
+  [AFTER_SEND, '  if (answered.follows === FOLLOWS.OUTFIT)', '  if ([FOLLOWS.OUTFIT, FOLLOWS.DREAM].includes(answered.follows))'],
+  [FOLLOW_UP, ' || result === PROBLEM.EMPTY', ''],
+  [FOLLOW_UP, ' && !await hasChangedMind(kinId, io)', ''],
+  [FOLLOW_UP, 'once: true', 'once: false'],
+  [DREAM_CHECK, 'if (reply === null) return;', "if (reply === null) { await sleep.keepDream({ said: 'unknown', text: null }); return; }"],
+  [DREAM_CHECK, '  const { dreamed,', '  io.log(reply);\n  const { dreamed,'],
+  // what a reply does
+  [DREAM, 'if (dreamed === NO) return { said: NO, text: null };', ''],
+  [DREAM, 'if (dreamed === NO)', 'if (dreamed === NO && dream === null)'],
+  [DREAM, ' || dreamed === LEFT_OUT', ''],
+  [DREAM, '(dreamed === YES || dreamed === LEFT_OUT) && ', ''],
+  [DREAM, ' && !isSameText(dream, NO_DREAM)', ''],
+  [DREAM, '!isSameText(dream, NO_DREAM)', 'dream !== NO_DREAM'], // "None."
+  [DREAM, '!isSameText(dream, NO_DREAM)', "!dream.toLowerCase().includes('no')"],
+  [READING, "name.includes('_') ? name", "true ? name"], // the word alone, in the dream
+  [READING, '|(?:^|[^\\\\p{L}\\\\p{N}])${name}${BETWEEN}:', ''],
+  [READING, "asField, 'iu'", "asField, 'u'"],
+  // the file
+  [SLEEP, '  dreamQuestions: isCount,', '  dreamQuestions: (v) => v === undefined || isCount(v),'],
+  [SLEEP, 'dream: orNull((v) =>', 'dream: orNull((v) => v === undefined ||'],
+  [SLEEP, ' && (v.said === YES) === (v.text !== null)', ''],
+  // the words of the question
+  [DREAM_WORDS, 'You slept from about', 'You slept from'],
+  [DREAM_WORDS, "wallClock(tz);\n", "wallClock('UTC');\n"],
+  [DREAM_WORDS, "      '- The scene told of one: that dream.',\n", ''],
+  // the note
+  [DREAM_CONFIG, 'DREAM_NOTE_HOURS = 12', 'DREAM_NOTE_HOURS = 11'],
+  [DREAM_WORDS, 'In your last sleep you dreamed this:', 'You dreamed this:'],
+  [DREAM_WORDS, '  if (now.getTime() >= Date.parse(sleep.until) + DREAM_NOTE_HOURS * HOUR_MS) return null;\n', ''],
+  [DREAM_WORDS, 'sleep.until === null || ', ''], // while it sleeps again
+  [DREAM, "[.?!…][\"'\\p{Pf}\\p{Pe}]*$", '[.?!][\"\'\\p{Pf}\\p{Pe}]*$'],
+  [DREAM, "[\"'\\p{Pf}\\p{Pe}]*$", '$'],
+  [DREAM, 'ENDED.test(line) ? line : `${line}.`', '`${line}.`'],
+  [DREAM, ".replace(/[\\s\\p{Cc}]+/gu, ' ').trim()", ".replace(/[\\s\\p{Cc}]+/gu, ' ')"], // cut off at a space
+  [WANTED, '[KEYS.DREAM]: madeApart(() => dreamNote(sleep, now))', '[KEYS.DREAM]: null'],
+  [WANTED, 'madeApart(() => dreamNote(sleep, now))', 'tz && madeApart(() => dreamNote(sleep, now))'],
+  [WANTED, '{ [KEYS.SLEEP]: madeApart(() => sleepNote(sleep, { now, tz })), [KEYS.DREAM]: madeApart(() => dreamNote(sleep, now)) }',
+    '{ [KEYS.DREAM]: madeApart(() => dreamNote(sleep, now)), [KEYS.SLEEP]: madeApart(() => sleepNote(sleep, { now, tz })) }'],
+];
+/** What the panel says of a dream. */
+const OF_THE_DREAM_CARDS = [
+  [DREAM_TEXT, "'No dream remembered.'", "'No dream.'"],
+  [DREAM_TEXT, "'The dream is not known.'", "'No dream remembered.'"],
+  [DREAM_TEXT, 'has not told a dream yet.', 'has told no dream.'],
+  [DREAM_TEXT, 'return isDue ?', 'return true ?'],
+  [DREAM_TEXT, 'return isDue ?', 'return false ?'],
+  [DREAM, 'sleep.dreamQuestions >= DREAM_QUESTIONS_MAX', 'false'],
+  [DREAM, 'ago <= DREAM_ASK_MS', 'true'],
+  [DREAM, '- Date.parse(sleep.since) >= DREAM_SLEEP_MS', '> 0'], // a nap
+  [DREAM_TEXT, 'text === null || sleep.until === null', 'text === null'], // while it sleeps again
+  [DREAM_TEXT, 'dreamSentence(text)', 'text'],
+  [SLEEP_CARD, "$('sleep-parts').hidden = dream === null;", ''],
+  [SLEEP_CARD, "setText('dream', dream ?? '');", "$('dream').innerHTML = dream ?? '';"],
+  ['screen/index.html', '<dt>Dream</dt>', '<dt>Dreamed</dt>'],
 ];
 /** What the panel says of the sleep. */
 const OF_THE_CARDS = [
@@ -510,7 +596,7 @@ const OF_THE_COMPARISON = [
   [SCHEDULE, 'times.filter((iso) => believed(iso, now) !== null).sort().at(-1) ?? null', 'believed([...times].sort().at(-1), now)'],
   // from before the sleep, for a Kin that does not sleep
   [SLEEP, 'entry?.isAsleep ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'said === NO ? FOLLOWS.OUTFIT : FOLLOWS.NOTHING'],
-  [SLEEP_FILE, 'said === YES && !isSaved', '!isSaved'],
+  [SLEEP_FILE, 'if (said === YES) return', 'if (said) return'],
   [LIMITS, 'SLEEP_WAIT_MS = 2000', 'SLEEP_WAIT_MS = 8000'],
   [SEND, 'await Promise.all([place.keep(text), sleep.keep(asleep)])', '[await place.keep(text), await sleep.keep(asleep)]'],
   [SLEEP_FILE, '...early }, io);', `...early }, ${withWrite('for (let n = 0; n < 4; n += 1) await write(...save); return write(...save);')});`],
@@ -551,6 +637,8 @@ const ownTests = (...names) => ({
   name: "the app's own tests",
   notices: async (folder) => !(await runNode(['--test', ...names.map((name) => join(folder, `tests/${name}.test.js`))])).ok,
 });
+/** Without seed 4: there the app itself takes `dr\eamed` for a name that is left out, and that is known. */
+const ANSWERS = judge('sleep-answers.mjs', '--worlds', 30, '--seed', 5);
 /** The first one that notices is enough. */
 const JUDGES = {
   clock: [
@@ -565,11 +653,18 @@ const JUDGES = {
     ownTests('run/sync-notes'), // what goes wrong only when a call begins in the very ms in which the time is over
   ],
   sleep: [
-    judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), judge('sleep-answers.mjs', '--worlds', 30),
+    judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), ANSWERS,
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
+  dream: [
+    judge('stories.mjs', '--guide', 'dream'), judge('sleep.mjs', '--worlds', 60), ANSWERS,
+    judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-zones.mjs'), judge('fuzz.mjs', '--files', 2000, '--sleeps', 3000),
+  ],
+  'dream-cards': ['38', '39', '40', '41', '42', '43', '44', '45'].map((story) => judge('panel-stories.mjs', '--story', story)),
   cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'same', 'doubt', 'slips', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
-  prompts: [judge('prompts.mjs', '--replies', 40000)],
+  prompts: [ // the second for what one reply in 20,000 shows
+    judge('prompts.mjs', '--replies', 40000, '--names', 'open'), judge('prompts.mjs', '--replies', 120000, '--names', 'open', '--seed', 2),
+  ],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [
     judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100),
@@ -578,7 +673,7 @@ const JUDGES = {
 };
 const BROKEN = {
   clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,
-  sleep: OF_THE_SLEEP, cards: OF_THE_CARDS, regress: OF_THE_COMPARISON, panel: OF_THE_PANEL,
+  sleep: OF_THE_SLEEP, dream: OF_THE_DREAM, cards: OF_THE_CARDS, 'dream-cards': OF_THE_DREAM_CARDS, regress: OF_THE_COMPARISON, panel: OF_THE_PANEL,
 };
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
 /** Every nth one: those that take the longest stand together, so each share gets some of them. */

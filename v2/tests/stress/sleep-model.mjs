@@ -23,7 +23,7 @@ const AHEAD = QUARTER;
 const DAY = 24 * HOUR;
 const HALF_DAY = DAY / 2;
 const TIMES = ['checkedAt', 'since', 'until', 'wakeAt'];
-export const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked', 'dream'].sort();
+export const FIELDS = ['isAsleep', 'status', ...TIMES, 'wakeQuestions', 'isOutfitAsked', 'dream', 'dreamQuestions'].sort();
 
 export const [YES, NO, UNCLEAR] = ['yes', 'no', 'no clear answer'];
 export const [PLACE, OUTFIT, WAKING, DREAMING, NOTHING] = ['place', 'outfit', 'hour of waking up', 'dream', 'nothing'];
@@ -118,7 +118,7 @@ export function isCounted(record, slot) {
 
 const counted = (record, slot) => (isCounted(record, slot) ? record : null);
 export const isSleeping = (record, slot) => Boolean(counted(record, slot)?.isAsleep);
-const NEVER_SLEPT = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null };
+const NEVER_SLEPT = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
 
 function fellAsleep(last, slot) {
   const now = { isAsleep: true, status: 'confirmed', checkedAt: slot };
@@ -164,6 +164,12 @@ export function followsAfter(record, said, { slot, tz }) {
   if (said === NO) return isDreamDue(record, slot) ? DREAMING : OUTFIT;
   if (tz !== null && !hasHour(record, slot) && record.wakeQuestions < QUESTIONS_MAX) return WAKING;
   return record.isOutfitAsked ? NOTHING : OUTFIT;
+}
+
+/** What is saved together with the answer when this question is about to follow it: it counts, also when no reply comes. */
+export function countedFor(record, follow) {
+  if (follow === DREAMING) return { ...record, dreamQuestions: record.dreamQuestions + 1 };
+  return follow === OUTFIT && record?.isAsleep ? { ...record, isOutfitAsked: true } : record;
 }
 
 /** The same when sleep.json could not be read. */
@@ -255,18 +261,20 @@ export function dreamQuestion({ name, record }, t, tz) {
 
 const msOf = (time) => (time === null ? null : Date.parse(time));
 
-/** What sleep.json holds, by Kin and as it is written: {} without a file, and null when it is damaged. */
+const isWhole = (sleep) => typeof sleep.isAsleep === 'boolean' && FIELDS.every((name) => name in sleep);
+
+/** What sleep.json holds, by Kin and as it is written: {} without a file, and null when it is damaged, as when a field is missing. */
 export function sleepsIn(text) {
   if (text === null) return {};
   try {
     const { v, sleeps } = JSON.parse(text);
-    return v === 1 && Object.values(sleeps).every(({ isAsleep }) => typeof isAsleep === 'boolean') ? sleeps : null;
+    return v === 1 && Object.values(sleeps).every(isWhole) ? sleeps : null;
   } catch { return null; }
 }
 
-/** A record as it is written, with its times in ms. One from before the app asked for dreams says nothing of any. */
+/** A record as it is written, with its times in ms. */
 export const recordOf = (written) => written && {
-  ...written, dream: written.dream ?? null, ...Object.fromEntries(TIMES.map((name) => [name, msOf(written[name])])),
+  ...written, ...Object.fromEntries(TIMES.map((name) => [name, msOf(written[name])])),
 };
 
 /** The file with these records, by Kin. */

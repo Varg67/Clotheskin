@@ -92,19 +92,21 @@ for (let n = 0; n < part.files; n += SAVED.length) {
 
 const NIGHT = {
   isAsleep: true, status: 'confirmed', checkedAt: iso(NOW - QUARTER), since: iso(NOW - 8 * 60 * MINUTE), until: null, wakeAt: null, wakeQuestions: 1,
-  isOutfitAsked: true, dream: null,
+  isOutfitAsked: true, dream: null, dreamQuestions: 0,
 };
 const OVER = { ...NIGHT, isAsleep: false, until: iso(NOW - 60 * MINUTE) };
-const NIGHTS = [NIGHT, OVER, { ...OVER, dream: { said: DREAMT, text: `${PRIVATE} fell` } }, { ...OVER, dream: { said: NO_DREAM, text: null } }];
+const NIGHTS = [NIGHT, OVER, { ...OVER, dreamQuestions: 3 }, { ...OVER, dream: { said: DREAMT, text: `${PRIVATE} fell` } }, { ...OVER, dream: { said: NO_DREAM, text: null } }];
 const REPLY = { [PLACE]: { place: 'bed', action: 'resting', asleep: 'no' }, [DREAMING]: { dreamed: 'yes', dream: `${PRIVATE} was flying` } };
 const CLOCK = new Model({ run: 'running', since: NOW - 60 * MINUTE });
 
+const isCount = (n) => Number.isInteger(n) && n >= 0;
+
 /** What is wrong with what the app saved of the Kin after a no, or null. */
 function wrongSleep(sleep) {
-  if (!sleep || !FIELDS.every((name) => name in sleep)) return `the fields ${Object.keys(sleep ?? {})}`;
+  if (!sleep || !FIELDS.every((name) => name in sleep) || !isCount(sleep.dreamQuestions)) return `the fields ${JSON.stringify(sleep)}`;
   const { isAsleep, dream } = sleep;
   if (isAsleep) return 'it is still asleep after a no';
-  if (dream === null || ([NO_DREAM, UNKNOWN].includes(dream.said) && !dream.text)) return null;
+  if (dream === null || ([NO_DREAM, UNKNOWN].includes(dream.said) && dream.text === null)) return null;
   return dream.said === DREAMT && typeof dream.text === 'string' && dream.text.length <= TEXT_MAX ? null : `the dream ${JSON.stringify(dream)}`;
 }
 

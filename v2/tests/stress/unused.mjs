@@ -145,7 +145,7 @@ const HOUR = 60 * MINUTE;
 const asleep = (saved) => (files) => {
   const usual = {
     isAsleep: true, status: 'confirmed', checkedAt: iso(slot), since: iso(slot - 8 * HOUR), until: null, wakeAt: iso(slot + HOUR),
-    wakeQuestions: 1, isOutfitAsked: true,
+    wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0,
   };
   files[FILES.SLEEP] = JSON.stringify({ v: 1, sleeps: { k1: { ...usual, ...saved } } });
 };
@@ -168,7 +168,7 @@ const MOMENTS = [
   { files: damage(FILES.PLACE, FILES.SLEEP, FILES.OUTFIT) },
   { files: both(asleep({}), rests) }, { files: both(asleep({}), rests), kins: [] }, { files: asleep({ wakeAt: null, status: 'unconfirmed' }) },
   { files: asleep({ wakeAt: iso(slot - HOUR) }) }, { files: both(asleep({}), outfit({ status: 'unconfirmed' }), asked('failed')) },
-  ...[null, { said: 'yes', text: 'I was flying' }, { said: 'no' }, { said: 'unknown' }].map((dream) => ({ files: asleep({ ...isAwake, dream }) })), { files: asleep({ ...isAwake, since: null, until: null }) },
+  ...[null, { said: 'yes', text: 'I was flying' }, { said: 'no', text: null }, { said: 'unknown', text: null }].map((dream) => ({ files: asleep({ ...isAwake, dream }) })), { files: asleep({ ...isAwake, since: null, until: null }) },
   { saved: { onAsk: said() }, files: asleep({ checkedAt: iso(slot - QUARTER) }), act: wait(5 * MINUTE) },
   { trouble: { kins: LOST }, files: both(asleep({}), rests) },
   { saved: { onAsk: said() }, files: both(place({ checkedAt: iso(slot - QUARTER), actionAt: iso(slot - QUARTER) }), asked('failed')), act: wait(5 * MINUTE) },

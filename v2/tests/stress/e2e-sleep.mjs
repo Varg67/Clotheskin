@@ -1,7 +1,8 @@
 // The sleep in e2e.mjs: a Kin that goes to bed twice and dreams, and what the official `kin` was asked and told, what sleep.json holds
 // and what the panel says, by the rules in sleep-model.mjs and dream-model.mjs. Nothing is replaced here: the app tells its own notes.
+import { DREAM_LINE } from './browser.mjs';
 import { countdownTo } from './day.mjs';
-import { DREAMT, dreamSentence } from './dream-model.mjs';
+import { DREAMT, dreamLine, dreamSentence } from './dream-model.mjs';
 import { dreamAnswer } from './dreams.mjs';
 import { NOTE_COUNTS, NOTES, NotesOfDay } from './e2e-notes.mjs';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
@@ -11,8 +12,8 @@ import { FAULTS } from './platform.mjs';
 import { HABITS, wrappedAndStopped } from './reading.mjs';
 import { SLIP_NAMES, SOME_SLIPS, inSlip } from './slips.mjs';
 import {
-  DREAMING, NO, NOTHING, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, afterWaking, clockAt, dreamQuestion, followsAfter,
-  isCounted, notesAt, restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
+  DREAMING, NO, NOTHING, OUTFIT, PLACE, SLEEP_FILE, UNCLEAR, WAKING, YES, afterAnswer, afterWaking, clockAt, countedFor, dreamQuestion,
+  followsAfter, isCounted, notesAt, restAfter, sleepSentence, sleepsIn, topicOf, wakingQuestion, wrongRecord,
 } from './sleep-model.mjs';
 
 const SECOND = 1000;
@@ -106,9 +107,9 @@ export class SleepOfDay {
     totals[RESTS] += model.rest !== null;
     this.record = afterAnswer(before, says.asleep, start.slot);
     this.follow = followsAfter(this.record, says.asleep, start);
+    this.record = countedFor(this.record, this.follow);
     if (this.follow === WAKING) this.record = afterWaking(this.record, says.hour, start);
     if (this.follow === DREAMING && trouble !== NO_DREAM_COMES) this.record = { ...this.record, dream: says.dream.means };
-    if (this.follow === OUTFIT && this.record?.isAsleep) this.record = { ...this.record, isOutfitAsked: true };
   }
 
   /** The start is over, with these calls. */
@@ -146,6 +147,8 @@ export class SleepOfDay {
 
   checkCard(texts) {
     const { record, day } = this;
+    const isTold = isCounted(record, day.t) && !record.isAsleep && record.dream?.said === DREAMT;
+    day.same('the line of the dream', texts[DREAM_LINE] ?? '', isTold ? dreamLine(record.dream) : '');
     if (!isCounted(record, day.t) || record.since === null) {
       if (texts['sleep-title'] === 'Asleep') day.wrong('the card says "Asleep", and no sleep is known');
       return;
@@ -168,7 +171,7 @@ export class SleepOfDay {
   awakeText(record) {
     const { t, totals } = this.day;
     const dreamt = dreamSentence(record, { t, name: this.name });
-    totals[DREAM_CARDS] += dreamt !== '';
+    totals[DREAM_CARDS] += dreamt !== '' || record.dream !== null;
     return [`Slept from about ${this.hourOf(record.since)} to about ${this.hourOf(record.until)}.`, dreamt].filter(Boolean).join(' ');
   }
 

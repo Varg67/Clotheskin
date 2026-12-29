@@ -447,7 +447,8 @@ export const DREAM_STORIES = {
 async function pausedUntil(story, play) {
   const night = await dreamt(story, '23:45');
   story.press('23:50', 'pause');
-  await story.until(`${play.slice(0, 3)}45`);
+  const [hour, minute] = play.split(':');
+  await story.until(`${hour}:${minute < '30' ? '15' : '45'}`); // five minutes before Play
   story.press(play, 'play');
   return night;
 }

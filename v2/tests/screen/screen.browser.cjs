@@ -30,9 +30,9 @@ const chosenIn = (world) => {
   return { ...rest, since: latest(...since), changedAt: latest(...changedAt) };
 };
 const LOG = [
-  { slot: at('10:00'), at: at('10:01'), ms: 9200, result: 'ok' },
-  { slot: at('09:30'), at: at('09:30:40'), ms: 75000, result: 'slow' },
-  { slot: at('09:00'), at: at('09:01'), ms: 6100, result: 'ok' },
+  { slot: at('10:00'), at: at('10:01'), ms: 9200, result: 'ok', kinId: 'k1' },
+  { slot: at('09:30'), at: at('09:30:40'), ms: 75000, result: 'slow', kinId: 'k1' },
+  { slot: at('09:00'), at: at('09:01'), ms: 6100, result: 'ok', kinId: 'k1' },
 ];
 const STATE = {
   v: 1, version: '1.0.0', tz: 'UTC', lastStartAt: at('10:01'), sending: null, lastSlot: at('10:00'), failures: 0, retrySlot: null, problem: null,
@@ -40,7 +40,7 @@ const STATE = {
 };
 const replied = (text) => ({ ...STATE, reply: { ...STATE.reply, text } });
 /** Three failures in a row: the safety lock holds, with its next try at 11:00. */
-const FAILED_LOG = ['10:00', '09:30', '09:00'].map((time) => ({ slot: at(time), at: at(`${time}:20`), ms: 900, result: 'updating' }));
+const FAILED_LOG = ['10:00', '09:30', '09:00'].map((time) => ({ slot: at(time), at: at(`${time}:20`), ms: 900, result: 'updating', kinId: 'k1' }));
 const LOCKED = { ...STATE, failures: 3, problem: 'updating', retrySlot: at('11:00'), log: FAILED_LOG };
 const SAVING = ['Saving', 'Keep Kindroid open until this is done.'];
 const NOT_JSON = replied('I am in the kitchen, making coffee and humming to myself.');
@@ -55,7 +55,7 @@ const sleepsOf = (sleeps) => ({ v: 1, sleeps });
 const EVE = '2026-12-21T23:15:00.000Z';
 const ASLEEP = {
   isAsleep: true, status: 'confirmed', checkedAt: at('00:15'), since: EVE, until: null, wakeAt: at('07:30'),
-  wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0,
+  wakeQuestions: 1, isOutfitAsked: true, dream: null, dreamQuestions: 0, earlierDream: null,
 };
 const AWAKE = { ...ASLEEP, isAsleep: false, checkedAt: at('07:30'), until: at('07:30') };
 const BEACH = 'I was walking on a beach at night and the sea was made of glass';
@@ -64,7 +64,7 @@ const dreamt = (said, text = null) => ({ ...AWAKE, dream: { said, text } });
 const NO_SLEEP = { ...AWAKE, since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false };
 /** The record after a good send, and then a rest until `restUntil`. `asleep` null: the reply left it out. */
 const sentAt = (time, asleep, restUntil = null) => ({
-  ...STATE, lastStartAt: at(time), lastSlot: at(time), restUntil, log: [{ slot: at(time), at: at(time), ms: 9000, result: 'ok' }],
+  ...STATE, lastStartAt: at(time), lastSlot: at(time), restUntil, log: [{ slot: at(time), at: at(time), ms: 9000, result: 'ok', kinId: 'k1' }],
   reply: { kinId: 'k1', at: at(`${time}:09`), ms: 9000, text: JSON.stringify({ same_place: 'yes', place: 'bedroom', action: 'sleeping', ...(asleep && { asleep }) }) },
 });
 const BEDROOM = { place: 'bedroom', since: EVE, checkedAt: at('00:15:09'), status: 'confirmed', action: 'sleeping', actionAt: at('00:15:09') };
@@ -176,7 +176,7 @@ async function open({
     outfit: () => panel.card('outfit'),
     place: () => panel.card('place'),
     sleep: async () => (await panel.card('sleep')).slice(0, 2),
-    /** The part under it: { Dream: … }, or nothing. */
+    /** The part under it: { Dream: … }, with the small line behind a comma, or nothing. */
     dream: async () => (await panel.card('sleep'))[2],
     pass: async (seconds) => { await page.waitForTimeout(30); await page.clock.runFor(seconds * 1000); await page.waitForTimeout(30); },
     state: (value) => page.evaluate((body) => { window.host.files['state.json'] = body; }, JSON.stringify(value)),
@@ -259,7 +259,7 @@ const tests = {
     await p.close();
   },
   async 'a problem says when it tries again'() {
-    const p = await open({ state: { ...STATE, problem: 'connection', failures: 1, retrySlot: at('10:15'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 3000, result: 'connection' }, ...LOG.slice(1)] } });
+    const p = await open({ state: { ...STATE, problem: 'connection', failures: 1, retrySlot: at('10:15'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 3000, result: 'connection', kinId: 'k1' }, ...LOG.slice(1)] } });
     assert.equal(await p.text('title'), 'Lost connection');
     assert.match(await p.text('sentence'), /Tries again at 10:15/);
     assert.equal(await p.text('last-result'), 'Lost connection');
@@ -1459,7 +1459,7 @@ const tests = {
     assert.equal(await p.text('test-kin-result'), '10:05: Failed. The Kin was not attached to the app.');
     await p.shot('kin-gone');
     await p.close();
-    const log = [{ slot: at('10:00'), at: at('10:01'), ms: 300, result: 'no_kin' }, ...LOG.slice(1)];
+    const log = [{ slot: at('10:00'), at: at('10:01'), ms: 300, result: 'no_kin', kinId: 'k1' }, ...LOG.slice(1)];
     const locked = await open({ kins: [BEA], state: { ...STATE, log, failures: 1, problem: 'no_kin', retrySlot: at('11:00') } });
     assert.equal(await locked.text('sentence'), `${words} The app tries once an hour, next at 11:00.`, 'Play cannot begin');
     assert.equal(await locked.text('light-sentence'), await locked.text('sentence'));
@@ -1528,7 +1528,7 @@ const tests = {
   },
   async 'opened from a group, and the last send found the chosen Kin not attached: the words for a missing Kin, and no "as usual"'() {
     const words = 'The chosen Kin was detached or deleted. Choose another, or attach it again in the app\'s settings.';
-    const log = [{ slot: at('10:00'), at: at('10:00:20'), ms: 300, result: 'no_kin' }, ...LOG.slice(1)];
+    const log = [{ slot: at('10:00'), at: at('10:00:20'), ms: 300, result: 'no_kin', kinId: 'k1' }, ...LOG.slice(1)];
     const state = { ...STATE, log, failures: 1, problem: 'no_kin', retrySlot: at('11:00') };
     const from = (kins) => open({ state, now: at('10:19'), host: { kins: { ok: true, kins, current: { group: { id: 'g1', name: 'Friends' } } } } });
     const p = await from([BEA]);
@@ -1539,7 +1539,7 @@ const tests = {
     await p.pass(3);
     assert.deepEqual([await pressed(p), await p.text('title')], ['play', 'Running']);
     assert.match(await p.text('notice'), /The chosen Kin is not one of them\.$/, 'the next send may fail in the same way');
-    await p.state({ ...STATE, lastStartAt: at('10:30:20'), lastSlot: at('10:30'), log: [{ slot: at('10:30'), at: at('10:30:20'), ms: 9000, result: 'discarded' }, ...log] });
+    await p.state({ ...STATE, lastStartAt: at('10:30:20'), lastSlot: at('10:30'), log: [{ slot: at('10:30'), at: at('10:30:20'), ms: 9000, result: 'discarded', kinId: 'k1' }, ...log] });
     await p.steps(62);
     assert.match(await p.text('notice'), /The sends go on as usual\.$/, 'a reply came');
     await p.close();
@@ -1919,7 +1919,7 @@ const tests = {
     assert.deepEqual([await slow.light(), await slow.text('light-title')], ['yellow', 'This panel is slow']);
     assert.equal(await slow.text('ping'), '3.0 s');
     await slow.close();
-    const failed = (failures) => ({ ...STATE, problem: 'updating', failures, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'updating' }, ...LOG.slice(1)] });
+    const failed = (failures) => ({ ...STATE, problem: 'updating', failures, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'updating', kinId: 'k1' }, ...LOG.slice(1)] });
     const p = await open({ state: failed(1), host: { read: 140 } });
     await p.pass(0.14);
     assert.deepEqual([await p.light(), await p.text('light-title')], ['yellow', 'The last send failed']);
@@ -1970,7 +1970,7 @@ const tests = {
     await p.close();
   },
   async 'during a send: the seconds so far, as of the last reading, beside the usual time'() {
-    const log = [...LOG, ...['08:30', '08:00'].map((time) => ({ slot: at(time), at: at(time), ms: 8000, result: 'ok' }))];
+    const log = [...LOG, ...['08:30', '08:00'].map((time) => ({ slot: at(time), at: at(time), ms: 8000, result: 'ok', kinId: 'k1' }))];
     const p = await open({ settings: { ...SETTINGS, since: at('07:00') }, now: at('10:30:30'), state: { ...STATE, log, lastSlot: at('10:30'), sending: { slot: at('10:30'), at: at('10:30:20'), kinId: 'k1' } } });
     assert.equal(await p.text('reply-time'), '11 s so far');
     await p.pass(5);
@@ -2128,7 +2128,7 @@ const tests = {
     assert.deepEqual(order, ['Clock', 'Sending', 'Connection', 'Place and action', 'Sleep', 'Outfit', 'Sends', 'Tests']);
     const top = () => p.frame.locator('#test-panel').evaluate((button) => button.getBoundingClientRect().top);
     const before = await top();
-    await p.state({ ...STATE, problem: 'connection', failures: 1, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'connection' }, ...LOG.slice(1)] });
+    await p.state({ ...STATE, problem: 'connection', failures: 1, retrySlot: at('10:30'), log: [{ slot: at('10:00'), at: at('10:01'), ms: 900, result: 'connection', kinId: 'k1' }, ...LOG.slice(1)] });
     await p.pass(61);
     assert.equal(await p.text('light-title'), 'The last send failed');
     assert.equal(await top(), before);
@@ -2844,6 +2844,122 @@ const tests = {
         assert.deepEqual([scroll, inner <= box], [320, true], `${name} ${size}`);
         await p.shot(`dream-${name}-320${size && '-large'}`);
       }
+      await p.close();
+    }
+  },
+  async 'stories 52 and 53: after a nap the dream of the night stays, with the end of its own sleep, for 12 hours after that'() {
+    const earlierDream = { text: BEACH, until: at('07:30') };
+    const nap = { ...AWAKE, since: at('14:30'), until: at('15:30'), checkedAt: at('15:30'), wakeAt: null, earlierDream };
+    const slept = 'Slept from about 14:30 to about 15:30.';
+    const places = placesOf({ k1: { ...BEDROOM, checkedAt: at('15:30:09'), actionAt: at('15:30:09') } });
+    const shown = { ...NIGHT, places, state: sentAt('15:30', 'no'), sleeps: sleepsOf({ k1: nap }) };
+    const p = await open({ ...shown, now: at('15:50') });
+    assert.deepEqual([(await p.sleep())[1], await p.dream()], [slept, { Dream: `${BEACH}., From the sleep that ended at about 07:30.` }]);
+    await p.shot('story-52');
+    await p.close();
+    const last = await open({ ...shown, now: at('19:29:30'), settings: { ...NIGHT.settings, run: 'paused' } });
+    assert.deepEqual(Object.keys(await last.dream()), ['Dream']);
+    await last.steps(31);
+    assert.deepEqual([(await last.sleep())[1], await last.dream()], [slept, {}], 'story 53');
+    await last.close();
+    const own = await open({ ...shown, now: at('15:50'), sleeps: sleepsOf({ k1: dreamt('yes', BEACH) }) });
+    assert.deepEqual(await own.dream(), { Dream: `${BEACH}.` }, 'the dream of the last sleep itself has no such line');
+    await own.close();
+  },
+  async 'story 54: no card says that the app asks again while nothing is sent, from the tap on'() {
+    const unclear = { status: 'unconfirmed', checkedAt: at('09:31') };
+    const cards = {
+      places: placesOf({ k1: { ...PLACE, ...unclear } }),
+      sleeps: sleepsOf({ k1: { ...NO_SLEEP, ...unclear } }),
+      outfits: outfitsOf({ k1: { ...OUTFIT, ...unclear } }),
+    };
+    const sentences = async (p) => [await p.place(), await p.sleep(), await p.outfit()].map(([, sentence]) => sentence);
+    const without = [
+      'The last reply was not clear about the place. Last confirmed at 09:31.',
+      'No sleep is known yet. The last reply did not say whether Isa is asleep.',
+      'The last question had no clear answer. Last confirmed at 09:31.',
+    ];
+    const again = ['The app asks again at the next send.', 'The app asks again at the next send.', 'The app asks again after the next reply.'];
+    const promised = without.map((sentence, i) => `${sentence} ${again[i]}`);
+    for (const button of ['pause', 'stop']) {
+      const p = await open({ ...cards, host: { save: 3000 } });
+      assert.deepEqual(await sentences(p), promised);
+      await p.$(button).click();
+      assert.deepEqual([await p.text('title'), await sentences(p)], ['Saving', without], `${button}: from the tap on`);
+      await p.pass(4);
+      assert.deepEqual(await sentences(p), without, button);
+      if (button === 'pause') await p.shot('story-54');
+      await p.$('play').click();
+      assert.deepEqual(await sentences(p), promised, `Play after ${button}`);
+      await p.close();
+    }
+    const refused = await open({ ...cards, host: { save: 'refuse' } });
+    await refused.$('stop').click();
+    assert.deepEqual(await sentences(refused), without);
+    await refused.pass(3);
+    assert.match(await refused.text('notice-text'), /^Stop was not saved/);
+    assert.deepEqual(await sentences(refused), promised, 'and back when it was not saved');
+    await refused.host(() => { window.host.read = 'refuse'; });
+    await refused.steps(120, 60);
+    assert.ok((await sentences(refused))[0].includes('The app asks again'), 'a reading that failed: the last known choice holds');
+    await refused.close();
+    for (const [name, options] of Object.entries({ 'damaged choices': { settings: '{' }, 'choices that cannot be read': { host: { refused: 'run.json' } } })) {
+      const p = await open({ ...cards, ...options });
+      assert.deepEqual(await sentences(p), without, name);
+      await p.close();
+    }
+  },
+  async 'story 54: the same with damaged files, a reply that was not saved and the sleep in which the outfit was asked'() {
+    const paused = { ...SETTINGS, run: 'paused' };
+    const damaged = await open({ settings: paused, places: '{', sleeps: '{', outfits: '{' });
+    for (const card of ['place', 'sleep', 'outfit']) assert.equal((await damaged.card(card))[1], 'None can be shown. The app starts over.', card);
+    await damaged.shot('story-54-damaged');
+    await damaged.$('play').click();
+    assert.equal((await damaged.outfit())[1], 'None can be shown. The app starts over, and asks again after the next reply.');
+    await damaged.close();
+    const unsaved = await open({ ...NIGHT, now: at('07:35'), settings: paused, state: sentAt('07:30', 'no'), places: null, sleeps: null });
+    for (const card of ['place', 'sleep']) assert.equal((await unsaved.card(card))[1], 'The 07:30 reply could not be saved.', card);
+    await unsaved.close();
+    const failed = { v: 1, outfits: {}, lastQuestion: { k1: 'failed' } };
+    const night = await open({ ...NIGHT, settings: { ...NIGHT.settings, run: 'paused' }, outfits: failed });
+    assert.equal((await night.outfit())[1], 'The last outfit question did not get through.');
+    await night.close();
+    const nothing = await open({ settings: paused, state: null });
+    assert.deepEqual([(await nothing.place())[1], (await nothing.sleep())[1]],
+      ['The next send asks Isa where they are and what they are doing.', 'The next send asks Isa if they are asleep.'], 'no promise of again');
+    await nothing.close();
+  },
+  async 'story 55: a send to another Kin than the one shown has its name, from the tap on'() {
+    const sent = (time, kinId, rest) => ({ slot: at(time), at: at(`${time}:20`), ms: 4000, result: 'ok', kinId, ...rest });
+    const isas = [sent('07:45', 'k1'), sent('07:15', 'k1', { ms: 900, result: 'connection' }), { ...sent('06:45', null, { ms: null, result: 'missed' }), count: 2 }];
+    const state = { ...STATE, lastStartAt: at('07:45:20'), lastSlot: at('07:45'), reply: null, log: isas };
+    const p = await open({ now: at('08:00'), state, kins: [ISA, BEA], settings: { ...SETTINGS, since: at('06:00') } });
+    const sends = async () => [await p.text('last-result'), await p.frame.locator('#log li').evaluateAll((all) => all.map((line) => line.lastChild.textContent))];
+    assert.deepEqual(await sends(), ['Reply in 4 s', ['Reply in 4 s', 'Lost connection', '2 sends missed']]);
+    await p.$('kin').selectOption('k2');
+    const before = ['Isa · Reply in 4 s', 'Isa · Lost connection', '2 sends missed'];
+    assert.deepEqual(await sends(), [before[0], before]);
+    await p.pass(2);
+    await p.shot('story-55');
+    await p.state({ ...state, lastStartAt: at('08:15:20'), lastSlot: at('08:15'), log: [sent('08:15', 'k2', { ms: 6000 }), ...isas] });
+    await p.steps(61);
+    assert.deepEqual(await sends(), ['Reply in 6 s', ['Reply in 6 s', ...before]]);
+    await p.close();
+    for (const kins of [[BEA], null]) {
+      const none = await open({ now: at('08:00'), state, kins, settings: { ...SETTINGS, kinId: 'k2' } });
+      assert.equal(await none.text('last-result'), 'Another Kin · Reply in 4 s');
+      await none.close();
+    }
+  },
+  async 'a long name before a send is text, and fits'() {
+    const names = { long: 'Maximiliana Alexandrina von Hohenberg-Lichtenstein', word: `<b>${'Maximiliana'.repeat(9)}` };
+    for (const width of [320, 390]) for (const [kind, name] of Object.entries(names)) for (const size of ['', '200%']) {
+      const p = await open({ width, kins: [{ ...ISA, name }, BEA], settings: { ...SETTINGS, kinId: 'k2' } });
+      if (size) await p.frame.locator('html').evaluate((html, value) => { html.style.fontSize = value; }, size);
+      assert.equal(await p.text('last-result'), `${name} · Reply in 9 s`);
+      assert.equal(await p.frame.locator('#log b, #last-result b').count(), 0);
+      assert.equal(await p.frame.locator('html').evaluate((html) => html.scrollWidth), width, `${kind} ${width} ${size}`);
+      await p.shot(`send-name-${kind}-${width}${size && '-large'}`);
       await p.close();
     }
   },

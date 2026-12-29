@@ -1,14 +1,16 @@
 // What the card of the sleep says of a dream. The words are the owner's (docs/modules/dream.md).
 import { NO, UNKNOWN } from '../core/field.js';
-import { dreamSentence, isDreamDue } from '../core/dream/dream.js';
+import { dreamNow, dreamSentence, isDreamDue } from '../core/dream/dream.js';
 import { kindroidTime } from './view.js';
 
 const NONE_TOLD = { [NO]: 'No dream remembered.', [UNKNOWN]: 'The dream is not known.' };
 
-/** The dream that the Kin told of a sleep that is over, as the app writes it, or null. `sleep` is null when none is known. */
-export function toldDream(sleep) {
-  const text = sleep?.dream?.text ?? null;
-  return text === null || sleep.until === null ? null : dreamSentence(text);
+/** The dream that counts, as { text, note }, or null. `note` is there for one from before a nap: the end of its own sleep. */
+export function toldDream(sleep, view) {
+  const { now, times } = view;
+  const dream = dreamNow(sleep, new Date(kindroidTime(now, view)));
+  if (!dream) return null;
+  return { text: dreamSentence(dream.text), note: dream.isEarlier ? `From the sleep that ended at about ${times.when(dream.until, now)}.` : '' };
 }
 
 /** What the card says in place of a dream, or null: without a reply only for as long as the app would ask. */

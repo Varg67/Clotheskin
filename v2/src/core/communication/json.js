@@ -54,8 +54,8 @@ export const isSameName = (one, other) => plainName(one) === plainName(other);
 export const nameIn = (name) => name.replaceAll('_', '\\\\{0,2}_');
 
 const KINDS = ['"', "'", '“”', '‘’']; // of quotes: one of the same kind closes a text
-const CLEAR_KINDS = ['"', '“”']; // the others stand in words too, as an apostrophe
-export const ANY_QUOTE = KINDS.join('');
+export const CLEAR_KINDS = ['"', '“”']; // the others stand in words too, as an apostrophe
+const ANY_QUOTE = KINDS.join('');
 const QUOTED = KINDS.map((kind) => `[${kind}][^${ANY_QUOTE}\\n]+[${kind}]`).join('|');
 const NAMED = `\\s*(${QUOTED}|[\\p{L}_][\\p{L}\\p{N}_\\\\]*)\\s*:`; // a name, in quotes or not, with its colon
 const NAME = new RegExp(`${NAMED}\\s*`, 'uy');

@@ -312,7 +312,7 @@ const RESULT = {
 
 const isSlot = (v) => isIso(v) && slotOf(v) === v;
 
-const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText });
+const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText, kinId: orNull(isText) });
 const isState = hasShape({
   v: isOneOf([1]),
   version: orNull(isText),
@@ -349,7 +349,7 @@ const isLocked = (state) => state.failures >= LOCKED_AFTER || personProblem(stat
 
 // Changing the record
 
-/** The state with one more entry in its log. */
+/** The state with one more entry in its log: { slot, at, ms, result, kinId }. No rule looks at the Kin; it is for the panel. */
 const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
 
 /** The state while a question is out: `sending` is { slot, at, kinId }. Every send ends the rest, whatever comes of it. */
@@ -370,8 +370,9 @@ const withoutFailures = (state) => ({ ...state, restUntil: null, failures: 0, re
 /** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
 function closeCutOff(state) {
   if (state.sending === null) return state;
-  const { slot, at } = state.sending;
-  return withFailure({ ...state, sending: null, lastSlot: slot }, { slot, at, ms: null, result: RESULT.INTERRUPTED }, PROBLEM.FAILED);
+  const { slot, at, kinId } = state.sending;
+  const entry = { slot, at, ms: null, result: RESULT.INTERRUPTED, kinId };
+  return withFailure({ ...state, sending: null, lastSlot: slot }, entry, PROBLEM.FAILED);
 }
 
 // --- core/connection/config.js
@@ -541,7 +542,8 @@ const KEYS = { SLEEP: 'clotheskin.sleep', DREAM: 'clotheskin.dream' };
 const NOTE_STEP = { TELL: 'tell', TAKE_BACK: 'takeBack', FORGET: 'forget' };
 
 const REPLY_LENGTH = 4000; // characters of a reply that are read; Kindroid promises about 1,900
-const ANSWER_LENGTH = 300; // characters of a text the Kin fills in
+const ANSWER_LENGTH = 300; // characters of a text the Kin fills in, with the sign behind it when it was longer
+const GOES_ON = '…'; // that sign
 
 /** An end that is further ahead of what a note may last than this was written by a clock that was wrong. */
 const NOTE_END_SPARE_MS = HOUR_MS;
@@ -790,11 +792,20 @@ function optionOf(value, options) {
   return options === STILL_SAME && options[said] === YES && explanation.trim() ? YES_EXPLAINED : options[said];
 }
 
+/** A text of the Kin; one that is too long ends after its last whole word that has room, or within its first one. */
+function shortened(text) {
+  const characters = [...text];
+  if (characters.length <= ANSWER_LENGTH) return text;
+  const room = ANSWER_LENGTH - GOES_ON.length;
+  const words = /^(.*\S)\s/su.exec(characters.slice(0, room + 1).join('')); // one more: it may be the space behind the last word
+  return (words ? words[1] : characters.slice(0, room).join('')) + GOES_ON;
+}
+
 /** What one value says, or null when it says nothing that can be used. */
 function understood(value, field) {
   if (field === TEXT) {
     const text = typeof value === 'string' ? withoutSlot(value) : 'unknown';
-    return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
+    return /^(unknown|null)[.!]?$/i.test(text) ? null : shortened(text);
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
   const said = withoutStop(withoutSlot(String(value))).toLowerCase().replace(WORD, asOption);
@@ -832,14 +843,22 @@ function readAnswer(reply, fields) {
 }
 
 const BETWEEN = '[\\s_\\\\\\p{Pd}]*'; // a space, a hyphen, a backslash, or nothing
+const SIGN = '[^\\p{L}\\p{N}]'; // or a space: all that is no letter or digit
+const SIGNS_IN_NAME = '[^\\p{L}\\p{N}:]*'; // a colon ends a name: {"dream":"Ed ..."} does not name `dreamed`
+const QUOTE = `[${CLEAR_KINDS.join('')}]`;
+const SIGNS_IN_QUOTES = `[^\\p{L}\\p{N}${CLEAR_KINDS.join('')}]*`;
+
+/** The pattern of a name of one word, with any signs in it, in double quotes or with a colon behind it. */
+function asField(name) {
+  const word = [...name].join(SIGNS_IN_NAME);
+  return `${QUOTE}${SIGNS_IN_QUOTES}${word}${SIGNS_IN_QUOTES}${QUOTE}|(?:^|${SIGN})${word}${SIGNS_IN_NAME}:`;
+}
+
 /**
  * Whether a reply names a field anywhere, also in another spelling. A name of one word is a word of the Kin too ("I dreamed
- * of..."): that one names the field only when it stands in quotes, or with a colon behind it.
+ * of..."), so that one must stand as a field.
  */
-function isNamed(name, reply) {
-  const asField = `[${ANY_QUOTE}]${BETWEEN}${name}${BETWEEN}[${ANY_QUOTE}]|(?:^|[^\\p{L}\\p{N}])${name}${BETWEEN}:`;
-  return new RegExp(name.includes('_') ? name.replaceAll('_', BETWEEN) : asField, 'iu').test(reply);
-}
+const isNamed = (name, reply) => new RegExp(name.includes('_') ? name.replaceAll('_', BETWEEN) : asField(name), 'iu').test(reply);
 
 /**
  * readAnswer for a question about something saved: a field with options that the reply names nowhere, also not in a part
@@ -1026,6 +1045,7 @@ const isSleep = hasShape({
   isOutfitAsked: isYesNo, // in this sleep
   dream: orNull((v) => isDream(v) && (v.said === YES) === (v.text !== null)), // of this sleep; null while the Kin gave no reply about it
   dreamQuestions: isCount, // the ones about the dream that went out in this sleep, with a reply or without
+  earlierDream: orNull(hasShape({ text: isText, until: isIso })), // that counted when it began, and the end of its own sleep
 });
 
 /** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has an end too. */
@@ -1046,7 +1066,9 @@ function sleepNow(saved, now) {
 // What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
 // else that is no clear answer.
 
-const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
+const NO_SLEEP = {
+  since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0, earlierDream: null,
+};
 
 const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
 
@@ -1064,15 +1086,24 @@ function endOf({ since, checkedAt, wakeAt }, slot) {
 }
 
 /** What a yes goes on with: the last sleep, or a new one. An hour of waking up that is over was wrong. */
-function sleepOf(last, slot) {
-  if (last === null || !isSameSleep(last, slot)) return { ...NO_SLEEP, since: slot };
+function sleepOf(last, slot, earlierDream) {
+  if (last === null || !isSameSleep(last, slot)) {
+    return { ...NO_SLEEP, since: slot, earlierDream: earlierDream && { text: earlierDream.text, until: earlierDream.until } };
+  }
   return { ...last, until: null, wakeAt: stillToCome(last.wakeAt, slot) };
 }
 
-/** What is known of the sleep after an answer, or null when nothing is. */
-function sleepAfter(last, said, slot) {
+/**
+ * What is known of the sleep after an answer, or null when nothing is.
+ * @param {any} last
+ * @param {any} said
+ * @param {string} slot
+ * @param {{ text: string, until: string }|null} [earlierDream] the dream that counts just before the answer, which the dream
+ *   decides (src/core/dream/). Only a yes that begins a new sleep saves it
+ */
+function sleepAfter(last, said, slot, earlierDream = null) {
   const checked = { status: ANSWER_STATUS.CONFIRMED, checkedAt: slot };
-  if (said === YES) return { ...sleepOf(last, slot), isAsleep: true, ...checked };
+  if (said === YES) return { ...sleepOf(last, slot, earlierDream), isAsleep: true, ...checked };
   if (said === NO) {
     const end = last?.isAsleep ? { until: endOf(last, slot) } : {};
     return { ...(last ?? NO_SLEEP), ...end, isAsleep: false, ...checked };
@@ -1123,7 +1154,7 @@ const DREAM_ASK_MS = 3 * HOUR_MS;
 /** The questions about the dream of one sleep, with a reply or without. */
 const DREAM_QUESTIONS_MAX = 3;
 
-/** The Kin is told of its dream until this many hours after the end of the sleep. */
+/** The Kin is told of its dream until this many hours after the end of the sleep; a dream from before a nap counts as long. */
 const DREAM_NOTE_HOURS = 12;
 
 /** What the Kin writes in place of a dream when there was none: the question asks for this word. */
@@ -1132,6 +1163,9 @@ const NO_DREAM = 'none';
 // --- core/dream/dream.js
 // The dream of a Kin's last sleep: when it is asked, and what a reply about it saves. Whether it dreamed is what the Kin
 // says, with yes or no: nothing is read from its other words.
+
+/** Whether a sleep that is over was long enough for a dream of its own. */
+const isLong = ({ since, until }) => Date.parse(until) - Date.parse(since) >= DREAM_SLEEP_MS;
 
 /**
  * Whether the dream of a sleep is to be asked at a moment (a Date or an ISO string): it was long enough, it ended a short
@@ -1143,9 +1177,8 @@ const NO_DREAM = 'none';
  */
 function isDreamDue(sleep, at) {
   if (!sleep || sleep.until === null || sleep.dream !== null || sleep.dreamQuestions >= DREAM_QUESTIONS_MAX) return false;
-  const end = Date.parse(sleep.until);
-  const ago = new Date(at).getTime() - end;
-  return end - Date.parse(sleep.since) >= DREAM_SLEEP_MS && ago >= 0 && ago <= DREAM_ASK_MS;
+  const ago = new Date(at).getTime() - Date.parse(sleep.until);
+  return isLong(sleep) && ago >= 0 && ago <= DREAM_ASK_MS;
 }
 
 /**
@@ -1157,6 +1190,24 @@ function dreamOf({ dreamed, dream }) {
   if (dreamed === NO) return { said: NO, text: null };
   const isTold = (dreamed === YES || dreamed === LEFT_OUT) && dream !== null && !isSameText(dream, NO_DREAM);
   return isTold ? { said: YES, text: dream } : { said: UNKNOWN, text: null };
+}
+
+/** Whether a dream is still told at a moment. `until`: the end of the sleep that it belongs to. */
+const isStillTold = ({ until }, at) => new Date(at).getTime() < Date.parse(until) + DREAM_NOTE_HOURS * HOUR_MS;
+
+/**
+ * The dream that counts at a moment, as { text, until, isEarlier }, or null: that of the last sleep or, when that was only a
+ * nap, the one from before it. `until` is the end of the sleep that the dream belongs to. While the Kin sleeps none counts.
+ * @param {{ since: string, until: string|null, dream: { text: string|null }|null,
+ *   earlierDream: { text: string, until: string }|null }|null} sleep what is saved of the last sleep, while it counts
+ * @param {Date|string} at
+ */
+function dreamNow(sleep, at) {
+  if (!sleep || sleep.until === null) return null;
+  const { until, dream, earlierDream } = sleep;
+  if (dream !== null && dream.text !== null) return { text: dream.text, until, isEarlier: false };
+  const isEarlier = earlierDream !== null && !isLong(sleep) && isStillTold(earlierDream, at);
+  return isEarlier ? { ...earlierDream, isEarlier } : null;
 }
 
 // The end of a dream that needs no full stop: a sign that ends a sentence, and the quotes and brackets that close behind it.
@@ -1329,6 +1380,9 @@ function stateNow(state, { readAt, now, ahead }) {
   return kindroidTime(Math.min(readAt, now), { state, ahead }) < end ? state : closeCutOff(state);
 }
 
+/** Whether the app sends, by the choices as the panel shows them. As long as they cannot be read, nothing is sent. */
+const isRunning = ({ settings }) => Boolean(settings) && settings.run === RUN.RUNNING;
+
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
 function nextSend(view) {
   const { settings, state, now } = view;
@@ -1367,8 +1421,8 @@ const isSameCount = (view) => !isNewCount(view.settings, view.state, new Date(ki
 
 /** Whether the safety lock stops the usual sends now. */
 function isHeld(view) {
-  const { settings, state } = view;
-  return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
+  const { state } = view;
+  return isRunning(view) && Boolean(state) && isLocked(state) && isSameCount(view);
 }
 
 /** Whether the app rests now: it asks nothing until the hour at which the Kin wakes up. */
@@ -1399,8 +1453,8 @@ const gotReply = ({ result }) => result === RESULT.OK || result === RESULT.DISCA
  * newest send, of any count, got a reply.
  */
 function goesOn(view) {
-  const { settings, isRunSaved, state } = view;
-  if (!settings || settings.run !== RUN.RUNNING || !isRunSaved || !state || canPlaySooner(view) || problemNow(view)) return false;
+  const { isRunSaved, state } = view;
+  if (!isRunning(view) || !isRunSaved || !state || canPlaySooner(view) || problemNow(view)) return false;
   const newest = state.log.find(({ result }) => result !== RESULT.MISSED);
   if (!newest || !gotReply(newest)) return false;
   return kindroidTime(view.now, view) <= Date.parse(nextSend(view)) + LATE_MS;
@@ -1417,7 +1471,7 @@ function lastSendOf(view) {
 
 /** What the traffic light decides with. */
 function factsOf(view) {
-  const { settings, state, kins, isGroup, kinId, kin, ping, readAt, failed } = view;
+  const { state, kins, isGroup, kinId, kin, ping, readAt, failed } = view;
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
@@ -1426,7 +1480,7 @@ function factsOf(view) {
   return {
     panel: ping,
     saveFailed: Boolean(failed),
-    isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
+    isRunning: isRunning(view),
     isAttached,
     isLocked: isHeld(view),
     isDamaged: state === null && readAt !== null,
@@ -2076,6 +2130,11 @@ const whetherItWent = (slot, view) => lookingFor(`whether the ${slot} send went 
 const isOut = (view) => kindroidTime(view.now, view) < Date.parse(view.state.sending.at) + CUT_OFF_MS;
 const howItEnded = (view) => lookingFor(`how the ${view.times.time(view.state.sending.at)} send ended`, view);
 
+/** A Kin of the list by its id. One that is not there, or before the list came, has no name. */
+const kinOf = (kinId, { kins }) => (kins || []).find(({ id }) => id === kinId);
+const NAMELESS = 'another Kin';
+const atStart = (words) => words[0].toUpperCase() + words.slice(1);
+
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 const checking = ({ readFailed }, sentence) => (readFailed ? said('idle', 'No answer', sentence) : said('wait', 'Checking', sentence));
 
@@ -2085,9 +2144,10 @@ const askedOther = (view) => {
   return Boolean(sending) && isOut(view) && sending.kinId !== null && sending.kinId !== view.kinId;
 };
 
-function otherText({ state, kins, times }) {
-  const asked = (kins || []).find(({ id }) => id === state.sending.kinId);
-  return `The question sent at ${times.time(state.sending.at)} went to ${asked ? asked.name : 'another Kin'}, and that reply will not be kept.`;
+function otherText(view) {
+  const { state, times } = view;
+  const asked = kinOf(state.sending.kinId, view);
+  return `The question sent at ${times.time(state.sending.at)} went to ${asked ? asked.name : NAMELESS}, and that reply will not be kept.`;
 }
 
 /** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
@@ -2242,11 +2302,19 @@ const RESULT_TEXT = {
   [RESULT.INTERRUPTED]: 'Not finished',
 };
 
+/** What stands before a send to another Kin than the one shown: its name. */
+function whomText(kinId, view) {
+  if (kinId === null || kinId === view.kinId) return '';
+  const asked = kinOf(kinId, view);
+  return `${asked ? asked.name : atStart(NAMELESS)} · `;
+}
+
 /** One line of the list of sends: [when, what happened]. */
-function logLine({ slot, at, ms, result, count }, { now, times }) {
+function logLine({ slot, at, ms, result, count, kinId }, view) {
+  const { now, times } = view;
   if (result === RESULT.MISSED) return [times.when(slot, now), count > 1 ? `${count} sends missed` : 'Send missed'];
   const text = RESULT_TEXT[result] || (PROBLEM_TEXT[result] || PROBLEM_TEXT[PROBLEM.FAILED])[0];
-  return [times.when(at, now), result === RESULT.OK && ms !== null ? `${text} in ${took(ms)}` : text];
+  return [times.when(at, now), whomText(kinId, view) + (result === RESULT.OK && ms !== null ? `${text} in ${took(ms)}` : text)];
 }
 
 function replyNote(reply, { kin, now, times }) {
@@ -2630,15 +2698,17 @@ const OUTFIT_CARD = {
   unsaved: () => null,
 };
 
-const asksAgain = ({ again }) => `The app asks again ${again}.`;
+/** The promise that follows a sentence, with the space before it. Nothing while the app does not send. */
+const asksAgain = ({ again }, view) => (isRunning(view) ? ` The app asks again ${again}.` : '');
 
 /** What is known of the one the card is about, as [title, sentence]. `hasFailed`: the last question did not get through. */
-function savedText(card, { since, checkedAt, status }, { hasFailed, now, times }) {
+function savedText(card, { since, checkedAt, status }, view) {
+  const { hasFailed, now, times } = view;
   const { name } = card;
   const why = hasFailed ? card.failed : card.unclear;
-  if (checkedAt === null) return [`${name} not known`, `${why} ${asksAgain(card)}`];
+  if (checkedAt === null) return [`${name} not known`, `${why}${asksAgain(card, view)}`];
   const checked = times.when(checkedAt, now);
-  const next = `Last confirmed at ${checked}. ${asksAgain(card)}`;
+  const next = `Last confirmed at ${checked}.${asksAgain(card, view)}`;
   if (status === ANSWER_STATUS.CHANGED) {
     return [`${name} changed`, `The new one is not known yet. This is the one from before. ${hasFailed ? `${why} ` : ''}${next}`];
   }
@@ -2647,16 +2717,18 @@ function savedText(card, { since, checkedAt, status }, { hasFailed, now, times }
 }
 
 /** Without anything saved: the first question is still to come or, by how the last one went, what came of it. */
-function nothingText(card, last, { kin }) {
+function nothingText(card, last, view) {
+  const { kin } = view;
   if (!last) return card.nothing(kin ? kin.name : 'the Kin');
   const why = { [LAST_QUESTION.FAILED]: card.failed, [LAST_QUESTION.UNREADABLE]: card.unreadable(kin ? kin.name : 'The Kin') }[last];
-  return `${why ?? card.unclear} ${asksAgain(card)}`;
+  return `${why ?? card.unclear}${asksAgain(card, view)}`;
 }
 
 /** The same when what the last reply told could not be saved. `old`: when what is saved was told, and in words, or null. */
-function unsavedText(card, reply, old, { now, times }) {
+function unsavedText(card, reply, old, view) {
+  const { now, times } = view;
   const text = `The ${times.when(reply.at, now)} reply could not be saved.`;
-  if (!old) return [card.none, `${text} ${asksAgain(card)}`];
+  if (!old) return [card.none, `${text}${asksAgain(card, view)}`];
   return [`${card.name} not confirmed`, `${text} This is from ${times.when(old.at, now)}${old.said ? `: ${old.said}` : '.'}`];
 }
 
@@ -2670,7 +2742,7 @@ function unsavedPlaceText(file, saved, view) {
 /** The title and the sentence of a card. `saved` is what the file holds of the Kin, or null. */
 function cardText(card, file, saved, view) {
   const { kinId, now, times } = view;
-  if (file.isDamaged) return [card.damaged, `None can be shown. The app starts over, and asks again ${card.again}.`];
+  if (file.isDamaged) return [card.damaged, `None can be shown. The app starts over${isRunning(view) ? `, and asks again ${card.again}` : ''}.`];
   if (!file.content) {
     return file.hasFailed ? [`${card.name} not known`, 'Kindroid did not give it to the panel, which tries again within a minute.']
       : [card.name, 'Reading what was saved.'];
@@ -2738,10 +2810,12 @@ function drawOutfit(view, file, sleep) {
 
 const NONE_TOLD = { [NO]: 'No dream remembered.', [UNKNOWN]: 'The dream is not known.' };
 
-/** The dream that the Kin told of a sleep that is over, as the app writes it, or null. `sleep` is null when none is known. */
-function toldDream(sleep) {
-  const text = sleep?.dream?.text ?? null;
-  return text === null || sleep.until === null ? null : dreamSentence(text);
+/** The dream that counts, as { text, note }, or null. `note` is there for one from before a nap: the end of its own sleep. */
+function toldDream(sleep, view) {
+  const { now, times } = view;
+  const dream = dreamNow(sleep, new Date(kindroidTime(now, view)));
+  if (!dream) return null;
+  return { text: dreamSentence(dream.text), note: dream.isEarlier ? `From the sleep that ended at about ${times.when(dream.until, now)}.` : '' };
 }
 
 /** What the card says in place of a dream, or null: without a reply only for as long as the app would ask. */
@@ -2787,7 +2861,7 @@ function sleepText(sleep, view) {
 function knownText(card, saved, view) {
   const [title, sentence] = sleepText(saved, view);
   if (saved.status === ANSWER_STATUS.CONFIRMED) return [title, sentence];
-  return [title, `${sentence} The last reply did not say whether ${view.kin ? view.kin.name : 'the Kin'} is asleep. ${asksAgain(card)}`];
+  return [title, `${sentence} The last reply did not say whether ${view.kin ? view.kin.name : 'the Kin'} is asleep.${asksAgain(card, view)}`];
 }
 
 /** What the last reply told is not in the file, so what is saved is not shown as true now. Null when it was saved. */
@@ -2805,11 +2879,13 @@ function unsavedSleepText(file, saved, view) {
  */
 function drawSleep(view, file) {
   const { times, now } = view;
+  const near = { ...view, times: { ...times, when: times.near } };
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
-  drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
-  const dream = toldDream(saved);
+  drawCard(SLEEP_CARD, file, saved, near);
+  const dream = toldDream(saved, near);
   $('sleep-parts').hidden = dream === null;
-  setText('dream', dream ?? '');
+  setText('dream', dream ? dream.text : '');
+  setText('dream-note', dream ? dream.note : '');
   return saved;
 }
 

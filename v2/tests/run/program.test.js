@@ -23,7 +23,7 @@ test('a good send: `sending` is saved before the question, and everything the pa
   const { reply, ...state } = world.state();
   assert.deepEqual(state, {
     v: 1, version: VERSION, tz: 'America/Sao_Paulo', lastStartAt: at('10:01'), sending: null, lastSlot: at('10:00'),
-    failures: 0, retrySlot: null, problem: null, restUntil: null, log: [{ slot: at('10:00'), at: at('10:01'), ms: 4000, result: 'ok' }],
+    failures: 0, retrySlot: null, problem: null, restUntil: null, log: [{ slot: at('10:00'), at: at('10:01'), ms: 4000, result: 'ok', kinId: 'k1' }],
   });
   assert.equal(reply.text, 'At home.');
   assert.equal(reply.kinId, 'k1');
@@ -256,8 +256,27 @@ test('the end and the log lines never carry the reply, a Kin or a raw error', as
     world.kinIds = ['PRIVATE-kin'];
     world.reply = reply;
     await world.start();
-    assert.doesNotMatch(JSON.stringify([world.ends, world.lines, world.state().log]), /PRIVATE/);
+    const log = world.state().log.map((entry) => ({ ...entry, kinId: null })); // there, and only there, the saved log names the Kin
+    assert.doesNotMatch(JSON.stringify([world.ends, world.lines, log]), /PRIVATE/);
   }
+});
+
+test('the saved log knows which Kin was asked, also when its reply was thrown away or never came; missed sends have none', async () => {
+  const world = playing();
+  await world.start();
+  world.jumpTo(at('10:46'));
+  world.during = () => world.set({ kinId: 'k2' });
+  await world.start();
+  world.during = () => {};
+  world.reply = () => { throw OFFLINE; };
+  world.jumpTo(at('11:01'));
+  await world.start();
+  world.files.set('state.json', JSON.stringify({ ...world.state(), sending: { slot: at('11:15'), at: at('11:16'), kinId: 'k1' } }));
+  world.set({ run: 'paused' });
+  world.jumpTo(at('11:31'));
+  await world.start();
+  assert.deepEqual(world.state().log.map(({ result, kinId }) => [result, kinId]),
+    [['interrupted', 'k1'], ['connection', 'k2'], ['discarded', 'k1'], ['missed', null], ['ok', 'k1']]);
 });
 
 /** Playing every 15 minutes, with three failed sends at 10:00, 10:15 and 10:45; the next try would be at 11:45. */

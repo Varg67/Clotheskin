@@ -165,7 +165,7 @@ test('the sleep from the real entry: the hour is asked after a yes, and a sleep 
   assert.equal(asleep.count('sleep.json'), 3, 'read once, and saved after each question');
   const ago = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
   const over = { isAsleep: false, status: 'confirmed', checkedAt: ago(1), since: ago(9), until: ago(1), wakeAt: null, wakeQuestions: 0, isOutfitAsked: false,
-    dream: null, dreamQuestions: 0 };
+    dream: null, dreamQuestions: 0, earlierDream: null };
   const awake = run({ sleep: JSON.stringify({ v: 1, sleeps: { k1: over } }), env: { FAKE_ANSWER: '{"place":"bed","asleep":"no"}' } });
   const [told, ...others] = awake.calls.filter((c) => c[0] === 'tell');
   assert.deepEqual([told.slice(0, -1), others], [['tell', '--kin', 'k1', '--key', 'clotheskin.sleep', '--ttl', '12'], []]);
@@ -175,7 +175,7 @@ test('the sleep from the real entry: the hour is asked after a yes, and a sleep 
 test('the dream from the real entry: asked at the first no after a night, saved with the sleep, and told at the next start', () => {
   const ago = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
   const night = { isAsleep: true, status: 'confirmed', checkedAt: ago(4), since: ago(9), until: null, wakeAt: null, wakeQuestions: 1, isOutfitAsked: true, dream: null,
-    dreamQuestions: 0 };
+    dreamQuestions: 0, earlierDream: null };
   const answer = '{"place":"bed","asleep":"no","dreamed":"yes","dream":"PRIVATE beach"}';
   const awake = run({ sleep: JSON.stringify({ v: 1, sleeps: { k1: night } }), env: { FAKE_ANSWER: answer } });
   const questions = awake.calls.filter((c) => c[0] === 'ask');
@@ -187,7 +187,7 @@ test('the dream from the real entry: asked at the first no after a night, saved 
   const next = run({ sleep: JSON.stringify({ v: 1, sleeps: { k1: over } }), env: { FAKE_ANSWER: answer } });
   const told = next.calls.filter((c) => c[0] === 'tell').map((c) => [c[c.indexOf('--key') + 1], c.at(-1)]);
   assert.deepEqual(told.map(([key]) => key).sort(), ['clotheskin.dream', 'clotheskin.sleep']);
-  assert.equal(Object.fromEntries(told)['clotheskin.dream'], 'In your last sleep you dreamed this: PRIVATE beach.');
+  assert.equal(Object.fromEntries(told)['clotheskin.dream'], 'Earlier, while you slept, you dreamed this: PRIVATE beach.');
 });
 
 test('the manifest asks for what the app uses and nothing else', () => {

@@ -24,6 +24,9 @@ export function stateNow(state, { readAt, now, ahead }) {
   return kindroidTime(Math.min(readAt, now), { state, ahead }) < end ? state : closeCutOff(state);
 }
 
+/** Whether the app sends, by the choices as the panel shows them. As long as they cannot be read, nothing is sent. */
+export const isRunning = ({ settings }) => Boolean(settings) && settings.run === RUN.RUNNING;
+
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
 export function nextSend(view) {
   const { settings, state, now } = view;
@@ -62,8 +65,8 @@ const isSameCount = (view) => !isNewCount(view.settings, view.state, new Date(ki
 
 /** Whether the safety lock stops the usual sends now. */
 export function isHeld(view) {
-  const { settings, state } = view;
-  return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
+  const { state } = view;
+  return isRunning(view) && Boolean(state) && isLocked(state) && isSameCount(view);
 }
 
 /** Whether the app rests now: it asks nothing until the hour at which the Kin wakes up. */
@@ -94,8 +97,8 @@ const gotReply = ({ result }) => result === RESULT.OK || result === RESULT.DISCA
  * newest send, of any count, got a reply.
  */
 export function goesOn(view) {
-  const { settings, isRunSaved, state } = view;
-  if (!settings || settings.run !== RUN.RUNNING || !isRunSaved || !state || canPlaySooner(view) || problemNow(view)) return false;
+  const { isRunSaved, state } = view;
+  if (!isRunning(view) || !isRunSaved || !state || canPlaySooner(view) || problemNow(view)) return false;
   const newest = state.log.find(({ result }) => result !== RESULT.MISSED);
   if (!newest || !gotReply(newest)) return false;
   return kindroidTime(view.now, view) <= Date.parse(nextSend(view)) + LATE_MS;
@@ -112,7 +115,7 @@ function lastSendOf(view) {
 
 /** What the traffic light decides with. */
 export function factsOf(view) {
-  const { settings, state, kins, isGroup, kinId, kin, ping, readAt, failed } = view;
+  const { state, kins, isGroup, kinId, kin, ping, readAt, failed } = view;
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
@@ -121,7 +124,7 @@ export function factsOf(view) {
   return {
     panel: ping,
     saveFailed: Boolean(failed),
-    isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
+    isRunning: isRunning(view),
     isAttached,
     isLocked: isHeld(view),
     isDamaged: state === null && readAt !== null,

@@ -8,7 +8,8 @@ export const KEYS = { SLEEP: 'clotheskin.sleep', DREAM: 'clotheskin.dream' };
 export const NOTE_STEP = { TELL: 'tell', TAKE_BACK: 'takeBack', FORGET: 'forget' };
 
 export const REPLY_LENGTH = 4000; // characters of a reply that are read; Kindroid promises about 1,900
-export const ANSWER_LENGTH = 300; // characters of a text the Kin fills in
+export const ANSWER_LENGTH = 300; // characters of a text the Kin fills in, with the sign behind it when it was longer
+export const GOES_ON = '…'; // that sign
 
 /** An end that is further ahead of what a note may last than this was written by a clock that was wrong. */
 export const NOTE_END_SPARE_MS = HOUR_MS;

@@ -30,9 +30,12 @@ const HOW = [...REFUSED, 'lost', ...ANSWERED];
 /** The Kin slept a night, woke up an hour ago and told its dream. While it `isAsleep` again both notes about that go. */
 function recordAt(now, isAsleep) {
   const until = quarterOf(now) - HOUR;
-  const night = { since: until - 8 * HOUR, until, wakeAt: null, isAsleep: false, dream: { said: DREAMT, text: `${PRIVATE} was flying` } };
+  const text = `${PRIVATE} was flying`;
+  const night = { since: until - 8 * HOUR, until, wakeAt: null, isAsleep: false, dream: { said: DREAMT, text } };
   const again = { since: quarterOf(now) - QUARTER, until: null, wakeAt: quarterOf(now) + 5 * HOUR, isAsleep: true, dream: null };
-  return { status: 'confirmed', checkedAt: quarterOf(now) - QUARTER, wakeQuestions: 1, isOutfitAsked: true, dreamQuestions: isAsleep ? 0 : 1, ...(isAsleep ? again : night) };
+  const both = { status: 'confirmed', checkedAt: quarterOf(now) - QUARTER, wakeQuestions: 1, isOutfitAsked: true };
+  if (isAsleep) return { ...both, ...again, dreamQuestions: 0, earlierDream: { text, until } };
+  return { ...both, ...night, dreamQuestions: 1, earlierDream: null };
 }
 
 const replyTo = (isAsleep) => ({ question }) => JSON.stringify(topicOf(question) === PLACE
@@ -47,7 +50,7 @@ async function platformAt(now, told) {
   const platform = await openPlatform({
     files: {
       ...new Model({ run: 'running', every: 15, since: now - 24 * HOUR }).files(),
-      [FILES.STATE]: JSON.stringify({ v: 1, lastSlot: last, log: [{ slot: last, at: last, ms: 5000, result: 'ok' }] }),
+      [FILES.STATE]: JSON.stringify({ v: 1, lastSlot: last, log: [{ slot: last, at: last, ms: 5000, result: 'ok', kinId: KIN }] }),
       [SLEEP_FILE]: sleepFile({ [KIN]: recordAt(now, isAsleep) }),
       ...(told && { [FILES.SCENE]: JSON.stringify({ v: 1, told: { [KIN]: Object.fromEntries(written) } }) }),
     },

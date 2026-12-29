@@ -4,11 +4,12 @@
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
-import { DREAMT, DREAM_QUESTIONS_MAX, NO_DREAM, TEXT_MAX, UNKNOWN } from './dream-model.mjs';
+import { DREAMT, DREAM_QUESTIONS_MAX, NO_DREAM, UNKNOWN } from './dream-model.mjs';
 import {
   BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, REST_BLOCKED_MAX, countedAt, isLockedAt, isLockedIn, isRestingAt, quarterOf, withCutOff,
 } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
+import { TEXT_MAX } from './reading.mjs';
 import {
   DREAMING, PLACE, QUESTIONS_MAX, REST_MAX, SLEEP_FILE, WAKING, YES, isSleeping, recordOf as sleepOf, sleepsIn, topicOf,
 } from './sleep-model.mjs';
@@ -181,7 +182,7 @@ function checkRecord(world, wrong) {
 
 /** Every send of the record is still in it after the start, below the new ones, but for those that the log has no room for. */
 function checkNothingLost(world, { record }, wrong) {
-  const sentIn = ({ log }) => log.filter(({ slot }) => slot).map(({ slot, result }) => `${slot} ${result}`); // withCutOff() gives its entry no slot
+  const sentIn = ({ log }) => log.map(({ slot, result, kinId }) => `${slot} ${result} ${kinId}`);
   const [before, after] = [record, recordOf(world)].map(sentIn);
   const isKept = (added) => before.slice(0, LOG_LENGTH - added).join() === after.slice(added).join();
   if (!Array.from({ length: NEW_ENTRIES_MAX + 1 }, (_, added) => added).some(isKept)) wrong(`sends are lost from the record: ${before.slice(0, 4)} became ${after.slice(0, 4)}`);
@@ -203,14 +204,17 @@ function isDream(dream) {
   return dream.said === DREAMT ? hasText : [NO_DREAM, UNKNOWN].includes(dream.said) && dream.text === null;
 }
 
+/** Whether what is saved of an earlier dream can be: none, or a text with the end of its sleep. */
+const isEarlierDream = (dream) => dream === null || (isDream({ ...dream, said: DREAMT }) && !Number.isNaN(Date.parse(dream.until)));
+
 /** What sleep.json and the log may never hold. */
 function checkWritten({ writes, lines }, wrong) {
   for (const { text } of writes.filter(({ path }) => path === SLEEP_FILE)) {
-    const kins = Object.values(sleepsIn(text) ?? { damaged: { dream: null } });
+    const kins = Object.values(sleepsIn(text) ?? { damaged: { dream: null, earlierDream: null } });
     const isCount = ({ wakeQuestions, dreamQuestions }) => (
       wakeQuestions >= 0 && wakeQuestions <= QUESTIONS_MAX && dreamQuestions >= 0 && dreamQuestions <= DREAM_QUESTIONS_MAX);
     const isInOrder = ({ since, until }) => until === null || until >= since;
-    if (!kins.every((kin) => isCount(kin) && isInOrder(kin) && isDream(kin.dream))) wrong(`${SLEEP_FILE} is saved as ${text}`);
+    if (!kins.every((kin) => isCount(kin) && isInOrder(kin) && isDream(kin.dream) && isEarlierDream(kin.earlierDream))) wrong(`${SLEEP_FILE} is saved as ${text}`);
   }
   if (/\d:\d\d/.test(lines.join())) wrong(`an hour in a log: ${lines.join()}`);
 }

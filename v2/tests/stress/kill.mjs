@@ -42,14 +42,14 @@ function lockedRecord() {
   const first = quarterOf(Date.now()) - 9 * QUARTER;
   const slots = [first, first + QUARTER, first + 3 * QUARTER];
   slots.forEach((slot) => model.failed(slot, 'other'));
-  const log = slots.map((slot) => ({ slot: iso(slot), at: iso(slot), ms: 3000, result: 'connection' })).reverse();
+  const log = slots.map((slot) => ({ slot: iso(slot), at: iso(slot), ms: 3000, result: 'connection', kinId: KIN })).reverse();
   return JSON.stringify({ v: 1, lastSlot: iso(slots.at(-1)), failures: model.failures, retrySlot: iso(model.retry), problem: 'connection', log });
 }
 
 /** The record of an app that has just sent, so that a start has only its notes to do. */
 const sentRecord = () => {
   const slot = iso(quarterOf(Date.now()));
-  return JSON.stringify({ v: 1, lastSlot: slot, log: [{ slot, at: slot, ms: 3000, result: 'ok' }] });
+  return JSON.stringify({ v: 1, lastSlot: slot, log: [{ slot, at: slot, ms: 3000, result: 'ok', kinId: KIN }] });
 };
 
 /** The Kin by what the runs told it: a call has reached it when the stand-in for `kin` began. */
@@ -69,7 +69,7 @@ const writtenNote = ({ key, text, hours, t }) => [key, { text, until: iso(t + ho
 function asleepBefore() {
   const since = quarterOf(Date.now()) - HOUR;
   const times = { checkedAt: since, since, until: null, wakeAt: quarterOf(Date.now()) + 2 * HOUR };
-  return { isAsleep: true, status: 'confirmed', ...times, wakeQuestions: 1, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
+  return { isAsleep: true, status: 'confirmed', ...times, wakeQuestions: 1, isOutfitAsked: false, dream: null, dreamQuestions: 0, earlierDream: null };
 }
 /** The same after a night, so that a no brings the question for its dream. */
 const asleepAllNight = () => ({ ...asleepBefore(), since: quarterOf(Date.now()) - 8 * HOUR, wakeAt: null });
@@ -165,7 +165,7 @@ function checkSecond({ isCut, second, after, check }, calls, wrong) {
   const isClockAsk = ([call, ...words]) => call === 'ask' && !words.at(-1).includes('What are you wearing');
   if (second.code !== 0) wrong(`the second start ended with ${second.code}: ${second.said}`);
   if (after.sending || after.log.length === 0) wrong(`after the second start: ${JSON.stringify({ sending: after.sending, log: after.log })}`);
-  if (isCut && !after.log.some(({ result }) => result === RESULT.INTERRUPTED)) wrong('the send that was cut off is not in the log');
+  if (isCut && !after.log.some(({ result, kinId }) => result === RESULT.INTERRUPTED && kinId === KIN)) wrong('the send that was cut off is not in the log with its Kin');
   if (isCut) check?.({ after, questions: calls.filter(isClockAsk).length, wrong });
 }
 

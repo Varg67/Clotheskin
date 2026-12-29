@@ -4,7 +4,7 @@
 // In many worlds the clocks change on the way.
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
-import { DREAMT, isDreamDue } from './dream-model.mjs';
+import { DREAMT, UNKNOWN, countingDream, dreamOf, isDreamDue } from './dream-model.mjs';
 import { EVERY, MINUTE, QUARTER, quarterOf } from './model.mjs';
 import { toldIn } from './notes-check.mjs';
 import { DREAM, HOUR, KEYS } from './notes-model.mjs';
@@ -44,11 +44,19 @@ const [readsSleep, savesSleep, savesRecord] = [isOf('read', SLEEP_FILE), isOf('w
 const planned = (isOne, how, nth) => ({ plan: (call, path, n) => (isOne(call, path) && (!nth || n === nth) ? how : {}) });
 const asked = (topic, how) => ({ onAsk: (one) => (one === topic ? how : {}) });
 
-/** What can go wrong with the question for a dream, which is asked after a long sleep. */
+/** What can go wrong with the question for a dream, which is asked after a long sleep. What cannot be read is no reply. */
+const NOT_KNOWN = dreamOf(UNKNOWN, null);
+const saidOfADream = (text, dreams) => () => asked(DREAMING, { text, dreams });
 const OF_A_DREAM = {
   'the question about the dream fails': (random) => asked(DREAMING, { fails: random.pick(FAILURES), ms: 1000 }),
   'the dream is no JSON': () => asked(DREAMING, { text: `${PRIVATE} was walking on a beach` }),
   'the dream is said twice': () => asked(DREAMING, { text: `{"dreamed":"yes","dream":"${PRIVATE} fell"} {"dreamed":"no","dream":"none"}` }),
+  'the dream is told with a yes and a no': saidOfADream(`{"dreamed":"yes","dream":"${PRIVATE} fell"} {"dreamed":"no","dream":"${PRIVATE} fell"}`, [NOT_KNOWN]),
+  'the dream is told beside a damaged no': saidOfADream(`{"dream-ed":"no","dream":"${PRIVATE} fell"}`, [NOT_KNOWN]),
+  'the dream gets a damaged no alone': saidOfADream('{"dream-ed":"no"}'),
+  'the dream is cut': saidOfADream(`{"dreamed":"yes","dream":"${PRIVATE} fell`),
+  'the dream gets the template back': saidOfADream('{"dreamed":"[yes|no|unknown]","dream":"[...]"}'),
+  'the dream gets JSON that says nothing': saidOfADream('{"dreamed":null,"dream":null}', [NOT_KNOWN]),
   'the dream gets an empty reply': () => asked(DREAMING, { text: '' }),
   'the run ends in the question about the dream': (random) => asked(DREAMING, { kill: random.pick(['before', 'after']) }),
   'only the first save of sleep.json works': (random) => {
@@ -100,15 +108,21 @@ const TROUBLES = {
   },
 };
 const NAMES = [...Object.keys(TROUBLES), ...Array.from({ length: 5 }, () => ALL_AT_ONCE)]; // it can be anything, so it comes more often
-/** A whole sleep, but for the two fields of its dream. */
-const WITHOUT_DREAM = JSON.stringify({ v: 1, sleeps: { k1: {
+const IN_NO_SLEEP = {
   isAsleep: false, status: 'confirmed', checkedAt: iso(YEAR), since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false,
-} } });
-const DAMAGED = ['', '{', 'null', '[]', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":{"k1":{"isAsleep":"yes"}}}', WITHOUT_DREAM];
+};
+/** A whole sleep, but for the fields of its dream, or for that of an earlier one alone. */
+const [WITHOUT_DREAM, WITHOUT_EARLIER] = [{}, { dream: null, dreamQuestions: 0 }].map((more) => (
+  JSON.stringify({ v: 1, sleeps: { k1: { ...IN_NO_SLEEP, ...more } } })));
+const DAMAGED = ['', '{', 'null', '[]', '{"v":2,"sleeps":{}}', '{"v":1,"sleeps":{"k1":{"isAsleep":"yes"}}}', WITHOUT_DREAM, WITHOUT_EARLIER];
 
 const totals = { starts: 0, sends: 0 };
 const GIVEN_UP = 'a dream given up after its questions, and not for its hours';
-const MUST_HAPPEN = [...NAMES, 'dreams saved', 'dreams told to the Kin', 'both notes told at once', 'one note told while the other fails', GIVEN_UP];
+const EARLIER = {
+  STAYS: 'a dream that a nap keeps', AGAIN: 'a dream that a second nap keeps', TOLD: 'earlier dreams told to the Kin',
+  OVER: 'an earlier dream whose hours were over at the next sleep', ENDED: 'an earlier dream that a long sleep ended',
+};
+const MUST_HAPPEN = [...NAMES, ...Object.values(EARLIER), 'dreams saved', 'dreams told to the Kin', 'both notes told at once', 'one note told while the other fails', GIVEN_UP];
 const happened = Object.fromEntries(MUST_HAPPEN.map((name) => [name, 0]));
 const LOST_ZONE = 'a yes with a saved hour in a zone that is not known any more';
 const count = (what, times = 1) => { if (times) happened[what] = (happened[what] ?? 0) + Number(times); };
@@ -150,9 +164,10 @@ const COUNTS = {
   [`${UNCLEAR} true`]: () => count('no clear answer in a sleep'),
 };
 
-function countDreamNotes({ start: { tz, kin }, calls }) {
+function countDreamNotes({ before, start: { tz, kin }, calls }) {
   const told = calls.filter(({ key, hours }) => key === DREAM && hours > 0);
   count('dreams told to the Kin', told.length);
+  count(EARLIER.TOLD, before?.dream === null && told.length);
   count('dreams told without a zone', tz === null && told.length);
   const isBack = (key) => calls.some((call) => call.key === key && call.hours === 0 && call.kinId === kin);
   count('both notes taken back at once', KEYS.every(isBack));
@@ -167,6 +182,18 @@ function countGivenUp(after, slot) {
   if (!after || after.isAsleep || isDreamDue(after, slot)) return;
   count('a dream that is not asked for any more', isDreamDue({ ...after, until: slot, dreamQuestions: 0 }, slot));
   count(GIVEN_UP, isDreamDue({ ...after, dreamQuestions: 0 }, slot));
+}
+
+/** What became of the dream of an earlier sleep in a start with a reply that counts. */
+function countEarlier({ before, after }, slot) {
+  if (after?.isAsleep && after.since === slot) {
+    count(EARLIER.STAYS, after.earlierDream !== null);
+    count(EARLIER.AGAIN, after.earlierDream !== null && before.dream === null);
+    count(EARLIER.OVER, isCounted(before, slot) && before.dream === null && before.earlierDream !== null && after.earlierDream === null);
+  }
+  const hasWoken = isSleeping(before, slot) && after?.isAsleep === false; // null: a no, and no sleep that counts
+  const wouldCount = hasWoken && countingDream({ ...after, since: after.until, dream: null }, slot); // after a nap
+  count(EARLIER.ENDED, wouldCount && !countingDream(after, slot));
 }
 
 /** What came of a dream in a start with a reply that counts. `now`: what is saved after it. */
@@ -211,6 +238,7 @@ function countStart(facts, { said, hour, rest, saved }) {
   count('an old sleep that does not count', before && !isCounted(before, slot));
   countZone(facts, said);
   countDream(facts, saved);
+  countEarlier(facts, slot);
   count(`${follow} after ${said === UNCLEAR ? said : `"${said}"`}`);
   count('an outfit that the time ran out for', isOutfitLost(facts));
   count('an hour that is 12 hours away or more', follow === WAKING && after.wakeAt === null && hourIn(hour) !== null);
@@ -282,7 +310,7 @@ async function startOnce(life, random, share, usual = {}) {
 /** The record is lost, as when it is damaged: the clock starts over, and what it knew of the zone is gone. */
 function loseRecord({ world, clock }) {
   world.files.delete(FILES.STATE);
-  Object.assign(clock, { last: null, retry: null, rest: null, failures: 0, isLocked: false, cut: null });
+  Object.assign(clock, { last: null, retry: null, rest: null, failures: 0, isLocked: false, cut: null, sent: [] });
 }
 
 /**

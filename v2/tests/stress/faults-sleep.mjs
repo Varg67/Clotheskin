@@ -5,7 +5,7 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { TIME_ZONE } from './app-process.mjs';
-import { DREAMT, UNKNOWN, dreamOf, isSameDream } from './dream-model.mjs';
+import { DREAMT, dreamOf, isSameDream } from './dream-model.mjs';
 import { quarterOf } from './model.mjs';
 import { HOUR } from './notes-model.mjs';
 import { iso } from './part.mjs';
@@ -38,12 +38,14 @@ export function lateReading() {
   };
 }
 
+/** A dream of the sleep before: it stays as it is until the next sleep begins. */
+const earlierAt = (now) => ({ text: DREAM, until: quarterOf(now) - A_NIGHT - 3 * HOUR });
 /** What sleep.json holds before the run: the other Kin, asleep for an hour, and the chosen one, asleep for as long or for the night. */
 export function filesBefore(calls, now) {
   const since = quarterOf(now) - HOUR;
-  const asked = { wakeQuestions: 1, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
+  const asked = { wakeQuestions: 1, isOutfitAsked: false, dream: null, dreamQuestions: 0, earlierDream: null };
   const record = { status: 'confirmed', checkedAt: since, since, until: null, ...asked, isAsleep: true, wakeAt: wakesAt(now) };
-  const own = { sleep: record, dream: { ...record, since: quarterOf(now) - A_NIGHT, wakeAt: null } }[calls];
+  const own = { sleep: record, dream: { ...record, since: quarterOf(now) - A_NIGHT, wakeAt: null, earlierDream: earlierAt(now) } }[calls];
   return { [SLEEP_FILE]: sleepFile({ [OTHER]: record, ...(own && { [KIN]: own }) }) };
 }
 
@@ -72,7 +74,6 @@ const LOST = sleep('kept');
 /** After the night. Which questions count that were asked before is open when the file starts over. */
 const awake = { isAsleep: false, hasHour: false, wakeQuestions: 1, isOutfitAsked: false, dream: null, dreamQuestions: 1 };
 const DREAM_KNOWN = sleep({ ...awake, dream: dreamOf(DREAMT, DREAM) }, { follows: [DREAMING] });
-const DREAM_UNKNOWN = sleep({ ...awake, dream: dreamOf(UNKNOWN, null) }, { follows: [DREAMING] });
 const DREAM_LOST = sleep(awake, { follows: [DREAMING] });
 const NEVER_SLEPT = sleep({ ...awake, wakeQuestions: null, isOutfitAsked: null, dreamQuestions: 0 }, { isCopied: true, follows: [OUTFIT] });
 
@@ -129,7 +130,7 @@ export function rightSleep({ GOOD, OPEN, NOT_ENDED, NOTHING, failing, each, REFU
 
 /** The steps of a run in which the dream is asked. Without the sleep, read or saved, the outfit follows as always. */
 function rightDream({ GOOD, NO_OUTFIT, NOTHING, OPEN, closed, failing, all, each, REFUSED, ANSWERED, UNREAD, DAMAGED, TWICE }) {
-  const NO_REPLY = [...UNREAD.filter((name) => name !== 'never'), '404', ...DAMAGED];
+  const NO_REPLY = [...UNREAD.filter((name) => name !== 'never'), '404', ...DAMAGED, 'says nothing', 'says much'];
   const buttons = { ...all([...UNREAD, ...DAMAGED, 'slow'], NO_OUTFIT, DREAM_KNOWN), ...all(['closes'], closed, DREAM_LOST) };
   return {
     sleep: { ...all([...UNREAD, IN_TIME, TOO_LATE], NO_OUTFIT, DREAM_KNOWN), ...all(DAMAGED, GOOD, NEVER_SLEPT) },
@@ -144,7 +145,7 @@ function rightDream({ GOOD, NO_OUTFIT, NOTHING, OPEN, closed, failing, all, each
     'sleep saved, once': all(['429'], NO_OUTFIT, DREAM_KNOWN),
     'dream question': {
       ...all(NO_REPLY, NO_OUTFIT, DREAM_LOST), ...all(['slow'], NO_OUTFIT, DREAM_KNOWN), ...all(['closes'], closed, DREAM_LOST),
-      ...all(['says nothing', 'says much'], NO_OUTFIT, DREAM_UNKNOWN), ...all(['never'], { ...NO_OUTFIT, end: 'failed' }, DREAM_LOST),
+      ...all(['never'], { ...NO_OUTFIT, end: 'failed' }, DREAM_LOST),
     },
     'dream question, once': all(TWICE, NO_OUTFIT, DREAM_LOST), // it is not asked again in the same run
     ...each(['buttons for the dream', 'chosen Kin for the dream'], buttons),
@@ -173,7 +174,8 @@ export function sleepStep({ call, path, body }, calls) {
 /** When the next send is, after a run that began at `t` and rests. */
 export const restOf = (t) => wakesAt(t);
 
-function checkRecord({ isAsleep, until, wakeAt, wakeQuestions, isOutfitAsked, dream, dreamQuestions }, right, t, same) {
+function checkRecord(saved, right, t, same) {
+  const { isAsleep, until, wakeAt, wakeQuestions, isOutfitAsked, dream, dreamQuestions } = saved;
   same('asleep', isAsleep, right.isAsleep);
   if (!right.isAsleep && right.wakeQuestions !== null) same('the end of the sleep', until, quarterOf(t));
   same(`the dream is ${JSON.stringify(right.dream ?? null)}`, isSameDream(dream, right.dream ?? null), true);
@@ -182,6 +184,10 @@ function checkRecord({ isAsleep, until, wakeAt, wakeQuestions, isOutfitAsked, dr
   if (right.wakeQuestions !== null) same('counted questions about the hour', wakeQuestions, right.wakeQuestions); // else it is open
   if (right.isOutfitAsked !== null) same('the outfit counts as asked', isOutfitAsked, right.isOutfitAsked);
 }
+
+/** The dream of the sleep before stays as it was. */
+const compareEarlier = (now, left, same) => (
+  same('the earlier dream', JSON.stringify(now?.[KIN]?.earlierDream), JSON.stringify(left[KIN]?.earlierDream ?? null)));
 
 /** What is saved of the sleep, the rest and what followed the send, after a run that began at `t`. */
 export function checkSleep(platform, { saved, rests, isCopied, follows }, { t, before, said, same }) {
@@ -192,8 +198,10 @@ export function checkSleep(platform, { saved, rests, isCopied, follows }, { t, b
   const { restUntil } = JSON.parse(platform.files.get(FILES.STATE));
   same('the rest', restUntil ?? null, rests ? iso(restOf(t)) : null);
   same(`a copy as ${SLEEP_COPY}`, platform.files.has(SLEEP_COPY), isCopied);
+  const left = isCopied ? {} : last; // what the file held before, that it must still hold
   if (!isCopied) same(`the other Kin in ${SLEEP_FILE}`, JSON.stringify(now?.[OTHER]), JSON.stringify(last[OTHER]));
   same('an hour in the log', /\d:\d\d(?!\d*Z)/.test(said), false);
   if (saved === 'kept') { same(SLEEP_FILE, JSON.stringify(now?.[KIN]), JSON.stringify(last[KIN])); return; }
+  compareEarlier(now, left, same);
   checkRecord(recordOf(now?.[KIN] ?? null) ?? {}, saved, t, same);
 }

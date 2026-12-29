@@ -1,8 +1,9 @@
 // The three files of the choices and state.json with random changes: each is valid or said to be damaged, and a valid one, however odd,
 // gives a next send that is a quarter hour and not far away. sleep.json is changed in the same way, and a whole start goes over it.
-import { DREAMT, NO_DREAM, TEXT_MAX, UNKNOWN } from './dream-model.mjs';
+import { DREAMT, NO_DREAM, UNKNOWN } from './dream-model.mjs';
 import { MINUTE, Model, QUARTER, REST_BLOCKED_MAX, BLOCKED_MAX, quarterOf } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
+import { TEXT_MAX } from './reading.mjs';
 import { DREAMING, FIELDS, PLACE, SLEEP_FILE, sleepsIn, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, createWorld, loadApp } from './world.mjs';
 
@@ -22,7 +23,7 @@ const BROKEN = ['', '"', '}', '\\', '\u0000'];
 const CHOICES = Object.values(new Model({ run: 'running', since: NOW - 60 * MINUTE }).files()).map((text) => JSON.parse(text));
 const STATE = {
   v: 1, version: '2', tz: 'UTC', lastStartAt: iso(NOW), sending: null, lastSlot: iso(NOW - 30 * MINUTE), failures: 1, retrySlot: iso(NOW + QUARTER), restUntil: iso(NOW + 7 * 60 * MINUTE), problem: 'connection',
-  reply: { kinId: 'k1', at: iso(NOW), ms: 5, text: 'a' }, log: [{ slot: iso(NOW), at: iso(NOW), ms: 3, result: 'ok' }],
+  reply: { kinId: 'k1', at: iso(NOW), ms: 5, text: 'a' }, log: [{ slot: iso(NOW), at: iso(NOW), ms: 3, result: 'ok', kinId: 'k1' }],
 };
 const HOLDS_TIME = new Set(['since', 'until', 'checkedAt', 'wakeAt', 'changedAt', 'lastStartAt', 'lastSlot', 'retrySlot', 'restUntil', 'slot', 'at']);
 
@@ -92,22 +93,29 @@ for (let n = 0; n < part.files; n += SAVED.length) {
 
 const NIGHT = {
   isAsleep: true, status: 'confirmed', checkedAt: iso(NOW - QUARTER), since: iso(NOW - 8 * 60 * MINUTE), until: null, wakeAt: null, wakeQuestions: 1,
-  isOutfitAsked: true, dream: null, dreamQuestions: 0,
+  isOutfitAsked: true, dream: null, dreamQuestions: 0, earlierDream: null,
 };
 const OVER = { ...NIGHT, isAsleep: false, until: iso(NOW - 60 * MINUTE) };
-const NIGHTS = [NIGHT, OVER, { ...OVER, dreamQuestions: 3 }, { ...OVER, dream: { said: DREAMT, text: `${PRIVATE} fell` } }, { ...OVER, dream: { said: NO_DREAM, text: null } }];
+const EARLIER = { text: `${PRIVATE} fell`, until: iso(NOW - 6 * 60 * MINUTE) };
+const NIGHTS = [
+  NIGHT, OVER, { ...OVER, dreamQuestions: 3 }, { ...OVER, dream: { said: DREAMT, text: `${PRIVATE} fell` } }, { ...OVER, dream: { said: NO_DREAM, text: null } },
+  { ...OVER, since: iso(NOW - 2 * 60 * MINUTE), earlierDream: EARLIER },
+];
 const REPLY = { [PLACE]: { place: 'bed', action: 'resting', asleep: 'no' }, [DREAMING]: { dreamed: 'yes', dream: `${PRIVATE} was flying` } };
 const CLOCK = new Model({ run: 'running', since: NOW - 60 * MINUTE });
 
 const isCount = (n) => Number.isInteger(n) && n >= 0;
 
+const isEarlierDream = (dream) => dream === null || (typeof dream.text === 'string' && !Number.isNaN(Date.parse(dream.until)));
+
 /** What is wrong with what the app saved of the Kin after a no, or null. */
 function wrongSleep(sleep) {
   if (!sleep || !FIELDS.every((name) => name in sleep) || !isCount(sleep.dreamQuestions)) return `the fields ${JSON.stringify(sleep)}`;
-  const { isAsleep, dream } = sleep;
+  const { isAsleep, dream, earlierDream } = sleep;
   if (isAsleep) return 'it is still asleep after a no';
+  if (!isEarlierDream(earlierDream)) return `the earlier dream ${JSON.stringify(earlierDream)}`;
   if (dream === null || ([NO_DREAM, UNKNOWN].includes(dream.said) && dream.text === null)) return null;
-  return dream.said === DREAMT && typeof dream.text === 'string' && dream.text.length <= TEXT_MAX ? null : `the dream ${JSON.stringify(dream)}`;
+  return dream.said === DREAMT && typeof dream.text === 'string' && [...dream.text].length <= TEXT_MAX ? null : `the dream ${JSON.stringify(dream)}`;
 }
 
 const sleeps = { 'starts with a changed sleep.json': 0, 'of them with a dream asked': 0, 'files of a sleep started over': 0 };

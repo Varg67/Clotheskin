@@ -63,7 +63,7 @@ const LONGEST_ORDER = 4;
 
 /** The record after these results, oldest first, one each quarter hour. */
 function recordOf(results, failures) {
-  const entries = results.map((result, i) => ({ slot: iso(quarter(i)), at: iso(quarter(i)), ms: 0, result }));
+  const entries = results.map((result, i) => ({ slot: iso(quarter(i)), at: iso(quarter(i)), ms: 0, result, kinId: result === 'missed' ? null : 'k1' }));
   const log = entries.filter(({ result }) => result !== NEW_COUNT).reverse();
   return { ...app.readState(null), lastSlot: iso(quarter(results.length - 1)), failures, log };
 }

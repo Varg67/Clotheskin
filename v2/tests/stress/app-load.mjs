@@ -7,11 +7,12 @@ import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { FILES } from '../../src/core/saved.js';
 import { SCHEDULE, officialKin, openHome } from './app-process.mjs';
-import { DREAMT, TEXT_MAX } from './dream-model.mjs';
+import { DREAMT } from './dream-model.mjs';
 import { LOG_LENGTH, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { inParallel } from './parallel.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { FAULTS, openPlatform } from './platform.mjs';
+import { TEXT_MAX } from './reading.mjs';
 import { DREAMING, SLEEP_FILE, sleepFile, sleepsIn, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
@@ -95,13 +96,13 @@ function largestFiles(now) {
   const say = 'x'.repeat(200);
   const asleep = {
     ...seen, isAsleep: true, since: iso(quarterOf(now) - 8 * 60 * MINUTE), until: null, wakeAt: null, wakeQuestions: 0,
-    isOutfitAsked: false, dream: null, dreamQuestions: 0,
+    isOutfitAsked: false, dream: null, dreamQuestions: 0, earlierDream: null,
   };
   const awake = { ...asleep, isAsleep: false, until: slots[0], dream: { said: DREAMT, text: 'x'.repeat(TEXT_MAX) } };
   return {
     ...choices(now),
     [FILES.STATE]: JSON.stringify({
-      v: 1, lastSlot: slots[0], reply: { kinId: KIN.id, at: slots[0], ms: 75000, text: LONG }, log: slots.map((slot) => ({ slot, at: slot, ms: 75000, result: 'interrupted' })),
+      v: 1, lastSlot: slots[0], reply: { kinId: KIN.id, at: slots[0], ms: 75000, text: LONG }, log: slots.map((slot) => ({ slot, at: slot, ms: 75000, result: 'interrupted', kinId: KIN.id })),
     }),
     [FILES.PLACE]: JSON.stringify({ v: 1, places: byKin({ place: say, action: say, actionAt: slots[0] }) }),
     [FILES.OUTFIT]: JSON.stringify({ v: 1, outfits: byKin({ upper: say, lower: say, shoes: say, accessories: say }) }),

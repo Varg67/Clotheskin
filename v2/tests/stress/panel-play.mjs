@@ -32,7 +32,7 @@ function lived(random) {
     if (SENT[result]) model.failed(slot, SENT[result]);
     else model.replied();
     problem = SENT[result] ? result : null;
-    log.unshift({ slot: iso(slot), at: iso(slot + 20000), ms: 4000, result });
+    log.unshift({ slot: iso(slot), at: iso(slot + 20000), ms: 4000, result, kinId: model.kin });
   }
   if (random.is(0.3)) { // the last one began a rest
     model.replied();

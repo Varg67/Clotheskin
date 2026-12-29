@@ -1,13 +1,14 @@
 // The same few nights again and again, each time with one thing gone wrong: every call of every start that matters fails in every
 // way, comes late, lands without an answer, or is where the run ends. The start itself and all that follow it, until the next
 // noon, must be as the rules in sleep-model.mjs and dream-model.mjs say.
+import { UNKNOWN, dreamOf } from './dream-model.mjs';
 import { MINUTE, QUARTER } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { NOTHING_WRONG, SleepLife, scripted } from './sleep-life.mjs';
 import { NO, YES } from './sleep-model.mjs';
 import { KINS, failure, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, night: ['all', 'usual', 'broken', 'still asleep', 'two halves'], start: 'all', fault: 'all' }, { shown: 20 });
+const part = openPart({ app: APP, night: ['all', 'usual', 'broken', 'still asleep', 'two halves', 'a nap'], start: 'all', fault: 'all' }, { shown: 20 });
 const app = await loadApp(part.app);
 const [{ id: A }, { id: B }] = KINS;
 const DAY = Date.parse('2026-12-22T00:00:00Z');
@@ -35,6 +36,10 @@ const NIGHTS = {
     asleep: { '23:15': YES, '27:15': NO, '28:15': YES, '31:30': NO }, hours: { '00:00': '07:30' }, presses: { '27:05': ['play'] },
     starts: ['27:15', '27:30', '28:15', '28:30', '31:30', '31:45'],
   },
+  'a nap': { // the dream of the sleep before it is told, taken back, and told again
+    asleep: { '23:15': YES, '27:15': NO, '29:15': YES, '30:15': NO }, hours: { '00:00': '03:15', '28:00': '06:15' }, presses: {},
+    starts: ['29:15', '29:30', '30:15', '30:30'],
+  },
 };
 const END = at('36:00');
 const AFTER = 32; // starts after the trouble: a whole rest, and what comes of it
@@ -52,7 +57,9 @@ const OF_A_CALL = Object.fromEntries([
 ]);
 const OF_A_QUESTION = Object.fromEntries([
   ...fails, ...KILLS, ...[30000, 73000, 90000].map((ms) => [`${ms} ms`, { ms }]), // in time, too late for anything after it, and never
-  ...['', 'I am asleep.', '{"asleep":', '{}', 'null', '{"asleep":{"asleep":"yes"},"wake_at":["07:30"],"dreamed":["yes"],"dream":{"text":"I fell"}}'].map((text) => [`it says ${JSON.stringify(text)}`, { text }]),
+  ...['', 'I am asleep.', '{"asleep":', '{}', 'null'].map((text) => [`it says ${JSON.stringify(text)}`, { text }]),
+  // lists and objects: a reply about the dream, which says that the Kin cannot tell
+  ['it says no texts', { text: '{"asleep":{"asleep":"yes"},"wake_at":["07:30"],"dreamed":["yes"],"dream":{"text":"I fell"}}', dreams: [dreamOf(UNKNOWN, null)] }],
 ]);
 
 /** What may also go on for some starts. */

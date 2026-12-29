@@ -35,11 +35,22 @@ test('the question, word for word, and its answer', async () => {
   assert.deepEqual(world.sleep().dream, SAVED);
 });
 
-test('any reply counts, also an empty one, and it is not asked again (story 22)', async () => {
-  for (const reply of ['I slept like a stone, love.', '{"dreamed":"[yes|no|unknown]","dream":"[...]"}', '{}', '']) {
+test('a reply that can be read counts, whatever it says, and it is not asked again', async () => {
+  for (const reply of ['{"dreamed":"unknown"}', '{"dreamed":"maybe","dream":"[...]"}', '{"dreamed":"[yes|no|unknown]","dream":"none"}', '{"dream":null}', '{"dream":7}']) {
     const world = await firstNo((one) => { one.replies.dream = () => reply; });
     assert.deepEqual(world.sleep().dream, NOT_KNOWN, reply);
     assert.deepEqual(await until(world, at('08:35')), ['07:30 place dream', '08:30 place outfit'], reply);
+  }
+});
+
+test('a reply that cannot be read is none: nothing is saved, and it is asked again (story 22)', async () => {
+  const replies = ['', 'I slept like a stone, love.', '{}', '{"dreamed":"[yes|no|unknown]","dream":"[...]"}', '{"dreamed":"yes","dream":"I was wal',
+    '{"dreamed":"yes","dream":"I ran"} {"dreamed":"no","dream":"I flew"}'];
+  for (const reply of replies) {
+    const world = await firstNo((one) => { one.replies.dream = () => reply; });
+    assert.deepEqual([world.sleep().dream, world.sleep().dreamQuestions, world.ends.at(-1).ok], [null, 1, true], reply);
+    delete world.replies.dream;
+    assert.deepEqual([await until(world, at('08:35')), world.sleep().dream], [['07:30 place dream', '08:30 place dream'], SAVED], reply);
   }
 });
 

@@ -1,8 +1,8 @@
 // sleep.json in one start: read once beside the other files, and changed only after a send. What an answer does, how long the
-// app rests and what follows is decided in src/core/sleep/, and whether a dream is to be asked in src/core/dream/. A send never
-// fails because of it.
+// app rests and what follows is decided in src/core/sleep/, and which dream counts or is to be asked in src/core/dream/. A send
+// never fails because of it.
 import { REST_MAX } from '../src/core/clock/config.js';
-import { isDreamDue } from '../src/core/dream/dream.js';
+import { dreamNow, isDreamDue } from '../src/core/dream/dream.js';
 import { YES } from '../src/core/field.js';
 import { FILES } from '../src/core/saved.js';
 import { FOLLOWS } from '../src/core/sleep/config.js';
@@ -40,7 +40,8 @@ function sleepInSend({ kinId, tz, slot }, early, io) {
     async keep(said) {
       let follows = FOLLOWS.OUTFIT;
       const isSaved = await file.keep((saved) => {
-        last = sleepAfter(sleepNow(saved, slot), said, slot);
+        const before = sleepNow(saved, slot);
+        last = sleepAfter(before, said, slot, /** @type {any} */ (dreamNow(before, slot)));
         follows = hasTimeToAsk(io) ? whatFollows(last, said, tz, isDreamDue(last, slot)) : FOLLOWS.NOTHING;
         return { sleeps: AS_ASKED[follows]?.(last) ?? last };
       });

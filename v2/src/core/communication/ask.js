@@ -1,8 +1,8 @@
 // Closed questions: the Kin completes one line of JSON, and only what it clearly filled in counts.
 import { LEFT_OUT, NO, STILL_SAME, TEXT, YES, YES_EXPLAINED } from '../field.js';
 import { ASK_LENGTH } from '../kindroid.js';
-import { ANSWER_LENGTH, REPLY_LENGTH } from './config.js';
-import { ANY_QUOTE, isSameName, nameIn, objectsIn, readAgain } from './json.js';
+import { ANSWER_LENGTH, GOES_ON, REPLY_LENGTH } from './config.js';
+import { CLEAR_KINDS, isSameName, nameIn, objectsIn, readAgain } from './json.js';
 
 const slot = (field) => (field === TEXT ? '[...]' : `[${field.join('|')}]`);
 
@@ -59,11 +59,20 @@ function optionOf(value, options) {
   return options === STILL_SAME && options[said] === YES && explanation.trim() ? YES_EXPLAINED : options[said];
 }
 
+/** A text of the Kin; one that is too long ends after its last whole word that has room, or within its first one. */
+function shortened(text) {
+  const characters = [...text];
+  if (characters.length <= ANSWER_LENGTH) return text;
+  const room = ANSWER_LENGTH - GOES_ON.length;
+  const words = /^(.*\S)\s/su.exec(characters.slice(0, room + 1).join('')); // one more: it may be the space behind the last word
+  return (words ? words[1] : characters.slice(0, room).join('')) + GOES_ON;
+}
+
 /** What one value says, or null when it says nothing that can be used. */
 function understood(value, field) {
   if (field === TEXT) {
     const text = typeof value === 'string' ? withoutSlot(value) : 'unknown';
-    return /^(unknown|null)[.!]?$/i.test(text) ? null : [...text].slice(0, ANSWER_LENGTH).join('');
+    return /^(unknown|null)[.!]?$/i.test(text) ? null : shortened(text);
   }
   if (typeof value !== 'string' && typeof value !== 'boolean') return null;
   const said = withoutStop(withoutSlot(String(value))).toLowerCase().replace(WORD, asOption);
@@ -101,14 +110,22 @@ export function readAnswer(reply, fields) {
 }
 
 const BETWEEN = '[\\s_\\\\\\p{Pd}]*'; // a space, a hyphen, a backslash, or nothing
+const SIGN = '[^\\p{L}\\p{N}]'; // or a space: all that is no letter or digit
+const SIGNS_IN_NAME = '[^\\p{L}\\p{N}:]*'; // a colon ends a name: {"dream":"Ed ..."} does not name `dreamed`
+const QUOTE = `[${CLEAR_KINDS.join('')}]`;
+const SIGNS_IN_QUOTES = `[^\\p{L}\\p{N}${CLEAR_KINDS.join('')}]*`;
+
+/** The pattern of a name of one word, with any signs in it, in double quotes or with a colon behind it. */
+function asField(name) {
+  const word = [...name].join(SIGNS_IN_NAME);
+  return `${QUOTE}${SIGNS_IN_QUOTES}${word}${SIGNS_IN_QUOTES}${QUOTE}|(?:^|${SIGN})${word}${SIGNS_IN_NAME}:`;
+}
+
 /**
  * Whether a reply names a field anywhere, also in another spelling. A name of one word is a word of the Kin too ("I dreamed
- * of..."): that one names the field only when it stands in quotes, or with a colon behind it.
+ * of..."), so that one must stand as a field.
  */
-function isNamed(name, reply) {
-  const asField = `[${ANY_QUOTE}]${BETWEEN}${name}${BETWEEN}[${ANY_QUOTE}]|(?:^|[^\\p{L}\\p{N}])${name}${BETWEEN}:`;
-  return new RegExp(name.includes('_') ? name.replaceAll('_', BETWEEN) : asField, 'iu').test(reply);
-}
+const isNamed = (name, reply) => new RegExp(name.includes('_') ? name.replaceAll('_', BETWEEN) : asField(name), 'iu').test(reply);
 
 /**
  * readAnswer for a question about something saved: a field with options that the reply names nowhere, also not in a part

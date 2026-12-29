@@ -10,7 +10,7 @@ export const DREAM_ASK_MS = 3 * HOUR_MS;
 /** The questions about the dream of one sleep, with a reply or without. */
 export const DREAM_QUESTIONS_MAX = 3;
 
-/** The Kin is told of its dream until this many hours after the end of the sleep. */
+/** The Kin is told of its dream until this many hours after the end of the sleep; a dream from before a nap counts as long. */
 export const DREAM_NOTE_HOURS = 12;
 
 /** What the Kin writes in place of a dream when there was none: the question asks for this word. */

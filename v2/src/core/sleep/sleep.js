@@ -19,6 +19,7 @@ const isSleep = hasShape({
   isOutfitAsked: isYesNo, // in this sleep
   dream: orNull((v) => isDream(v) && (v.said === YES) === (v.text !== null)), // of this sleep; null while the Kin gave no reply about it
   dreamQuestions: isCount, // the ones about the dream that went out in this sleep, with a reply or without
+  earlierDream: orNull(hasShape({ text: isText, until: isIso })), // that counted when it began, and the end of its own sleep
 });
 
 /** Whether the times fit together: a sleep that goes on has only a beginning, and one that is over has an end too. */
@@ -39,7 +40,9 @@ export function sleepNow(saved, now) {
 // What an answer does. `last` is what counts of the sleep before it (sleepNow), or null. `said` is yes, no, or anything
 // else that is no clear answer.
 
-const NO_SLEEP = { since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0 };
+const NO_SLEEP = {
+  since: null, until: null, wakeAt: null, wakeQuestions: 0, isOutfitAsked: false, dream: null, dreamQuestions: 0, earlierDream: null,
+};
 
 const stillToCome = (wakeAt, slot) => (wakeAt !== null && wakeAt > slot ? wakeAt : null);
 
@@ -57,15 +60,20 @@ function endOf({ since, checkedAt, wakeAt }, slot) {
 }
 
 /** What a yes goes on with: the last sleep, or a new one. An hour of waking up that is over was wrong. */
-function sleepOf(last, slot) {
-  if (last === null || !isSameSleep(last, slot)) return { ...NO_SLEEP, since: slot };
+function sleepOf(last, slot, earlierDream) {
+  if (last === null || !isSameSleep(last, slot)) {
+    return { ...NO_SLEEP, since: slot, earlierDream: earlierDream && { text: earlierDream.text, until: earlierDream.until } };
+  }
   return { ...last, until: null, wakeAt: stillToCome(last.wakeAt, slot) };
 }
 
-/** What is known of the sleep after an answer, or null when nothing is. */
-export function sleepAfter(last, said, slot) {
+/**
+ * What is known of the sleep after an answer, or null when nothing is. `earlierDream`: { text, until }, the dream that counts
+ * just before it, or null, which the dream decides (src/core/dream/). Only a yes that begins a new sleep saves it.
+ */
+export function sleepAfter(last, said, slot, earlierDream = null) {
   const checked = { status: ANSWER_STATUS.CONFIRMED, checkedAt: slot };
-  if (said === YES) return { ...sleepOf(last, slot), isAsleep: true, ...checked };
+  if (said === YES) return { ...sleepOf(last, slot, earlierDream), isAsleep: true, ...checked };
   if (said === NO) {
     const end = last?.isAsleep ? { until: endOf(last, slot) } : {};
     return { ...(last ?? NO_SLEEP), ...end, isAsleep: false, ...checked };

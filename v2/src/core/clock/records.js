@@ -16,7 +16,7 @@ export const RESULT = {
 
 const isSlot = (v) => isIso(v) && slotOf(v) === v;
 
-const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText });
+const isLogEntry = hasShape({ slot: isSlot, at: isIso, ms: orNull(isCount), result: isText, kinId: orNull(isText) });
 const isState = hasShape({
   v: isOneOf([1]),
   version: orNull(isText),
@@ -53,7 +53,7 @@ export const isLocked = (state) => state.failures >= LOCKED_AFTER || personProbl
 
 // Changing the record
 
-/** The state with one more entry in its log. */
+/** The state with one more entry in its log: { slot, at, ms, result, kinId }. No rule looks at the Kin; it is for the panel. */
 export const withEntry = (state, entry) => ({ ...state, log: [entry, ...state.log].slice(0, LOG_LENGTH) });
 
 /** The state while a question is out: `sending` is { slot, at, kinId }. Every send ends the rest, whatever comes of it. */
@@ -74,6 +74,7 @@ export const withoutFailures = (state) => ({ ...state, restUntil: null, failures
 /** The state after a send that was cut off: `sending` stays set only when its run never came to its end. */
 export function closeCutOff(state) {
   if (state.sending === null) return state;
-  const { slot, at } = state.sending;
-  return withFailure({ ...state, sending: null, lastSlot: slot }, { slot, at, ms: null, result: RESULT.INTERRUPTED }, PROBLEM.FAILED);
+  const { slot, at, kinId } = state.sending;
+  const entry = { slot, at, ms: null, result: RESULT.INTERRUPTED, kinId };
+  return withFailure({ ...state, sending: null, lastSlot: slot }, entry, PROBLEM.FAILED);
 }

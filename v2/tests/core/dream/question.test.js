@@ -13,7 +13,7 @@ const WOKE = '2026-12-23T10:30:00.000Z'; // Wednesday, 07:30
 const AWAKE = sleepAfter(sleepAfter(null, 'yes', SLEPT), 'no', WOKE);
 const BEACH = 'I was walking on a beach at night and the sea was made of glass';
 const dreamt = (text) => withDream(AWAKE, { said: 'yes', text });
-const NOTE = { text: `In your last sleep you dreamed this: ${BEACH}.`, hours: 12 };
+const NOTE = { text: `Earlier, while you slept, you dreamed this: ${BEACH}.`, hours: 12 };
 const HOUR_MS = 3600000;
 
 test('the question about the dream, whole', () => {
@@ -59,6 +59,14 @@ test('nothing is told while the Kin sleeps again, and the same sleep brings the 
   assert.deepEqual(dreamNote(over, new Date('2026-12-23T13:45:00.000Z')), NOTE);
 });
 
+test('after a nap the dream of the night is told with the same words, until 12 hours after that night (story 46)', () => {
+  const napping = sleepAfter(dreamt(BEACH), 'yes', '2026-12-23T17:30:00.000Z', { text: BEACH, until: WOKE });
+  const nap = sleepAfter(napping, 'no', '2026-12-23T18:30:00.000Z');
+  assert.equal(dreamNote(napping, new Date('2026-12-23T17:45:00.000Z')), null);
+  assert.deepEqual(dreamNote(nap, new Date('2026-12-23T18:45:00.000Z')), NOTE);
+  assert.equal(dreamNote(nap, new Date('2026-12-23T22:30:00.000Z')), null);
+});
+
 test('the note writes the dream as the panel does', () => {
   assert.ok(dreamNote(dreamt('She said:\n"Go."'), new Date(WOKE)).text.endsWith(' dreamed this: She said: "Go."'));
 });
@@ -76,6 +84,6 @@ test('every dream makes a note within the limits, and what no note may hold is r
     assert.ok(isGoodNote(['clotheskin.dream', note]), text);
     return planNotes({ 'clotheskin.dream': note }, {}, new Date(WOKE))[0].text;
   };
-  assert.equal(told('My "mother" had <wings>, and\nI fell.'), "In your last sleep you dreamed this: My 'mother' had wings , and I fell.");
+  assert.equal(told('My "mother" had <wings>, and\nI fell.'), "Earlier, while you slept, you dreamed this: My 'mother' had wings , and I fell.");
   for (const text of ['a'.repeat(300), '\u{1F30A}'.repeat(300), 'I ran.\r\n\u2028I fell', '\u0007']) told(text);
 });

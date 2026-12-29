@@ -86,7 +86,7 @@ test('one pair of brackets around a whole value is left from the template and go
     assert.equal(said(value), text, value);
   }
   for (const value of ['[unknown]', '[Unknown.]', '[null]', '[ unknown ]']) assert.equal(said(value), null, value);
-  assert.equal(said(`[${'x'.repeat(400)}]`), 'x'.repeat(300));
+  assert.equal(said(`[${'x'.repeat(400)}]`), `${'x'.repeat(299)}…`);
   for (const value of ['[a white shirt', 'a white shirt]', '[a] and [b]']) assert.equal(said(value), value);
   assert.deepEqual(readAnswer('{"same":"[yes]","clothes":"[a white shirt, jeans]"}', FIELDS), ANSWER);
   assert.deepEqual(readAnswer(`${TEMPLATE} {"same":"[yes]"}`, FIELDS), { same: 'yes', clothes: null }, 'the template says nothing');
@@ -197,7 +197,29 @@ test('a text stays as the Kin wrote it, at most 300 characters', () => {
   for (const text of ['vestido vermelho, sem sapatos', '赤いドレス', 'a <b>red</b> dress', 'a “red” dress', '[a] white shirt [b]', 'a white shirt [new]', '[new] shirt', 'a white shirt.', 'a shirt that says \\"hi\\"']) {
     assert.equal(readAnswer(`{"clothes":"${text}"}`, FIELDS).clothes, JSON.parse(`"${text}"`));
   }
-  assert.equal(readAnswer(`{"clothes":"${'👗'.repeat(400)}"}`, FIELDS).clothes, '👗'.repeat(300));
+  for (const text of ['👗'.repeat(300), `${'word '.repeat(59)}words`]) assert.equal(readAnswer(JSON.stringify({ clothes: text }), FIELDS).clothes, text);
+});
+
+test('a longer text ends after a whole word, with a sign that it goes on, in 300 characters in all', () => {
+  const read = (clothes) => readAnswer(JSON.stringify({ clothes }), FIELDS).clothes;
+  const [a, b] = ['a', 'b'].map((letter) => (times) => letter.repeat(times));
+  for (const [text, kept] of [
+    [`${a(290)} ${b(8)} more`, `${a(290)} ${b(8)}…`], // the last word ends where the room does
+    [`${a(290)} ${b(9)} more`, `${a(290)}…`],
+    [`${a(290)} ${b(9)}\n`.repeat(2), `${a(290)}…`],
+    [`${a(290)}  \n\t ${b(20)}`, `${a(290)}…`],
+    [`${a(290)}\n${b(20)}`, `${a(290)}…`],
+    [`${a(298)}, ${b(9)}`, `${a(298)},…`],
+    [`${a(299)} ${b(9)}`, `${a(299)}…`],
+    [`${a(300)} ${b(9)}`, `${a(299)}…`], // the first word alone is too long
+    [a(301), `${a(299)}…`],
+    ['👗'.repeat(400), `${'👗'.repeat(299)}…`],
+    [`${'👗'.repeat(200)} ${'👗'.repeat(200)}`, `${'👗'.repeat(200)}…`],
+  ]) {
+    assert.equal(read(text), kept);
+    assert.ok([...kept].length <= 300);
+    assert.equal(read(kept), kept, 'a Kin that copies it says the same');
+  }
 });
 
 test('a very long or strange reply is read quickly', () => {
@@ -236,9 +258,10 @@ test('of a question about something saved: a field with options that the reply n
   assert.equal(left(`Still the same thing. ${thing}`), null, 'also in a sentence');
   const oneWord = (reply) => readCheck(reply, { dreamed: YES_OR_NO, dream: TEXT }).dreamed;
   for (const reply of ['{"dream":"I dreamed of \\"home\\"."}', 'What I dreamed is {"dream":"a beach"}', '{"dream":"Dreamed of \\"a\\" beach"}',
-    '{"dream":"a land undreamed: huge"}']) assert.equal(oneWord(reply), LEFT_OUT, `${reply}: a word of the Kin`);
+    '{"dream":"a land undreamed: huge"}', "{\"dream\":\"I 'dreamed' of a beach\"}", '{"dream":"Ed"}', '{"dream":"Ed: he ran"}', '{"dreamed2":"no","dream":"a beach"}']) assert.equal(oneWord(reply), LEFT_OUT, `${reply}: a word of the Kin`);
   for (const reply of ['{"dreamed":"mostly","dream":"a beach"}', '{Dreamed: yes} {"dream":"a beach"}', "{'dreamed' : 'yes'} {\"dream\":\"a beach\"}", 'dreamed: yes {"dream":"a beach"}', '{"dreamed" "yes"} {"dream":"a beach"}',
-    '{“ Dreamed ” “yes”} {"dream":"a beach"}', '{"DREAMED\\\\" : 1} {"dream":"a beach"}', '- dreamed - : yes {"dream":"a beach"}']) {
+    '{“ Dreamed ” “yes”} {"dream":"a beach"}', '{"DREAMED\\\\" : 1} {"dream":"a beach"}', '- dreamed - : yes {"dream":"a beach"}',
+    ...['"dream-ed":', '"dr eamed":', '"d.r.e.a.m.e.d":', '"Dream_Ed" :', '"*dreamed*":', "'dreamed':", '“dreamed”', '"dreamed!"', 'dreamed":', ',dreamed":', '*dreamed*:', '(dreamed)”:', 'dream-ed:'].map((name) => `{${name} "no"} {"dream":"a beach"}`)]) {
     assert.equal(oneWord(reply), null, `${reply}: the field`);
   }
   assert.deepEqual(readCheck('{"same_thing":"no","thing":"office"}', fields), { same_thing: 'no', thing: 'office' });

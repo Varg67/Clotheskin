@@ -13,6 +13,7 @@
 //   4. so the outfit is asked one send later, and until the dream has its reply, three sends later at most
 import { FILES } from '../../src/core/saved.js';
 import { isDeepStrictEqual } from 'node:util';
+import { meansIn } from './dreams.mjs';
 import { DREAM } from './notes-model.mjs';
 import { TEXT_MAX, kept, unwrapped } from './reading.mjs';
 import {
@@ -81,8 +82,10 @@ export class Dreams {
   constructor(seed, { from, days, tz }) {
     const sleepers = Object.fromEntries(KINS.map(({ id }) => [id, new Sleeper(chanceOf(seed, id), { from, days, tz })]));
     // `isInPlace`: the older version runs with what the newer one did in place of the outfit. `isAnswered`: that question is over.
-    // `isShort`: the Kin writes long texts as this version keeps them. `isUnread`: its reply about a dream says nothing.
-    Object.assign(this, { seed, sleepers, n: 0, t: from, said: NO, isInPlace: false, isAnswered: false, isShort: false, isUnread: false });
+    // `isShort`: the Kin writes long texts as this version keeps them. `dreamt` is its last reply about a dream, and `isUnread`: it
+    // says nothing.
+    Object.assign(this, { seed, sleepers, n: 0, t: from, said: NO, isInPlace: false, isAnswered: false, isShort: false });
+    Object.assign(this, { isUnread: false, dreamt: null });
   }
 
   /** A start of one of both begins. */
@@ -114,7 +117,9 @@ export class Dreams {
     const said = {
       [PLACE]: () => this.asleep(sleeper), [WAKING]: () => ({ wake_at: sleeper.hour(this.t) }), [DREAMING]: () => this.dream(sleeper),
     }[topic]();
-    return inSlip(random, sleeper.habit.slip, { said: how(said), last: Object.keys(said).at(-1) }).text;
+    const { text } = inSlip(random, sleeper.habit.slip, { said: how(said), last: Object.keys(said).at(-1) });
+    if (topic === DREAMING) this.isUnread = meansIn(text, this.dreamt) === null;
+    return text;
   }
 
   asleep(sleeper) {
@@ -125,10 +130,9 @@ export class Dreams {
 
   /** Its dream. Now and then it only repeats the template, which is no reply. */
   dream(sleeper) {
-    const { fields, means } = sleeper.dream();
     const isRepeated = chanceOf(this.seed, this.n, 'repeated').is(0.2);
-    this.isUnread = isRepeated || means === null;
-    return isRepeated ? { dreamed: '[yes|no|unknown]', dream: '[...]' } : fields;
+    this.dreamt = isRepeated ? { fields: { dreamed: '[yes|no|unknown]', dream: '[...]' }, means: null } : sleeper.dream();
+    return this.dreamt.fields;
   }
 
   /** What the Kin says of its clothes: now and then a lot. */

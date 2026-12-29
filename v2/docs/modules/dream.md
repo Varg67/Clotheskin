@@ -46,7 +46,7 @@ After a send whose reply says **no** to being asleep, the dream is the one quest
 
 In every other case what follows is what [sleep](sleep.md) says: also after a reply that does not say clearly whether the Kin sleeps, which while it is awake is followed by the outfit. A send never costs more than two questions.
 
-- **A reply counts when it can be read**: when the app finds `dreamed` or `dream` in it, filled in with one value, whatever that says: `unknown`, `none` and `maybe` too. Then that sleep's dream is not asked again.
+- **A reply counts when it can be read**: when the app finds `dreamed` or `dream` in it, filled in with one value, whatever that says: `unknown`, `none` and `maybe` too, and JSON's `null`, a number or a list, which are unknown. Not filled in are the slot of the template and, for `dream`, also a text without anything but spaces, full stops and brackets. The same value in two spellings is one: `"yes"` and `"Yes."`. Then that sleep's dream is not asked again.
 - **A reply that cannot be read is no reply** (the owner's decision, 29 December 2026): an empty one, a dream told without the JSON, a template that was only repeated, a cut off one, or one that says each field that it holds twice, with different values. Nothing of it is saved, and the dream is asked again as after a question that failed.
 - **A question without a reply** is not repeated in the same run. The next send whose reply says no asks it again, as long as the four points hold. The outfit waits meanwhile: for three sends at most, and never longer than 3 hours.
 - The question counts as asked when it is about to be asked, in the same save as the answer to the send. So one that fails, is cut off or is thrown away counts too. That differs from the hour of waking up, where only a question with a reply counts.
@@ -68,7 +68,7 @@ In every other case what follows is what [sleep](sleep.md) says: also after a re
 | left out | `none`, or unknown | not known |
 | `unknown`, or no clear answer | anything | not known |
 
-`dreamed` is left out when the reply does not name it as a field: nowhere in quotes, and nowhere with a colon behind it. In both forms it is named also in other capitals, and with any spaces or signs, but no letter or digit, between its letters or around it: `"dream-ed":`, `"dr eamed":`. Before the colon there may be a quote, so a name that lost its first quote, or has another sign in front, is named too: `dreamed":`, `,dreamed":`. The word alone does not count, for it is likely in the dream itself: `{"dream":"I dreamed of a beach"}` is a dream. This differs from `same_place` and `same_outfit`, whose names stand in no answer.
+`dreamed` is left out when the reply does not name it as a field: nowhere in double quotes, straight or curly, and nowhere with a colon behind it. In both forms it is named also in other capitals, and with any spaces or signs, but no letter or digit, between its letters or around it: `"dream-ed":`, `"dr eamed":`. Before the colon there may be a quote, so a name that lost its first quote, or has another sign in front, is named too: `dreamed":`, `,dreamed":`. A name so damaged keeps a denied dream from being told, but its value is not read: beside a filled in `dream` the dream is not known, and without one the reply cannot be read. The word alone does not count, for it is likely in the dream itself: `{"dream":"I dreamed of a beach"}` is a dream. This differs from `same_place` and `same_outfit`, whose names stand in no answer.
 
 `none` in any capitals and with a full stop is the same. Other words for it, such as `nothing` or `no dream`, are a text: the app does not read them, so `"yes"` with `none, nothing special` is told as a dream, and so is `I can't remember it` (the owner accepted this). A text is kept up to 300 characters, as every other ([communication](communication.md)).
 
@@ -96,7 +96,7 @@ So a nap does not wipe out the dream of the night (the owner's decision, 29 Dece
 
 A field `dream` of the Kin's sleep: null while there is no reply about it that can be read, or `{ said, text }`. `said` is `yes`, `no` or `unknown` (not known). `text` is the dream when `said` is `yes`, and null in every other case. A field `dreamQuestions`: how often it was asked in this sleep. A new sleep begins with null and 0.
 
-A field `earlierDream`: null, or `{ text, until }`, the dream that counted at the `T` of the yes that began this sleep, with the end of the sleep that it belongs to. It is saved with that yes and stays as it is until the next sleep begins; whether it counts is decided when it is used.
+A field `earlierDream`: null, or `{ text, until }`, the dream that counted at the `T` of the yes that began this sleep, with the end of the sleep that it belongs to. It is saved with that yes and stays as it is until the next sleep begins; whether it counts is decided when it is used. So a dream of that sleep itself is saved also when its 12 hours are over, and an earlier one that was over by then is not. It is null when nothing counted of the sleep before.
 
 A file without these fields is damaged, as one without any other. Version 2 was never installed without them, so nobody has one.
 

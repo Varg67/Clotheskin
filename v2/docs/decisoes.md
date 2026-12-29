@@ -73,7 +73,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 29/12/2026 | Um cochilo de menos de 3 horas não apaga o sonho da noite. Ele vale até 12 horas depois daquela noite |
 | 29/12/2026 | O aviso do sonho passa a ser "Earlier, while you slept, you dreamed this: ...", que serve também depois de um cochilo. A tela diz então "From the sleep that ended at about 07:00." |
 | 29/12/2026 | Uma resposta sobre o sonho que não dá para ler não conta: o app pergunta de novo, dentro das 3 vezes |
-| 29/12/2026 | Um "no" conta também quando o nome do campo veio estragado |
+| 29/12/2026 | Quando o nome do campo do "no" veio estragado, o texto ao lado não é mais contado como sonho |
 | 29/12/2026 | Um texto com mais de 300 letras termina numa palavra inteira, com "…". Vale também para lugar, ação e roupa |
 | 29/12/2026 | Com o app em Stop ou Pause, os cartões não prometem perguntar de novo |
 | 29/12/2026 | A lista de envios guarda de qual Kin foi cada um, e a tela mostra o nome quando não é o escolhido |

@@ -55,7 +55,7 @@ Todos continuam o cenário 6: o Kin conta o sonho às 07:30 e dorme de novo às 
 | 24 | O sonho vem sem ponto final | O aviso e a tela põem um. Com "!" ou "?" no fim, não |
 | 25 | O sonho tem 400 letras | Ficam no máximo 300, até o fim de uma palavra, com "…" logo depois dela e sem ponto final |
 | 50 | Todas as respostas vêm sem JSON | Pergunta às 07:30, 08:30 e 09:30, e a roupa às 10:30. Nenhum aviso de sonho |
-| 51 | "no" com o nome do campo estragado, `"dream-ed":"no"` ou `,dreamed":"no"`, e um texto em `dream` | Não é conhecido. Nenhum aviso de sonho |
+| 51 | "no" com o nome do campo estragado, `"dream-ed":"no"` ou `",dreamed":"no"`, e um texto em `dream` | Não é conhecido. Nenhum aviso de sonho. Se o estrago quebra o JSON inteiro, como em `{,dreamed":"no"`, a resposta não conta, e o app pergunta de novo |
 
 ## Quando algo falha, e você mexendo
 

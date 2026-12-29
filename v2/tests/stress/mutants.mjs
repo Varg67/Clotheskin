@@ -689,12 +689,16 @@ const OF_BOTH_WITH_DREAMS = [
   // of the sleep and the dream only what is named
   [SLEEP, 'since: slot, earlierDream', 'since: slot, wakeQuestions: 1, earlierDream'],
   [DREAM_CONFIG, 'DREAM_NOTE_HOURS = 12', 'DREAM_NOTE_HOURS = 13'],
-  [DREAM_CONFIG, 'DREAM_SLEEP_MS = 3 *', 'DREAM_SLEEP_MS = 4 *'],
-  [DREAM_CHECK, ' || !isReadable(reply, question.fields)', ''],
   [DREAM_WORDS, 'Earlier, while you slept, you dreamed this:', 'Earlier you dreamed this:'],
   [SLEEP_CONFIG, 'NOTE_HOURS = 12', 'NOTE_HOURS = 11'],
   [SLEEP_CONFIG, 'SAME_SLEEP_MS = 90 *', 'SAME_SLEEP_MS = 60 *'],
   [SLEEP, 'entry.isOutfitAsked ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'FOLLOWS.OUTFIT'],
+];
+/** Beside those, for the version that had dreams already: in an older one there is nothing to compare these with. */
+const OF_THE_FIXES = [
+  ...OF_BOTH_WITH_DREAMS,
+  [DREAM_CONFIG, 'DREAM_SLEEP_MS = 3 *', 'DREAM_SLEEP_MS = 4 *'],
+  [DREAM_CHECK, ' || !isReadable(reply, question.fields)', ''],
 ];
 /** The send waits until place.json is read, or cannot be. */
 const WAITING = `let reading;
@@ -762,7 +766,7 @@ const JUDGES = {
 const BROKEN = {
   clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,
   sleep: OF_THE_SLEEP, dream: OF_THE_DREAM, cards: OF_THE_CARDS, 'dream-cards': OF_THE_DREAM_CARDS, regress: OF_THE_COMPARISON,
-  'dream-regress': OF_BOTH_WITH_DREAMS, 'fixes-regress': OF_BOTH_WITH_DREAMS, panel: OF_THE_PANEL,
+  'dream-regress': OF_BOTH_WITH_DREAMS, 'fixes-regress': OF_THE_FIXES, panel: OF_THE_PANEL,
 };
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
 /** Every nth one: those that take the longest stand together, so each share gets some of them. */

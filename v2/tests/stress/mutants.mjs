@@ -589,6 +589,7 @@ const OF_THE_REPLIES = [
   [READING, '\\]\\s*\\.?$/', '\\]$/'], // "[my bedroom]."
   [READING, "value.trim().replace(/\\.$/, '')", "value.trim().replace(/[.!]$/, '')"],
   [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 8 * REPLY_LENGTH)'],
+  [READING, 'reply.slice(0, REPLY_LENGTH)', 'reply.slice(0, 1600)'], // less than Kindroid sends
   // an option with an explanation
   [READING, 'options === STILL_SAME && ', ''], // only of what is saved
   [READING, 'explanation.includes(wordsOf(name))', 'false'], // "yes, no longer awake"
@@ -688,16 +689,17 @@ const OF_BOTH_WITH_DREAMS = [
   [READING, 'const characters = [...text];', "const characters = [...text.replace('robe', 'shirt')];"],
   // of the sleep and the dream only what is named
   [SLEEP, 'since: slot, earlierDream', 'since: slot, wakeQuestions: 1, earlierDream'],
+  [SLEEP_FILE, 'dreamNow(before, slot)', 'null'],
+  [DREAM_CONFIG, 'DREAM_SLEEP_MS = 3 *', 'DREAM_SLEEP_MS = 4 *'],
   [DREAM_CONFIG, 'DREAM_NOTE_HOURS = 12', 'DREAM_NOTE_HOURS = 13'],
   [DREAM_WORDS, 'Earlier, while you slept, you dreamed this:', 'Earlier you dreamed this:'],
   [SLEEP_CONFIG, 'NOTE_HOURS = 12', 'NOTE_HOURS = 11'],
   [SLEEP_CONFIG, 'SAME_SLEEP_MS = 90 *', 'SAME_SLEEP_MS = 60 *'],
   [SLEEP, 'entry.isOutfitAsked ? FOLLOWS.NOTHING : FOLLOWS.OUTFIT', 'FOLLOWS.OUTFIT'],
 ];
-/** Beside those, for the version that had dreams already: in an older one there is nothing to compare these with. */
+/** Beside those, for the version that had dreams already: an older one has no reply about a dream to compare. */
 const OF_THE_FIXES = [
   ...OF_BOTH_WITH_DREAMS,
-  [DREAM_CONFIG, 'DREAM_SLEEP_MS = 3 *', 'DREAM_SLEEP_MS = 4 *'],
   [DREAM_CHECK, ' || !isReadable(reply, question.fields)', ''],
 ];
 /** The send waits until place.json is read, or cannot be. */
@@ -739,7 +741,7 @@ const JUDGES = {
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [
     judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16), judge('notes-chaos.mjs', '--worlds', 40),
-    judge('notes-cost.mjs', '--worlds', 60), judge('notes-grid.mjs'), judge('kill.mjs', '--worlds', 156), // fewer can miss the moment on a busy machine
+    judge('notes-cost.mjs', '--worlds', 60), judge('notes-grid.mjs'), judge('kill.mjs'),
     ownTests('run/sync-notes'), // what goes wrong only when a call begins in the very ms in which the time is over
   ],
   sleep: [

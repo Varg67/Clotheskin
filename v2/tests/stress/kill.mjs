@@ -19,7 +19,7 @@ import { APP, chance, iso, openPart } from './part.mjs';
 import { DREAMING, NO, REST_MAX, SLEEP_FILE, YES, isSleeping, recordOf, sleepFile, sleepsIn, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 120 }); // a world here is one pair of processes
+const part = openPart({ app: APP, seed: 1, worlds: 156 }); // pairs of processes: with fewer it can miss the moment on a busy machine
 const app = await loadApp(part.app);
 const { RESULT, readState } = app;
 const AT_ONCE = 3;

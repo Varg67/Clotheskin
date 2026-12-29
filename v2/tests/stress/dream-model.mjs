@@ -59,7 +59,7 @@ export function dreamOf(dreamed, text) {
 /** An end of its own, with the quotes and brackets that close behind it. */
 const END = /[.?!…]["'”’»)\]}]*$/u;
 /** A dream on one line as the app writes it: with a full stop when it has no end of its own. */
-export function dreamLine({ text }) {
+function dreamLine({ text }) {
   const line = text.replace(/\s+/g, ' ').trim();
   return END.test(line) ? line : `${line}.`;
 }

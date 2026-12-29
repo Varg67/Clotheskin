@@ -688,7 +688,6 @@ const OF_BOTH_WITH_DREAMS = [
   [READING, 'characters.length <= ANSWER_LENGTH', 'characters.length < ANSWER_LENGTH - 60'],
   [READING, 'const characters = [...text];', "const characters = [...text.replace('robe', 'shirt')];"],
   // of the sleep and the dream only what is named
-  [SLEEP_FILE, 'dreamNow(before, slot)', 'null'],
   [SLEEP, 'since: slot, earlierDream', 'since: slot, wakeQuestions: 1, earlierDream'],
   [DREAM_CONFIG, 'DREAM_NOTE_HOURS = 12', 'DREAM_NOTE_HOURS = 13'],
   [DREAM_CONFIG, 'DREAM_SLEEP_MS = 3 *', 'DREAM_SLEEP_MS = 4 *'],

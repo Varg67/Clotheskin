@@ -413,7 +413,7 @@ const OF_THE_DREAM = [
   ...[2, 4].map((times) => [DREAM_CONFIG, 'DREAM_QUESTIONS_MAX = 3', `DREAM_QUESTIONS_MAX = ${times}`]),
   [DREAM, 'sleep.dreamQuestions >= DREAM_QUESTIONS_MAX', 'false'],
   [DREAM, 'sleep.dream !== null || ', ''],
-  [DREAM, '>= DREAM_SLEEP_MS && ago', '> DREAM_SLEEP_MS && ago'],
+  [DREAM, '>= DREAM_SLEEP_MS;', '> DREAM_SLEEP_MS;'], // also for what a sleep does to the dream of before
   [DREAM, 'ago <= DREAM_ASK_MS', 'ago < DREAM_ASK_MS'],
   [DREAM, 'ago >= 0 && ', ''], // a clock that was ahead
   [SLEEP, 'if (said === NO && isDreamDue)', 'if (said !== YES && isDreamDue)'],
@@ -451,43 +451,43 @@ const OF_THE_DREAM = [
   [DREAM, '!isSameText(dream, NO_DREAM)', 'dream !== NO_DREAM'], // "None."
   [DREAM, '!isSameText(dream, NO_DREAM)', "!dream.toLowerCase().includes('no')"],
   [READING, "name.includes('_') ? name", "true ? name"], // the word alone, in the dream
-  [READING, '|(?:^|[^\\\\p{L}\\\\p{N}])${word}${signs}:', ''],
-  [READING, '["“”]${signs}${word}${signs}["“”]|', ''],
-  [READING, "const signs = '[^\\\\p{L}\\\\p{N}:]*'", "const signs = '\\\\s*'"], // "dream-ed"
-  [READING, "const signs = '[^\\\\p{L}\\\\p{N}:]*'", "const signs = '[^\\\\p{L}\\\\p{N}\\\\s:]*'"], // "dr eamed"
-  [READING, "const signs = '[^\\\\p{L}\\\\p{N}:]*'", "const signs = '[^\\\\p{L}\\\\p{N}]*'"], // the dream "Ed"
-  [READING, '["“”]${signs}${word}${signs}["“”]|', '"${signs}${word}${signs}"|'],
-  [READING, "asField, 'iu'", "asField, 'u'"],
+  [READING, '|(?:^|${SIGN})${word}${SIGNS_IN_NAME}:', ''],
+  [READING, '${QUOTE}${SIGNS_IN_QUOTES}${word}${SIGNS_IN_QUOTES}${QUOTE}|', ''],
+  [READING, "SIGNS_IN_NAME = '[^\\\\p{L}\\\\p{N}:]*'", "SIGNS_IN_NAME = '\\\\s*'"], // "dream-ed"
+  [READING, "SIGNS_IN_NAME = '[^\\\\p{L}\\\\p{N}:]*'", "SIGNS_IN_NAME = '[^\\\\p{L}\\\\p{N}\\\\s:]*'"], // "dr eamed"
+  [READING, "SIGNS_IN_NAME = '[^\\\\p{L}\\\\p{N}:]*'", "SIGNS_IN_NAME = '[^\\\\p{L}\\\\p{N}]*'"], // the dream "Ed"
+  [READING, "const QUOTE = `[${CLEAR_KINDS.join('')}]`", "const QUOTE = '\"'"], // curly ones
+  [READING, "asField(name), 'iu'", "asField(name), 'u'"],
   // the file
   [SLEEP, '  dreamQuestions: isCount,', '  dreamQuestions: (v) => v === undefined || isCount(v),'],
   [SLEEP, 'dream: orNull((v) =>', 'dream: orNull((v) => v === undefined ||'],
   [SLEEP, ' && (v.said === YES) === (v.text !== null)', ''],
   [SLEEP, '  earlierDream: orNull(', '  earlierDream: (v) => v === undefined || orNull('],
   // the dream that counts, after a nap
-  [DREAM, '!earlierDream || Date.parse(sleep.until) - Date.parse(sleep.since) >= DREAM_SLEEP_MS', '!earlierDream'], // kept after a long sleep
-  [DREAM, '- Date.parse(sleep.since) >= DREAM_SLEEP_MS) return null;', '- Date.parse(sleep.since) > DREAM_SLEEP_MS) return null;'],
-  [DREAM, 'new Date(at).getTime() < dreamEnds(earlierDream) ? earlierDream : null', 'earlierDream'], // kept past its 12 hours
-  [DREAM, 'new Date(at).getTime() < dreamEnds(earlierDream)', 'new Date(at).getTime() <= dreamEnds(earlierDream)'],
-  [SLEEP, 'earlierDream: dreamNow(last, slot)', 'earlierDream: null'],
-  [SLEEP, 'earlierDream: dreamNow(last, slot)', 'earlierDream: last && dreamNow({ ...last, earlierDream: null }, slot)'], // lost at the second nap
-  [SLEEP, 'earlierDream: dreamNow(last, slot)', 'earlierDream: dreamNow(last, slot) ?? last?.earlierDream ?? null'], // kept when it is over
-  [SLEEP, 'earlierDream: dreamNow(last, slot)', "earlierDream: dreamNow(last, slot) && { ...dreamNow(last, slot), until: last?.until ?? '' }"], // 12 hours more
-  [SLEEP, 'earlierDream: dreamNow(last, slot)', 'earlierDream: last?.isAsleep === false && last.dreamQuestions ? dreamNow(last, slot) : null'],
-  [DREAM, 'if (sleep.dream?.text) return', 'if (sleep.dream?.text && new Date(at).getTime() < dreamEnds(sleep)) return'], // the own one, over
+  [DREAM, ' && !isLong(sleep)', ''], // kept after a long sleep
+  [DREAM, ' && isStillTold(earlierDream, at)', ''], // kept past its 12 hours
+  [DREAM, '< Date.parse(until) + DREAM_NOTE_HOURS', '<= Date.parse(until) + DREAM_NOTE_HOURS'],
+  [SLEEP_FILE, 'dreamNow(before, slot)', 'null'],
+  [SLEEP_FILE, 'dreamNow(before, slot)', 'dreamNow(before && { ...before, earlierDream: null }, slot)'], // lost at the second nap
+  [SLEEP_FILE, 'dreamNow(before, slot)', 'dreamNow(before, slot) ?? before?.earlierDream ?? null'], // kept when it is over
+  [SLEEP_FILE, 'dreamNow(before, slot)', 'dreamNow(before, slot) && { ...dreamNow(before, slot), until: before.until }'], // 12 hours more
+  [SLEEP_FILE, 'dreamNow(before, slot)', 'before?.dreamQuestions ? dreamNow(before, slot) : null'],
+  [DREAM, 'dream.text !== null) return', 'dream.text !== null && isStillTold({ until }, at)) return'], // the own one, over
   [DREAM, 'if (!sleep || sleep.until === null) return null;', 'if (!sleep) return null;'], // while it sleeps again
   [SLEEP_FILE, 'return readSleeps(text).sleeps[kinId] ?? null;', // given to another Kin
     'const { sleeps } = readSleeps(text);\n      const other = Object.values(sleeps).find((one) => one.earlierDream);\n'
     + '      return sleeps[kinId] && { ...sleeps[kinId], earlierDream: sleeps[kinId].earlierDream ?? other?.earlierDream ?? null };'],
   // a text of more than 300 signs
-  [READING, '`${words || fits}…`', 'words || fits'],
-  [READING, '`${words || fits}…`', '`${fits}…`'], // in the middle of a word
-  [READING, '`${words || fits}…`', '`${words}…`'], // a first word without an end
-  [READING, '`${words || fits}…`', '`${words || fits} …`'],
-  [READING, 'signs.slice(0, ANSWER_LENGTH - 1)', 'signs.slice(0, ANSWER_LENGTH)'],
-  [READING, 'signs.length <= ANSWER_LENGTH', 'signs.length < ANSWER_LENGTH'],
-  [READING, 'const signs = [...text];', "const signs = text.split('');"], // a sign that takes two places
-  [READING, 'isWhole ? fits : fits', 'false ? fits : fits'], // the word that just fits
-  [READING, '/\\s/.test(signs[ANSWER_LENGTH - 1])', "signs[ANSWER_LENGTH - 1] === ' '"], // a line break
+  [READING, ".join('')) + GOES_ON", ".join(''))"],
+  [READING, '(words ? words[1]', '(false ? words[1]'], // in the middle of a word
+  [READING, "characters.slice(0, room).join('')) + GOES_ON", "'') + GOES_ON"], // a first word without an end
+  [READING, ".join('')) + GOES_ON", ".join('')) + ' ' + GOES_ON"],
+  [READING, 'room = ANSWER_LENGTH - GOES_ON.length', 'room = ANSWER_LENGTH'],
+  [READING, 'characters.length <= ANSWER_LENGTH', 'characters.length < ANSWER_LENGTH'],
+  [READING, 'const characters = [...text];', "const characters = text.split('');"], // a sign that takes two places
+  [READING, 'characters.slice(0, room + 1)', 'characters.slice(0, room)'], // the word that just fits
+  [READING, '/^(.*\\S)\\s/su', '/^(.*\\S) /su'], // a line break behind a word
+  [READING, '/^(.*\\S)\\s/su', '/^(.*\\S)\\s/u'], // and one between words
   // the words of the question
   [DREAM_WORDS, 'You slept from about', 'You slept from'],
   [DREAM_WORDS, "wallClock(tz);\n", "wallClock('UTC');\n"],
@@ -495,7 +495,7 @@ const OF_THE_DREAM = [
   // the note
   [DREAM_CONFIG, 'DREAM_NOTE_HOURS = 12', 'DREAM_NOTE_HOURS = 11'],
   [DREAM_WORDS, 'Earlier, while you slept, you dreamed this:', 'In your last sleep you dreamed this:'],
-  [DREAM_WORDS, ' || now.getTime() >= dreamEnds(dream)', ''],
+  [DREAM_WORDS, ' || !isStillTold(dream, now)', ''],
   [DREAM, "[.?!…][\"'\\p{Pf}\\p{Pe}]*$", '[.?!][\"\'\\p{Pf}\\p{Pe}]*$'],
   [DREAM, "[\"'\\p{Pf}\\p{Pe}]*$", '$'],
   [DREAM, 'ENDED.test(line) ? line : `${line}.`', '`${line}.`'],
@@ -514,30 +514,31 @@ const OF_THE_DREAM_CARDS = [
   [DREAM_TEXT, 'return isDue ?', 'return false ?'],
   [DREAM, 'sleep.dreamQuestions >= DREAM_QUESTIONS_MAX', 'false'],
   [DREAM, 'ago <= DREAM_ASK_MS', 'true'],
-  [DREAM, '- Date.parse(sleep.since) >= DREAM_SLEEP_MS && ago', '> 0 && ago'], // a nap
+  [DREAM, 'isLong(sleep) && ago >= 0', 'ago >= 0'], // a nap
   [DREAM, 'if (!sleep || sleep.until === null) return null;', 'if (!sleep) return null;'], // while it sleeps again
   [DREAM_TEXT, 'text: dreamSentence(dream.text)', 'text: dream.text'],
   [SLEEP_CARD, "$('sleep-parts').hidden = dream === null;", ''],
   [SLEEP_CARD, "setText('dream', dream ? dream.text : '');", "$('dream').innerHTML = dream ? dream.text : '';"],
   // the dream of an earlier sleep
-  [DREAM_TEXT, 'const dream = dreamNow(sleep, at);', 'const dream = dreamNow(sleep && { ...sleep, earlierDream: null }, at);'],
-  [SLEEP_CARD, "$('dream-from').hidden = !dream?.isEarlier;", ''], // hidden for good
-  [SLEEP_CARD, 'From the sleep that ended at about', 'From the sleep until about'],
-  [SLEEP_CARD, 'times.near(dream.until, now)', 'times.near(saved.until, now)'],
-  [SLEEP_CARD, 'toldDream(saved, kindroidTime(now, view))', 'toldDream(saved, saved && saved.until)'], // longer than 12 hours
-  [DREAM_TEXT, 'isEarlier: dream === sleep.earlierDream', 'isEarlier: true'],
-  ['screen/index.html', '<dd id="dream-from" class="small" hidden>', '<dd id="dream-from" hidden>'],
+  [DREAM_TEXT, 'dreamNow(sleep, new Date(', 'dreamNow(sleep && { ...sleep, earlierDream: null }, new Date('],
+  [SLEEP_CARD, "setText('dream-note', dream ? dream.note : '');", ''],
+  [DREAM_TEXT, 'From the sleep that ended at about', 'From the sleep until about'],
+  [DREAM_TEXT, 'times.when(dream.until, now)', 'times.when(sleep.until, now)'],
+  [SLEEP_CARD, 'toldDream(saved, near)', 'toldDream(saved, view)'], // with the day beside the hour
+  [DREAM_TEXT, 'dreamNow(sleep, new Date(kindroidTime(now, view)))', 'dreamNow(sleep, sleep && sleep.until)'], // longer than 12 hours
+  [DREAM_TEXT, 'dream.isEarlier ? `From', 'true ? `From'],
+  ['screen/index.html', '<dd id="dream-note" class="muted small">', '<dd id="dream-note" class="muted">'],
   // a promise to ask again, of an app that asks nothing
-  [CARDS, 'settings?.run === RUN.RUNNING', 'settings?.run !== RUN.STOPPED'],
-  [CARDS, 'settings?.run === RUN.RUNNING', 'settings?.run !== RUN.PAUSED'],
-  [CARDS, 'settings?.run === RUN.RUNNING', 'settings !== null'],
-  [CARDS, 'settings?.run === RUN.RUNNING', 'false'],
+  [CARDS, '(isRunning(view) ? ` The app asks', "(view.settings?.run !== 'stopped' ? ` The app asks"],
+  [CARDS, '(isRunning(view) ? ` The app asks', "(view.settings?.run !== 'paused' ? ` The app asks"],
+  [CARDS, '(isRunning(view) ? ` The app asks', '(view.settings ? ` The app asks'],
+  [CARDS, '(isRunning(view) ? ` The app asks', '(false ? ` The app asks'],
   [CARDS, 'isRunning(view) ? `, and asks again ${card.again}` : \'\'', '`, and asks again ${card.again}`'],
   // the name of another Kin than the chosen one
-  [TEXTS, "kinId === view.kinId ? '' :", "true ? '' :"],
-  [TEXTS, "kinId === view.kinId ? '' :", "false ? '' :"], // for the chosen one too
-  [TEXTS, "?? 'Another Kin'", "?? 'A Kin'"],
-  [TEXTS, "kinId === view.kinId ? '' :", "kinId === view.kinId || result !== RESULT.OK ? '' :"], // a failed send
+  [TEXTS, "if (kinId === null || kinId === view.kinId) return '';", "return '';"],
+  [TEXTS, ' || kinId === view.kinId) return', ') return'], // for the chosen one too
+  [TEXTS, 'atStart(NAMELESS)', "'A Kin'"],
+  [TEXTS, 'whomText(kinId, view) + (', "(result === RESULT.OK ? whomText(kinId, view) : '') + ("], // a failed send
   [DRAW, 'logLine(last, view)', 'logLine({ ...last, kinId: view.kinId }, view)'], // only in the list
   [DRAW, 'logLine(entry, view)', 'logLine({ ...entry, kinId: view.kinId }, view)'], // only in "Last send"
   ['screen/index.html', '<dt>Dream</dt>', '<dt>Dreamed</dt>'],
@@ -683,12 +684,12 @@ const OF_BOTH_WITH_DREAMS = [
   [RECORDS, 'result: RESULT.INTERRUPTED, kinId }', 'result: RESULT.INTERRUPTED, kinId: null }'],
   [SEND, 'ms, result, kinId };', 'ms: ms + 1, result, kinId };'],
   // of a text only a long one, and that at a word
-  [READING, '`${words || fits}…`', 'words || fits'],
-  [READING, 'signs.length <= ANSWER_LENGTH', 'signs.length < ANSWER_LENGTH - 60'],
-  [READING, 'const signs = [...text];', "const signs = [...text.replace('robe', 'shirt')];"],
+  [READING, ".join('')) + GOES_ON", ".join(''))"],
+  [READING, 'characters.length <= ANSWER_LENGTH', 'characters.length < ANSWER_LENGTH - 60'],
+  [READING, 'const characters = [...text];', "const characters = [...text.replace('robe', 'shirt')];"],
   // of the sleep and the dream only what is named
-  [SLEEP, 'earlierDream: dreamNow(last, slot)', 'earlierDream: null'],
-  [SLEEP, 'earlierDream: dreamNow(last, slot)', 'wakeQuestions: 1, earlierDream: dreamNow(last, slot)'],
+  [SLEEP_FILE, 'dreamNow(before, slot)', 'null'],
+  [SLEEP, 'since: slot, earlierDream', 'since: slot, wakeQuestions: 1, earlierDream'],
   [DREAM_CONFIG, 'DREAM_NOTE_HOURS = 12', 'DREAM_NOTE_HOURS = 13'],
   [DREAM_CONFIG, 'DREAM_SLEEP_MS = 3 *', 'DREAM_SLEEP_MS = 4 *'],
   [DREAM_CHECK, ' || !isReadable(reply, question.fields)', ''],

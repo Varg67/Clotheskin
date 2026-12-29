@@ -1,7 +1,7 @@
 // The stress battery of the clock, its connection, the notes to the Kin, its sleep and its dreams: more than two hours, and exit
 // code 1 when any part finds something wrong.
-//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep|dream]] [--seed <number>]
-//     [--block 1 --of 2] [--list]
+//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep|dream|fixes]]
+//     [--seed <number>] [--block 1 --of 2] [--list]
 // `--block 1 --of 2` runs one half of the parts, about an hour on four processors, and `--block 2 --of 2` the other: together they
 // have every part once. Give both the same other options. `--list` only names the parts.
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives
@@ -24,7 +24,10 @@ const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
  * The groups of mutants.mjs, each in so many shares that none takes more than some 23 minutes beside three others.
  * `panel` needs the official `kin`.
  */
-const BROKEN = { clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 2, sleep: 5, dream: 3, cards: 2, 'dream-cards': 1, regress: 2 };
+const BROKEN = {
+  clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 2, sleep: 5, dream: 5, cards: 2, 'dream-cards': 3,
+  regress: 2, 'dream-regress': 1, 'fixes-regress': 1,
+};
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
 const mutantsOf = (group, shares = 1) => Array.from({ length: shares }, (_, i) => (
   ['mutants.mjs', '--group', group, ...(shares > 1 ? ['--share', i + 1, '--of', shares] : [])]));

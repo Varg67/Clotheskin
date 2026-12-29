@@ -25,11 +25,10 @@ const TEXTS = [
   'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
   '[a] and [b]', '[a] and [b].', 'in bed [now].', 'same as before', 'home_office', 'the [red] room', 'in bed.', 'I dreamed of a dream', 'null and void', 'unknown place', 'the "place": "x"',
 ];
-/**
- * Texts of all the signs that are kept, and longer ones. They take the longest to read, so few replies have one, and none has two:
- * Kindroid sends about 1,900 signs, and the documents do not say how much of a longer reply is read.
- */
+/** Texts of all the signs that are kept, and longer ones. They take the longest to read, so few replies have one or two. */
 const LONG_SHARE = 0.2;
+/** Room for the fields of a reply, in signs: said twice they still are what Kindroid sends, about 1,900. More is not in the documents. */
+const FIELDS_MAX = 900;
 const LONG_TEXTS = [
   'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'left and right '.repeat(24), 'left\nand right\n'.repeat(24), `${'x'.repeat(TEXT_MAX - 1)} y`, `${'x'.repeat(TEXT_MAX)} y`, '👗 '.repeat(TEXT_MAX), '👗'.repeat(TEXT_MAX + 40),
 ];
@@ -175,8 +174,11 @@ function saysOption(text, field, option) {
 
 /** Every field filled in once: what is written, and what it says. */
 function fillAll(fields) {
-  const long = random.is(LONG_SHARE) ? random.pick(Object.keys(fields)) : null;
-  const filled = Object.entries(fields).map(([name, field]) => [name, fill(field, name === long)]);
+  const fillWith = (long) => Object.entries(fields).map(([name, field]) => [name, fill(field, long.includes(name))]);
+  const sizeOf = (filled) => [...JSON.stringify(filled.map(([name, { written }]) => [name, written]))].length;
+  const long = random.is(LONG_SHARE) ? [0, 1].map(() => random.pick(Object.keys(fields))) : [];
+  let filled = fillWith(long);
+  if (sizeOf(filled) > FIELDS_MAX) filled = fillWith(long.slice(1));
   const [all, says] = ['written', 'says'].map((what) => Object.fromEntries(filled.map(([name, one]) => [name, one[what]])));
   return { fields, all, says };
 }

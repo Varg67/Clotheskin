@@ -673,6 +673,15 @@ async function anotherKin(s) {
   s.same('a send to a Kin that is not in the list', nameIn(await last()), 'Another Kin \u00b7 ');
 }
 
+/** Beside story 55: without a chosen Kin each send has its name, and before the list came nobody knows it. */
+const nobodyChosen = (whose) => async (s) => {
+  await s.until('10:18');
+  s.same('a send to the chosen Kin', nameIn((await s.day.texts())['last-result']), '');
+  await s.day.put(FILES.CHOSEN_KIN, JSON.stringify({ ...JSON.parse(await s.panel.file(FILES.CHOSEN_KIN)), kinId: null }));
+  await s.day.wait(MINUTE + SECOND);
+  s.same('a send, and no Kin is chosen', nameIn((await s.day.texts())['last-result']), `${whose} \u00b7 `);
+};
+
 const NIGHTS = {
   async 49(s) {
     goesToBed(s);
@@ -915,6 +924,7 @@ const RUNS = [
   ['42', afterTheThird, { play: '22:02', every: 60 }], ['44', asleepAgain, { play: '22:02', every: 60 }],
   ...unreadable.map((tell) => ['41', tell, { play: '22:02', every: 60 }]),
   ...[stopIsLost, choicesAreLost, damagedInPause].map((tell) => ['dream-54', tell, { play: '22:02', every: 60 }]), ['dream-55', anotherKin, { every: 15 }],
+  ['dream-55', nobodyChosen(ISA.name)], ['dream-55', nobodyChosen('Another Kin'), { isRunning: true, trouble: { kins: { silent: true } } }],
   ...STRANGE.map((dream) => ['45', shownAsText(dream), { play: '22:02', every: 60 }]),
   ...[byKey, byHomeAndEnd, byFinger].flatMap((hand) => [15, 60].map((every) => ['62', backAgain(hand), { every }])),
 ];

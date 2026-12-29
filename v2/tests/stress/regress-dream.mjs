@@ -151,13 +151,17 @@ export class Dreams {
     return { ...start, state: text === undefined ? state : { ...state, reply: { ...reply, text } } };
   }
 
-  /** Whether each `earlierDream` in sleep.json is right after a start, or as it was. The rest of the file is compared. */
+  /**
+   * Whether each `earlierDream` in sleep.json is right after a start: as it was while the sleep is the same, and as the model has it
+   * when another one has begun. The rest of the file is compared.
+   */
   isEarlierRight(before, after, slot) {
     const [was, is] = [before, after].map((text) => sleepsOf(text).sleeps);
     return Object.entries(is).every(([kin, sleep]) => {
-      const now = recordOf(sleep).earlierDream;
+      const now = recordOf(sleep);
       const old = recordOf(was[kin] ?? null);
-      return isDeepStrictEqual(now, old?.earlierDream) || isDeepStrictEqual(now, afterAnswer(old, this.said, slot)?.earlierDream);
+      const right = old && old.since === now.since ? old : afterAnswer(old, this.said, slot);
+      return isDeepStrictEqual(now.earlierDream, right?.earlierDream);
     });
   }
 

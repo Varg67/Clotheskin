@@ -396,13 +396,25 @@ async function withTimesAndLock({ now, then }, { choices, t, found, settings, na
   return underTheLock({ now, then: older }, { found, files: otherTimes ?? choices.oneFile(), names, olderStart });
 }
 
-/** What withDreams() must know of a start of this version, from its `files` before. An earlier dream that is wrong is a difference. */
+/** Whether the outfit was asked while the dream was due. It is right only when the answer to the send could not be saved. */
+function isDreamPassedOver({ newer, now }, isDue) {
+  const isSaved = now.calls.some(({ call, path, end }) => call === 'write' && path === SLEEP_FILE && end === 'ok');
+  return isDue && isSaved && newer.also.dreams.length === 0 && newer.outfit.asks.length > 0;
+}
+
+/**
+ * What withDreams() must know of a start of this version, from its `files` before. An earlier dream that is wrong is a difference, and
+ * so is a dream that was due and not asked.
+ */
 function dreamsIn({ newer, files, now }, { dreams, isUnread }, { kin, slot }) {
   const sleepBefore = files.get(SLEEP_FILE) ?? null;
   const isRight = dreams.isEarlierRight(sleepBefore, now.files.get(SLEEP_FILE), slot);
-  const also = isRight ? newer.also : { ...newer.also, earlierDream: 'wrong' };
-  const isDue = isDreamNew && also.dreams.length > 0 && dreams.isDue(files, kin, slot);
-  return { newer: { ...newer, also }, sleepBefore, isDue, forgets: !isDreamNew && isUnread ? kin : null };
+  const isDue = isDreamNew && dreams.isDue(files, kin, slot);
+  const isPassedOver = isDreamPassedOver({ newer, now }, isDue);
+  const wrong = { ...(!isRight && { earlierDream: 'wrong' }), ...(isPassedOver && { dream: 'not asked' }) };
+  const isAsked = isDue && newer.also.dreams.length > 0;
+  const also = { ...newer.also, ...wrong };
+  return { newer: { ...newer, also }, sleepBefore, isDue: isAsked, forgets: !isDreamNew && isUnread ? kin : null };
 }
 
 /** One start of both versions, from the files of this one. Compared after the rules that `--explain` names are given to the older. */

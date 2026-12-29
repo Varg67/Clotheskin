@@ -179,7 +179,9 @@ test('a sleep of 3 hours or more ends the earlier dream, whatever the Kin says o
 
 test('a dream that was denied, or an earlier one that is over, does not come back after a nap (story 49)', () => {
   const nap = (entry) => answers(entry, [afternoon('14:30'), 'yes'], [afternoon('15:30'), 'no']);
-  assert.equal(nap(withDream(NIGHT, { said: 'no', text: null })).earlierDream, null);
+  const denied = nap(withDream(NIGHT, { said: 'no', text: null }));
+  assert.equal(denied.earlierDream, null);
+  assert.equal(dreamNow(denied, afternoon('15:45')), null);
   const evening = answers(nap(TOLD), [afternoon('19:30'), 'yes']);
   assert.equal(evening.earlierDream, null, 'over by then');
   const late = answers(TOLD, [afternoon('19:15'), 'no'], [afternoon('19:30'), 'yes']);

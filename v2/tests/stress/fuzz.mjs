@@ -73,6 +73,9 @@ function check(settings, state) {
   return minutes > (isResting ? REST_BLOCKED_MAX : BLOCKED_MAX) ? `the next send is ${minutes} minutes away` : null;
 }
 
+/** An entry of the log without its Kin is as damaged as one without any other field. A missed send has none, and says so. */
+const namesItsKin = ({ kinId }) => kinId === null || typeof kinId === 'string';
+
 let valid = 0;
 const READERS = [app.readRun, app.readInterval, app.readChosenKin, app.readState];
 const SAVED = [...CHOICES, STATE];
@@ -84,6 +87,7 @@ for (let n = 0; n < part.files; n += SAVED.length) {
     const [run, interval, chosenKin, state] = contents.map((one, i) => one ?? READERS[i](JSON.stringify(SAVED[i])));
     const wrong = check(app.joined({ run, interval, chosenKin }), state);
     if (wrong) part.note(part.seed, `${wrong}: ${texts.join(' and ')}`);
+    if (!state.log.every(namesItsKin)) part.note(part.seed, `a send without its Kin is no damage: ${texts.at(-1)}`);
   } catch (error) {
     part.note(part.seed, `${error}: ${texts.join(' and ')}`);
   }

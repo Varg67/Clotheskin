@@ -25,7 +25,11 @@ const TEXTS = [
   'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
   '[a] and [b]', '[a] and [b].', 'in bed [now].', 'same as before', 'home_office', 'the [red] room', 'in bed.', 'I dreamed of a dream', 'null and void', 'unknown place', 'the "place": "x"',
 ];
-/** Texts of all the signs that are kept, and longer ones. They take the longest to read, so they are few. */
+/**
+ * Texts of all the signs that are kept, and longer ones. They take the longest to read, so few replies have one, and none has two:
+ * Kindroid sends about 1,900 signs, and the documents do not say how much of a longer reply is read.
+ */
+const LONG_SHARE = 0.2;
 const LONG_TEXTS = [
   'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'left and right '.repeat(24), 'left\nand right\n'.repeat(24), `${'x'.repeat(TEXT_MAX - 1)} y`, `${'x'.repeat(TEXT_MAX)} y`, '👗 '.repeat(TEXT_MAX), '👗'.repeat(TEXT_MAX + 40),
 ];
@@ -40,11 +44,11 @@ function newFields() {
   return Object.fromEntries((names.length ? names : ['place']).map((name) => [name, random.is(0.5) ? 'text' : random.pick(OPTIONS)]));
 }
 
-/** One field as the Kin fills it in: what is `written`, and what it `says`, null when it is not known. */
-function fill(field) {
+/** One field as the Kin fills it in: what is `written`, and what it `says`, null when it is not known. `isLong`: with a long text. */
+function fill(field, isLong) {
   if (field === 'text') {
     if (random.is(0.15)) return { written: random.pick(NOT_KNOWN), says: null };
-    const text = random.pick(random.is(0.05) ? LONG_TEXTS : TEXTS);
+    const text = random.pick(isLong ? LONG_TEXTS : TEXTS);
     const written = random.pick([same, same, same, same, same, same, same, same, wrapped, wrappedAndStopped, (one) => `  ${one} `])(text);
     return { written, says: kept(unwrapped(written)) };
   }
@@ -171,7 +175,8 @@ function saysOption(text, field, option) {
 
 /** Every field filled in once: what is written, and what it says. */
 function fillAll(fields) {
-  const filled = Object.entries(fields).map(([name, field]) => [name, fill(field)]);
+  const long = random.is(LONG_SHARE) ? random.pick(Object.keys(fields)) : null;
+  const filled = Object.entries(fields).map(([name, field]) => [name, fill(field, name === long)]);
   const [all, says] = ['written', 'says'].map((what) => Object.fromEntries(filled.map(([name, one]) => [name, one[what]])));
   return { fields, all, says };
 }

@@ -463,7 +463,7 @@ const NOBODY_KNOWS = (name) => theSleep('Sleep not known', `The next send asks $
 async function saysInTheMorning(s, { text = '', line = '' }, more) {
   goesToBed(s, more);
   await openAt(s, '32:00');
-  await s.shows({ ...theSleep('Awake', [NIGHT, text].filter(Boolean).join(' ')), [DREAM_LINE]: line });
+  await s.shows({ ...theSleep('Awake', [NIGHT, text].filter(Boolean).join(' ')), [DREAM_LINE]: line, [DREAM_FROM]: '' });
 }
 const NIGHT = 'Slept from about 23:15 to about 07:30.';
 const BEACH = 'I was walking on a beach';
@@ -517,7 +517,7 @@ async function asleepAgain(s) {
   await openAt(s, '32:40');
   await s.shows({ ...theSleep('Asleep', `${SINCE} The time to wake up is not known.`), [DREAM_LINE]: '' });
   await openAt(s, '34:40');
-  await s.shows({ ...theSleep('Awake', 'Slept from about 23:15 to about 10:30.'), [DREAM_LINE]: `${BEACH}.` });
+  await s.shows({ ...theSleep('Awake', 'Slept from about 23:15 to about 10:30.'), [DREAM_LINE]: `${BEACH}.`, [DREAM_FROM]: '' });
 }
 
 /** Story 45: a dream with signs of a page in it, or a very long one. It is shown as text, and nothing is wider than the phone. */

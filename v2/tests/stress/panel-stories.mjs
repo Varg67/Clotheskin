@@ -503,6 +503,17 @@ async function afterTheThird(s) {
   await s.shows({ ...theSleep('Awake', NIGHT), [DREAM_LINE]: '' });
 }
 
+/** Beside story 44: it tells its dream and sleeps again within 90 minutes. That is the same sleep, and the card is silent until it ends. */
+async function asleepAgain(s) {
+  goesToBed(s, { sleeps: { '23:15': YES, [AWAKE_AT]: NO, '32:15': YES, '34:15': NO }, ...told(BEACH) });
+  await openAt(s, '31:50');
+  await s.shows({ [DREAM_LINE]: `${BEACH}.` });
+  await openAt(s, '32:40');
+  await s.shows({ ...theSleep('Asleep', `${SINCE} The time to wake up is not known.`), [DREAM_LINE]: '' });
+  await openAt(s, '34:40');
+  await s.shows({ ...theSleep('Awake', 'Slept from about 23:15 to about 10:30.'), [DREAM_LINE]: `${BEACH}.` });
+}
+
 /** Story 45: a dream with signs of a page in it, or a very long one. It is shown as text, and nothing is wider than the phone. */
 const STRANGE = ['<b>I fell</b><img src="x"> & "woke" up', `I ran ${'on and '.repeat(41)}on`, `I ran ${'o'.repeat(294)}`];
 const shownAsText = (dream) => async (s) => {
@@ -756,7 +767,7 @@ const RUNS = [
   ['7', night, { play: '00:20' }],
   ...[AHEAD.fast, AHEAD.slow].map((ahead) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead }]),
   ...Object.entries(NIGHTS).map(([number, tell]) => [number, tell, { play: PLAY[number] ?? '22:02', every: OF_THE_SLEEP[number] }]),
-  ['42', afterTheThird, { play: '22:02', every: 60 }],
+  ['42', afterTheThird, { play: '22:02', every: 60 }], ['44', asleepAgain, { play: '22:02', every: 60 }],
   ...STRANGE.map((dream) => ['45', shownAsText(dream), { play: '22:02', every: 60 }]),
   ...[byKey, byHomeAndEnd, byFinger].flatMap((hand) => [15, 60].map((every) => ['62', backAgain(hand), { every }])),
 ];

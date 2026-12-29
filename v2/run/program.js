@@ -49,7 +49,7 @@ async function tick({ settings, found: { state, isNew, hasChanged }, wanted, sce
     return { ok: true, message: settings.run === RUN.RUNNING ? 'Not time to send yet.' : 'Sending is off.' };
   }
   const count = isNew ? 0 : missedSends(settings, state, now); // a state that starts over cannot know
-  const missed = { slot: nextSlot(settings, state, now), at, ms: null, result: RESULT.MISSED, count };
+  const missed = { slot: nextSlot(settings, state, now), at, ms: null, result: RESULT.MISSED, count, kinId: null };
   const counted = isNewCount(settings, state, now) ? withoutFailures(state) : state;
   const notes = takeBackFirst({ kinId: settings.kinId, wanted, scene }, io);
   const sent = { settings, state: count > 0 ? withEntry(counted, missed) : counted, save, notes, sleep, slot: slotOf(now), at, io };

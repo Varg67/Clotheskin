@@ -38,7 +38,7 @@ export async function send({ settings: { kinId }, state, save, notes, sleep: sle
   const isKept = result === RESULT.OK;
   const { asleep } = isKept ? place.said(text) : { asleep: null }; // a reply that is thrown away says nothing
   const sent = { ...sending, sending: null };
-  const entry = { slot, at, ms, result };
+  const entry = { slot, at, ms, result, kinId };
   const after = replied ? withRest(withoutFailures(withEntry(sent, entry)), sleep.rest(asleep)) : withFailure(sent, entry, result);
   if (isKept) after.reply = { kinId, at: io.now().toISOString(), ms, text };
   await save(after);

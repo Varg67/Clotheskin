@@ -10,10 +10,21 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 |---|---|---|
 | 1 | Às 07:30 diz que acordou | Depois da resposta, o app pergunta o sonho, e não a roupa. A pergunta diz "You slept from about 23:15 to about 07:30." |
 | 2 | Envio das 08:30 | Pergunta a roupa, como sempre. O sonho não é perguntado de novo |
-| 3 | Início das 07:45 | O app conta os dois avisos: o do sono, e "In your last sleep you dreamed this: I was walking on a beach." |
+| 3 | Início das 07:45 | O app conta os dois avisos: o do sono, e "Earlier, while you slept, you dreamed this: I was walking on a beach." |
 | 4 | O dia segue | Nenhum dos dois é contado de novo. Os dois são retirados às 19:30 |
 | 5 | Dorme de novo às 23:30 | Nada do sonho anterior vai em nenhuma pergunta. De manhã o app pergunta o sonho do sono novo |
 | 6 | Dorme de novo às 14:30, com os avisos ainda no Kin | Os dois são retirados às 14:45 |
+
+## Um cochilo depois da noite
+
+Todos continuam o cenário 6: o Kin conta o sonho às 07:30 e dorme de novo às 14:30.
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 46 | Às 15:30 diz que acordou | O cochilo tem 1 hora: a roupa. Às 15:45 o app conta os dois avisos: o do sono, com as horas do cochilo, e o do sonho da noite, com a mesma frase. O do sonho é retirado às 19:30, e o do sono às 03:30 |
+| 47 | Acorda às 15:30 e cochila de novo das 17:30 às 18:30 | Às 18:45 o sonho da noite é contado outra vez. Sai às 19:30 |
+| 48 | Diz 17:30 como hora de acordar, e acorda às 17:30 | São 3 horas: o app pergunta o sonho deste sono. O da noite não volta, também se o Kin agora diz "no" ou nunca responde |
+| 49 | O mesmo cochilo do 46, mas às 07:30 o Kin tinha dito "no" | Nenhum aviso de sonho |
 
 ## Quando não se pergunta
 
@@ -39,10 +50,12 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 | 19 | O sonho, sem o campo `dreamed`, também quando o texto diz "I dreamed of a beach" | Vale o sonho |
 | 20 | "unknown", "maybe" ou "yes, no", com um texto ao lado | Não é conhecido. Nenhum aviso de sonho |
 | 21 | "yes, a strange one" com o sonho | Vale o sonho |
-| 22 | Uma resposta vazia, ou sem JSON | Conta como resposta. Não é conhecido, e o app não pergunta de novo |
+| 22 | Uma resposta vazia, ou o sonho contado sem JSON, e às 08:30 o sonho no JSON | A primeira não conta. O app pergunta de novo às 08:30, salva o sonho, e a roupa espera até as 09:30 |
 | 23 | O sonho vem com aspas dentro, ou o JSON vem mal escrito de um dos jeitos que o app lê | O sonho é lido inteiro. No aviso, as aspas duplas viram simples |
 | 24 | O sonho vem sem ponto final | O aviso e a tela põem um. Com "!" ou "?" no fim, não |
-| 25 | O sonho tem 400 letras | Ficam as primeiras 300 |
+| 25 | O sonho tem 400 letras | Ficam no máximo 300, até o fim de uma palavra, com "…" logo depois dela e sem ponto final |
+| 50 | Todas as respostas vêm sem JSON | Pergunta às 07:30, 08:30 e 09:30, e a roupa às 10:30. Nenhum aviso de sonho |
+| 51 | "no" com o nome do campo estragado, `"dream-ed":"no"` ou `,dreamed":"no"`, e um texto em `dream` | Não é conhecido. Nenhum aviso de sonho |
 
 ## Quando algo falha, e você mexendo
 
@@ -67,17 +80,26 @@ O que o app tem que fazer com o sonho do Kin, escrito a partir do contrato em [d
 |---|---|---|
 | 38 | Aberta às 08:00 | "Slept from about 23:15 to about 07:30." Embaixo, em linha própria: "Dream", e "I was walking on a beach." |
 | 39 | Respondeu "no" | "No dream remembered." no lugar do sonho |
-| 40 | Resposta que não dá para ler | "The dream is not known." |
-| 41 | A pergunta das 07:30 não chegou, tela às 08:00 | "Isa has not told a dream yet." |
+| 40 | Respondeu "unknown" | "The dream is not known." |
+| 41 | A pergunta das 07:30 não chegou, ou a resposta não dá para ler, tela às 08:00 | "Isa has not told a dream yet." |
 | 42 | O mesmo, com o app em Pause desde as 07:50, tela às 11:00. Ou sem Pause, depois da terceira pergunta sem resposta | A frase do sonho sumiu |
 | 43 | Depois do cochilo do cenário 7 | O cartão não fala de sonho |
 | 44 | Dorme de novo às 23:30, tela às 23:40 | "Asleep", sem o sonho |
 | 45 | O sonho traz `<b>` ou uma frase muito longa | Aparece como texto, e cabe no celular |
+| 52 | O cochilo do cenário 46, tela às 15:50 | "Slept from about 14:30 to about 15:30.", o sonho da noite em "Dream" e, em letra pequena, "From the sleep that ended at about 07:30." |
+| 53 | O mesmo, tela às 19:35 | O sonho e a linha pequena sumiram |
+
+E duas que não são do sonho, corrigidas junto com ele:
+
+| | O que acontece | O que tem que acontecer |
+|---|---|---|
+| 54 | Um cartão diz que o app pergunta de novo, e o app vai para Stop ou Pause | A promessa some dos três cartões. Com Play, volta |
+| 55 | Troca do Kin Isa para o Kin B às 08:00 | "Last send" e a lista dizem "Isa · Reply in 4 s". Depois do primeiro envio ao B, "Last send" não traz nome, e a lista ainda diz Isa nos envios dela |
 
 ## Sempre
 
 - Um sono guarda no máximo uma resposta sobre o sonho, o app pergunta no máximo 3 vezes, e o sonho nunca é perguntado enquanto o Kin dorme.
 - Nunca mais de uma pergunta depois do envio.
 - O sonho nunca muda o resultado de um envio, o ritmo, o descanso nem o semáforo.
-- Um sonho nunca aparece com outro sono nem com outro Kin.
+- Um sonho nunca aparece com outro Kin. Com outro sono, só depois de um cochilo de menos de 3 horas, por até 12 horas depois da noite dele, e a tela diz de qual sono ele é.
 - O texto do sonho nunca aparece no log nem no fim do envio.

@@ -70,6 +70,14 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 28/12/2026 | A pergunta do sonho sem resposta sai no máximo 3 vezes, e nunca mais de 3 horas depois de acordar |
 | 28/12/2026 | O sonho tem uma linha própria no cartão do sono, com o nome "Dream" |
 | 28/12/2026 | Aprovada a frase de apresentação do app que fala do sonho |
+| 29/12/2026 | Um cochilo de menos de 3 horas não apaga o sonho da noite. Ele vale até 12 horas depois daquela noite |
+| 29/12/2026 | O aviso do sonho passa a ser "Earlier, while you slept, you dreamed this: ...", que serve também depois de um cochilo. A tela diz então "From the sleep that ended at about 07:00." |
+| 29/12/2026 | Uma resposta sobre o sonho que não dá para ler não conta: o app pergunta de novo, dentro das 3 vezes |
+| 29/12/2026 | Um "no" conta também quando o nome do campo veio estragado |
+| 29/12/2026 | Um texto com mais de 300 letras termina numa palavra inteira, com "…". Vale também para lugar, ação e roupa |
+| 29/12/2026 | Com o app em Stop ou Pause, os cartões não prometem perguntar de novo |
+| 29/12/2026 | A lista de envios guarda de qual Kin foi cada um, e a tela mostra o nome quando não é o escolhido |
+| 29/12/2026 | Aceitos como limite três casos do sonho: "I can't remember it", o Kin de cerca de 40 segundos e o segundo aviso com o Kindroid muito lento |
 
 ## Limites conhecidos, deixados como estão
 
@@ -97,13 +105,16 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Os avisos ao Kin valem também em conversas de grupo e em ligações. Um sonho pode trazer algo de uma cena particular. Quem não quiser tira o app do grupo nas configurações do Kindroid.
 - Quem dorme 3 horas ou mais, conta o sonho e dorme de novo em até 90 minutos está no mesmo sono: o app não pergunta outro sonho e volta a contar o primeiro.
 - Se o Kin leva perto de 1 minuto para responder e o Kindroid também está lento, uma das 3 perguntas do sonho pode ser contada sem sair.
+- Se o Kin diz "yes" e escreve "I can't remember it" ou "none that I remember", isso é contado como um sonho. O app não lê as palavras dele.
+- Um Kin que leva cerca de 40 segundos por resposta fica sem a pergunta que vem depois do lugar, como a da roupa. O cartão não diz que é por causa da demora. A velocidade do Kin real ainda precisa ser vista.
+- Com o Kindroid muito lento, contar também o sonho pode tirar a vez da pergunta da roupa daquele envio. Nas comparações aconteceu em 2 de cerca de 7.800 inícios.
+- Um Pause depois de um cochilo pode deixar o aviso do sonho com o Kin até quase 24 horas depois da noite: em Pause nada é retirado.
 - "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa. "nothing" também, na roupa.
 - No JSON mal escrito, uma `}` logo depois de uma aspa ou de um apóstrofo dentro do texto termina o texto ali: "Isa's room" pode virar "Isa".
 - No JSON mal escrito, se o primeiro nome perdeu a aspa da frente e o Kin responde o campo de novo, vale a segunda resposta.
 - Numa noite com várias interrupções curtas, as três perguntas da hora acabam, e o app segue perguntando o lugar no ritmo até de manhã.
 - Com o app parado, o cartão do sono ainda pode dizer "The next send asks Isa if they are asleep."
 - Uma retirada de aviso que falha nos últimos segundos de um quarto de hora é tentada mais uma vez no mesmo início, e o aviso antigo pode ficar 15 minutos a mais.
-- A lista de envios não diz a qual Kin cada um foi.
 - Um Kin que sempre leva mais de 65 segundos para responder, com a régua em 15 minutos, não recebe avisos novos. A retirada funciona.
 - Se a hora do servidor do Kindroid estiver errada, um aviso antigo pode ficar com o Kin até o fim do prazo dele. Se ela esteve até 1 hora adiantada, um aviso pode faltar por esse tempo. Mais do que isso, só se o módulo também passar a pedir o mesmo aviso por muito mais horas.
 - Uma retirada lenta tira até 8 segundos do tempo de resposta do Kin. Um Kin que já demoraria mais de 1 minuto pode passar do tempo naquele envio.
@@ -122,7 +133,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Num sono de umas 12 horas e meia ou mais, o app pode não parar: as três perguntas da hora acabam cedo demais. Com a régua em 15 minutos, são umas 50 perguntas do lugar na noite.
 - Numa viagem que muda o fuso durante o sono, o app volta na hora do fuso de antes.
 - O lugar e a roupa salvos não vencem. Depois de dias parado, a pergunta ainda leva o que estava salvo, sem dizer de quando é.
-- Três frases da tela ficam imprecisas por pouco tempo: depois do primeiro "yes", o estado ainda diz "then every 30 minutes"; logo depois de trocar de Kin, "Last send" ainda mostra a resposta do outro; e, com um Kin novo que já dorme, o cartão da roupa promete a pergunta "Right after a reply".
+- Duas frases da tela ficam imprecisas por pouco tempo: depois do primeiro "yes", o estado ainda diz "then every 30 minutes"; e, com um Kin novo que já dorme, o cartão da roupa promete a pergunta "Right after a reply".
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.
 
 ## Em aberto

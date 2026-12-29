@@ -41,8 +41,10 @@ What the person chooses is in three files, one for each kind of choice (the owne
   failures, retrySlot, problem,            // failures in a row; when to try again; one of PROBLEM or null
   restUntil,                               // the quarter hour until which nothing is asked, or null
   reply: { kinId, at, ms, text } | null,   // the last good reply only
-  log: [{ slot, at, ms, result }] }        // the last 24 attempts and missed spans, newest first, never any reply text
+  log: [{ slot, at, ms, result, kinId }] } // the last 24 attempts and missed spans, newest first, never any reply text
 ```
+
+`kinId` in the log is the Kin that was asked, also of a send that was cut off or whose reply was thrown away; null for missed sends. No rule of the clock looks at it: it is there for the panel.
 
 ## Core, `v2/src/core/clock/` (pure, no Node, used by the run and the panel)
 
@@ -184,6 +186,8 @@ In the visual style of the KiStates clock (`/home/user/varg67/v1-beta/screen/`):
 - English texts, phone first (390 points), keyboard and screen reader, warm and sage colours not needed yet.
 - A tap changes the panel at once and is saved with `files.write`. Not confirmed within 8 s: go back to the saved value and say so, with "Try again".
 - Plain sentences for each problem, each with when it tries again: lost connection, Kindroid updating, busy, slow reply, no access, Kin not attached.
+- A send to another Kin than the chosen one says so, in "Last send" and in the list (the owner's decision, 29 December 2026): its name, a space, `·`, a space, and then the line as always: "Isa · Reply in 4 s". A Kin that is not in the list of Kins is "Another Kin": "Another Kin · Lost connection". Sends to the chosen Kin and missed sends have no name.
+- After Stop and in Pause, and as long as the choices cannot be read, nothing is sent, so no card says that the app asks again (the owner's decision, 29 December 2026). In the cards of place, sleep and outfit the sentence "The app asks again …" is left out, and with a damaged file "The app starts over, and asks again …" becomes "The app starts over." What only tells the next step without a promise of "again" stays, as "The next send asks Isa if they are asleep."
 - "Waiting for the reply" while `sending` is set. More than 5 minutes after "Next send" without a sign of a start: "No sign of the 10:15 start."
 - Scrolling the page with a finger that starts on the slider does not change the interval.
 - After an interval that was not saved, choosing the value that the slider shows is a choice too, and is saved like any: with a finger, and with a key that cannot move it any further (15 min and the arrow to the left, 1 h and the arrow to the right).

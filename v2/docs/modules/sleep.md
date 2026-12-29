@@ -108,11 +108,11 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 
 ## Saved, `sleep.json`
 
-`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, wakeAt, wakeQuestions, isOutfitAsked, dream, dreamQuestions } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
+`{ v: 1, sleeps: { kinId: { isAsleep, status, checkedAt, since, until, wakeAt, wakeQuestions, isOutfitAsked, dream, dreamQuestions, earlierDream } } }`. One writer, the run. A damaged one is copied to `sleep.damaged.json` and starts over.
 
 - `status`: `confirmed` or `unconfirmed`. `checkedAt`: the `T` of the last clear answer, never the moment of the reply.
 - `since`, `until`: the last sleep; `until` null while it goes on, both null when none is known.
-- `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep. `dream`, `dreamQuestions`: what the Kin told of its dream, and how often it was asked, see [dream](dream.md).
+- `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep. `dream`, `dreamQuestions`, `earlierDream`: what the Kin told of its dream, how often it was asked, and the dream from before this sleep, see [dream](dream.md).
 
 ## In the run
 
@@ -150,6 +150,7 @@ A card "Sleep" between place and outfit, and the status while the app rests. The
 | Reply not saved, nothing older | **Sleep not known**. "The 07:30 reply could not be saved. The app asks again at the next send." |
 
 - While the Kin is saved as asleep and its outfit was asked in this sleep, the card of the outfit promises no question after the next reply: wherever it would say "The app asks again after the next reply." it says "The app asks again when Isa is awake." With a damaged file: "The app starts over, and asks again when Isa is awake."
+- After Stop and in Pause no card says that the app asks again: see [the clock](clock.md).
 
 ## Only the real Kin can show
 

@@ -13,7 +13,8 @@ const startOf = (length) => `${PRIVATE} ran ${'on and '.repeat(TEXT_MAX)}`.slice
  */
 const TOO_LONG = [
   `${PRIVATE} was in a maze ${'and turned left '.repeat(17)}${'x'.repeat(TEXT_MAX)}`, `${startOf(TEXT_MAX - 1)} and on`, `${startOf(TEXT_MAX)} and on`,
-  `${startOf(TEXT_MAX - 5)}      and on`, `${startOf(TEXT_MAX - 9)}\nand on and on`, `${PRIVATE}${'x'.repeat(TEXT_MAX)} and on`,
+  `${startOf(TEXT_MAX - 5)}      and on`, `${startOf(TEXT_MAX - 9)}\nand on and on`, `${startOf(TEXT_MAX - 9)}\n${'x'.repeat(40)}`,
+  `${PRIVATE}${'x'.repeat(TEXT_MAX)} and on`,
   `${PRIVATE} saw ${'👗 '.repeat(TEXT_MAX)}`, `${PRIVATE}${'👗'.repeat(TEXT_MAX)}`,
 ];
 /** Dreams. All hold what may never stand in a log. */

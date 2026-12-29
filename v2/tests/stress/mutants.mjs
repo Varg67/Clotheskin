@@ -662,7 +662,9 @@ const JUDGES = {
   ],
   'dream-cards': ['38', '39', '40', '41', '42', '43', '44', '45'].map((story) => judge('panel-stories.mjs', '--story', story)),
   cards: ['51', '52', '53', '59', '60', '61', '62', 'lost', 'same', 'doubt', 'slips', 'cards'].map((story) => judge('panel-stories.mjs', '--story', story)),
-  prompts: [judge('prompts.mjs', '--replies', 40000, '--names', 'open')],
+  prompts: [ // the second for what one reply in 20,000 shows
+    judge('prompts.mjs', '--replies', 40000, '--names', 'open'), judge('prompts.mjs', '--replies', 120000, '--names', 'open', '--seed', 2),
+  ],
   panel: [judge('e2e.mjs', '--worlds', 1)],
   regress: [
     judge('regress.mjs', '--against', BEFORE_THE_LOCK, '--explain', 'lock', '--worlds', 100),

@@ -41,7 +41,7 @@ function sleepInSend({ kinId, tz, slot }, early, io) {
       let follows = FOLLOWS.OUTFIT;
       const isSaved = await file.keep((saved) => {
         const before = sleepNow(saved, slot);
-        last = sleepAfter(before, said, slot, /** @type {any} */ (dreamNow(before, slot)));
+        last = sleepAfter(before, said, slot, dreamNow(before, slot));
         follows = hasTimeToAsk(io) ? whatFollows(last, said, tz, isDreamDue(last, slot)) : FOLLOWS.NOTHING;
         return { sleeps: AS_ASKED[follows]?.(last) ?? last };
       });

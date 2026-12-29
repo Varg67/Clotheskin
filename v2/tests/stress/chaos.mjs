@@ -6,7 +6,8 @@ import { FILES } from '../../src/core/saved.js';
 import { CALL_MAX_MS, WATCHDOG_MS } from '../../run/limits.js';
 import { DREAMT, DREAM_QUESTIONS_MAX, NO_DREAM, UNKNOWN } from './dream-model.mjs';
 import {
-  BLOCKED_MAX, EVERY, LOCKED_WAIT, MINUTE, QUARTER, REST_BLOCKED_MAX, countedAt, isLockedAt, isLockedIn, isRestingAt, quarterOf, withCutOff,
+  BLOCKED_MAX, EVERY, LOCKED_WAIT, LOG_LENGTH, MINUTE, QUARTER, REST_BLOCKED_MAX,
+  countedAt, isLockedAt, isLockedIn, isRestingAt, quarterOf, withCutOff,
 } from './model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { TEXT_MAX } from './reading.mjs';
@@ -48,7 +49,6 @@ const JUMPS = [0, 0, HOUR, -HOUR, 20 * MINUTE, 3 * DAY, -3 * DAY, 400 * DAY];
 const BEDTIME = 9; // quarter hours in which it says yes twice, whatever the slider
 const CUTS = ['before', 'after'];
 const CHOICES = [FILES.RUN, FILES.INTERVAL, FILES.CHOSEN_KIN];
-const LOG_LENGTH = 24;
 const NEW_ENTRIES_MAX = 3; // of one start: a send that was cut off, the missed ones, and its own send
 const OTHERS = [FILES.SCENE, FILES.PLACE, FILES.OUTFIT, ...(part.sleep ? [SLEEP_FILE] : [])];
 

@@ -33,7 +33,7 @@ export function withCutOff(state) {
   if (!state.sending) return state;
   const { slot, kinId } = state.sending;
   const entry = { slot, result: 'interrupted', kinId };
-  return { ...state, restUntil: null, lastSlot: slot, failures: state.failures + 1, log: [entry, ...state.log] };
+  return { ...state, restUntil: null, lastSlot: slot, failures: state.failures + 1, log: [entry, ...state.log].slice(0, LOG_LENGTH) };
 }
 
 /**

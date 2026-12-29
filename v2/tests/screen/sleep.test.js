@@ -18,7 +18,7 @@ const reply = (fields, time = '00:16') => ({ kinId: 'k1', at: at(time), ms: 4000
 const RESTING = {
   tz: 'UTC', lastStartAt: at('00:15'), lastSlot: at('00:15'), restUntil: at('07:30'),
   reply: reply({ same_place: 'yes', place: 'bedroom', action: 'sleeping', asleep: 'yes' }),
-  log: [{ slot: at('00:15'), at: at('00:15'), ms: 4000, result: 'ok' }],
+  log: [{ slot: at('00:15'), at: at('00:15'), ms: 4000, result: 'ok', kinId: 'k1' }],
 };
 function view(moment, { settings, state, ...rest } = {}) {
   const now = Date.parse(moment);
@@ -104,7 +104,7 @@ test('whether the sleep of the last reply was saved goes by the quarter hour of 
     assert.equal(unsaved(old) !== null, JSON.stringify(now) !== JSON.stringify(old), `${told}: when it was not`);
     assert.equal(unsaved(old, Date.parse(at('00:16'))), null, `${told}: the run may still save it`);
   }
-  const later = view(at('01:20'), { state: { log: [{ slot: at('01:15'), at: at('01:15'), ms: 900, result: 'slow' }, ...RESTING.log] } });
+  const later = view(at('01:20'), { state: { log: [{ slot: at('01:15'), at: at('01:15'), ms: 900, result: 'slow', kinId: 'k1' }, ...RESTING.log] } });
   assert.equal(unsavedSleep(later, { byKin: { k1: sleepAfter(first, 'yes', at('00:15')) }, readAt: later.now }), null, 'a send that failed since says nothing');
   const newer = sleepAfter(first, 'no', at('01:15'));
   assert.equal(unsavedSleep(view(at('01:16')), { byKin: { k1: newer }, readAt: Date.parse(at('01:16')) }), null, 'the file was read after a newer reply');

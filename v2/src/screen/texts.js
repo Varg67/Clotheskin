@@ -38,6 +38,11 @@ const whetherItWent = (slot, view) => lookingFor(`whether the ${slot} send went 
 const isOut = (view) => kindroidTime(view.now, view) < Date.parse(view.state.sending.at) + CUT_OFF_MS;
 const howItEnded = (view) => lookingFor(`how the ${view.times.time(view.state.sending.at)} send ended`, view);
 
+/** A Kin of the list by its id. One that is not there, or before the list came, has no name. */
+const kinOf = (kinId, { kins }) => (kins || []).find(({ id }) => id === kinId);
+const NAMELESS = 'another Kin';
+const atStart = (words) => words[0].toUpperCase() + words.slice(1);
+
 const said = (tone, title, sentence) => ({ tone, title, sentence });
 const checking = ({ readFailed }, sentence) => (readFailed ? said('idle', 'No answer', sentence) : said('wait', 'Checking', sentence));
 
@@ -47,9 +52,10 @@ const askedOther = (view) => {
   return Boolean(sending) && isOut(view) && sending.kinId !== null && sending.kinId !== view.kinId;
 };
 
-function otherText({ state, kins, times }) {
-  const asked = (kins || []).find(({ id }) => id === state.sending.kinId);
-  return `The question sent at ${times.time(state.sending.at)} went to ${asked ? asked.name : 'another Kin'}, and that reply will not be kept.`;
+function otherText(view) {
+  const { state, times } = view;
+  const asked = kinOf(state.sending.kinId, view);
+  return `The question sent at ${times.time(state.sending.at)} went to ${asked ? asked.name : NAMELESS}, and that reply will not be kept.`;
 }
 
 /** What Play will do now. After a pause the rule itself tells: the time that is kept or, when that is over, the next start. */
@@ -204,11 +210,19 @@ const RESULT_TEXT = {
   [RESULT.INTERRUPTED]: 'Not finished',
 };
 
+/** What stands before a send to another Kin than the one shown: its name. */
+function whomText(kinId, view) {
+  if (kinId === null || kinId === view.kinId) return '';
+  const asked = kinOf(kinId, view);
+  return `${asked ? asked.name : atStart(NAMELESS)} · `;
+}
+
 /** One line of the list of sends: [when, what happened]. */
-export function logLine({ slot, at, ms, result, count }, { now, times }) {
+export function logLine({ slot, at, ms, result, count, kinId }, view) {
+  const { now, times } = view;
   if (result === RESULT.MISSED) return [times.when(slot, now), count > 1 ? `${count} sends missed` : 'Send missed'];
   const text = RESULT_TEXT[result] || (PROBLEM_TEXT[result] || PROBLEM_TEXT[PROBLEM.FAILED])[0];
-  return [times.when(at, now), result === RESULT.OK && ms !== null ? `${text} in ${took(ms)}` : text];
+  return [times.when(at, now), whomText(kinId, view) + (result === RESULT.OK && ms !== null ? `${text} in ${took(ms)}` : text)];
 }
 
 export function replyNote(reply, { kin, now, times }) {

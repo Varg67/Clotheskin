@@ -15,7 +15,7 @@ import { closedUntil, factsOf } from '../../src/screen/view.js';
 const at = (time) => `2026-12-22T${time}:00.000Z`;
 const ms = (time) => Date.parse(at(time));
 const KIN = { id: 'k1', name: 'Isa' };
-const entry = (slot, result = 'ok', took = 9000) => ({ slot: at(slot), at: at(slot), ms: took, result });
+const entry = (slot, result = 'ok', took = 9000) => ({ slot: at(slot), at: at(slot), ms: took, result, kinId: 'k1' });
 function light(time, { settings, state, ...rest } = {}) {
   const view = {
     settings: settings === null ? null : settingsOf({ since: at('08:50'), ...settings }),

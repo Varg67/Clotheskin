@@ -203,11 +203,22 @@ test('times, countdown and the list', () => {
   assert.equal(countdownText(59001), 'in 1 min 00 s');
   assert.equal(countdownText(59000), 'in 59 s');
   assert.equal(countdownText(0), 'due now');
-  const line = (entry) => logLine({ slot: at('10:00'), at: at('10:01'), ms: null, ...entry }, { now, times: timesIn('UTC') });
+  const line = (entry) => logLine({ slot: at('10:00'), at: at('10:01'), ms: null, kinId: 'k1', ...entry }, view('10:05', { now }));
   assert.deepEqual(line({ result: 'ok', ms: 9400 }), ['10:01', 'Reply in 9 s']);
-  assert.deepEqual(line({ result: 'missed', count: 3 }), ['10:00', '3 sends missed']);
+  assert.deepEqual(line({ result: 'missed', count: 3, kinId: null }), ['10:00', '3 sends missed']);
   assert.deepEqual(line({ result: 'slow', ms: 75000 }), ['10:01', 'Slow reply']);
   assert.deepEqual(line({ result: 'something new' }), ['10:01', 'The send failed']);
+});
+
+test('story 55: a send to another Kin than the one shown begins with its name', () => {
+  const what = (entry, shown) => logLine({ slot: at('10:00'), at: at('10:01'), ms: 4000, result: 'ok', kinId: 'k1', ...entry }, view('10:05', shown))[1];
+  const bea = { id: 'k2', name: 'bea' };
+  assert.equal(what({}), 'Reply in 4 s');
+  assert.equal(what({ kinId: 'k2' }, { kins: [KIN, bea] }), 'bea · Reply in 4 s', 'a name stays as it is');
+  assert.equal(what({ kinId: 'k2', result: 'connection' }), 'Another Kin · Lost connection', 'not in the list');
+  assert.equal(what({ kinId: 'k2' }, { kins: null, kin: null }), 'Another Kin · Reply in 4 s', 'no list yet');
+  assert.equal(what({}, { kin: null, kinId: null }), 'Isa · Reply in 4 s', 'without a chosen Kin every send has its name');
+  assert.equal(what({ kinId: null, result: 'missed', count: 2 }, { kin: null, kinId: null }), '2 sends missed');
 });
 
 test('three days of the real run: a question goes out exactly when the panel said a minute before', async () => {

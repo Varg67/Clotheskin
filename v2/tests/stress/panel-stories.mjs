@@ -423,7 +423,7 @@ async function wrongClock(s) {
 // The sleep. The nights begin as the guide says: Play at 22:02, Isa asleep from 23:15 and awake at 07:30. Later hours count on.
 
 const AWAKE_AT = '31:30';
-const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(38, 53), '42 without Pause', '59', '60', 'lost', 'same', 'doubt', 'slips', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
+const OF_THE_SLEEP = { ...Object.fromEntries([...numbers(38, 53), '59', '60', 'lost', 'same', 'doubt', 'slips', 'cards'].map((name) => [name, 60])), 61: 15 }; // the slider
 const NO_DREAM = { dreamed: 'no', dream: 'none' };
 
 /**
@@ -483,13 +483,6 @@ const DREAMS = {
     await openAt(s, '35:00');
     await s.shows({ ...theSleep('Awake', NIGHT), [DREAM_LINE]: '' });
   },
-  async '42 without Pause'(s) {
-    goesToBed(s, { ways: { [DREAMING]: OFFLINE() } });
-    await openAt(s, '33:20');
-    await s.shows(theSleep('Awake', `${NIGHT} ${NOT_YET}`));
-    await openAt(s, '33:50'); // after the third
-    await s.shows({ ...theSleep('Awake', NIGHT), [DREAM_LINE]: '' });
-  },
   async 43(s) {
     goesToBed(s, { sleeps: { '14:15': YES, '15:15': NO }, ...told(BEACH), ways: { [WAKING]: { text: '{"wake_at":"15:00"}' } } });
     await openAt(s, '15:40');
@@ -501,6 +494,15 @@ const DREAMS = {
     await s.shows({ ...theSleep('Asleep', 'Since about 23:30. Wakes up at 07:30.'), [DREAM_LINE]: '' });
   },
 };
+/** Story 42 without Pause: the sentence goes with the third question that gets no reply. */
+async function afterTheThird(s) {
+  goesToBed(s, { ways: { [DREAMING]: OFFLINE() } });
+  await openAt(s, '33:20');
+  await s.shows(theSleep('Awake', `${NIGHT} ${NOT_YET}`));
+  await openAt(s, '33:50');
+  await s.shows({ ...theSleep('Awake', NIGHT), [DREAM_LINE]: '' });
+}
+
 /** Story 45: a dream with signs of a page in it, or a very long one. It is shown as text, and nothing is wider than the phone. */
 const STRANGE = ['<b>I fell</b><img src="x"> & "woke" up', `I ran ${'on and '.repeat(41)}on`, `I ran ${'o'.repeat(294)}`];
 const shownAsText = (dream) => async (s) => {
@@ -754,6 +756,7 @@ const RUNS = [
   ['7', night, { play: '00:20' }],
   ...[AHEAD.fast, AHEAD.slow].map((ahead) => ['20', wrongClock, { play: '10:03', isRunning: true, ahead }]),
   ...Object.entries(NIGHTS).map(([number, tell]) => [number, tell, { play: PLAY[number] ?? '22:02', every: OF_THE_SLEEP[number] }]),
+  ['42', afterTheThird, { play: '22:02', every: 60 }],
   ...STRANGE.map((dream) => ['45', shownAsText(dream), { play: '22:02', every: 60 }]),
   ...[byKey, byHomeAndEnd, byFinger].flatMap((hand) => [15, 60].map((every) => ['62', backAgain(hand), { every }])),
 ];

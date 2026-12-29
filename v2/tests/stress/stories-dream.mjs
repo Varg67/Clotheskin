@@ -72,6 +72,7 @@ export const DREAM_STORIES = {
     night.notes('');
     await story.until('31:45');
     notesOfBoth(night);
+    story.same('the order of the notes', story.world.notes.map(({ key }) => key).join(), [SLEEP, DREAM].join());
   },
   4: async (story) => notesOfBoth(await dreamt(story, '45:00'), ', 43:30 A back'),
   5: async (story) => {
@@ -145,6 +146,12 @@ export const DREAM_STORIES = {
       await story.until('32:30');
       night.asksDream('32:30');
     }
+  },
+  '15, awake already': async (story) => { // the dream waits for a clear no
+    const night = dreamingOf(story, { sleeps: { ...USUAL, '32:30': UNCLEAR, '33:30': NO } });
+    night.end(DREAMING, { fails: OFFLINE });
+    await story.until('33:30');
+    night.followed(`${FOLLOWED}, 31:30 dream, 32:30 outfit, 33:30 dream`);
   },
   16: async (story) => eachSaid(story, [{ dreamed: 'no', dream: 'none' }], { saved: 'no' }),
   17: async (story) => eachSaid(story, [{ dreamed: 'no', dream: BEACH }], { saved: 'no' }),

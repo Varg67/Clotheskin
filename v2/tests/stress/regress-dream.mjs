@@ -29,8 +29,8 @@ export const [NAMED, CUT, NOTE, UNREADABLE] = [
   'a send in the log names its Kin', 'a long text ends after a word', 'the note of a dream is another', 'an unreadable reply about a dream is none'];
 export const [TOLD, IN_PLACE] = ['the Kin is told its dream', 'the dream is asked in place of the outfit'];
 
-/** The fields of a sleep that the older version does not have, by what is explained. */
-const ADDED = { dream: ['dream', 'dreamQuestions', 'earlierDream'], fixes: ['earlierDream'] };
+/** The fields of a sleep that the older version does not have, by what is explained. Before the dream nothing of a sleep is compared. */
+const ADDED = { dream: ['dream', 'dreamQuestions', 'earlierDream'], fixes: ['earlierDream'], sleep: [] };
 const without = (value, names) => Object.fromEntries(Object.entries(value).filter(([name]) => !names.includes(name)));
 const sleepsOf = (text) => JSON.parse(text ?? '{"v":1,"sleeps":{}}');
 
@@ -41,15 +41,18 @@ export function sleepsWithout(text, explain, forgets = null) {
   return JSON.stringify(Object.entries(sleeps).sort().map(([kin, sleep]) => [kin, fieldsOf(kin, sleep)]));
 }
 
+/** An entry of the log as an older version writes it. */
+export const withoutKin = (entry) => without(entry, ['kinId']);
+
 /** The files as the older version writes them itself: it need not know what is new in them. */
 export function olderFiles(files, explain) {
   const older = new Map(files);
   const change = (path, how) => {
     try { older.set(path, JSON.stringify(how(JSON.parse(files.get(path))))); } catch { /* damaged or not there: as it is */ }
   };
-  change(FILES.STATE, (state) => ({ ...state, log: state.log.map((entry) => without(entry, ['kinId'])) }));
+  change(FILES.STATE, (state) => ({ ...state, log: state.log.map(withoutKin) }));
   change(SLEEP_FILE, ({ sleeps, ...file }) => (
-    { ...file, sleeps: Object.fromEntries(Object.entries(sleeps).map(([kin, sleep]) => [kin, without(sleep, ADDED[explain])])) }));
+    { ...file, sleeps: Object.fromEntries(Object.entries(sleeps).map(([kin, sleep]) => [kin, without(sleep, ADDED[explain] ?? [])])) }));
   return older;
 }
 
@@ -58,14 +61,14 @@ export function olderFiles(files, explain) {
  * Kin that was asked, and a missed send has none. `found`: the record before the start, `chosen` the Kin.
  */
 export function logWithoutKins(log, found, chosen) {
-  const isSame = (one, other) => isDeepStrictEqual(without(one, ['kinId']), without(other, ['kinId']));
+  const isSame = (one, other) => isDeepStrictEqual(withoutKin(one), withoutKin(other));
   const kinOf = (entry) => {
     const old = found.log.find((one) => isSame(one, entry));
     if (old) return old.kinId;
     if (entry.result === 'missed') return null;
     return found.sending?.at === entry.at ? found.sending.kinId : chosen;
   };
-  return log.every((entry) => entry.kinId === kinOf(entry)) ? log.map((entry) => without(entry, ['kinId'])) : log;
+  return log.every((entry) => entry.kinId === kinOf(entry)) ? log.map(withoutKin) : log;
 }
 
 const LONG = `${'over and over '.repeat(40)}again`;
@@ -120,10 +123,12 @@ export class Dreams {
     return { place: 'bedroom', action: chanceOf(this.seed, this.n, 'action').is(0.1) ? `resting ${LONG}` : 'resting', asleep: written };
   }
 
+  /** Its dream. Now and then it only repeats the template, which is no reply. */
   dream(sleeper) {
     const { fields, means } = sleeper.dream();
-    this.isUnread = means === null;
-    return fields;
+    const isRepeated = chanceOf(this.seed, this.n, 'repeated').is(0.2);
+    this.isUnread = isRepeated || means === null;
+    return isRepeated ? { dreamed: '[yes|no|unknown]', dream: '[...]' } : fields;
   }
 
   /** What the Kin says of its clothes: now and then a lot. */

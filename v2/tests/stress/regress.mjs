@@ -2,6 +2,7 @@
 // and the end of every start must be the same. The older one had one file for all choices: it gets the same ones in that.
 // A difference is right only when it was made on purpose. Then `--explain` names the change, its differences are counted,
 // and any other is still wrong:
+// All of them explain that each send in the log names its Kin, which no older version does.
 //   notes  scene.json is read beside the files of the start, and no longer after the question of the clock: so the question
 //          about the outfit goes out sooner, by that reading
 //   files  that, and one file for each kind of choice. In some worlds one of two phones is wrong then, and of two saved times the
@@ -32,7 +33,7 @@ import { EVERY, LOCKED_WAIT, LOG_LENGTH, MINUTE, Model, QUARTER, countedAt, isLo
 import { APP, chance, iso, openPart } from './part.mjs';
 import {
   CUT, Dreams, IN_PLACE, NAMED, NOTE, NO_DREAMS, TOLD, UNREADABLE,
-  inPlaceOfTheOutfit, logWithoutKins, olderFiles, sleepsWithout, withTheDream,
+  inPlaceOfTheOutfit, logWithoutKins, olderFiles, sleepsWithout, withTheDream, withoutKin,
 } from './regress-dream.mjs';
 import { FILES_OF_THE_SLEEP, READING_RULES, mayLog, openSleepTrouble, readBy, saysWhere, waitAfter, waitBefore, withoutSleep } from './regress-sleep.mjs';
 import { SLEEP_FILE } from './sleep-model.mjs';
@@ -230,7 +231,7 @@ function addedOf(start) {
 
 /** A record in which the send that was cut off is noted already, with an hour until the next try. */
 function closedForAnHour({ sending: { slot, at }, ...found }) {
-  const log = [{ slot, at, ms: null, result: 'interrupted' }, ...found.log].slice(0, LOG_LENGTH);
+  const log = [{ slot, at, ms: null, result: 'interrupted' }, ...found.log.map(withoutKin)].slice(0, LOG_LENGTH);
   const retrySlot = iso(Date.parse(slot) + LOCKED_WAIT * MINUTE);
   // the version is another one, so that the start saves the record as it does when it closes a send itself
   return { ...found, version: 'closed', sending: null, lastSlot: slot, failures: found.failures + 1, problem: 'failed', retrySlot, log };
@@ -355,15 +356,12 @@ async function withTheSleep(older, worlds, { sleep, names, olderBy }) {
   return start;
 }
 
-/**
- * This start without what is new in its files, where that is right: the Kins in its log, and the dream of an earlier sleep. Adds the
- * name of the first.
- */
-function withoutNew(newer, { found, settings, names, isEarlierRight }) {
+/** This start without the Kins in its log, where they are right. Adds the name of that change. */
+function withoutKins(newer, { found, settings, names }) {
   const { log } = newer.state;
   const same = logWithoutKins(log, found, settings.kinId);
   if (same !== log && log[0]?.kinId && log[0].at !== found.log[0]?.at) names.push(NAMED);
-  return { ...newer, state: { ...newer.state, log: same }, also: { ...newer.also, ...(!isEarlierRight && { earlierDream: 'wrong' }) } };
+  return { ...newer, state: { ...newer.state, log: same } };
 }
 
 /**
@@ -398,6 +396,15 @@ async function withTimesAndLock({ now, then }, { choices, t, found, settings, na
   return underTheLock({ now, then: older }, { found, files: otherTimes ?? choices.oneFile(), names, olderStart });
 }
 
+/** What withDreams() must know of a start of this version, from its `files` before. An earlier dream that is wrong is a difference. */
+function dreamsIn({ newer, files, now }, { dreams, isUnread }, { kin, slot }) {
+  const sleepBefore = files.get(SLEEP_FILE) ?? null;
+  const isRight = dreams.isEarlierRight(sleepBefore, now.files.get(SLEEP_FILE), slot);
+  const also = isRight ? newer.also : { ...newer.also, earlierDream: 'wrong' };
+  const isDue = isDreamNew && also.dreams.length > 0 && dreams.isDue(files, kin, slot);
+  return { newer: { ...newer, also }, sleepBefore, isDue, forgets: !isDreamNew && isUnread ? kin : null };
+}
+
 /** One start of both versions, from the files of this one. Compared after the rules that `--explain` names are given to the older. */
 async function startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t, kins }) {
   const files = new Map(now.files);
@@ -408,7 +415,7 @@ async function startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t
     dreams.begin(how);
     const planned = readsScene ? plan : (...call) => (isSceneRead(...call) ? { ms: 0 } : plan(...call));
     then.plan = (...call) => dreams.plan(planned, call);
-    const readable = hasDreams ? olderFiles(files, part.explain) : new Map(files);
+    const readable = isExplained ? olderFiles(files, part.explain) : new Map(files);
     Object.assign(then, { t, kins, files: readable, beforeWait: () => { if (hasOneTry && trouble.failed) throw trouble.failed; } });
     then.save(changed);
     return dreams.asWritten(await startOf(then));
@@ -418,6 +425,7 @@ async function startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t
   const asksBefore = now.asks.length;
   dreams.begin();
   let newer = await startOf(now, mayLog(sleep, now.files.get(SLEEP_FILE) === DAMAGED));
+  if (isExplained) newer = withoutKins(newer, { found, settings, names });
   const { isUnread } = dreams;
   const { outfitAnswered } = trouble;
   const oneFile = choices.oneFile();
@@ -433,12 +441,8 @@ async function startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t
     older = await withTheSleep(older, { now, then, asksBefore, found }, { sleep, names, olderBy });
   }
   if (hasDreams) {
-    const slot = quarterOf(t);
-    const sleepBefore = files.get(SLEEP_FILE) ?? null;
-    const isEarlierRight = dreams.isEarlierRight(sleepBefore, now.files.get(SLEEP_FILE), slot);
-    newer = withoutNew(newer, { found, settings, names, isEarlierRight });
-    const isDue = isDreamNew && newer.also.dreams.length > 0 && dreams.isDue(files, settings.kinId, slot);
-    const facts = { newer, sleepBefore, isDue, before, forgets: !isDreamNew && isUnread ? settings.kinId : null, names };
+    const facts = { ...dreamsIn({ newer, files, now }, { dreams, isUnread }, { kin: settings.kinId, slot: quarterOf(t) }), before, names };
+    ({ newer } = facts);
     older = await withDreams(older, then, { ...facts, olderStart: (how) => olderStart(oneFile, how) });
   }
   older = await withTimesAndLock({ now: newer, then: older }, { choices, t, found, settings, names, olderStart });

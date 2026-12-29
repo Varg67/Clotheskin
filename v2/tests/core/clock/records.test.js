@@ -33,7 +33,7 @@ test('a send that was cut off counts as a failure, and the state given is left a
   assert.equal(JSON.stringify(st), before);
   assert.deepEqual(closed, {
     ...st, sending: null, failures: 2, problem: PROBLEM.FAILED, retrySlot: at('10:45'),
-    log: [{ slot: at('10:15'), at: at('10:16'), ms: null, result: 'interrupted' }],
+    log: [{ slot: at('10:15'), at: at('10:16'), ms: null, result: 'interrupted', kinId: 'k1' }],
   });
   assert.equal(next(settings(), closed, '10:20'), at('10:45'));
   assert.equal(closeCutOff(closed), closed, 'nothing to close');
@@ -43,7 +43,7 @@ test('a send that was cut off counts as a failure, and the state given is left a
 function after(...results) {
   let st = state();
   results.forEach((result, i) => {
-    const entry = { slot: new Date(Date.parse(at('10:00')) + i * 15 * 60000).toISOString(), at: at('10:00'), ms: 1, result };
+    const entry = { slot: new Date(Date.parse(at('10:00')) + i * 15 * 60000).toISOString(), at: at('10:00'), ms: 1, result, kinId: result === RESULT.MISSED ? null : 'k1' };
     if (Object.values(PROBLEM).includes(result)) st = withFailure(st, entry, result);
     else st = result === RESULT.MISSED ? withEntry(st, entry) : withoutFailures(withEntry(st, entry));
   });
@@ -97,6 +97,15 @@ test('an open send holds the Kin that was asked, or null when none was chosen', 
   }
 });
 
+test('the log says which Kin each send asked, or null, and an entry without it is damaged', () => {
+  const entry = { slot: at('10:15'), at: at('10:16'), ms: 1, result: RESULT.OK };
+  const file = (more) => JSON.stringify({ v: 1, log: [{ ...entry, ...more }] });
+  for (const kinId of ['k1', null]) assert.deepEqual(readState(file({ kinId })).log, [{ ...entry, kinId }]);
+  for (const more of [{}, { kinId: '' }, { kinId: 7 }]) assert.throws(() => readState(file(more)), DamagedFile, JSON.stringify(more));
+  const none = closeCutOff(state({ sending: { slot: at('10:15'), at: at('10:16'), kinId: null } }));
+  assert.equal(none.log[0].kinId, null);
+});
+
 test('a record from before the rest stays valid', () => {
   const old = { ...state({ lastSlot: at('10:00') }) };
   delete old.restUntil;
@@ -116,7 +125,7 @@ test('a send ends the rest when it goes out, whatever comes of it, and so does a
   const sending = { slot: at('10:15'), at: at('10:16'), kinId: 'k1' };
   const resting = state({ lastSlot: at('10:00'), restUntil: at('17:30') });
   assert.deepEqual(withSending(resting, sending), { ...resting, lastSlot: at('10:15'), restUntil: null, sending });
-  const failed = withFailure(resting, { slot: at('10:15'), at: at('10:16'), ms: 1, result: PROBLEM.SLOW }, PROBLEM.SLOW);
+  const failed = withFailure(resting, { slot: at('10:15'), at: at('10:16'), ms: 1, result: PROBLEM.SLOW, kinId: 'k1' }, PROBLEM.SLOW);
   assert.deepEqual([failed.restUntil, failed.retrySlot], [null, at('10:30')], 'never a rest and a retry together');
   assert.equal(closeCutOff({ ...resting, sending }).restUntil, null);
   assert.equal(withoutFailures(resting).restUntil, null);

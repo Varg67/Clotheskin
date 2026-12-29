@@ -154,6 +154,7 @@ function besideOddName(random, { dreamed = 'no', dream }) {
   return random.pick([
     () => ({ text: row(JSON.stringify(random.pick(ODD_NAMES))), dreams: [beside] }),
     () => ({ text: `${random.pick([',dreamed"', 'dreamed"'])}:${said}}\n${told}`, dreams: [beside] }),
+    () => ({ text: `${random.pick(['"dreamed"', '“dreamed”', '“Dream-ed”'])} ${dreamed}\n${told}`, dreams: [beside] }), // without a colon
     () => ({ text: row(random.pick(TORN_NAMES)), dreams: [NO_REPLY] }),
   ])();
 }

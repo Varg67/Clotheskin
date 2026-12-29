@@ -4,17 +4,16 @@
 // wrong (slips.mjs) is read by the rules of second-reading.mjs: each slip alone, some at once, and then broken in every way too.
 import { LEFT_OUT } from '../../src/core/field.js';
 import { APP, chance, openPart } from './part.mjs';
-import { NOT_CLEAR, NOT_KNOWN as UNKNOWN, renamed, unwrapped, waysOf, wrapped, wrappedAndStopped } from './reading.mjs';
+import {
+  NOT_CLEAR, NOT_KNOWN as UNKNOWN, TEXT_MAX, kept, renamed, unwrapped, waysOf, withoutRest, wrapped, wrappedAndStopped,
+} from './reading.mjs';
 import { secondReading, timesNamed } from './second-reading.mjs';
 import { SLIPS, fits, mixed, withSlips } from './slips.mjs';
 import { loadApp } from './world.mjs';
 
-// `--names open` is for mutants.mjs alone, whose broken copies need a part with nothing wrong: the app still takes a name that lost one of
-// its quotes for a field that was left out, and then that is not looked at.
-const part = openPart({ app: APP, seed: 1, replies: 300000, names: ['checked', 'open'] });
+const part = openPart({ app: APP, seed: 1, replies: 300000 });
 const { closedPrompt, readAnswer, readCheck } = await loadApp(part.app);
 const random = chance(part.seed);
-const TEXT_MAX = 300; // characters of an answer that are kept
 const SLOW_MS = 2000; // on a busy computer: a usual reply takes less than one
 const HUGE = 1000000;
 const READ_MAX = 10000; // characters: no reply that is judged is longer
@@ -24,7 +23,11 @@ const OPTIONS = [['yes', 'no', 'unknown'], ['low', 'medium', 'high'], ['Red', 'B
 const NAMES = ['same_place', 'place', 'action', 'mood', 'upper', 'state', 'x1', 'dreamed', 'dream']; // two begin or end like another
 const TEXTS = [
   'the kitchen', 'no', 'yes', 'at "home"', 'a\\b', 'line\none', 'tab\there', '{braces}', 'comma, here,', 'it: is', 'café, 台所', '👗', "it's", '“quoted”', '}', '{', '"',
-  '[a] and [b]', '[a] and [b].', 'in bed [now].', 'same as before', 'home_office', 'the [red] room', 'in bed.', 'I dreamed of a dream', 'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'null and void', 'unknown place', 'the "place": "x"',
+  '[a] and [b]', '[a] and [b].', 'in bed [now].', 'same as before', 'home_office', 'the [red] room', 'in bed.', 'I dreamed of a dream', 'null and void', 'unknown place', 'the "place": "x"',
+];
+/** Texts of all the signs that are kept, and longer ones. They take the longest to read, so they are few. */
+const LONG_TEXTS = [
+  'x'.repeat(TEXT_MAX), 'y'.repeat(TEXT_MAX + 40), 'left and right '.repeat(24), 'left\nand right\n'.repeat(24), `${'x'.repeat(TEXT_MAX - 1)} y`, `${'x'.repeat(TEXT_MAX)} y`, '👗 '.repeat(TEXT_MAX), '👗'.repeat(TEXT_MAX + 40),
 ];
 const NOT_KNOWN = [...UNKNOWN, 'null', null];
 const BEFORE = ['', '', '', 'Sure! ', '```json\n', '*smiles* ', 'Here it is:\n\n', '(smiles) ', 'I {smile} at you. ', '👗 ', '\n\n  ', 'My answer: '];
@@ -41,9 +44,9 @@ function newFields() {
 function fill(field) {
   if (field === 'text') {
     if (random.is(0.15)) return { written: random.pick(NOT_KNOWN), says: null };
-    const text = random.pick(TEXTS);
+    const text = random.pick(random.is(0.05) ? LONG_TEXTS : TEXTS);
     const written = random.pick([same, same, same, same, same, same, same, same, wrapped, wrappedAndStopped, (one) => `  ${one} `])(text);
-    return { written, says: [...unwrapped(written)].slice(0, TEXT_MAX).join('') };
+    return { written, says: kept(unwrapped(written)) };
   }
   const option = random.pick(field);
   return { written: random.pick(waysOf(option)), says: option === 'unknown' ? null : option };
@@ -145,7 +148,7 @@ function readIn(name, text, fields) {
   const check = readCheck(text, fields);
   const ms = performance.now() - from;
   // a field that the reply names is never taken for one that was left out
-  const isNamed = (field) => part.names === 'checked' && (namesOf(text).includes(`"${field}"`) || timesNamed(text.slice(0, READ_MAX), field) > 0);
+  const isNamed = (field) => namesOf(text).includes(`"${field}"`) || timesNamed(text.slice(0, READ_MAX), field) > 0;
   const isOdd = (field) => check[field] !== answer[field] && (check[field] !== LEFT_OUT || isNamed(field));
   const odd = Object.keys(fields).find(isOdd);
   if (odd) wrong(name, `${odd} is read as ${JSON.stringify(answer[odd])}, and as ${JSON.stringify(check[odd])} beside a saved one`, text);
@@ -156,6 +159,9 @@ function readIn(name, text, fields) {
 
 /** JSON without its signs, a real line break or tab as its letter: so that a text which was read can be looked for in a reply. */
 const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/\\u0000/g, '').replace(/[ "“”\\\p{Cc}]/gu, '');
+
+/** Whether a text that was read stands in a reply, as it is or as JSON writes it. */
+const isIn = (text, said) => [said, JSON.stringify(said)].some((one) => plain(text).includes(plain(one)));
 
 /** Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. */
 function saysOption(text, field, option) {
@@ -189,7 +195,7 @@ function checkBroken(name, reply) {
   for (const [field, kind] of Object.entries(reply.fields)) {
     const said = answer[field];
     if (said === null) continue;
-    const isWritten = kind === 'text' ? [said, JSON.stringify(said)].some((one) => plain(text).includes(plain(one))) : saysOption(text, field, said);
+    const isWritten = kind === 'text' ? isIn(text, withoutRest(said)) : saysOption(text, field, said);
     if (!isWritten) wrong(name, `${field} is read as ${JSON.stringify(said)}, and it said ${JSON.stringify(reply.says[field])}`, text);
   }
 }
@@ -283,8 +289,9 @@ function checkSlip(name) {
 function isThere(text, [field, kind], said) {
   if (said === null) return true;
   if (kind !== 'text') return new RegExp(`${field}["'”]?\\s*:\\s*["'“]?[\\s[]*(?:${{ yes: 'yes|true', no: 'no|false' }[said] ?? said})(?![\\p{L}\\p{N}])`, 'iu').test(namesOf(text));
-  const isWritten = [said, JSON.stringify(said)].some((one) => plain(text).includes(plain(one)));
-  const isEscaped = text.includes(JSON.stringify(said).slice(1, -1)); // then its quotes are no signs
+  const written = withoutRest(said);
+  const isWritten = isIn(text, written);
+  const isEscaped = text.includes(JSON.stringify(written).slice(1, -1)); // then its quotes are no signs
   return isWritten && !NAMES.some((name) => timesNamed(said, name)) && (isEscaped || !/["”]\s*:/.test(said));
 }
 
@@ -334,6 +341,13 @@ function isNearly(one, other) {
   return long.length - before - after <= 3;
 }
 
+/** The same for a text that was `found` in a reply and the one that was `written`, of which only the beginning may be kept. */
+function isNearlyRead(written, found) {
+  const start = withoutRest(found);
+  const beginnings = start === found ? [written] : [-1, 0, 1].map((off) => written.slice(0, start.length + off));
+  return beginnings.some((one) => isNearly(one, start));
+}
+
 /** One sign gone or too many, at each point: a field may only be read as what it said, with that sign wrong in its own value or not. */
 function checkEverySign(name) {
   const { fields, all, row } = newSlip(oneSlip());
@@ -342,7 +356,7 @@ function checkEverySign(name) {
   const usual = Object.fromEntries(Object.entries(all).map(([field, value]) => [field, alone(field, value)]));
   const mayBe = (field, said) => {
     const value = String(all[field]);
-    if (fields[field] === 'text') return [value, value.trim(), unwrapped(value), usual[field] ?? ''].some((one) => isNearly(one, said));
+    if (fields[field] === 'text') return [value, value.trim(), unwrapped(value), usual[field] ?? ''].some((one) => isNearlyRead(one, said));
     return [...withoutOne(value), ...withOne(value, sign)].some((one) => alone(field, one) === said);
   };
   const oddIn = (text) => {

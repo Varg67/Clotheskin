@@ -14,7 +14,7 @@ import { loadApp } from './world.mjs';
 const part = openPart({ app: APP, seed: 1, replies: 300000 });
 const { closedPrompt, readAnswer, readCheck } = await loadApp(part.app);
 const random = chance(part.seed);
-const SLOW_MS = 2000; // on a busy computer: a usual reply takes less than one
+const SLOW_MS = 2000; // of the processor, so other work on the computer does not count: a usual reply takes less than one
 const HUGE = 1000000;
 const READ_MAX = 10000; // characters: no reply that is judged is longer
 
@@ -144,12 +144,14 @@ const wrong = (name, what, text) => part.note(part.seed, `${name}: ${what}, in $
 /** A reply with every name in it as the question has them. */
 const namesOf = (text) => text.replace(/\\{1,2}_/g, '_').toLowerCase();
 
+const processorMs = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+
 /** Reads a reply and measures it. */
 function readIn(name, text, fields) {
-  const from = performance.now();
+  const from = processorMs();
   const answer = readAnswer(text, fields);
   const check = readCheck(text, fields);
-  const ms = performance.now() - from;
+  const ms = processorMs() - from;
   // a field that the reply names is never taken for one that was left out
   const isNamed = (field) => namesOf(text).includes(`"${field}"`) || timesNamed(text.slice(0, READ_MAX), field) > 0;
   const isOdd = (field) => check[field] !== answer[field] && (check[field] !== LEFT_OUT || isNamed(field));

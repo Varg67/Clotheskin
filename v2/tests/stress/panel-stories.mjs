@@ -540,11 +540,12 @@ const napsAfterNoon = (s) => goesToBed(s, { sleeps: { '23:15': YES, [AWAKE_AT]: 
 const OF_THE_NAP = 'Slept from about 14:30 to about 15:30.';
 const OF_THE_NIGHT = 'From the sleep that ended at about 07:30.';
 
-/** Whether the small line stands below the dream, and in smaller letters. */
+/** Whether the small line stands below the dream, and in smaller letters. Null when it is not there. */
 const lookOfTheDream = ({ frame }) => frame.evaluate((sentence) => {
   const { document, getComputedStyle } = globalThis;
   const dream = [...document.querySelectorAll('dt')].find((name) => name.textContent === 'Dream').nextElementSibling;
   const small = [...document.querySelectorAll('body *')].find((element) => !element.childElementCount && element.textContent === sentence);
+  if (!small) return null;
   const [sizeOfDream, sizeOfSmall] = [dream, small].map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
   return { isBelow: small.getBoundingClientRect().top >= dream.getBoundingClientRect().bottom, isSmaller: sizeOfSmall < sizeOfDream };
 }, OF_THE_NIGHT);

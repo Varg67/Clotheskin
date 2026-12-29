@@ -256,13 +256,22 @@ export const readChoice = ({ frame }) => frame.evaluate(() => {
   return { run: RUNS[id], every: Number(window.document.getElementById('interval').value) };
 });
 
-/** The dream on a line of its own, in the texts of a panel. */
-export const DREAM_LINE = 'line Dream';
+/** The dream on a line of its own, in the texts of a panel, and the small line below it that says from which sleep it is. */
+export const [DREAM_LINE, DREAM_FROM] = ['line Dream', 'from which sleep'];
 /** The texts and lights on a panel, by the id of their element, and each line with a name as `line <name>`. A text that is hidden is ''. */
 export const readTexts = ({ frame }) => frame.evaluate(() => {
   const said = (element) => (element.closest('[hidden]') ? '' : element.dataset.light ?? element.textContent);
   const all = (selector, nameOf) => [...window.document.querySelectorAll(selector)].map((element) => [nameOf(element), element]);
   const texts = all('[id]', ({ id }) => id).map(([name, element]) => [name, said(element)]);
   const lines = all('dt', (name) => `line ${name.textContent}`).map(([name, element]) => [name, said(element.nextElementSibling)]);
-  return Object.fromEntries([...texts, ...lines]);
+  const small = [...window.document.querySelectorAll('body *')]
+    .find((element) => !element.childElementCount && element.textContent.startsWith('From the sleep that ended'));
+  return Object.fromEntries([...texts, ...lines, ['from which sleep', small ? said(small) : '']]);
 });
+
+/** What a panel says of the Kin that a send went to: nothing for the `chosen` one, `kins` being the list that the panel has. */
+export const whoseSend = (kin, { chosen, kins }) => (kin === chosen ? '' : `${kins.find(({ id }) => id === kin)?.name ?? 'Another Kin'} \u00b7 `);
+/** The name in front of a line about a send, as whoseSend() gives it. */
+export const nameIn = (line) => /^.* \u00b7 /.exec(line)?.[0] ?? '';
+/** What promises on a panel that the app asks again. The panel itself asks for its list again: that is no such promise. */
+export const promisesIn = (texts) => Object.values(texts).filter((text) => /The app asks again|, and asks again/.test(text));

@@ -1,8 +1,8 @@
 // The sleep in e2e.mjs: a Kin that goes to bed twice and dreams, and what the official `kin` was asked and told, what sleep.json holds
 // and what the panel says, by the rules in sleep-model.mjs and dream-model.mjs. Nothing is replaced here: the app tells its own notes.
-import { DREAM_LINE } from './browser.mjs';
+import { DREAM_FROM, DREAM_LINE } from './browser.mjs';
 import { countdownTo } from './day.mjs';
-import { DREAMT, dreamLine, dreamSentence } from './dream-model.mjs';
+import { DREAMT, DREAM_QUESTIONS_MAX, dreamOnCard, dreamSentence } from './dream-model.mjs';
 import { dreamAnswer } from './dreams.mjs';
 import { NOTE_COUNTS, NOTES, NotesOfDay } from './e2e-notes.mjs';
 import { MINUTE, QUARTER, quarterOf } from './model.mjs';
@@ -31,12 +31,12 @@ const DASH = '\u2014';
 const [RESTS, IN_REST, STATUSES, EVENING_STATUSES] = ['rests', 'starts in a rest', 'statuses of a rest', 'of them before midnight'];
 const HOUR_OVER = 'cards of a sleep with its hour over';
 const FOLLOWED = { [WAKING]: 'questions about the hour', [OUTFIT]: 'questions about the outfit', [DREAMING]: 'questions about the dream' };
-const [DREAMS_TOLD, DREAM_CARDS] = ['dreams told to the Kin', 'cards that tell of the dream'];
+const [DREAMS_TOLD, DREAM_CARDS, EARLIER_CARDS] = ['dreams told to the Kin', 'cards that tell of the dream', 'cards with an earlier dream'];
 const [ENDED, STILL] = ['rests that Play ended', 'times still asleep at the hour'];
 const KEPT = { slide: 'rests that the slider kept', pause: 'rests that a Pause kept' };
 /** What must have happened in the nights. */
 export const NIGHT_COUNTS = Object.fromEntries(
-  ['nights', RESTS, IN_REST, STATUSES, EVENING_STATUSES, HOUR_OVER, ...Object.values(FOLLOWED), ENDED, ...Object.values(KEPT), STILL, DREAMS_TOLD, DREAM_CARDS, NOTES.TOLD, NOTES.TAKEN_BACK].map((name) => [name, 0]),
+  ['nights', RESTS, IN_REST, STATUSES, EVENING_STATUSES, HOUR_OVER, ...Object.values(FOLLOWED), ENDED, ...Object.values(KEPT), STILL, DREAMS_TOLD, DREAM_CARDS, EARLIER_CARDS, NOTES.TOLD, NOTES.TAKEN_BACK].map((name) => [name, 0]),
 );
 
 /** The zone of a life with nights, and the evening in which it begins. */
@@ -147,15 +147,17 @@ export class SleepOfDay {
 
   checkCard(texts) {
     const { record, day } = this;
-    const isTold = isCounted(record, day.t) && !record.isAsleep && record.dream?.said === DREAMT;
-    day.same('the line of the dream', texts[DREAM_LINE] ?? '', isTold ? dreamLine(record.dream) : '');
+    const dream = dreamOnCard(isCounted(record, day.t) ? record : null, day.t, (at) => this.hourOf(at));
+    day.same('the line of the dream', [texts[DREAM_LINE] ?? '', texts[DREAM_FROM]], [dream.line, dream.from]);
+    day.totals[EARLIER_CARDS] += dream.from !== '';
     if (!isCounted(record, day.t) || record.since === null) {
       if (texts['sleep-title'] === 'Asleep') day.wrong('the card says "Asleep", and no sleep is known');
       return;
     }
     const { isAsleep } = record;
     const known = isAsleep ? this.asleepText(record) : this.awakeText(record);
-    const unsaid = ` The last reply did not say whether ${this.name} is asleep. The app asks again at the next send.`;
+    const promise = day.model.run === 'running' ? ' The app asks again at the next send.' : '';
+    const unsaid = ` The last reply did not say whether ${this.name} is asleep.${promise}`;
     const right = `${known}${record.status === 'confirmed' ? '' : unsaid}`;
     day.same('the card of the sleep', [texts['sleep-title'], texts['sleep-sentence']], [isAsleep ? 'Asleep' : 'Awake', right]);
   }
@@ -239,11 +241,14 @@ async function pressInRest(life, what, name) {
   life.totals[name] += 1;
 }
 
+/** Whether nothing more is asked about its dream: it told one, or the app gave up. */
+const isDreamDone = ({ dream, dreamQuestions }) => dream !== null || dreamQuestions === DREAM_QUESTIONS_MAX;
+
 /** It wakes up, and is asked for its dream until it answers. */
 async function wakeUp(life) {
   await startUntil(life, () => life.sleep.record?.isAsleep === false);
   await life.begin('none', NO_TROUBLE);
-  await startUntil(life, () => life.sleep.record.dream !== null);
+  await startUntil(life, () => isDreamDone(life.sleep.record));
   await life.start(); // the Kin is told
   life.totals.nights += 1;
 }
@@ -267,9 +272,18 @@ async function firstNight(life) {
   await life.begin('connection', 2);
   await life.start();
   await life.begin('none', NO_TROUBLE);
-  do say(life, NO); while (life.sleep.says.dream.means.said !== DREAMT);
+  do say(life, NO); while (life.sleep.says.dream.means?.said !== DREAMT);
   life.trouble = NO_DREAM_COMES;
   await wakeUp(life);
+}
+
+/** A nap: too short for a dream of its own, so the card tells that of the night. */
+async function nap(life) {
+  say(life, YES);
+  await send(life);
+  say(life, NO);
+  await send(life);
+  await life.start();
 }
 
 /** The slider and a Pause in its rest, and it still sleeps at the hour. */
@@ -301,7 +315,10 @@ export async function liveNights(life) {
   await life.press('play');
   await life.start();
   await firstNight(life);
-  const until = life.t + AWAKE;
+  const wokeAt = life.t;
+  await startUntil(life, () => life.t > wokeAt + AWAKE / 2);
+  await nap(life);
+  const until = wokeAt + AWAKE;
   await startUntil(life, () => life.t > until);
   await secondNight(life);
   life.totals.hours += Math.round((life.t - from) / HOUR);

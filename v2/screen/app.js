@@ -1564,7 +1564,9 @@ function unsavedSleep(view, file) {
   if (!last || !send) return null;
   const saved = file.byKin[view.kinId] ?? null;
   if (saved && saved.checkedAt >= send.slot) return null;
-  return isSaved(sleepAfter(sleepNow(saved, send.slot), last.said.asleep, send.slot), saved) ? null : last.reply;
+  const before = sleepNow(saved, send.slot);
+  const right = sleepAfter(before, last.said.asleep, send.slot, /** @type {any} */ (dreamNow(before, send.slot)));
+  return isSaved(right, saved) ? null : last.reply;
 }
 
 // --- screen/choice.js
@@ -2806,10 +2808,12 @@ function drawOutfit(view, file, sleep) {
 
 const NONE_TOLD = { [NO]: 'No dream remembered.', [UNKNOWN]: 'The dream is not known.' };
 
-/** The dream that the Kin told of a sleep that is over, as the app writes it, or null. `sleep` is null when none is known. */
-function toldDream(sleep) {
-  const text = sleep?.dream?.text ?? null;
-  return text === null || sleep.until === null ? null : dreamSentence(text);
+/** The dream that counts, as { text, note }, or null. `note` is there for one from before a nap: the end of its own sleep. */
+function toldDream(sleep, view) {
+  const { now, times } = view;
+  const dream = dreamNow(sleep, new Date(kindroidTime(now, view)));
+  if (!dream) return null;
+  return { text: dreamSentence(dream.text), note: dream.isEarlier ? `From the sleep that ended at about ${times.when(dream.until, now)}.` : '' };
 }
 
 /** What the card says in place of a dream, or null: without a reply only for as long as the app would ask. */
@@ -2873,11 +2877,13 @@ function unsavedSleepText(file, saved, view) {
  */
 function drawSleep(view, file) {
   const { times, now } = view;
+  const near = { ...view, times: { ...times, when: times.near } };
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
-  drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
-  const dream = toldDream(saved);
+  drawCard(SLEEP_CARD, file, saved, near);
+  const dream = toldDream(saved, near);
   $('sleep-parts').hidden = dream === null;
-  setText('dream', dream ?? '');
+  setText('dream', dream ? dream.text : '');
+  setText('dream-note', dream ? dream.note : '');
   return saved;
 }
 

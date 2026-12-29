@@ -2847,6 +2847,25 @@ const tests = {
       await p.close();
     }
   },
+  async 'stories 52 and 53: after a nap the dream of the night stays, with the end of its own sleep, for 12 hours after that'() {
+    const earlierDream = { text: BEACH, until: at('07:30') };
+    const nap = { ...AWAKE, since: at('14:30'), until: at('15:30'), checkedAt: at('15:30'), wakeAt: null, earlierDream };
+    const slept = 'Slept from about 14:30 to about 15:30.';
+    const places = placesOf({ k1: { ...BEDROOM, checkedAt: at('15:30:09'), actionAt: at('15:30:09') } });
+    const shown = { ...NIGHT, places, state: sentAt('15:30', 'no'), sleeps: sleepsOf({ k1: nap }) };
+    const p = await open({ ...shown, now: at('15:50') });
+    assert.deepEqual([(await p.sleep())[1], await p.dream()], [slept, { Dream: `${BEACH}., From the sleep that ended at about 07:30.` }]);
+    await p.shot('story-52');
+    await p.close();
+    const last = await open({ ...shown, now: at('19:29:30'), settings: { ...NIGHT.settings, run: 'paused' } });
+    assert.deepEqual(Object.keys(await last.dream()), ['Dream']);
+    await last.steps(31);
+    assert.deepEqual([(await last.sleep())[1], await last.dream()], [slept, {}], 'story 53');
+    await last.close();
+    const own = await open({ ...shown, now: at('15:50'), sleeps: sleepsOf({ k1: dreamt('yes', BEACH) }) });
+    assert.deepEqual(await own.dream(), { Dream: `${BEACH}.` }, 'the dream of the last sleep itself has no such line');
+    await own.close();
+  },
   async 'story 54: no card says that the app asks again while nothing is sent, from the tap on'() {
     const unclear = { status: 'unconfirmed', checkedAt: at('09:31') };
     const cards = {

@@ -57,10 +57,12 @@ function unsavedSleepText(file, saved, view) {
  */
 export function drawSleep(view, file) {
   const { times, now } = view;
+  const near = { ...view, times: { ...times, when: times.near } };
   const saved = sleepNow(savedIn(file, view), kindroidTime(now, view));
-  drawCard(SLEEP_CARD, file, saved, { ...view, times: { ...times, when: times.near } });
-  const dream = toldDream(saved);
+  drawCard(SLEEP_CARD, file, saved, near);
+  const dream = toldDream(saved, near);
   $('sleep-parts').hidden = dream === null;
-  setText('dream', dream ?? '');
+  setText('dream', dream ? dream.text : '');
+  setText('dream-note', dream ? dream.note : '');
   return saved;
 }

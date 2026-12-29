@@ -144,6 +144,11 @@ export const DREAM_STORIES = {
     night.sleep('awake 23:15-31:30');
     night.followed('22:15 outfit, 23:15 hour, 34:00 dream');
   },
+  '12, but exactly 3 hours later': async (story) => { // by the quarter hour of the send, also when the start comes late
+    const night = await pausedUntil(story, '34:20');
+    await story.until('34:30');
+    night.followed('22:15 outfit, 23:15 hour, 34:30 dream');
+  },
   13: async (story) => {
     const night = await pausedUntil(story, '34:50');
     await story.until('35:00');

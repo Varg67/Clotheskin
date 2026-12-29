@@ -1,12 +1,20 @@
-// What `regress.mjs --explain dream` knows of the dream: Kins that sleep, for both versions, and what the older one is given by
-// docs/modules/dream.md. Four things may differ, and nothing else:
+// What `regress.mjs --explain dream` and `--explain fixes` know: Kins that sleep, for both versions, and what the older one is given.
+// These may differ with `fixes`, for a version that has dreams, and nothing else:
+//   a. each send in the log of state.json names its Kin, and a missed one names none (docs/modules/clock.md)
+//   b. a text of more than 300 characters ends after a whole word, with a sign for the rest (docs/modules/communication.md)
+//   c. a sleep in sleep.json has the field `earlierDream`, right by dream-model.mjs, and the note of a dream has other words and may tell
+//      of that one (docs/modules/dream.md)
+//   d. a reply about a dream that cannot be read leaves no dream in sleep.json
+// With `dream`, for a version without dreams, all of these and:
 //   1. a sleep in sleep.json has the fields `dream` and `dreamQuestions`
 //   2. after a no, when the last sleep has a dream that is due, the question for it goes out in place of the one about the outfit: to the
 //      same Kin, at the same moment and with the same time to answer. So outfit.json stays as it was in that start
 //   3. while the Kin is awake it is told its dream as well, and that note is taken back as the one of the sleep is
 //   4. so the outfit is asked one send later, and until the dream has its reply, three sends later at most
 import { FILES } from '../../src/core/saved.js';
+import { isDeepStrictEqual } from 'node:util';
 import { DREAM } from './notes-model.mjs';
+import { TEXT_MAX, kept, unwrapped } from './reading.mjs';
 import {
   DREAMING, NO, OUTFIT, PLACE, SLEEP_FILE, WAKING, afterAnswer, followsAfter, notesAt, recordOf, sleepsIn, topicOf,
 } from './sleep-model.mjs';
@@ -16,27 +24,68 @@ import { chanceOf } from './trouble.mjs';
 import { KINS } from './world.mjs';
 
 const NO_TIME = { ms: 0 };
-/** What the two versions tell apart of a start, by the numbers above. */
+/** What the two versions tell apart of a start. */
+export const [NAMED, CUT, NOTE, UNREADABLE] = [
+  'a send in the log names its Kin', 'a long text ends after a word', 'the note of a dream is another', 'an unreadable reply about a dream is none'];
 export const [TOLD, IN_PLACE] = ['the Kin is told its dream', 'the dream is asked in place of the outfit'];
 
-const OF_A_DREAM = ['dream', 'dreamQuestions'];
-/** What sleep.json holds, without the dreams in it. */
-export function withoutDreams(text) {
-  const { sleeps } = JSON.parse(text ?? '{"sleeps":{}}');
-  const fieldsOf = (sleep) => Object.entries(sleep).filter(([name]) => !OF_A_DREAM.includes(name)).sort();
-  return JSON.stringify(Object.entries(sleeps).sort().map(([kin, sleep]) => [kin, fieldsOf(sleep)]));
+/** The fields of a sleep that the older version does not have, by what is explained. */
+const ADDED = { dream: ['dream', 'dreamQuestions', 'earlierDream'], fixes: ['earlierDream'] };
+const without = (value, names) => Object.fromEntries(Object.entries(value).filter(([name]) => !names.includes(name)));
+const sleepsOf = (text) => JSON.parse(text ?? '{"v":1,"sleeps":{}}');
+
+/** What sleep.json holds, without what is new in it. `forgets`: the Kin whose dream is not known here, whatever is saved. */
+export function sleepsWithout(text, explain, forgets = null) {
+  const { sleeps } = sleepsOf(text);
+  const fieldsOf = (kin, sleep) => Object.entries(without(kin === forgets ? { ...sleep, dream: null } : sleep, ADDED[explain])).sort();
+  return JSON.stringify(Object.entries(sleeps).sort().map(([kin, sleep]) => [kin, fieldsOf(kin, sleep)]));
 }
+
+/** The files as the older version writes them itself: it need not know what is new in them. */
+export function olderFiles(files, explain) {
+  const older = new Map(files);
+  const change = (path, how) => {
+    try { older.set(path, JSON.stringify(how(JSON.parse(files.get(path))))); } catch { /* damaged or not there: as it is */ }
+  };
+  change(FILES.STATE, (state) => ({ ...state, log: state.log.map((entry) => without(entry, ['kinId'])) }));
+  change(SLEEP_FILE, ({ sleeps, ...file }) => (
+    { ...file, sleeps: Object.fromEntries(Object.entries(sleeps).map(([kin, sleep]) => [kin, without(sleep, ADDED[explain])])) }));
+  return older;
+}
+
+/**
+ * The log of a record without its Kins, or as it is when one of them is wrong. An entry from before keeps its Kin, a new one has the
+ * Kin that was asked, and a missed send has none. `found`: the record before the start, `chosen` the Kin.
+ */
+export function logWithoutKins(log, found, chosen) {
+  const isSame = (one, other) => isDeepStrictEqual(without(one, ['kinId']), without(other, ['kinId']));
+  const kinOf = (entry) => {
+    const old = found.log.find((one) => isSame(one, entry));
+    if (old) return old.kinId;
+    if (entry.result === 'missed') return null;
+    return found.sending?.at === entry.at ? found.sending.kinId : chosen;
+  };
+  return log.every((entry) => entry.kinId === kinOf(entry)) ? log.map((entry) => without(entry, ['kinId'])) : log;
+}
+
+const LONG = `${'over and over '.repeat(40)}again`;
+/** A long text as this version keeps it, so that the older one has nothing left to cut. */
+const shortOf = (value) => (typeof value === 'string' && [...unwrapped(value)].length > TEXT_MAX ? kept(unwrapped(value)) : value);
+const shortened = (said) => Object.fromEntries(Object.entries(said).map(([name, value]) => [name, shortOf(value)]));
 
 /** The Kins of a world, and the trouble for both versions. `n` is the number of the start, `t` its moment and `kin` the chosen one. */
 export class Dreams {
   constructor(seed, { from, days, tz }) {
     const sleepers = Object.fromEntries(KINS.map(({ id }) => [id, new Sleeper(chanceOf(seed, id), { from, days, tz })]));
-    // `isInPlace`: the older version runs with what the newer one did in place of the outfit. `isAnswered`: that question is over
-    Object.assign(this, { seed, sleepers, n: 0, t: from, said: NO, isInPlace: false, isAnswered: false });
+    // `isInPlace`: the older version runs with what the newer one did in place of the outfit. `isAnswered`: that question is over.
+    // `isShort`: the Kin writes long texts as this version keeps them. `isUnread`: its reply about a dream says nothing.
+    Object.assign(this, { seed, sleepers, n: 0, t: from, said: NO, isInPlace: false, isAnswered: false, isShort: false, isUnread: false });
   }
 
   /** A start of one of both begins. */
-  begin(isInPlace = false) { Object.assign(this, { isInPlace, isAnswered: false }); }
+  begin({ isInPlace = false, isShort = false } = {}) {
+    Object.assign(this, { isInPlace, isShort, isAnswered: false, isUnread: false, written: new Map() });
+  }
 
   /** Once the dream was asked nothing goes wrong any more, nor with outfit.json where the outfit stands for it. */
   plan(usual, [call, path, nth]) {
@@ -48,18 +97,56 @@ export class Dreams {
     const topic = topicOf(question);
     this.isAnswered = topic === DREAMING || (this.isInPlace && topic === OUTFIT);
     if (topic === OUTFIT) return null;
+    const asWritten = this.answer(topic, nth, (said) => said);
+    if (!this.isShort) return asWritten;
+    const text = this.answer(topic, nth, shortened);
+    this.written.set(text, asWritten);
+    return text;
+  }
+
+  /** The answer of the Kin, `how` it writes its texts. */
+  answer(topic, nth, how) {
     const random = chanceOf(this.seed, this.n, topic, nth);
     const sleeper = Object.assign(this.sleepers[this.kin], { random });
     const said = {
-      [PLACE]: () => this.asleep(sleeper), [WAKING]: () => ({ wake_at: sleeper.hour(this.t) }), [DREAMING]: () => sleeper.dream().fields,
+      [PLACE]: () => this.asleep(sleeper), [WAKING]: () => ({ wake_at: sleeper.hour(this.t) }), [DREAMING]: () => this.dream(sleeper),
     }[topic]();
-    return inSlip(random, sleeper.habit.slip, { said, last: Object.keys(said).at(-1) }).text;
+    return inSlip(random, sleeper.habit.slip, { said: how(said), last: Object.keys(said).at(-1) }).text;
   }
 
   asleep(sleeper) {
     const { means, written } = sleeper.answer(this.t);
     this.said = means;
-    return { place: 'bedroom', action: 'resting', asleep: written };
+    return { place: 'bedroom', action: chanceOf(this.seed, this.n, 'action').is(0.1) ? `resting ${LONG}` : 'resting', asleep: written };
+  }
+
+  dream(sleeper) {
+    const { fields, means } = sleeper.dream();
+    this.isUnread = means === null;
+    return fields;
+  }
+
+  /** What the Kin says of its clothes: now and then a lot. */
+  outfit(usual) {
+    const worn = chanceOf(this.seed, this.n, 'worn').is(0.2) ? `a robe ${LONG}` : 'a robe';
+    return usual.replace('a robe', this.isShort ? shortOf(worn) : worn);
+  }
+
+  /** A start of the older version with the last reply in its record as the Kin wrote it. */
+  asWritten({ state, ...start }) {
+    const { reply } = state;
+    const text = this.written.get(reply?.text);
+    return { ...start, state: text === undefined ? state : { ...state, reply: { ...reply, text } } };
+  }
+
+  /** Whether each `earlierDream` in sleep.json is right after a start, or as it was. The rest of the file is compared. */
+  isEarlierRight(before, after, slot) {
+    const [was, is] = [before, after].map((text) => sleepsOf(text).sleeps);
+    return Object.entries(is).every(([kin, sleep]) => {
+      const now = recordOf(sleep).earlierDream;
+      const old = recordOf(was[kin] ?? null);
+      return isDeepStrictEqual(now, old?.earlierDream) || isDeepStrictEqual(now, afterAnswer(old, this.said, slot)?.earlierDream);
+    });
   }
 
   /** Whether the dream of this Kin is what follows the reply that it gave, with these files. */
@@ -71,12 +158,13 @@ export class Dreams {
 }
 
 /** In a world without dreams all goes as usual. */
-export const NO_DREAMS = { begin() {}, plan: (usual, call) => usual(...call) };
+export const NO_DREAMS = { begin() {}, plan: (usual, call) => usual(...call), asWritten: (start) => start };
 
-/** What the older version wants the Kin to know, and the dream with it. */
-export const withTheDream = (wantedNotes) => (known) => {
-  const notes = wantedNotes(known);
-  const { [DREAM]: dream } = notesAt(recordOf(known.sleepOf(known.kinId)), { t: known.now.getTime(), tz: known.tz });
+/** What the older version wants the Kin to know, and the dream with it. `text`: sleep.json before the start, of which it knows a part. */
+export const withTheDream = (wantedNotes, text) => (known) => {
+  const notes = without(wantedNotes(known), [DREAM]);
+  const saved = known.sleepOf(known.kinId) && sleepsIn(text)[known.kinId];
+  const { [DREAM]: dream } = notesAt(recordOf(saved ?? null), { t: known.now.getTime(), tz: known.tz });
   return { ...notes, ...(dream && { [DREAM]: dream }) };
 };
 

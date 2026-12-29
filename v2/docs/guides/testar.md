@@ -76,7 +76,7 @@ Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o c
 | `sleep-zones` | Noites em todas as mudanças de horário de 2026, nos dois sentidos |
 | `prompts` | 300.000 respostas às perguntas fechadas, inteiras, cortadas, bagunçadas e em JSON mal escrito: o app não inventa um valor. Os casos que são limites conhecidos são só contados |
 | `fuzz` | Arquivos salvos com dados errados |
-| `kill` | O app de verdade, interrompido no meio de um envio, da trava, do teste do Kin, de um aviso ou do sono salvo, também do que é retirado antes da pergunta, e iniciado de novo |
+| `kill` | O app de verdade, interrompido no meio de um envio, da trava, do teste do Kin, de um aviso ou do sono salvo, também do que é retirado antes da pergunta, e iniciado de novo. E no sim que começa um cochilo: depois dele o Kin ainda sabe do sonho da noite |
 | `faults` | Cada chamada do app com tudo o que pode dar errado nela, também as dos avisos (`--calls notes`), do sono salvo (`--calls sleep`), da hora de acordar (`--calls hour`) e do sonho (`--calls dream`). Usa o `kin` oficial |
 | `app-load` | Muitos inícios seguidos, arquivos enormes e um Kindroid lento para começar. Usa o `kin` oficial |
 | `e2e` | 48 horas com a tela, o app e o `kin` oficial juntos: os três têm que contar a mesma coisa. Também com o Play que solta a trava, com a tela aberta de um grupo ou sem a lista de Kins, e com um celular que dorme com uma escolha a caminho. E o arquivo do lugar que chega tarde demais para a pergunta. Com `--notes`, os botões da tela também mexem nos avisos. Com `--sleep`, duas noites de um Kin que dorme, com a tela aberta |

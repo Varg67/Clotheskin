@@ -3,7 +3,7 @@
 // of it. A yes to whether it sleeps, the first and the second, and a no, also with the question for a dream behind it: sleep.json
 // is whole, the rest is only there with what makes it right, and a dream only after its question. A note that is told or taken
 // back, also right before the question of a send: what the Kin knows is written down, and after the next start it knows what it
-// should. Nothing private is ever said.
+// should. The yes that begins a nap: the dream of before is told again after it (kill-nap.mjs). Nothing private is ever said.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,13 +12,14 @@ import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, inOneQuarter, openHome } from './app-process.mjs';
 import { DREAMT, dreamOf, isSameDream } from './dream-model.mjs';
 import { Drawers } from './drawers.mjs';
+import { NAP_MOMENTS, Nap, napKinds } from './kill-nap.mjs';
 import { LOCKED_WAIT, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { DREAM, HOUR, SLEEP, wrongBelief } from './notes-model.mjs';
 import { APP, chance, iso, openPart } from './part.mjs';
 import { DREAMING, NO, REST_MAX, SLEEP_FILE, YES, isSleeping, recordOf, sleepFile, sleepsIn, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 100 }); // a world here is one pair of processes
+const part = openPart({ app: APP, seed: 1, worlds: 120 }); // a world here is one pair of processes
 const app = await loadApp(part.app);
 const { RESULT, readState } = app;
 const AT_ONCE = 3;
@@ -130,9 +131,11 @@ const KINDS = {
   note: noteKind({ wanted: { [SLEEP]: ASLEEP }, before: [], record: sentRecord }),
   'take-back': noteKind({ wanted: {}, before: [LAST_NIGHT], record: sentRecord }),
   'take-back before a question': noteKind({ wanted: {}, before: [LAST_NIGHT, { ...LAST_NIGHT, key: DREAM }] }),
+  ...napKinds(DREAM_TOLD),
 };
 const NAMES = Object.keys(KINDS);
 const totals = { killed: 0, ...Object.fromEntries(NAMES.map((name) => [name, 0])) };
+const naps = { 'naps that were saved': 0, 'naps that were lost': 0 };
 
 /** The files and the calls of the runs in a home. */
 function openLog(home) {
@@ -150,14 +153,19 @@ function openLog(home) {
   };
 }
 
-function prepare(home, { record, scene, sleep }) {
+/** Writes what the first run begins with, and gives the sleep and the notes of it. */
+function prepare(home, { record, scene, sleep, told }) {
   mkdirSync(join(home.folder, 'files'));
   writeFileSync(join(home.folder, 'fail.json'), '{}');
   const files = { ...CHOICES };
   if (record) files[FILES.STATE] = record();
-  if (sleep) files[SLEEP_FILE] = sleepFile({ [KIN]: sleep() });
-  if (scene) files[FILES.SCENE] = JSON.stringify({ v: 1, told: scene });
+  const slept = sleep?.();
+  if (sleep) files[SLEEP_FILE] = sleepFile({ [KIN]: slept });
+  const notes = told?.(slept) ?? [];
+  const written = told ? { [KIN]: Object.fromEntries(notes.map(writtenNote)) } : scene;
+  if (written) files[FILES.SCENE] = JSON.stringify({ v: 1, told: written });
   for (const [path, text] of Object.entries(files)) writeFileSync(join(home.folder, 'files', path), text);
+  return { slept, notes };
 }
 
 /** What must hold after the normal start that follows. */
@@ -218,19 +226,26 @@ function checkNextNote({ before, wanted }, { log, t, wrong }) {
   if (calls.length < least || calls.length > 2 * least) wrong(`${calls.length} calls of the note in two starts`);
 }
 
-/** When to kill it: up to `CALL_MS` after its nth call began, or after the call of its note or for its dream. Zero is before the first. */
-function killOf({ calls, isNote, isDream }, random) {
-  const n = random.below(calls + 1);
-  const isAtOne = (isNote || isDream) && random.is(0.5);
-  const isMade = isDream ? isDreamAsked : (made) => made.some(([call]) => call === 'tell');
-  const enough = isAtOne ? isMade : (made) => made.length >= n;
+const isToldNow = (calls) => calls.some(([call]) => call === 'tell');
+/** The moments that a kind is about: when these calls were made. */
+function momentsOf({ isNote, isDream, isNap }) {
+  if (isNap) return NAP_MOMENTS;
+  if (isNote) return [isToldNow];
+  return isDream ? [isDreamAsked] : [];
+}
+
+/** When to kill it: up to `CALL_MS` after its nth call began, or after one of its moments. Zero is before the first. */
+function killOf(kind, random) {
+  const n = random.below(kind.calls + 1);
+  const moments = momentsOf(kind);
+  const enough = moments.length && random.is(0.5) ? random.pick(moments) : (made) => made.length >= n;
   return [enough, random.below(CALL_MS)];
 }
 
 /** Whether a run that was killed had come to what this kind is about. */
-function isInTheMiddle({ isTest, isNote, isDream }, calls, isCut) {
-  if (isNote) return calls.some(([call]) => call === 'tell');
-  return isDream ? isDreamAsked(calls) : isTest || isCut;
+function isInTheMiddle(kind, calls, isCut) {
+  const [moment] = momentsOf(kind);
+  return moment ? moment(calls) : kind.isTest || isCut;
 }
 
 /** One run, killed, and what it left. */
@@ -246,6 +261,25 @@ async function firstRun(kind, { home, env, log, random, wrong }) {
   return { t, said, isKilled, isCut, isCounted: isKilled && isInTheMiddle(kind, log.calls(), isCut) };
 }
 
+/** The starts after a run that was killed at the yes that begins a nap: how the last one ended, with what all of them said. */
+async function afterYes(home, { env, log, slept, notes, wrong }) {
+  const known = () => drawersAfter(log.calls(), { before: notes, t: Date.now() });
+  const belief = wrongBelief(known(), toldIn(log), Date.now());
+  if (belief) wrong(belief);
+  const nap = new Nap({
+    before: slept,
+    answer: env.FAKE_ANSWER,
+    folder: join(home.folder, 'files'),
+    file: log.file,
+    start: (answer) => home.run(part.app, { env: { ...env, FAKE_ANSWER: answer } }),
+    known: () => known().at(Date.now()),
+    wrong,
+  });
+  const { isSaved, said } = await nap.judge();
+  naps[isSaved ? 'naps that were saved' : 'naps that were lost'] += 1;
+  return { code: 0, said };
+}
+
 async function pair(seed, home) {
   const random = chance(seed);
   const name = NAMES[seed % NAMES.length];
@@ -253,13 +287,13 @@ async function pair(seed, home) {
   const wrong = (what) => part.note(seed, `${name}: ${what}`);
   const log = openLog(home);
   await inOneQuarter(LONGEST_PAIR_MS);
-  prepare(home, kind);
+  const { slept, notes } = prepare(home, kind);
   const env = { FAKE_KIN: home.folder, FAKE_ANSWER: kind.answer?.() ?? `${PRIVATE} at home`, ...notesEnv(kind.wanted) };
 
   const { t, isCut, ...first } = await firstRun(kind, { home, env, log, random, wrong });
   totals.killed += Number(first.isKilled);
   totals[name] += Number(first.isCounted);
-  const second = await home.run(kind.app ?? part.app, { env });
+  const second = await (kind.isNap ? afterYes(home, { env, log, slept, notes, wrong }) : home.run(kind.app ?? part.app, { env }));
   const after = readState(log.file(FILES.STATE));
   checkSecond({ isCut, second, after, check: kind.check }, log.calls(), wrong);
   if (kind.isNote) checkNextNote(kind, { log, t, wrong });
@@ -281,4 +315,4 @@ async function work() {
 await Promise.all(Array.from({ length: AT_ONCE }, work));
 withNotes.remove();
 const { killed, ...cutOff } = totals;
-part.finish({ pairs: part.worlds, killed, ...Object.fromEntries(Object.entries(cutOff).map(([name, times]) => [`cut off in a ${name}`, times])) });
+part.finish({ pairs: part.worlds, killed, ...naps, ...Object.fromEntries(Object.entries(cutOff).map(([name, times]) => [`cut off in a ${name}`, times])) });

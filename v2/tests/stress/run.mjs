@@ -51,7 +51,7 @@ const PARTS = [
   ['notes-cost.mjs', '--worlds', 200, '--calls', 'usual'],
   ['notes-grid.mjs'],
   ['prompts.mjs'],
-  ['kill.mjs', '--worlds', 130],
+  ['kill.mjs', '--worlds', 156],
   ['panel-day.mjs', '--day', 'newYear'],
   ['panel-day.mjs', '--day', 'autumn'],
   ['panel-day.mjs', '--day', 'spring'],

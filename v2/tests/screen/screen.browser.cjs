@@ -2847,6 +2847,69 @@ const tests = {
       await p.close();
     }
   },
+  async 'story 54: no card says that the app asks again while nothing is sent, from the tap on'() {
+    const unclear = { status: 'unconfirmed', checkedAt: at('09:31') };
+    const cards = {
+      places: placesOf({ k1: { ...PLACE, ...unclear } }),
+      sleeps: sleepsOf({ k1: { ...NO_SLEEP, ...unclear } }),
+      outfits: outfitsOf({ k1: { ...OUTFIT, ...unclear } }),
+    };
+    const sentences = async (p) => [await p.place(), await p.sleep(), await p.outfit()].map(([, sentence]) => sentence);
+    const without = [
+      'The last reply was not clear about the place. Last confirmed at 09:31.',
+      'No sleep is known yet. The last reply did not say whether Isa is asleep.',
+      'The last question had no clear answer. Last confirmed at 09:31.',
+    ];
+    const again = ['The app asks again at the next send.', 'The app asks again at the next send.', 'The app asks again after the next reply.'];
+    const promised = without.map((sentence, i) => `${sentence} ${again[i]}`);
+    for (const button of ['pause', 'stop']) {
+      const p = await open({ ...cards, host: { save: 3000 } });
+      assert.deepEqual(await sentences(p), promised);
+      await p.$(button).click();
+      assert.deepEqual([await p.text('title'), await sentences(p)], ['Saving', without], `${button}: from the tap on`);
+      await p.pass(4);
+      assert.deepEqual(await sentences(p), without, button);
+      if (button === 'pause') await p.shot('story-54');
+      await p.$('play').click();
+      assert.deepEqual(await sentences(p), promised, `Play after ${button}`);
+      await p.close();
+    }
+    const refused = await open({ ...cards, host: { save: 'refuse' } });
+    await refused.$('stop').click();
+    assert.deepEqual(await sentences(refused), without);
+    await refused.pass(3);
+    assert.match(await refused.text('notice-text'), /^Stop was not saved/);
+    assert.deepEqual(await sentences(refused), promised, 'and back when it was not saved');
+    await refused.host(() => { window.host.read = 'refuse'; });
+    await refused.steps(120, 60);
+    assert.ok((await sentences(refused))[0].includes('The app asks again'), 'a reading that failed: the last known choice holds');
+    await refused.close();
+    for (const [name, options] of Object.entries({ 'damaged choices': { settings: '{' }, 'choices that cannot be read': { host: { refused: 'run.json' } } })) {
+      const p = await open({ ...cards, ...options });
+      assert.deepEqual(await sentences(p), without, name);
+      await p.close();
+    }
+  },
+  async 'story 54: the same with damaged files, a reply that was not saved and the sleep in which the outfit was asked'() {
+    const paused = { ...SETTINGS, run: 'paused' };
+    const damaged = await open({ settings: paused, places: '{', sleeps: '{', outfits: '{' });
+    for (const card of ['place', 'sleep', 'outfit']) assert.equal((await damaged.card(card))[1], 'None can be shown. The app starts over.', card);
+    await damaged.shot('story-54-damaged');
+    await damaged.$('play').click();
+    assert.equal((await damaged.outfit())[1], 'None can be shown. The app starts over, and asks again after the next reply.');
+    await damaged.close();
+    const unsaved = await open({ ...NIGHT, now: at('07:35'), settings: paused, state: sentAt('07:30', 'no'), places: null, sleeps: null });
+    for (const card of ['place', 'sleep']) assert.equal((await unsaved.card(card))[1], 'The 07:30 reply could not be saved.', card);
+    await unsaved.close();
+    const failed = { v: 1, outfits: {}, lastQuestion: { k1: 'failed' } };
+    const night = await open({ ...NIGHT, settings: { ...NIGHT.settings, run: 'paused' }, outfits: failed });
+    assert.equal((await night.outfit())[1], 'The last outfit question did not get through.');
+    await night.close();
+    const nothing = await open({ settings: paused, state: null });
+    assert.deepEqual([(await nothing.place())[1], (await nothing.sleep())[1]],
+      ['The next send asks Isa where they are and what they are doing.', 'The next send asks Isa if they are asleep.'], 'no promise of again');
+    await nothing.close();
+  },
   async 'story 55: a send to another Kin than the one shown has its name, from the tap on'() {
     const sent = (time, kinId, rest) => ({ slot: at(time), at: at(`${time}:20`), ms: 4000, result: 'ok', kinId, ...rest });
     const isas = [sent('07:45', 'k1'), sent('07:15', 'k1', { ms: 900, result: 'connection' }), { ...sent('06:45', null, { ms: null, result: 'missed' }), count: 2 }];

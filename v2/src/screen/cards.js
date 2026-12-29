@@ -4,6 +4,7 @@ import { ANSWER_STATUS } from '../core/field.js';
 import { LAST_QUESTION, ONE_PIECE } from '../core/outfit/config.js';
 import { $, setText } from './draw.js';
 import { unsavedReply } from './last-reply.js';
+import { isRunning } from './view.js';
 
 const PLACE_CARD = {
   id: 'place',
@@ -30,15 +31,17 @@ const OUTFIT_CARD = {
   unsaved: () => null,
 };
 
-export const asksAgain = ({ again }) => `The app asks again ${again}.`;
+/** The promise that follows a sentence, with the space before it. Nothing while the app does not send. */
+export const asksAgain = ({ again }, view) => (isRunning(view) ? ` The app asks again ${again}.` : '');
 
 /** What is known of the one the card is about, as [title, sentence]. `hasFailed`: the last question did not get through. */
-function savedText(card, { since, checkedAt, status }, { hasFailed, now, times }) {
+function savedText(card, { since, checkedAt, status }, view) {
+  const { hasFailed, now, times } = view;
   const { name } = card;
   const why = hasFailed ? card.failed : card.unclear;
-  if (checkedAt === null) return [`${name} not known`, `${why} ${asksAgain(card)}`];
+  if (checkedAt === null) return [`${name} not known`, `${why}${asksAgain(card, view)}`];
   const checked = times.when(checkedAt, now);
-  const next = `Last confirmed at ${checked}. ${asksAgain(card)}`;
+  const next = `Last confirmed at ${checked}.${asksAgain(card, view)}`;
   if (status === ANSWER_STATUS.CHANGED) {
     return [`${name} changed`, `The new one is not known yet. This is the one from before. ${hasFailed ? `${why} ` : ''}${next}`];
   }
@@ -47,16 +50,18 @@ function savedText(card, { since, checkedAt, status }, { hasFailed, now, times }
 }
 
 /** Without anything saved: the first question is still to come or, by how the last one went, what came of it. */
-function nothingText(card, last, { kin }) {
+function nothingText(card, last, view) {
+  const { kin } = view;
   if (!last) return card.nothing(kin ? kin.name : 'the Kin');
   const why = { [LAST_QUESTION.FAILED]: card.failed, [LAST_QUESTION.UNREADABLE]: card.unreadable(kin ? kin.name : 'The Kin') }[last];
-  return `${why ?? card.unclear} ${asksAgain(card)}`;
+  return `${why ?? card.unclear}${asksAgain(card, view)}`;
 }
 
 /** The same when what the last reply told could not be saved. `old`: when what is saved was told, and in words, or null. */
-export function unsavedText(card, reply, old, { now, times }) {
+export function unsavedText(card, reply, old, view) {
+  const { now, times } = view;
   const text = `The ${times.when(reply.at, now)} reply could not be saved.`;
-  if (!old) return [card.none, `${text} ${asksAgain(card)}`];
+  if (!old) return [card.none, `${text}${asksAgain(card, view)}`];
   return [`${card.name} not confirmed`, `${text} This is from ${times.when(old.at, now)}${old.said ? `: ${old.said}` : '.'}`];
 }
 
@@ -70,7 +75,7 @@ function unsavedPlaceText(file, saved, view) {
 /** The title and the sentence of a card. `saved` is what the file holds of the Kin, or null. */
 function cardText(card, file, saved, view) {
   const { kinId, now, times } = view;
-  if (file.isDamaged) return [card.damaged, `None can be shown. The app starts over, and asks again ${card.again}.`];
+  if (file.isDamaged) return [card.damaged, `None can be shown. The app starts over${isRunning(view) ? `, and asks again ${card.again}` : ''}.`];
   if (!file.content) {
     return file.hasFailed ? [`${card.name} not known`, 'Kindroid did not give it to the panel, which tries again within a minute.']
       : [card.name, 'Reading what was saved.'];

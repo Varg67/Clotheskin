@@ -39,7 +39,7 @@ function sleepText(sleep, view) {
 function knownText(card, saved, view) {
   const [title, sentence] = sleepText(saved, view);
   if (saved.status === ANSWER_STATUS.CONFIRMED) return [title, sentence];
-  return [title, `${sentence} The last reply did not say whether ${view.kin ? view.kin.name : 'the Kin'} is asleep. ${asksAgain(card)}`];
+  return [title, `${sentence} The last reply did not say whether ${view.kin ? view.kin.name : 'the Kin'} is asleep.${asksAgain(card, view)}`];
 }
 
 /** What the last reply told is not in the file, so what is saved is not shown as true now. Null when it was saved. */

@@ -1376,6 +1376,9 @@ function stateNow(state, { readAt, now, ahead }) {
   return kindroidTime(Math.min(readAt, now), { state, ahead }) < end ? state : closeCutOff(state);
 }
 
+/** Whether the app sends, by the choices as the panel shows them. As long as they cannot be read, nothing is sent. */
+const isRunning = ({ settings }) => Boolean(settings) && settings.run === RUN.RUNNING;
+
 /** The next send as ISO time, or null. A record that cannot be read says nothing about it. */
 function nextSend(view) {
   const { settings, state, now } = view;
@@ -1414,8 +1417,8 @@ const isSameCount = (view) => !isNewCount(view.settings, view.state, new Date(ki
 
 /** Whether the safety lock stops the usual sends now. */
 function isHeld(view) {
-  const { settings, state } = view;
-  return Boolean(settings && state) && settings.run === RUN.RUNNING && isLocked(state) && isSameCount(view);
+  const { state } = view;
+  return isRunning(view) && Boolean(state) && isLocked(state) && isSameCount(view);
 }
 
 /** Whether the app rests now: it asks nothing until the hour at which the Kin wakes up. */
@@ -1446,8 +1449,8 @@ const gotReply = ({ result }) => result === RESULT.OK || result === RESULT.DISCA
  * newest send, of any count, got a reply.
  */
 function goesOn(view) {
-  const { settings, isRunSaved, state } = view;
-  if (!settings || settings.run !== RUN.RUNNING || !isRunSaved || !state || canPlaySooner(view) || problemNow(view)) return false;
+  const { isRunSaved, state } = view;
+  if (!isRunning(view) || !isRunSaved || !state || canPlaySooner(view) || problemNow(view)) return false;
   const newest = state.log.find(({ result }) => result !== RESULT.MISSED);
   if (!newest || !gotReply(newest)) return false;
   return kindroidTime(view.now, view) <= Date.parse(nextSend(view)) + LATE_MS;
@@ -1464,7 +1467,7 @@ function lastSendOf(view) {
 
 /** What the traffic light decides with. */
 function factsOf(view) {
-  const { settings, state, kins, isGroup, kinId, kin, ping, readAt, failed } = view;
+  const { state, kins, isGroup, kinId, kin, ping, readAt, failed } = view;
   const next = nextSend(view);
   const isStartMissing = next !== null && hasNoSign(view, next);
   const lastSend = isStartMissing ? null : lastSendOf(view); // after that, the last send says nothing about now
@@ -1473,7 +1476,7 @@ function factsOf(view) {
   return {
     panel: ping,
     saveFailed: Boolean(failed),
-    isRunning: Boolean(settings) && settings.run === RUN.RUNNING,
+    isRunning: isRunning(view),
     isAttached,
     isLocked: isHeld(view),
     isDamaged: state === null && readAt !== null,
@@ -2691,15 +2694,17 @@ const OUTFIT_CARD = {
   unsaved: () => null,
 };
 
-const asksAgain = ({ again }) => `The app asks again ${again}.`;
+/** The promise that follows a sentence, with the space before it. Nothing while the app does not send. */
+const asksAgain = ({ again }, view) => (isRunning(view) ? ` The app asks again ${again}.` : '');
 
 /** What is known of the one the card is about, as [title, sentence]. `hasFailed`: the last question did not get through. */
-function savedText(card, { since, checkedAt, status }, { hasFailed, now, times }) {
+function savedText(card, { since, checkedAt, status }, view) {
+  const { hasFailed, now, times } = view;
   const { name } = card;
   const why = hasFailed ? card.failed : card.unclear;
-  if (checkedAt === null) return [`${name} not known`, `${why} ${asksAgain(card)}`];
+  if (checkedAt === null) return [`${name} not known`, `${why}${asksAgain(card, view)}`];
   const checked = times.when(checkedAt, now);
-  const next = `Last confirmed at ${checked}. ${asksAgain(card)}`;
+  const next = `Last confirmed at ${checked}.${asksAgain(card, view)}`;
   if (status === ANSWER_STATUS.CHANGED) {
     return [`${name} changed`, `The new one is not known yet. This is the one from before. ${hasFailed ? `${why} ` : ''}${next}`];
   }
@@ -2708,16 +2713,18 @@ function savedText(card, { since, checkedAt, status }, { hasFailed, now, times }
 }
 
 /** Without anything saved: the first question is still to come or, by how the last one went, what came of it. */
-function nothingText(card, last, { kin }) {
+function nothingText(card, last, view) {
+  const { kin } = view;
   if (!last) return card.nothing(kin ? kin.name : 'the Kin');
   const why = { [LAST_QUESTION.FAILED]: card.failed, [LAST_QUESTION.UNREADABLE]: card.unreadable(kin ? kin.name : 'The Kin') }[last];
-  return `${why ?? card.unclear} ${asksAgain(card)}`;
+  return `${why ?? card.unclear}${asksAgain(card, view)}`;
 }
 
 /** The same when what the last reply told could not be saved. `old`: when what is saved was told, and in words, or null. */
-function unsavedText(card, reply, old, { now, times }) {
+function unsavedText(card, reply, old, view) {
+  const { now, times } = view;
   const text = `The ${times.when(reply.at, now)} reply could not be saved.`;
-  if (!old) return [card.none, `${text} ${asksAgain(card)}`];
+  if (!old) return [card.none, `${text}${asksAgain(card, view)}`];
   return [`${card.name} not confirmed`, `${text} This is from ${times.when(old.at, now)}${old.said ? `: ${old.said}` : '.'}`];
 }
 
@@ -2731,7 +2738,7 @@ function unsavedPlaceText(file, saved, view) {
 /** The title and the sentence of a card. `saved` is what the file holds of the Kin, or null. */
 function cardText(card, file, saved, view) {
   const { kinId, now, times } = view;
-  if (file.isDamaged) return [card.damaged, `None can be shown. The app starts over, and asks again ${card.again}.`];
+  if (file.isDamaged) return [card.damaged, `None can be shown. The app starts over${isRunning(view) ? `, and asks again ${card.again}` : ''}.`];
   if (!file.content) {
     return file.hasFailed ? [`${card.name} not known`, 'Kindroid did not give it to the panel, which tries again within a minute.']
       : [card.name, 'Reading what was saved.'];
@@ -2848,7 +2855,7 @@ function sleepText(sleep, view) {
 function knownText(card, saved, view) {
   const [title, sentence] = sleepText(saved, view);
   if (saved.status === ANSWER_STATUS.CONFIRMED) return [title, sentence];
-  return [title, `${sentence} The last reply did not say whether ${view.kin ? view.kin.name : 'the Kin'} is asleep. ${asksAgain(card)}`];
+  return [title, `${sentence} The last reply did not say whether ${view.kin ? view.kin.name : 'the Kin'} is asleep.${asksAgain(card, view)}`];
 }
 
 /** What the last reply told is not in the file, so what is saved is not shown as true now. Null when it was saved. */

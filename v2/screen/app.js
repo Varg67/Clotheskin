@@ -1094,8 +1094,12 @@ function sleepOf(last, slot, earlierDream) {
 }
 
 /**
- * What is known of the sleep after an answer, or null when nothing is. `earlierDream`: { text, until }, the dream that counts
- * just before it, or null, which the dream decides (src/core/dream/). Only a yes that begins a new sleep saves it.
+ * What is known of the sleep after an answer, or null when nothing is.
+ * @param {any} last
+ * @param {any} said
+ * @param {string} slot
+ * @param {{ text: string, until: string }|null} [earlierDream] the dream that counts just before the answer, which the dream
+ *   decides (src/core/dream/). Only a yes that begins a new sleep saves it
  */
 function sleepAfter(last, said, slot, earlierDream = null) {
   const checked = { status: ANSWER_STATUS.CONFIRMED, checkedAt: slot };
@@ -1564,9 +1568,7 @@ function unsavedSleep(view, file) {
   if (!last || !send) return null;
   const saved = file.byKin[view.kinId] ?? null;
   if (saved && saved.checkedAt >= send.slot) return null;
-  const before = sleepNow(saved, send.slot);
-  const right = sleepAfter(before, last.said.asleep, send.slot, /** @type {any} */ (dreamNow(before, send.slot)));
-  return isSaved(right, saved) ? null : last.reply;
+  return isSaved(sleepAfter(sleepNow(saved, send.slot), last.said.asleep, send.slot), saved) ? null : last.reply;
 }
 
 // --- screen/choice.js

@@ -1,7 +1,6 @@
 // What the last reply to the clock's question says, and whether the files of the Kins hold it.
 import { RESULT } from '../core/clock/records.js';
 import { readCheck } from '../core/communication/ask.js';
-import { dreamNow } from '../core/dream/dream.js';
 import { LEFT_OUT, STILL_SAME } from '../core/field.js';
 import { placeAfter } from '../core/place/place.js';
 import { placeQuestion } from '../core/place/question.js';
@@ -61,7 +60,5 @@ export function unsavedSleep(view, file) {
   if (!last || !send) return null;
   const saved = file.byKin[view.kinId] ?? null;
   if (saved && saved.checkedAt >= send.slot) return null;
-  const before = sleepNow(saved, send.slot);
-  const right = sleepAfter(before, last.said.asleep, send.slot, /** @type {any} */ (dreamNow(before, send.slot)));
-  return isSaved(right, saved) ? null : last.reply;
+  return isSaved(sleepAfter(sleepNow(saved, send.slot), last.said.asleep, send.slot), saved) ? null : last.reply;
 }

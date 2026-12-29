@@ -547,7 +547,8 @@ const lookOfTheDream = ({ frame }) => frame.evaluate((sentence) => {
   const small = [...document.querySelectorAll('body *')].find((element) => !element.childElementCount && element.textContent === sentence);
   if (!small) return null;
   const [sizeOfDream, sizeOfSmall] = [dream, small].map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
-  return { isBelow: small.getBoundingClientRect().top >= dream.getBoundingClientRect().bottom, isSmaller: sizeOfSmall < sizeOfDream };
+  const gap = small.getBoundingClientRect().top - dream.getBoundingClientRect().bottom;
+  return { isBelow: gap > -0.5, isSmaller: sizeOfSmall < sizeOfDream }; // Firefox rounds each place, so two that touch may differ a little
 }, OF_THE_NIGHT);
 
 /** A promise on each of the three cards: two that are not confirmed, and a question for the outfit that did not get through. */

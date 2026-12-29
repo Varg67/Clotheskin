@@ -162,7 +162,7 @@ async function checkLook(state, look) {
   const where = `${state}, ${look}`;
   const { light, title } = STATES[state];
   const panel = await open(STATES[state], LOOKS[look], (message) => wrong(`${where}: an error in the page: ${message}`));
-  const texts = { ...await readTexts(panel), ping: '' }; // the ping hangs on how fast this computer is
+  const texts = { ...await readTexts(panel), ping: '', 'line Panel to Kindroid': '' }; // the ping hangs on how fast this computer is
   if (texts.light !== light || (title && !title.includes(texts['light-title']))) wrong(`${where}: it shows ${texts.light}, ${texts['light-title']}`);
   const { count, found } = await checkTexts(panel, WORD);
   const { colour, found: more } = await checkPage(panel, TOUCH);

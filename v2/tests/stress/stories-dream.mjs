@@ -1,5 +1,6 @@
 // The stories 1 to 37 of docs/guides/cenarios-sonho.md, by their numbers and with their times, in the nights of stories-sleep.mjs. A
 // time after midnight counts on: 31:30 is 07:30. The stories 38 to 45 are about the panel: their place is panel-stories.mjs.
+import { FILES } from '../../src/core/saved.js';
 import { TEXT_MAX } from './dream-model.mjs';
 import { DREAM, SLEEP } from './notes-model.mjs';
 import { SLIPS, withSlips } from './slips.mjs';
@@ -207,6 +208,14 @@ export const DREAM_STORIES = {
     story.press('31:31', 'slide', 15);
     await story.until('32:15');
     night.followed(`${FOLLOWED}, 31:30 dream, 31:45 dream, 32:00 dream, 32:15 outfit`);
+  },
+  '27, and the clock was ahead': async (story) => { // it is put back, and the end of the sleep is still to come
+    const night = dreamingOf(story, { sleeps: { ...USUAL, '31:15': NO } });
+    night.end(DREAMING, { fails: OFFLINE });
+    await story.until('31:30');
+    story.world.files.delete(FILES.STATE);
+    await story.startAt('31:16');
+    night.followed(`${FOLLOWED}, 31:30 dream, 31:15 outfit`);
   },
   28: async (story) => {
     const night = dreamingOf(story);

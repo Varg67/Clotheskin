@@ -143,4 +143,6 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Nada no momento.
+- Dois casos raros da leitura, achados na última conferência, à espera da decisão do dono:
+  - Uma barra logo antes de um nome sem aspas (`\place: "home"`), com o campo de novo na linha de baixo: vale a segunda resposta, em vez de nenhuma.
+  - Dentro de outro objeto, com aspas curvas e uma citação com barra dentro do texto: a resposta não é lida, e o app pergunta de novo.

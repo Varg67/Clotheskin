@@ -3,7 +3,8 @@
 // of it. A yes to whether it sleeps, the first and the second, and a no, also with the question for a dream behind it: sleep.json
 // is whole, the rest is only there with what makes it right, and a dream only after its question. A note that is told or taken
 // back, also right before the question of a send: what the Kin knows is written down, and after the next start it knows what it
-// should. The yes that begins a nap: the dream of before is told again after it (kill-nap.mjs). Nothing private is ever said.
+// should. The yes that begins a nap: the dream of before is told again after it (kill-nap.mjs). Another place and another outfit:
+// place.json and outfit.json are whole, and hold the old or the new (kill-clothes.mjs). Nothing private is ever said.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,7 @@ import { notesEnv, withModule } from './app-copy.mjs';
 import { SCHEDULE, inOneQuarter, openHome } from './app-process.mjs';
 import { DREAMT, dreamOf, isSameDream } from './dream-model.mjs';
 import { Drawers } from './drawers.mjs';
+import { CLOTHES_KIND } from './kill-clothes.mjs';
 import { NAP_MOMENTS, Nap, napKinds } from './kill-nap.mjs';
 import { LOCKED_WAIT, MINUTE, Model, QUARTER, quarterOf } from './model.mjs';
 import { DREAM, HOUR, SLEEP, wrongBelief } from './notes-model.mjs';
@@ -19,7 +21,7 @@ import { APP, chance, iso, openPart } from './part.mjs';
 import { DREAMING, NO, REST_MAX, SLEEP_FILE, YES, isSleeping, recordOf, sleepFile, sleepsIn, topicOf } from './sleep-model.mjs';
 import { KINS, PRIVATE, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, seed: 1, worlds: 156 }); // pairs of processes: with fewer it can miss the moment on a busy machine
+const part = openPart({ app: APP, seed: 1, worlds: 168 }); // pairs of processes: with fewer it can miss the moment on a busy machine
 const app = await loadApp(part.app);
 const { RESULT, readState } = app;
 const AT_ONCE = 3;
@@ -132,6 +134,7 @@ const KINDS = {
   'take-back': noteKind({ wanted: {}, before: [LAST_NIGHT], record: sentRecord }),
   'take-back before a question': noteKind({ wanted: {}, before: [LAST_NIGHT, { ...LAST_NIGHT, key: DREAM }] }),
   ...napKinds(DREAM_TOLD),
+  'question for the outfit': { calls: CLOTHES_KIND.calls, answer: CLOTHES_KIND.answer, clothes: CLOTHES_KIND },
 };
 const NAMES = Object.keys(KINDS);
 const totals = { killed: 0, ...Object.fromEntries(NAMES.map((name) => [name, 0])) };
@@ -154,10 +157,10 @@ function openLog(home) {
 }
 
 /** Writes what the first run begins with, and gives the sleep and the notes of it. */
-function prepare(home, { record, scene, sleep, told }) {
+function prepare(home, { record, scene, sleep, told, clothes }) {
   mkdirSync(join(home.folder, 'files'));
   writeFileSync(join(home.folder, 'fail.json'), '{}');
-  const files = { ...CHOICES };
+  const files = { ...CHOICES, ...clothes?.files };
   if (record) files[FILES.STATE] = record();
   const slept = sleep?.();
   if (sleep) files[SLEEP_FILE] = sleepFile({ [KIN]: slept });
@@ -228,7 +231,8 @@ function checkNextNote({ before, wanted }, { log, t, wrong }) {
 
 const isToldNow = (calls) => calls.some(([call]) => call === 'tell');
 /** The moments that a kind is about: when these calls were made. */
-function momentsOf({ isNote, isDream, isNap }) {
+function momentsOf({ isNote, isDream, isNap, clothes }) {
+  if (clothes) return clothes.moments;
   if (isNap) return NAP_MOMENTS;
   if (isNote) return [isToldNow];
   return isDream ? [isDreamAsked] : [];
@@ -257,6 +261,7 @@ async function firstRun(kind, { home, env, log, random, wrong }) {
   if (isTest && log.file(FILES.STATE) !== state) wrong('it changed state.json');
   if (isNote) checkCutNote(kind, { log, t, wrong });
   if (kind.isSleep) checkSleep(kind, log, wrong);
+  kind.clothes?.check(log.file, log.calls(), wrong);
   const isCut = readState(log.file(FILES.STATE)).sending !== null; // throws when it is damaged
   return { t, said, isKilled, isCut, isCounted: isKilled && isInTheMiddle(kind, log.calls(), isCut) };
 }
@@ -298,6 +303,7 @@ async function pair(seed, home) {
   checkSecond({ isCut, second, after, check: kind.check }, log.calls(), wrong);
   if (kind.isNote) checkNextNote(kind, { log, t, wrong });
   if (kind.isSleep) checkSleep(kind, log, wrong);
+  kind.clothes?.check(log.file, log.calls(), wrong);
   const ends = log.calls().filter(([call]) => call === 'end');
   if (JSON.stringify([first.said, second.said, after.log, ends]).includes(PRIVATE)) wrong('private text in a log or in kin end');
 }

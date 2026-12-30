@@ -21,12 +21,12 @@ if (!Number.isInteger(blocks) || !Number.isInteger(block) || block < 1 || block 
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
 /**
- * The groups of mutants.mjs, each in so many shares that none takes more than some 23 minutes beside three others.
+ * The groups of mutants.mjs, each in so many shares that none takes more than some 20 minutes beside three others.
  * `panel` needs the official `kin`.
  */
 const BROKEN = {
-  clock: 1, outfit: 1, connection: 1, notes: 3, prompts: 5, sleep: 5, dream: 8, cards: 2, 'dream-cards': 1,
-  regress: 2, 'dream-regress': 1, 'fixes-regress': 1,
+  clock: 2, outfit: 1, connection: 1, notes: 4, prompts: 8, sleep: 12, dream: 12, cards: 2, 'dream-cards': 1,
+  regress: 3, 'dream-regress': 1, 'fixes-regress': 1,
 };
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
 const mutantsOf = (group, shares = 1) => Array.from({ length: shares }, (_, i) => (

@@ -121,6 +121,7 @@ const CUT_DOUBLE = 'twice, and the other answer cut off';
 const [MIXED, BESIDE, SLIP_TWICE] = ['some slips at once', 'right and wrong form together', 'a slip, twice with another answer'];
 const [LIKE_TWO, NOT_ALONE] = ['a slip, and a text that looks like two', 'inside another object, and not alone, deeper or on a line of its own'];
 const EVERY_KIND = 'names and texts in quotes of every kind';
+const OPEN_REPLY = 'answers to a reply that the document does not settle';
 const BACKSLASH = 'replies with a field above the row that names it too';
 const [EVERY_CUT, EVERY_SIGN] = ['a slip, cut off at every point', 'a slip, with one sign wrong at every point'];
 const BROKEN_SLIPS = Object.fromEntries(Object.entries(BROKEN).map(([name, damage]) => [`a slip, ${name}`, damage]));
@@ -130,6 +131,8 @@ const totals = Object.fromEntries([
 ].map((name) => [name, 0]));
 /** Only counted: a text that ends at a quote in it, as one wrong sign made that the end of the row or of the object, and a cut there. */
 const [ONE_SIGN, ENDED_EARLY] = ['replies with one sign wrong', 'of them with a text cut short, because the row ended in it'];
+/** Counted, so that a rise can be seen: a text that looks like two fields, and that second-reading.mjs reads so too. */
+const EXCUSED = 'odd texts in badly written replies that are read as second-reading.mjs does';
 const CUT_AS_WHOLE = 'cuts that look like a whole reply';
 /** Known limits, counted too: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
 const [TWO_SIGNS, TWO_READ_WRONG] = ['replies with two signs wrong', 'of them with a value that was not said so'];
@@ -142,7 +145,7 @@ const more = {
   [TWO_MIXED]: 0, [MIXED_READ]: 0,
   [SIDE_BY_SIDE]: 0, [READ_AS_ONE]: 0,
   [ONE_SIGN]: 0, [ENDED_EARLY]: 0, [TWO_SIGNS]: 0, [TWO_READ_WRONG]: 0,
-  [CUT_AS_WHOLE]: 0, 'badly written replies that the document does not settle': 0,
+  [CUT_AS_WHOLE]: 0, [EXCUSED]: 0, 'badly written replies that the document does not settle': 0,
 };
 let read = 0;
 let slowest = 0;
@@ -175,8 +178,13 @@ const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/\\
 /** Whether a text that was read stands in a reply, as it is or as JSON writes it. */
 const isIn = (text, said) => [said, JSON.stringify(said)].some((one) => plain(text).includes(plain(one)));
 
-/** Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. */
+/**
+ * Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. A reply
+ * that is cut off may end right behind `true` or `false` without quotes.
+ */
 function saysOption(text, field, option) {
+  const word = { yes: 'true', no: 'false' }[option];
+  if (word && new RegExp(`${field}["”]\\s*:\\s*${word}\\s*$`, 'i').test(namesOf(text))) return true;
   const words = { yes: 'yes|true', no: 'no|false' }[option] ?? option;
   return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(namesOf(text));
 }
@@ -308,14 +316,31 @@ function checkSlip(name) {
   read += Object.values(answer).filter((value) => value !== null).length;
 }
 
-/** What a field may be read as in a broken reply of which the document does not say how it is read: nothing, or what stands there. */
+/** Whether what a field of a broken reply is read as stands there. */
 function isThere(text, [field, kind], said) {
-  if (said === null) return true;
   if (kind !== 'text') return new RegExp(`${field}["'”]?\\s*:\\s*["'“]?[\\s[]*(?:${{ yes: 'yes|true', no: 'no|false' }[said] ?? said})(?![\\p{L}\\p{N}])`, 'iu').test(namesOf(text));
-  const written = withoutRest(said);
-  const isWritten = isIn(text, written);
-  const isEscaped = text.includes(JSON.stringify(written).slice(1, -1)); // then its quotes are no signs
-  return isWritten && !NAMES.some((name) => timesNamed(said, name)) && (isEscaped || !/["”]\s*:/.test(said));
+  return isIn(text, withoutRest(said));
+}
+
+/** Whether a text looks like two fields in one: it names an asked field, or a colon stands behind a quote in it. */
+function looksJoined(text, fields, said) {
+  const isEscaped = text.includes(JSON.stringify(withoutRest(said)).slice(1, -1)); // then its quotes are no signs
+  return Object.keys(fields).some((name) => timesNamed(said, name)) || (!isEscaped && /["”]\s*:/.test(said));
+}
+
+/**
+ * The field that is read wrong in a reply that the document does not settle, or undefined: what it is read as does not stand there, or
+ * looks like two fields. Only the second is excused, and counted, when second-reading.mjs reads the whole reply so too: it goes through
+ * the app's own reading of right JSON, where a text that the app spoils looks the same.
+ */
+function oddField(text, fields, answer) {
+  const said = Object.entries(fields).filter(([field]) => answer[field] !== null);
+  const [absent] = said.find((one) => !isThere(text, one, answer[one[0]])) ?? [];
+  if (absent) return absent;
+  const [joined] = said.find(([field, kind]) => kind === 'text' && looksJoined(text, fields, answer[field])) ?? [];
+  if (!joined || !isAsRead(text, fields, answer)) return joined;
+  more[EXCUSED] += 1;
+  return undefined;
 }
 
 function checkBrokenSlip(name) {
@@ -326,8 +351,8 @@ function checkBrokenSlip(name) {
   const { isFirst } = secondReading(text, Object.keys(fields));
   if (checkSettled(name, { text, answer, fields })) return;
   more['badly written replies that the document does not settle'] += !isFirst;
-  const odd = Object.entries(fields).find((one) => !isThere(text, one, answer[one[0]]));
-  if (odd) wrong(name, `${odd[0]} is read as ${JSON.stringify(answer[odd[0]])}`, text);
+  const odd = oddField(text, fields, answer);
+  if (odd) wrong(name, `${odd} is read as ${JSON.stringify(answer[odd])}`, text);
 }
 
 /** Whether second-reading.mjs reads exactly this answer, also when the document does not settle whether it is read. */
@@ -580,6 +605,51 @@ function checkBackslashes() {
 }
 
 checkCuts(EVERY_CUT, CUT_BESIDE_A_BRACE);
+/** Not settled for the words before them, and right as they stand there. */
+const NOT_SETTLED = [
+  { // found with seed 900001: a colon too many behind a straight quote in a curly text
+    text: 'I {smile} at you. {“place” : “YES, as always.”,\n  “action” : “reading "Dune" :on the sofa”,\n  “dreamed” : “[awake]”,\n  “dream” : “dreaming, just resting”',
+    says: { place: 'YES, as always.', action: 'reading "Dune" :on the sofa', dreamed: 'awake', dream: 'dreaming, just resting' },
+  },
+  { // a text that names a field that was not asked
+    text: `I {smile} at you. {'note': “it's "x"”, 'mood': “unknown place:”, 'x1': “it's the dogs' bed”}`,
+    says: { mood: 'unknown place:', x1: "it's the dogs' bed" },
+  },
+];
+
+/** Found with seed 64: cut off right behind the last value, that has no quotes. With each other end nothing is read. */
+const CUT_BEHIND_TRUE = {
+  fields: { same_place: 'text', place: 'text', state: 'text', x1: OPTIONS[1], dream: OPTIONS[0] },
+  text: 'I {smile} at you. {\n  "same\\_place": "[“quoted”].",\n  "place": "[unknown].",\n  "state": "  👗 ",\n  "x1": "low - in bed",\n  "dream": ',
+  says: { same_place: '“quoted”', place: null, state: '👗', x1: 'low', dream: 'yes' },
+};
+function checkCutBehindTrue() {
+  const { fields, text, says } = CUT_BEHIND_TRUE;
+  const isRight = sameIn(fields, readIn(OPEN_REPLY, `${text}true`, fields), says) && saysOption(`${text}true`, 'dream', 'yes');
+  if (!isRight) wrong(OPEN_REPLY, 'its last value is not taken for a whole one', `${text}true`);
+  const others = ['tru', '"yes', 'true,', 'true x'].map((end) => text + end);
+  for (const other of others) {
+    const answer = readIn(OPEN_REPLY, other, fields);
+    if (Object.values(answer).some((value) => value !== null)) wrong(OPEN_REPLY, `it is read as ${JSON.stringify(answer)}`, other);
+  }
+  return 1 + others.length;
+}
+
+/** The answer that such a reply gives is no error, and a text that does not stand there is one in each of its fields. */
+function checkNotSettled() {
+  let count = 0;
+  for (const { text, says } of NOT_SETTLED) {
+    const fields = Object.fromEntries(Object.keys(says).map((field) => [field, 'text']));
+    const answer = readIn(OPEN_REPLY, text, fields);
+    if (bySecondReading(text, fields)) wrong(OPEN_REPLY, 'second-reading.mjs settles it', text);
+    if (!sameIn(fields, answer, says) || oddField(text, fields, answer)) wrong(OPEN_REPLY, `it is read as ${JSON.stringify(answer)}`, text);
+    const spoiled = Object.keys(says).filter((field) => oddField(text, fields, { ...says, [field]: 'the garden' }) !== field);
+    if (spoiled.length) wrong(OPEN_REPLY, `nobody notices another text in ${spoiled}`, text);
+    count += 1 + Object.keys(says).length;
+  }
+  return count;
+}
+
 const KINDS = Object.keys(totals);
 for (let n = 0; n < part.replies; n += 1) {
   const name = KINDS[n % KINDS.length];
@@ -604,4 +674,4 @@ for (const piece of PIECES) for (const end of ['', '}', '"}', '}'.repeat(2000), 
   readIn('made to be slow', piece.repeat(Math.ceil(length / 2 / piece.length)) + '}'.repeat(length / 2) + end, FIELDS);
   slowOnes += 2;
 }
-part.finish({ replies: part.replies, 'fields that were read': read, ...totals, [EVERY_KIND]: checkQuotes(), [BACKSLASH]: checkBackslashes(), 'replies made to be slow': slowOnes }, { ...more, 'ms for the slowest': Math.round(slowest) });
+part.finish({ replies: part.replies, 'fields that were read': read, ...totals, [EVERY_KIND]: checkQuotes(), [BACKSLASH]: checkBackslashes(), [OPEN_REPLY]: checkNotSettled() + checkCutBehindTrue(), 'replies made to be slow': slowOnes }, { ...more, 'ms for the slowest': Math.round(slowest) });

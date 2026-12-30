@@ -121,6 +121,7 @@ const CUT_DOUBLE = 'twice, and the other answer cut off';
 const [MIXED, BESIDE, SLIP_TWICE] = ['some slips at once', 'right and wrong form together', 'a slip, twice with another answer'];
 const [LIKE_TWO, NOT_ALONE] = ['a slip, and a text that looks like two', 'inside another object, and not alone, deeper or on a line of its own'];
 const EVERY_KIND = 'names and texts in quotes of every kind';
+const BACKSLASH = 'replies with a field above the row that names it too';
 const [EVERY_CUT, EVERY_SIGN] = ['a slip, cut off at every point', 'a slip, with one sign wrong at every point'];
 const BROKEN_SLIPS = Object.fromEntries(Object.entries(BROKEN).map(([name, damage]) => [`a slip, ${name}`, damage]));
 const totals = Object.fromEntries([
@@ -487,8 +488,8 @@ function rowWith({ pair, quotedAs, places, says, isTurned }) {
 }
 
 /**
- * Between two signs of one kind it is read, as second-reading.mjs does. An answer inside another object must be right JSON. Only
- * counted, as the document does not name it: there an escaped quotation in curly quotes costs the reply.
+ * Between two signs of one kind it is read, as second-reading.mjs does. An answer inside another object must be right JSON. A known
+ * limit, only counted: there an escaped quotation in curly quotes costs the reply.
  */
 function checkOneKind(text, says, isWithin) {
   const answer = readIn(EVERY_KIND, text, FIELDS_OF_ROW);
@@ -549,6 +550,24 @@ function checkQuotes() {
   return SAID_IN_ROWS.reduce((count, one) => count + checkKindsOfQuotes(one), 6);
 }
 
+/** A field that the row below names too. With a backslash right before its name it does not count, a known limit. Else nothing is read. */
+const BACKSLASHED = [['\\place', true], ['"\\place"', true], ['place', false], ['"place"', false], ['\\"place"', false]];
+
+/** With quotes round the names of the row and without, with its last brace and without. How many replies that were. */
+function checkBackslashes() {
+  const says = SAID_IN_ROWS[0];
+  let count = 0;
+  for (const [name, isRead] of BACKSLASHED) for (const quote of ['"', '']) for (const end of ['}', '']) {
+    const text = `${name}: "home",\n${rowWith({ pair: ['"', '"'], quotedAs: [quote, '"'], places: [], says })}${end}`;
+    const right = isRead ? says : Object.fromEntries(Object.keys(says).map((field) => [field, null]));
+    const [answer, byRules] = [readIn(BACKSLASH, text, FIELDS_OF_ROW), bySecondReading(text, FIELDS_OF_ROW)];
+    const isRight = [answer, byRules].every((one) => one && sameIn(FIELDS_OF_ROW, one, right));
+    if (!isRight) wrong(BACKSLASH, `right is ${JSON.stringify(right)}, not ${JSON.stringify(answer)}, or ${JSON.stringify(byRules)} by second-reading.mjs`, text);
+    count += 1;
+  }
+  return count;
+}
+
 const KINDS = Object.keys(totals);
 for (let n = 0; n < part.replies; n += 1) {
   const name = KINDS[n % KINDS.length];
@@ -573,4 +592,4 @@ for (const piece of PIECES) for (const end of ['', '}', '"}', '}'.repeat(2000), 
   readIn('made to be slow', piece.repeat(Math.ceil(length / 2 / piece.length)) + '}'.repeat(length / 2) + end, FIELDS);
   slowOnes += 2;
 }
-part.finish({ replies: part.replies, 'fields that were read': read, ...totals, [EVERY_KIND]: checkQuotes(), 'replies made to be slow': slowOnes }, { ...more, 'ms for the slowest': Math.round(slowest) });
+part.finish({ replies: part.replies, 'fields that were read': read, ...totals, [EVERY_KIND]: checkQuotes(), [BACKSLASH]: checkBackslashes(), 'replies made to be slow': slowOnes }, { ...more, 'ms for the slowest': Math.round(slowest) });

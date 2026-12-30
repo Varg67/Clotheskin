@@ -31,6 +31,9 @@ export const timesNamed = (reply, name) => (
 const timesHalfNamed = (reply, name) => (
   [...withoutMarkdown(reply).matchAll(new RegExp(`(?<![\\p{L}\\p{N}_"'“”‘’])${name}\\\\?["'“”‘’]\\s*:`, 'giu'))].length);
 
+/** With a backslash right before a name as a letter of it: by the known limits of the document it does not count as named then. */
+const withoutBackslashed = (text) => text.replace(/\\(?=[\p{L}\p{N}_])/gu, '_');
+
 /** One reading of a text. `isOpen`: something stood in the way of which the document does not say what it is. */
 class Row {
   constructor(text, last) { Object.assign(this, { text, last, isOpen: false }); }
@@ -45,7 +48,7 @@ class Row {
       return null;
     }
     const name = match.slice(1).find((one) => one !== undefined);
-    if (!WORD.test(name) || /^\d/.test(name)) this.doubt();
+    if (!WORD.test(name.replace(/^\\/, '')) || /^\d/.test(name)) this.doubt();
     return { name: name.toLowerCase(), end: NAME.lastIndex };
   }
 
@@ -222,8 +225,8 @@ function isOddPlace(text, { at, braces, last }) {
 /** Whether a colon stands behind the language of a code block, as behind a name. */
 const isNamedByFence = (text, at) => /```\w+$/.test(text.slice(0, at)) && /^\s*:/.test(text.slice(at));
 
-/** Whether a row was meant here, and not the words of a line. */
-const isRowAt = (text, at) => text[at - 1] === '{' || new Row(text, '').nameAt(at) !== null || /^\s*[\p{L}\p{N}_\\]+\s*:/u.test(text.slice(at));
+/** Whether a row was meant here, and not the words of a line. With a backslash before its first name a line is no row. */
+const isRowAt = (text, at) => text[at - 1] === '{' || new Row(text, '').nameAt(at) !== null || /^\s*[\p{L}\p{N}_][\p{L}\p{N}_\\]*\s*:/u.test(text.slice(at));
 
 /** Whether such an object ends inside a text of the row that begins with it: then it is none. */
 function isInText(text, { from, end }, last) {
@@ -273,8 +276,9 @@ export function secondReading(reply, names) {
     .map((object) => ({ fields: entriesOf(object.fields[0][1]), isOpen: isInside(object) }));
   const mixed = straightenedIn(text).filter((object) => !isInText(text, object, names.at(-1)));
   const { rows, isOpen } = rowsIn(text, { last: names.at(-1), objects, mixed });
-  const isHalf = names.some((name) => timesHalfNamed(text, name) > 0);
-  const timesIn = (name) => timesNamed(text, name) - timesHalfNamed(text, name);
+  const counted = withoutBackslashed(text);
+  const isHalf = names.some((name) => timesHalfNamed(counted, name) > 0);
+  const timesIn = (name) => timesNamed(counted, name) - timesHalfNamed(counted, name);
   const isAlone = (fields) => names.every((name) => timesIn(name) === fields.filter(([one]) => one === name).length)
     && new Set(asked(fields).map(([name]) => name)).size === asked(fields).length;
   const read = [...within, ...rows].find(({ fields }) => asked(fields).length && isAlone(fields));

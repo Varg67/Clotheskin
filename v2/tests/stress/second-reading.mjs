@@ -153,9 +153,9 @@ function endOf(text, from) {
   return -1;
 }
 
-/** How many texts and names end with another kind of quote than they begin, in a part of which `straight` has no curly ones. */
-const timesOfTwoKinds = (part, straight) => [...straight.matchAll(/"(?:[^"\\]|\\.)*"/gs)].filter(({ 0: { length }, index }) => (
-  (part[index] === '"') !== (part[index + length - 1] === '"'))).length;
+/** Whether a text or a name ends with another kind of quote than it begins, in a part of which `straight` has no curly ones. */
+const hasTwoKinds = (part, straight) => [...straight.matchAll(/"(?:[^"\\]|\\.)*"/gs)].some(({ 0: { length }, index }) => (
+  (part[index] === '"') !== (part[index + length - 1] === '"')));
 
 /** The objects in a text that are right JSON and in no other one, as { value, from, end }. Curly quotes do no harm, each with its own. */
 function objectsIn(text) {
@@ -165,7 +165,7 @@ function objectsIn(text) {
     const [plain, curly] = [text, straight].map((one) => endOf(one, from));
     const read = ([one, end]) => {
       const part = one.slice(from, end);
-      return end < 0 || timesOfTwoKinds(text.slice(from, end), part) > 0 ? null : { value: parsed(part), from, end };
+      return end < 0 || hasTwoKinds(text.slice(from, end), part) ? null : { value: parsed(part), from, end };
     };
     const object = [[text, plain], [straight, curly]].map(read).find((one) => one?.value);
     if (object) object.isOpen = object.end !== plain; // a brace in curly quotes: whether that is right JSON is not said
@@ -176,8 +176,8 @@ function objectsIn(text) {
 }
 
 /**
- * The objects with two or more texts or names between two kinds of quotes that are right JSON when every quote is made straight, as
- * { json, from, end }: by the known limits of the document they may be read as that JSON or not. With one such text nothing is read.
+ * The objects with a text or a name between two kinds of quotes that are right JSON when every quote is made straight, as
+ * { json, from, end }: by the known limits of the document they may be read as that JSON or not.
  */
 function straightenedIn(text) {
   const found = [];
@@ -185,7 +185,7 @@ function straightenedIn(text) {
   for (let from = text.indexOf('{'); from >= 0; from = text.indexOf('{', from)) {
     const end = endOf(straight, from);
     const part = straight.slice(from, end);
-    const value = end > 0 && timesOfTwoKinds(text.slice(from, end), part) > 1 ? parsed(part) : null;
+    const value = end > 0 && hasTwoKinds(text.slice(from, end), part) ? parsed(part) : null;
     if (value) found.push({ json: JSON.stringify(value), from, end });
     from = value ? end : from + 1;
   }

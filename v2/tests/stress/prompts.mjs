@@ -120,6 +120,7 @@ const CUT_DOUBLE = 'twice, and the other answer cut off';
 /** Of a badly written reply. */
 const [MIXED, BESIDE, SLIP_TWICE] = ['some slips at once', 'right and wrong form together', 'a slip, twice with another answer'];
 const [LIKE_TWO, NOT_ALONE] = ['a slip, and a text that looks like two', 'inside another object, and not alone, deeper or on a line of its own'];
+const EVERY_KIND = 'names and texts in quotes of every kind';
 const [EVERY_CUT, EVERY_SIGN] = ['a slip, cut off at every point', 'a slip, with one sign wrong at every point'];
 const BROKEN_SLIPS = Object.fromEntries(Object.entries(BROKEN).map(([name, damage]) => [`a slip, ${name}`, damage]));
 const totals = Object.fromEntries([
@@ -132,7 +133,10 @@ const CUT_AS_WHOLE = 'cuts that look like a whole reply';
 /** Known limits, counted too: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
 const [TWO_SIGNS, TWO_READ_WRONG] = ['replies with two signs wrong', 'of them with a value that was not said so'];
 const [SIDE_BY_SIDE, READ_AS_ONE] = ['replies with two texts side by side', 'of them read as one'];
+/** Counted, as the document does not say it plainly: two words that each stand between two kinds of quotes. */
+const [TWO_MIXED, MIXED_READ] = ['replies with two words between two kinds of quotes', 'of them read'];
 const more = {
+  [TWO_MIXED]: 0, [MIXED_READ]: 0,
   [SIDE_BY_SIDE]: 0, [READ_AS_ONE]: 0,
   [ONE_SIGN]: 0, [ENDED_EARLY]: 0, [TWO_SIGNS]: 0, [TWO_READ_WRONG]: 0,
   [CUT_AS_WHOLE]: 0, 'badly written replies that the document does not settle': 0,
@@ -443,6 +447,68 @@ function checkOfSlips(name) {
   return CHECKS[name] ?? (name in SLIPS || name === MIXED ? checkSlip : undefined);
 }
 
+// Quotes of every kind around a name or a text: "the same kind at both ends"
+
+const KINDS_OF_QUOTES = ['"', "'", '“”', '‘’'];
+const PAIRS = [...KINDS_OF_QUOTES.join('')].flatMap((one, i, signs) => signs.map((other) => [one, other]));
+const isOneKind = ([one, other]) => KINDS_OF_QUOTES.some((kind) => kind.includes(one) && kind.includes(other));
+const OF_ONE_ROW = { fields: { place: 'text', action: 'text', asleep: ['yes', 'no', 'unknown'] }, says: { place: 'sofa', action: 'rest', asleep: 'no' } };
+/** The quotes of the names and of the texts. */
+const QUOTED_AS = [['"', '"'], ['', '"'], ["'", "'"], ['“', '“'], ['', '”']];
+/** Found with seed 670001: a piece was gone, so that a text opens with a curly quote and closes with a straight one. */
+const FOUND = '{"answer":{"place": "RED", "action": "white \\"NASA\\" shirt", "mood": " BLUE ", "state": "no- in bed", "x1": ”].", "dream": "high."}}';
+
+/** Every place of a quoted word: the names of the fields, each with its text behind it. */
+const WORDS = Object.entries(OF_ONE_ROW.says).flat();
+
+/** A row in which only the words at these places have this pair of quotes. */
+function rowWith(pair, quotedAs, places) {
+  const quoted = WORDS.map((word, i) => (places.includes(i) ? pair.join(word) : quotedAs[i % 2] + word + quotedAs[i % 2]));
+  return quoted.reduce((row, word, i) => `${row}${i % 2 ? ': ' : ', '}${word}`);
+}
+
+/** Of a name or a text between two kinds of quotes nothing may be read, at every place, and second-reading.mjs must say so too. */
+function checkNoneIsRead(text, fields) {
+  const isNothing = (answer) => answer !== undefined && Object.values(answer).every((value) => value === null);
+  const [answer, byRules] = [readIn(EVERY_KIND, text, fields), bySecondReading(text, fields)];
+  if (!isNothing(answer)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, and nothing may be read`, text);
+  if (!isNothing(byRules)) wrong(EVERY_KIND, `second-reading.mjs reads ${JSON.stringify(byRules)}, and nothing may be read`, text);
+}
+
+/** Between two signs of one kind it is read, as second-reading.mjs does. An answer inside another object must be right JSON. */
+function checkOneKind(text, isWithin) {
+  const { fields, says } = OF_ONE_ROW;
+  const answer = readIn(EVERY_KIND, text, fields);
+  checkSettled(EVERY_KIND, { text, answer, fields });
+  if (!isWithin && !sameIn(fields, answer, says)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, right is ${JSON.stringify(says)}`, text);
+}
+
+/** With two such words it is only counted how often the app reads them, as curly quotes that do no harm. A wrong value is an error. */
+function countTwoWords(text) {
+  const { fields, says } = OF_ONE_ROW;
+  const answer = readIn(EVERY_KIND, text, fields);
+  const isRead = Object.values(answer).some((value) => value !== null);
+  more[TWO_MIXED] += 1;
+  more[MIXED_READ] += isRead;
+  if (isRead && !sameIn(fields, answer, says)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, and it said ${JSON.stringify(says)}`, text);
+}
+
+/** Every pair of quotes around each name and text, in every form of a row. How many replies that were. */
+function checkKindsOfQuotes() {
+  checkNoneIsRead(FOUND, { place: 'text', action: 'text', mood: 'text', state: 'text', dream: 'text' });
+  let count = 1;
+  const forms = PAIRS.flatMap((pair) => QUOTED_AS.map((quotedAs) => ({ pair, quotedAs, isOne: isOneKind(pair) })));
+  for (const { pair, quotedAs, isOne } of forms) for (const place of WORDS.keys()) {
+    const row = rowWith(pair, quotedAs, [place]);
+    const [alone, within] = [`{${row}}`, `{"answer":{${row}}}`];
+    if (isOne) [alone, within].forEach((text) => checkOneKind(text, text === within));
+    else [alone, within, row].forEach((text) => checkNoneIsRead(text, OF_ONE_ROW.fields));
+    if (!isOne) for (let other = 0; other < place; other += 1) countTwoWords(`{${rowWith(pair, quotedAs, [other, place])}}`);
+    count += isOne ? 2 : 3;
+  }
+  return count;
+}
+
 const KINDS = Object.keys(totals);
 for (let n = 0; n < part.replies; n += 1) {
   const name = KINDS[n % KINDS.length];
@@ -467,4 +533,4 @@ for (const piece of PIECES) for (const end of ['', '}', '"}', '}'.repeat(2000), 
   readIn('made to be slow', piece.repeat(Math.ceil(length / 2 / piece.length)) + '}'.repeat(length / 2) + end, FIELDS);
   slowOnes += 2;
 }
-part.finish({ replies: part.replies, 'fields that were read': read, ...totals, 'replies made to be slow': slowOnes }, { ...more, 'ms for the slowest': Math.round(slowest) });
+part.finish({ replies: part.replies, 'fields that were read': read, ...totals, [EVERY_KIND]: checkKindsOfQuotes(), 'replies made to be slow': slowOnes }, { ...more, 'ms for the slowest': Math.round(slowest) });

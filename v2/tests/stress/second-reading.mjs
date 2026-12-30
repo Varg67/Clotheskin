@@ -1,9 +1,9 @@
 // The second reading of a reply that is not quite JSON, written from the section "A reply that is not quite JSON" of
 // docs/modules/communication.md: which right JSON a badly written reply stands for, if any. It imports nothing of the app.
 
-const CLOSING = { '"': '"', "'": "'", '“': '”', '‘': '’' };
+const KINDS = ['"', "'", '“”', '‘’']; // of quotes: either sign of a kind opens and closes, never one of another kind
 const ESCAPED = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
-const NAME = /\s*(?:"([^"\n]*)"|'([^'\n]*)'|“([^“”\n]*)”|‘([^‘’\n]*)’|([\p{L}\p{N}_]+))\s*:/uy;
+const NAME = /\s*(?:"([^"\n]*)"|'([^'\n]*)'|[“”]([^“”\n]*)[“”]|[‘’]([^‘’\n]*)[‘’]|([\p{L}\p{N}_]+))\s*:/uy;
 /** Several words before a colon, or one with a backslash: whether that is a name without quotes is not said. */
 const WORDS = /\s*[\p{L}\p{N}_][\p{L}\p{N}_\\ -]*:/uy;
 const CLOSED = /\s*(,?)\s*\}/y;
@@ -12,8 +12,8 @@ const ONE_TICK = /[ \t]*`(?!``)/y; // whether that ends a code block is not said
 const LITERAL = /\s*(true|false|null)(?![\p{L}\p{N}_])/iuy;
 const WORD = /^[\p{L}\p{N}_]+$/u;
 /** A quote inside a text of its kind with a comma, a colon, or a word and a colon behind it, or a colon before it: a sign is wrong. */
-const BEHIND_A_QUOTE = Object.fromEntries(Object.entries({ '"': '"', "'": "'", '“': '“”', '‘': '‘’' }).map(([quote, own]) => (
-  [quote, new RegExp(`[${own}]\\s*(?:[,:]|[\\p{L}\\p{N}_]+\\s*:)|:\\s*[${own}]`, 'u')])));
+const BEHIND_A_QUOTE = Object.fromEntries(KINDS.map((own) => (
+  [own, new RegExp(`[${own}]\\s*(?:[,:]|[\\p{L}\\p{N}_]+\\s*:)|:\\s*[${own}]`, 'u')])));
 
 const matchAt = (pattern, text, at) => {
   pattern.lastIndex = at;
@@ -70,32 +70,33 @@ class Row {
   }
 
   /** Whether a text ended in the wrong place, by the quotes that it holds. `raw`: as it is written, with its escapes. */
-  isMisread(value, raw, quote) {
-    const has = (text) => text.split('"').length % 2 === 0 || BEHIND_A_QUOTE[quote].test(text);
+  isMisread(value, raw, kind) {
+    const has = (text, doubles = text) => doubles.split('"').length % 2 === 0 || BEHIND_A_QUOTE[kind].test(text);
     const isIt = has(raw.replace(/\\./gs, '')); // an escaped quote ends nothing
-    if (isIt !== has(value) || has(value.replace(/[“”]/g, '"')) !== has(value)) this.doubt(); // whether an escaped or a curly one counts is not said
+    const straight = value.replace(/[“”]/g, '"');
+    const isItWithCurly = has(kind === '“”' ? value : straight, straight);
+    if (isIt !== has(value) || isItWithCurly !== has(value)) this.doubt(); // whether an escaped or a curly one counts is not said
     return isIt;
   }
 
   /** A text that begins behind its first quote, as { value, how, end }, or null. */
-  textAt(from, quote, isLast) {
+  textAt(from, kind, isLast) {
     const { text } = this;
-    const own = [quote, CLOSING[quote]];
-    const closed = (value, at, behind) => (this.isMisread(value, text.slice(from, at), quote) ? null : { value, ...behind });
+    const closed = (value, at, behind) => (this.isMisread(value, text.slice(from, at), kind) ? null : { value, ...behind });
     let value = '';
     let [quotes, hasEscaped] = [0, false]; // of its own kind, inside
     for (let at = from; at < text.length;) {
       if (text[at] === '\\') {
         const { sign, end } = this.escapedAt(at);
         value += sign;
-        hasEscaped ||= own.includes(sign);
+        hasEscaped ||= kind.includes(sign);
         at = end;
         continue;
       }
-      if (own.includes(text[at])) {
+      if (kind.includes(text[at])) {
         const behind = this.behind(at + 1);
         if (behind && behind.how !== 'line') return closed(value, at, behind);
-        if (behind && isLast && this.endsAt(text[at], quote, { quotes, hasEscaped })) return closed(value, at, behind);
+        if (behind && isLast && this.endsAt(kind, { quotes, hasEscaped })) return closed(value, at, behind);
         quotes += 1;
       }
       if (text[at] < ' ' && !'\n\r\t'.includes(text[at])) this.doubt();
@@ -106,16 +107,16 @@ class Row {
   }
 
   /** Whether the last text may end at this quote without a brace behind it: in double or curly quotes, with none of them inside. */
-  endsAt(sign, quote, { quotes, hasEscaped }) {
-    if (!['"', '“'].includes(quote)) return false;
-    if (sign !== CLOSING[quote] || hasEscaped) this.doubt(); // whether the text holds an escaped one is not said
+  endsAt(kind, { quotes, hasEscaped }) {
+    if (!['"', '“”'].includes(kind)) return false;
+    if (hasEscaped) this.doubt(); // whether the text holds an escaped one is not said
     return quotes === 0;
   }
 
   valueAt(at, isLast) {
-    const quote = /\s*(["'“‘])/y;
+    const quote = /\s*(["'“”‘’])/y;
     const match = matchAt(quote, this.text, at);
-    if (match) return this.textAt(quote.lastIndex, match[1], isLast);
+    if (match) return this.textAt(quote.lastIndex, KINDS.find((kind) => kind.includes(match[1])), isLast);
     const literal = matchAt(LITERAL, this.text, at);
     const behind = literal && this.behind(LITERAL.lastIndex);
     return behind && (behind.how !== 'line' || isLast) ? { value: JSON.parse(literal[1].toLowerCase()), ...behind } : null;
@@ -152,13 +153,20 @@ function endOf(text, from) {
   return -1;
 }
 
-/** The objects in a text that are right JSON and in no other one, as { value, from, end }. */
+/** Whether every text and name ends with the kind of quote with which it begins, in a part of which `straight` has no curly ones. */
+const isOfOneKind = (part, straight) => [...straight.matchAll(/"(?:[^"\\]|\\.)*"/gs)].every(({ 0: { length }, index }) => (
+  (part[index] === '"') === (part[index + length - 1] === '"')));
+
+/** The objects in a text that are right JSON and in no other one, as { value, from, end }. Curly quotes do no harm, each with its own. */
 function objectsIn(text) {
   const found = [];
   const straight = text.replace(/[“”]/g, '"');
   for (let from = text.indexOf('{'); from >= 0; from = text.indexOf('{', from)) {
     const [plain, curly] = [text, straight].map((one) => endOf(one, from));
-    const read = ([one, end]) => (end < 0 ? null : { value: parsed(one.slice(from, end)), from, end });
+    const read = ([one, end]) => {
+      const part = one.slice(from, end);
+      return end < 0 || !isOfOneKind(text.slice(from, end), part) ? null : { value: parsed(part), from, end };
+    };
     const object = [[text, plain], [straight, curly]].map(read).find((one) => one?.value);
     if (object) object.isOpen = object.end !== plain; // a brace in curly quotes: whether that is right JSON is not said
     if (object) found.push(object);
@@ -182,7 +190,7 @@ function beginningsIn(text) {
   return beginnings;
 }
 
-const A_ROW_IN_BRACES = /\{\s*["'“‘]?[\p{L}\p{N}_]+["'”’]?\s*:/u;
+const A_ROW_IN_BRACES = /\{\s*["'“”‘’]?[\p{L}\p{N}_]+["'“”‘’]?\s*:/u;
 /** Whether the document leaves open that a row begins here. */
 function isOddPlace(text, { at, braces, last }) {
   const [before, after] = [text.slice(0, at), text.slice(at)];

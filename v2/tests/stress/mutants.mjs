@@ -618,6 +618,11 @@ const OF_THE_REPLIES = [
   [JSON_IN, "if (text[i] === '\\\\') i += 1;\n    else if", 'if'],
   [JSON_IN, `part === "\\\\'" ? "'" : `, ''],
   [JSON_IN, "part === '\"' ? '\\\\\"' : ", ''],
+  // the same kind of quote at both ends, of a text and of a name
+  [JSON_IN, 'else if (kind.includes(text[i]))', 'else if (ANY_QUOTE.includes(text[i]))'],
+  [JSON_IN, '\\\\n]+[${kind}]`', '\\\\n]+[${ANY_QUOTE}]`'],
+  [JSON_IN, `else if (char === '"') inString`, `else if ('"“”'.includes(char)) inString`],
+  [JSON_IN, 'quotes.includes(text[at])', 'quotes[0] === text[at]'],
   // what a row holds
   [JSON_IN, 'if (!said) return null;', 'if (!said) return fields;'],
   [JSON_IN, '/true|false|null/iy', '/true|false|null/y'],

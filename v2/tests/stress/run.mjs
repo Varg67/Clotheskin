@@ -20,6 +20,7 @@ const [seed, block, blocks] = [values.seed, values.block, values.of].map(Number)
 if (!Number.isInteger(blocks) || !Number.isInteger(block) || block < 1 || block > blocks) throw new Error(`there is no block ${values.block} of ${values.of}`);
 
 const CHAOS = { parts: 4, worlds: 285 }; // 5,000 days in all
+const WEEKS = { parts: 2, worlds: 400 }; // of sleep: all at once would take longer than a part may, beside three others
 /**
  * The groups of mutants.mjs, each in so many shares that none takes more than some 20 minutes beside three others.
  * `panel` needs the official `kin`.
@@ -38,7 +39,7 @@ const PARTS = [
   ['rules.mjs', '--quiet', '--worlds', 4, '--days', 200],
   ...Array.from({ length: CHAOS.parts }, (_, i) => ['chaos.mjs', '--worlds', CHAOS.worlds, '--seed', seed + i * CHAOS.worlds]),
   ['stories.mjs'],
-  ['sleep.mjs', '--worlds', 800],
+  ...Array.from({ length: WEEKS.parts }, (_, i) => ['sleep.mjs', '--worlds', WEEKS.worlds, '--seed', seed + i * WEEKS.worlds]),
   ['sleep-answers.mjs', '--worlds', 600],
   ...['usual', 'broken', 'still asleep', 'two halves', 'a nap'].map((night) => ['sleep-night.mjs', '--night', night]),
   ['sleep-zones.mjs'],

@@ -79,6 +79,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 29/12/2026 | A lista de envios guarda de qual Kin foi cada um, e a tela mostra o nome quando não é o escolhido |
 | 29/12/2026 | Aceitos como limite três casos do sonho: "I can't remember it", o Kin de cerca de 40 segundos e o segundo aviso com o Kindroid muito lento |
 | 30/12/2026 | Aceitos como limite quatro casos raros: texto longo quase sem espaços, "no" com uma letra errada no nome do campo, `dreamed:` dentro do sonho e aspas retas e curvas misturadas. O sonho vira beta quando a última conferência da bateria terminar bem |
+| 30/12/2026 | Aceitos como limite mais dois casos raros da leitura: a barra antes do nome do campo, e a citação com barra dentro de outra resposta |
 
 ## Limites conhecidos, deixados como estão
 
@@ -113,6 +114,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Um "no" com uma letra a menos ou a mais no nome do campo (`dreamd`), ao lado de um sonho escrito, conta como sonho.
 - Um sonho que traz `dreamed:` no texto, numa resposta que esqueceu esse campo: a tela diz que o sonho não é conhecido, e o app não pergunta de novo.
 - Um texto que abre com aspas curvas e fecha com aspas retas, ou o contrário: quase sempre a resposta não é lida, e o app pergunta de novo no próximo envio. Numa mistura exata dos dois tipos, dois campos podem ser salvos como um texto só, até a próxima resposta.
+- Uma barra logo antes do nome do campo (`\place: "home"`), numa resposta sem a primeira chave e com o campo de novo na linha de baixo: vale a segunda resposta, em vez de nenhuma.
+- Numa resposta dentro de outra, com aspas curvas e uma citação com barra dentro do texto (`\"Dune\"`): nada é lido, e o app pergunta de novo.
 - Um Pause depois de um cochilo pode deixar o aviso do sonho com o Kin até quase 24 horas depois da noite: em Pause nada é retirado.
 - "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa. "nothing" também, na roupa.
 - No JSON mal escrito, uma `}` logo depois de uma aspa ou de um apóstrofo dentro do texto termina o texto ali: "Isa's room" pode virar "Isa".
@@ -143,6 +146,4 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Dois casos raros da leitura, achados na última conferência, à espera da decisão do dono:
-  - Uma barra logo antes de um nome sem aspas (`\place: "home"`), com o campo de novo na linha de baixo: vale a segunda resposta, em vez de nenhuma.
-  - Dentro de outro objeto, com aspas curvas e uma citação com barra dentro do texto: a resposta não é lida, e o app pergunta de novo.
+- Nada no momento.

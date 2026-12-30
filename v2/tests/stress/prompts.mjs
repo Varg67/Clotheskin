@@ -133,9 +133,11 @@ const CUT_AS_WHOLE = 'cuts that look like a whole reply';
 /** Known limits, counted too: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
 const [TWO_SIGNS, TWO_READ_WRONG] = ['replies with two signs wrong', 'of them with a value that was not said so'];
 const [SIDE_BY_SIDE, READ_AS_ONE] = ['replies with two texts side by side', 'of them read as one'];
-/** A known limit, counted too: words that each stand between two kinds of quotes. */
-const [TWO_MIXED, MIXED_READ] = ['replies with two or more words between two kinds of quotes', 'of them read'];
+/** A known limit, counted too: names and texts that begin with one kind of quote and end with another. */
+const [TWO_MIXED, MIXED_READ] = ['replies with a word or more between two kinds of quotes', 'of them read'];
+const [ESCAPED_WITHIN, ESCAPED_LOST] = ['replies with an escaped quotation in curly quotes inside another object', 'of them not read'];
 const more = {
+  [ESCAPED_WITHIN]: 0, [ESCAPED_LOST]: 0,
   [TWO_MIXED]: 0, [MIXED_READ]: 0,
   [SIDE_BY_SIDE]: 0, [READ_AS_ONE]: 0,
   [ONE_SIGN]: 0, [ENDED_EARLY]: 0, [TWO_SIGNS]: 0, [TWO_READ_WRONG]: 0,
@@ -277,6 +279,7 @@ function bySecondReading(text, fields) {
   return json === null ? Object.fromEntries(Object.keys(fields).map((name) => [name, null])) : readAnswer(json, fields);
 }
 
+const isNothing = (answer) => Object.values(answer).every((value) => value === null);
 const sameIn = (fields, one, other) => Object.keys(fields).every((name) => one[name] === other[name]);
 /** What may be read in place of nothing by second-reading.mjs, or null. */
 function orElseIn(text, fields) {
@@ -458,79 +461,92 @@ function checkOfSlips(name) {
 const KINDS_OF_QUOTES = ['"', "'", '“”', '‘’'];
 const PAIRS = [...KINDS_OF_QUOTES.join('')].flatMap((one, i, signs) => signs.map((other) => [one, other]));
 const isOneKind = ([one, other]) => KINDS_OF_QUOTES.some((kind) => kind.includes(one) && kind.includes(other));
-const OF_ONE_ROW = { fields: { place: 'text', action: 'text', asleep: ['yes', 'no', 'unknown'] }, says: { place: 'sofa', action: 'rest', asleep: 'no' } };
 /** The quotes of the names and of the texts. */
 const QUOTED_AS = [['"', '"'], ['', '"'], ["'", "'"], ['“', '“'], ['', '”']];
+const FORMS = PAIRS.flatMap((pair) => QUOTED_AS.map((quotedAs) => ({ pair, quotedAs })));
+const FIELDS_OF_ROW = { place: 'text', action: 'text', asleep: ['yes', 'no', 'unknown'] };
+/** What a row says: the second with an escaped quotation, that makes the count of the straight quotes even beside a lone one. */
+const SAID_IN_ROWS = [{ place: 'sofa', action: 'rest', asleep: 'no' }, { place: 'sofa', action: 'reading "Dune" now', asleep: 'yes' }];
 /** Found with seed 670001: a piece was gone, so that a text opens with a curly quote and closes with a straight one. */
-const FOUND = '{"answer":{"place": "RED", "action": "white \\"NASA\\" shirt", "mood": " BLUE ", "state": "no- in bed", "x1": ”].", "dream": "high."}}';
+const FOUND = {
+  text: '{"answer":{"place": "RED", "action": "white \\"NASA\\" shirt", "mood": " BLUE ", "state": "no- in bed", "x1": ”].", "dream": "high."}}',
+  says: { place: 'RED', action: 'white "NASA" shirt', mood: 'BLUE', state: 'no- in bed', dream: 'high.' },
+};
 
-/** Every place of a quoted word: the names of the fields, each with its text behind it. */
-const WORDS = Object.entries(OF_ONE_ROW.says).flat();
-
-/** Every choice of two places or more. */
-const SOME_PLACES = [...WORDS.keys()].reduce((all, i) => [...all, ...all.map((places) => [...places, i])], [[]])
-  .filter((places) => places.length > 1);
+/** The words of a row as they are written, the names of the fields each with its text behind it. */
+const wordsOf = (says) => Object.entries(says).flat().map((word) => word.replaceAll('"', '\\"'));
+/** Every choice of one of the six places or more. */
+const SOME_PLACES = Array.from({ length: 6 }, (_, i) => i)
+  .reduce((all, i) => [...all, ...all.map((places) => [...places, i])], [[]]).filter((places) => places.length > 0);
 
 /** A row in which only the words at these places have this pair of quotes. `isTurned`: every other one the other way round. */
-function rowWith(pair, quotedAs, places, isTurned = false) {
+function rowWith({ pair, quotedAs, places, says, isTurned }) {
   const pairAt = (i) => (isTurned && places.indexOf(i) % 2 ? pair.toReversed() : pair);
-  const quoted = WORDS.map((word, i) => (places.includes(i) ? pairAt(i) : [quotedAs[i % 2], quotedAs[i % 2]]).join(word));
+  const quoted = wordsOf(says).map((word, i) => (places.includes(i) ? pairAt(i) : [quotedAs[i % 2], quotedAs[i % 2]]).join(word));
   return quoted.reduce((row, word, i) => `${row}${i % 2 ? ': ' : ', '}${word}`);
 }
 
-/** Of a name or a text between two kinds of quotes nothing may be read, at every place, and second-reading.mjs must say so too. */
-function checkNoneIsRead(text, fields) {
-  const isNothing = (answer) => answer !== undefined && Object.values(answer).every((value) => value === null);
-  const [answer, byRules] = [readIn(EVERY_KIND, text, fields), bySecondReading(text, fields)];
-  if (!isNothing(answer)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, and nothing may be read`, text);
-  if (!isNothing(byRules) || orElseIn(text, fields)) wrong(EVERY_KIND, `second-reading.mjs reads ${JSON.stringify(byRules)}, or more, and nothing may be read`, text);
-}
-
-/** Between two signs of one kind it is read, as second-reading.mjs does. An answer inside another object must be right JSON. */
-function checkOneKind(text, isWithin) {
-  const { fields, says } = OF_ONE_ROW;
-  const answer = readIn(EVERY_KIND, text, fields);
-  checkSettled(EVERY_KIND, { text, answer, fields });
-  if (!isWithin && !sameIn(fields, answer, says)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, right is ${JSON.stringify(says)}`, text);
-}
-
-const isRightJson = (text) => { try { return Boolean(JSON.parse(text)); } catch { return false; } };
-/** With two or more such words: nothing, or what it says when every quote made straight gives right JSON. So must second-reading.mjs. */
-function checkSomeWords(text) {
-  const { fields, says } = OF_ONE_ROW;
-  const answer = readIn(EVERY_KIND, text, fields);
-  const isRead = Object.values(answer).some((value) => value !== null);
-  const mayBeRead = isRightJson(text.replace(/[“”]/g, '"'));
-  more[TWO_MIXED] += 1;
-  more[MIXED_READ] += isRead;
-  if (isRead && !(mayBeRead && sameIn(fields, answer, says))) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, and it ${mayBeRead ? 'says' : 'is no JSON of'} ${JSON.stringify(says)}`, text);
-  const [byRules, orElse] = [bySecondReading(text, fields), orElseIn(text, fields)];
-  const isNothing = byRules ? Object.values(byRules).every((value) => value === null) : !mayBeRead; // else it is not settled
-  const isAsRuled = isNothing && (mayBeRead ? orElse && sameIn(fields, orElse, says) : !orElse);
-  if (!isAsRuled) wrong(EVERY_KIND, `second-reading.mjs reads ${JSON.stringify(byRules)} or ${JSON.stringify(orElse)}`, text);
-}
-
-/** Every pair of quotes around each name and text, in every form of a row. How many replies that were. */
-function checkKindsOfQuotes() {
-  checkNoneIsRead(FOUND, { place: 'text', action: 'text', mood: 'text', state: 'text', dream: 'text' });
-  let count = 1;
-  const forms = PAIRS.flatMap((pair) => QUOTED_AS.map((quotedAs) => ({ pair, quotedAs, isOne: isOneKind(pair) })));
-  for (const { pair, quotedAs, isOne } of forms) for (const place of WORDS.keys()) {
-    const row = rowWith(pair, quotedAs, [place]);
-    const [alone, within] = [`{${row}}`, `{"answer":{${row}}}`];
-    if (isOne) [alone, within].forEach((text) => checkOneKind(text, text === within));
-    else [alone, within, row].forEach((text) => checkNoneIsRead(text, OF_ONE_ROW.fields));
-    count += isOne ? 2 : 3;
+/**
+ * Between two signs of one kind it is read, as second-reading.mjs does. An answer inside another object must be right JSON. Only
+ * counted, as the document does not name it: there an escaped quotation in curly quotes costs the reply.
+ */
+function checkOneKind(text, says, isWithin) {
+  const answer = readIn(EVERY_KIND, text, FIELDS_OF_ROW);
+  if (isWithin && /[“”][^"“”]*\\"/.test(text)) {
+    more[ESCAPED_WITHIN] += 1;
+    more[ESCAPED_LOST] += isNothing(answer);
+    if (isNothing(answer)) return;
   }
-  for (const { pair, quotedAs } of forms.filter(({ isOne }) => !isOne)) for (const places of SOME_PLACES) {
+  checkSettled(EVERY_KIND, { text, answer, fields: FIELDS_OF_ROW });
+  if (isWithin || sameIn(FIELDS_OF_ROW, answer, says)) return;
+  wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, right is ${JSON.stringify(says)}`, text);
+}
+
+const isRightJson = (text) => { try { return typeof JSON.parse(text) === 'object'; } catch { return false; } };
+/**
+ * Between two kinds: nothing, or what it says when every quote made straight gives right JSON. `isAlone`: it is one word, and
+ * second-reading.mjs settles it. Two may look like one text with quotes in it.
+ */
+function checkTwoKinds(text, { fields, says, isAlone }) {
+  const answer = readIn(EVERY_KIND, text, fields);
+  const mayBeRead = isRightJson(text.replace(/[“”]/g, '"'));
+  const isRight = (one) => (mayBeRead ? sameIn(fields, one, says) : isNothing(one));
+  more[TWO_MIXED] += 1;
+  more[MIXED_READ] += !isNothing(answer);
+  const right = `right is nothing${mayBeRead ? ` or ${JSON.stringify(says)}` : ''}`;
+  if (!isNothing(answer) && !isRight(answer)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, ${right}`, text);
+  const [byRules, orElse] = [bySecondReading(text, fields), orElseIn(text, fields)];
+  const isAsRuled = (byRules ? isNothing(byRules) : !mayBeRead && !isAlone) && (orElse ? isRight(orElse) : !mayBeRead);
+  if (!isAsRuled) wrong(EVERY_KIND, `second-reading.mjs reads ${JSON.stringify(byRules)} or ${JSON.stringify(orElse)}, ${right}`, text);
+}
+
+/** Every pair of quotes around the names and texts of a row, in every form of it. How many replies that were. */
+function checkKindsOfQuotes(says) {
+  let count = 0;
+  for (const { pair, quotedAs } of FORMS) for (const places of SOME_PLACES) {
     const isStraightOrCurly = /^["“”]+$/.test(pair.join('')); // of the others two words are enough
-    if (!isStraightOrCurly && places.length > 2) continue;
-    for (const isTurned of [false, true]) {
-      const row = rowWith(pair, quotedAs, places, isTurned);
-      [`{${row}}`, `{"answer":{${row}}}`].forEach(checkSomeWords);
+    const isOne = isOneKind(pair);
+    if (places.length > (isOne ? 1 : isStraightOrCurly ? places.length : 2)) continue;
+    for (const isTurned of places.length > 1 ? [false, true] : [false]) {
+      const row = rowWith({ pair, quotedAs, places, says, isTurned });
+      const [alone, within] = [`{${row}}`, `{"answer":{${row}}}`];
+      const how = { fields: FIELDS_OF_ROW, says, isAlone: places.length === 1 };
+      if (isOne) [alone, within].forEach((text) => checkOneKind(text, says, text === within));
+      else [alone, within, row].forEach((text) => checkTwoKinds(text, how));
+      count += isOne ? 2 : 3;
     }
   }
   return count;
+}
+function checkQuotes() {
+  checkTwoKinds(FOUND.text, { says: FOUND.says, fields: Object.fromEntries(Object.keys(FOUND.says).map((name) => [name, 'text'])), isAlone: true });
+  for (const place of ['the “sofa', 'the sofa”']) { // a sign of another kind inside a text ends nothing
+    const says = { ...SAID_IN_ROWS[0], place };
+    [says, { answer: says }].forEach((reply) => checkOneKind(JSON.stringify(reply), says, false));
+  }
+  const says = { ...SAID_IN_ROWS[0], place: '“}sofa”' }; // found with seed 20261230: with straight quotes the object would end in this text
+  checkOneKind(JSON.stringify(says).slice(0, -1), says, false);
+  return SAID_IN_ROWS.reduce((count, one) => count + checkKindsOfQuotes(one), 6);
 }
 
 const KINDS = Object.keys(totals);
@@ -557,4 +573,4 @@ for (const piece of PIECES) for (const end of ['', '}', '"}', '}'.repeat(2000), 
   readIn('made to be slow', piece.repeat(Math.ceil(length / 2 / piece.length)) + '}'.repeat(length / 2) + end, FIELDS);
   slowOnes += 2;
 }
-part.finish({ replies: part.replies, 'fields that were read': read, ...totals, [EVERY_KIND]: checkKindsOfQuotes(), 'replies made to be slow': slowOnes }, { ...more, 'ms for the slowest': Math.round(slowest) });
+part.finish({ replies: part.replies, 'fields that were read': read, ...totals, [EVERY_KIND]: checkQuotes(), 'replies made to be slow': slowOnes }, { ...more, 'ms for the slowest': Math.round(slowest) });

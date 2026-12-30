@@ -78,6 +78,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 29/12/2026 | Com o app em Stop ou Pause, os cartões não prometem perguntar de novo |
 | 29/12/2026 | A lista de envios guarda de qual Kin foi cada um, e a tela mostra o nome quando não é o escolhido |
 | 29/12/2026 | Aceitos como limite três casos do sonho: "I can't remember it", o Kin de cerca de 40 segundos e o segundo aviso com o Kindroid muito lento |
+| 30/12/2026 | Aceitos como limite quatro casos raros: texto longo quase sem espaços, "no" com uma letra errada no nome do campo, `dreamed:` dentro do sonho e aspas retas e curvas misturadas. O sonho vira beta quando a última conferência da bateria terminar bem |
 
 ## Limites conhecidos, deixados como estão
 
@@ -108,6 +109,10 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Se o Kin diz "yes" e escreve "I can't remember it" ou "none that I remember", isso é contado como um sonho. O app não lê as palavras dele.
 - Um Kin que leva cerca de 40 segundos por resposta fica sem a pergunta que vem depois do lugar, como a da roupa. O cartão não diz que é por causa da demora. A velocidade do Kin real ainda precisa ser vista.
 - Com o Kindroid muito lento, contar também o sonho pode tirar a vez da pergunta da roupa daquele envio. Nas comparações aconteceu em 2 de cerca de 7.800 inícios.
+- Um texto com mais de 300 letras cujo único espaço vem logo no começo guarda só esse começo.
+- Um "no" com uma letra a menos ou a mais no nome do campo (`dreamd`), ao lado de um sonho escrito, conta como sonho.
+- Um sonho que traz `dreamed:` no texto, numa resposta que esqueceu esse campo: a tela diz que o sonho não é conhecido, e o app não pergunta de novo.
+- Um texto que abre com aspas curvas e fecha com aspas retas, ou o contrário: quase sempre a resposta não é lida, e o app pergunta de novo no próximo envio. Numa mistura exata dos dois tipos, dois campos podem ser salvos como um texto só, até a próxima resposta.
 - Um Pause depois de um cochilo pode deixar o aviso do sonho com o Kin até quase 24 horas depois da noite: em Pause nada é retirado.
 - "N/A" é salvo como se fosse um lugar, uma ação ou uma peça de roupa. "nothing" também, na roupa.
 - No JSON mal escrito, uma `}` logo depois de uma aspa ou de um apóstrofo dentro do texto termina o texto ali: "Isa's room" pode virar "Isa".
@@ -138,8 +143,4 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Quatro casos raros do sonho e da leitura, à espera da decisão do dono:
-  - Um texto com mais de 300 letras cujo único espaço vem logo no começo guarda só esse começo.
-  - Um "no" com uma letra a menos ou a mais no nome do campo (`dreamd`), ao lado de um sonho escrito, conta como sonho.
-  - Um sonho que traz `dreamed:` no texto, numa resposta que esqueceu esse campo: a tela diz que o sonho não é conhecido, e o app não pergunta de novo.
-  - Um texto que abre com aspas curvas e fecha com aspas retas, ou o contrário: quase sempre a resposta não é lida, e o app pergunta de novo no próximo envio. Numa mistura exata dos dois tipos, dois campos podem ser salvos como um texto só, até a próxima resposta.
+- Nada no momento.

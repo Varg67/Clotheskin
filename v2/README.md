@@ -9,12 +9,12 @@ App do Kindroid que acompanha o seu Kin: onde está, o que faz, o que veste, qua
 | Módulo | Situação |
 |---|---|
 | Relógio | **Beta** (25/12/2026), com a trava de segurança. Passou nos 15 tipos de teste em simulação; o teste às cegas foi numa versão anterior às últimas correções |
-| Comunicação | **Beta** (26/12/2026). As perguntas já passam por ela. O sono já usa os avisos ao Kin; o sonho ainda vai usar. O teste às cegas foi na versão anterior às últimas correções. Os casos dos três defeitos corrigidos foram repetidos na versão de 26/12 e passaram; outros pontos que ele achou ficaram como limites conhecidos |
+| Comunicação | **Beta** (26/12/2026). As perguntas já passam por ela. O sono e o sonho já usam os avisos ao Kin. O teste às cegas foi na versão anterior às últimas correções. Os casos dos três defeitos corrigidos foram repetidos na versão de 26/12 e passaram; outros pontos que ele achou ficaram como limites conhecidos |
 | Conexão (o semáforo) | **Beta** (25/12/2026). Passou nos mesmos 15 tipos de teste, com a mesma ressalva |
 | Roupa | Pronta e aprovada em simulação |
 | Lugar e ação | Pronto e aprovado em simulação |
 | Sono | **Beta** (28/12/2026). Lê também respostas com o JSON mal escrito. A rodada final em simulação passou: as 96 partes, sete delas rodadas à parte, depois de duas correções nos testes ou por falta de tempo. Os dois testes às cegas foram em versões anteriores às últimas correções, e os casos deles foram repetidos na versão final. Os casos pequenos que ficaram estão nos limites conhecidos |
-| Sonho | Em construção |
+| Sonho | Pronto e aprovado em simulação (30/12/2026); vira beta com a decisão do dono sobre os casos raros que ficaram. A rodada final teve 112 partes: 106 passaram na primeira vez, e as outras seis passaram depois, com três correções nos testes ou mais tempo para terminar. O teste às cegas foi antes das sete últimas correções, e os casos dele foram repetidos depois delas |
 
 **Beta** quer dizer: aprovado em tudo o que dá para testar em simulação. Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois de todos os módulos.
 

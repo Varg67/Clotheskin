@@ -80,6 +80,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 29/12/2026 | Aceitos como limite três casos do sonho: "I can't remember it", o Kin de cerca de 40 segundos e o segundo aviso com o Kindroid muito lento |
 | 30/12/2026 | Aceitos como limite quatro casos raros: texto longo quase sem espaços, "no" com uma letra errada no nome do campo, `dreamed:` dentro do sonho e aspas retas e curvas misturadas. O sonho vira beta quando a última conferência da bateria terminar bem |
 | 30/12/2026 | Aceitos como limite mais dois casos raros da leitura: a barra antes do nome do campo, e a citação com barra dentro de outra resposta |
+| 30/12/2026 | A última conferência da bateria terminou bem, sem defeito novo no app. O sonho é beta |
 
 ## Limites conhecidos, deixados como estão
 

@@ -1,7 +1,7 @@
 // The life of sleep-life.mjs in which place.json and outfit.json are judged too, after every start and to the last field. And the kinds of
 // Kin that it is about: what each wears and says, and how it writes that.
 import { LEFT_OUT, Truthful, answersOf } from './answers.mjs';
-import { compareOutfitQuestion, judgeKept } from './kept-judge.mjs';
+import { compareEnd, compareOutfitQuestion, judgeKept } from './kept-judge.mjs';
 import { READ, UNREADABLE } from './kept-model.mjs';
 import { HABITS } from './reading.mjs';
 import { NOTHING_WRONG, SleepLife } from './sleep-life.mjs';
@@ -99,6 +99,7 @@ export class ClothesLife extends SleepLife {
     const facts = await super.start({ ...how, onAsk: (topic) => ({ ...(isOfThem(topic) && byHabit()), ...onAsk(topic) }) });
     const { start } = facts;
     compareOutfitQuestion(start, facts, this.wrong);
+    compareEnd(facts, this.wrong);
     this.outfitIs = judgeKept(this.clothes, { start, facts, said: this.worn, how: this.how }, this.wrong);
     return facts;
   }

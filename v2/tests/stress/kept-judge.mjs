@@ -40,6 +40,11 @@ export function compareOutfitQuestion(start, { trace }, wrong) {
   if (!trace.reads(KEPT.outfit.path).some((read) => didWork(read) && read.endedAt <= ask.at)) wrong('the outfit was asked without outfit.json');
 }
 
+/** A send with a reply that is in the record worked, for `kin end` too, whatever becomes of the two files and of the outfit's question. */
+export function compareEnd({ how, goesOn, trace }, wrong) {
+  if (how === 'reply' && goesOn && trace.end?.ok === false) wrong(`the run ends as failed after a reply: ${trace.end.message}`);
+}
+
 /** A damaged file is copied, word for word, before it is saved over, and no other is. */
 function compareCopy({ copy, path }, trace, { text, isDamaged }, wrong) {
   const [copies, saves] = [trace.saves(copy), trace.saves(path)];

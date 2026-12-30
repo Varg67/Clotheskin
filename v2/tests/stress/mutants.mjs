@@ -1,14 +1,18 @@
 // The battery itself: one rule of the clock is broken at a time, in a copy of the app, and a part must notice. The light
 // and the test with the Kin have rules too: those the app's own tests must notice. What the panel does with a choice, and
 // what a real run asks, e2e.mjs must notice: it needs the official `kin`, so without KIN_CLI that group is left out. What the panel
-// says of the sleep panel-stories.mjs must notice.
+// says of the sleep panel-stories.mjs must notice. The rules of the place and the outfit are in mutants-clothes.mjs.
 //   node v2/tests/stress/mutants.mjs [--group sleep [--share 2 --of 5]]   the second fifth of that group
 import { join } from 'node:path';
 import { copyOf } from './app-copy.mjs';
+import { OF_THE_CLOTHES, OF_THE_CLOTHES_CARDS } from './mutants-clothes.mjs';
 import { inParallel, runNode, runPart } from './parallel.mjs';
 import { APP, openPart } from './part.mjs';
 
-const GROUPS = ['clock', 'outfit', 'connection', 'notes', 'prompts', 'sleep', 'dream', 'cards', 'dream-cards', 'regress', 'dream-regress', 'fixes-regress', 'panel'];
+const GROUPS = [
+  'clock', 'outfit', 'clothes', 'connection', 'notes', 'prompts', 'sleep', 'dream', 'cards', 'clothes-cards', 'dream-cards', 'regress', 'dream-regress', 'fixes-regress',
+  'panel',
+];
 const part = openPart({ app: APP, group: ['all', ...GROUPS], share: 1, of: 1 }, { shown: 48 });
 if (part.share > part.of) throw new Error(`--share ${part.share}: there are only ${part.of}`);
 const SCHEDULE = 'src/core/clock/schedule.js';
@@ -744,6 +748,11 @@ const JUDGES = {
     judge('chaos.mjs', '--worlds', 20), judge('grid.mjs'),
   ],
   outfit: [judge('rules.mjs', '--outfit', '--worlds', 100, '--days', 4)],
+  clothes: [
+    judge('stories.mjs', '--guide', 'clothes'), judge('clothes.mjs', '--worlds', 28), judge('clothes-faults.mjs', '--day', 'a day', '--start', '10:15'),
+    judge('clothes-chaos.mjs', '--worlds', 60),
+  ],
+  'clothes-cards': [judge('panel-clothes.mjs'), judge('panel-cards.mjs')],
   connection: [ownTests('core/connection/light', 'run/test-kin', 'run/limits', 'run/ask-kin', 'run/kin')],
   notes: [
     judge('stories.mjs', '--guide', 'communication'), judge('notes.mjs', '--worlds', 16), judge('notes-chaos.mjs', '--worlds', 40),
@@ -772,7 +781,7 @@ const JUDGES = {
   'fixes-regress': [judge('regress.mjs', '--against', BEFORE_THE_FIXES, '--explain', 'fixes', '--worlds', 40)],
 };
 const BROKEN = {
-  clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,
+  clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, clothes: OF_THE_CLOTHES, 'clothes-cards': OF_THE_CLOTHES_CARDS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,
   sleep: OF_THE_SLEEP, dream: OF_THE_DREAM, cards: OF_THE_CARDS, 'dream-cards': OF_THE_DREAM_CARDS, regress: OF_THE_COMPARISON,
   'dream-regress': OF_BOTH_WITH_DREAMS, 'fixes-regress': OF_THE_FIXES, panel: OF_THE_PANEL,
 };

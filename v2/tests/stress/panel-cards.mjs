@@ -17,12 +17,13 @@ const app = await loadApp(part.app);
 const NOW = Date.parse('2026-08-07T11:20:00Z');
 const HOUR = 60 * MINUTE;
 const TOGETHER = 4;
-const [{ id: KIN, name: NAME }] = KINS;
+const [{ id: KIN, name: NAME }, { id: OTHER }] = KINS;
 const REPLY = { place: 'garden', action: 'digging', asleep: 'no' };
 /** An app whose last send was at 11:15 and got a reply, a few seconds later. */
 const base = await appAt(app, NOW, { onAsk: () => ({ text: JSON.stringify(REPLY) }) });
 const LATEST = JSON.parse(base.files.get(FILES.STATE)).reply.at;
-const [EARLIER, YESTERDAY] = [Date.parse(LATEST) - 6 * QUARTER, Date.parse(LATEST) - 14 * HOUR].map(iso);
+/** When the files were saved: a moment after that reply, a few sends before it, and the evening before. */
+const [SAVED, EARLIER, YESTERDAY] = [400, -6 * QUARTER, -14 * HOUR].map((ms) => iso(Date.parse(LATEST) + ms));
 
 // What the two files can hold
 
@@ -32,7 +33,7 @@ const PARTS = Object.keys(KEPT.outfit.fields).slice(0, 4);
 const wears = (texts) => Object.fromEntries(PARTS.map((name, i) => [name, texts[i]]));
 /** Since when, last confirmed when, and the status. */
 const HOW = {
-  'confirmed now': [LATEST, LATEST, 'confirmed'], 'confirmed again': [EARLIER, LATEST, 'confirmed'], 'the same since yesterday': [YESTERDAY, LATEST, 'confirmed'],
+  'confirmed now': [SAVED, SAVED, 'confirmed'], 'confirmed again': [EARLIER, SAVED, 'confirmed'], 'the same since yesterday': [YESTERDAY, SAVED, 'confirmed'],
   'not confirmed': [EARLIER, EARLIER, 'unconfirmed'], 'not confirmed since yesterday': [YESTERDAY, YESTERDAY, 'unconfirmed'], changed: [EARLIER, EARLIER, 'changed'],
 };
 const recordOf = (how, texts) => { const [since, checkedAt, status] = HOW[how]; return { ...texts, since, checkedAt, status }; };
@@ -48,17 +49,24 @@ const OUTFITS = [
 const replyTo = ({ status, action }) => (
   { same_place: { confirmed: 'yes', changed: 'no', unconfirmed: 'unknown' }[status], place: 'unknown', action: action ?? 'unknown', asleep: 'no' });
 const told = (saved) => ({ saved, reply: replyTo(saved) });
-const HERE = { place: 'kitchen', action: 'cooking', actionAt: LATEST };
+const UNKNOWN = { place: 'unknown', action: 'unknown', asleep: 'no' };
+const HERE = { place: 'kitchen', action: 'cooking', actionAt: SAVED };
+const BEFORE = { ...HERE, actionAt: EARLIER };
 /** What place.json may hold after the last `reply`. `isUnsaved`: that reply is not in it. */
 const PLACES = [
   { saved: null, reply: REPLY, isUnsaved: true },
+  { saved: null, reply: UNKNOWN },
   ...Object.keys(HOW).map((how) => told(recordOf(how, HERE))),
   told(recordOf('confirmed again', { ...HERE, action: null, actionAt: null })),
-  told({ place: null, since: null, checkedAt: null, status: 'unconfirmed', action: 'cooking', actionAt: LATEST }),
+  told({ place: null, since: null, checkedAt: null, status: 'unconfirmed', action: 'cooking', actionAt: SAVED }),
   ...['confirmed now', 'changed', 'not confirmed'].map((how) => {
     const [, , status] = HOW[how];
-    return { saved: { ...HERE, actionAt: EARLIER, since: YESTERDAY, checkedAt: EARLIER, status }, reply: REPLY, isUnsaved: true };
+    return { saved: { ...BEFORE, since: YESTERDAY, checkedAt: EARLIER, status }, reply: REPLY, isUnsaved: true };
   }),
+  // it says that the place is the same, though the question went without one: a new place, and it is not in the file
+  { saved: recordOf('changed', { ...HERE, action: null, actionAt: null }), reply: { ...REPLY, same_place: 'yes', action: 'unknown' }, isUnsaved: true },
+  { saved: recordOf('not confirmed since yesterday', BEFORE), reply: REPLY, isUnsaved: true }, // the action is the latest that is known
+  { saved: recordOf('not confirmed', BEFORE), reply: null }, // a reply that says nothing is none that could not be saved
   { isDamaged: true, reply: REPLY },
 ];
 const RUNS = ['running', 'paused', 'stopped'];
@@ -69,10 +77,16 @@ const STATES = OUTFITS.flatMap((outfit) => RUNS.flatMap((run) => SLEEPS.map((sle
 
 // The files
 
+/** What each file holds of another Kin, in front of the chosen one. */
+const OF_ANOTHER = {
+  place: { place: 'beach', action: 'swimming', since: YESTERDAY, checkedAt: YESTERDAY, actionAt: YESTERDAY, status: 'changed' },
+  outfit: recordOf('changed', wears(['swimsuit', 'one piece', 'flip-flops', 'towel'])),
+};
 const fileOf = (topic, { isDamaged, saved, last }) => {
   if (isDamaged) return '{';
   const { key } = KEPT[topic];
-  return JSON.stringify({ v: 1, [key]: saved ? { [KIN]: saved } : {}, ...(last && { lastQuestion: { [KIN]: last } }) });
+  const notes = topic === 'outfit' && { lastQuestion: { [OTHER]: FAILED, ...(last && { [KIN]: last }) } };
+  return JSON.stringify({ v: 1, [key]: { [OTHER]: OF_ANOTHER[topic], ...(saved && { [KIN]: saved }) }, ...notes });
 };
 const sleepFile = ({ isOutfitAsked }) => JSON.stringify({ v: 1, sleeps: { [KIN]: {
   isAsleep: true, status: 'confirmed', checkedAt: LATEST, since: EARLIER, until: null, wakeAt: null, wakeQuestions: 3, isOutfitAsked,
@@ -83,7 +97,7 @@ const sleepFile = ({ isOutfitAsked }) => JSON.stringify({ v: 1, sleeps: { [KIN]:
 function filesOf({ place, outfit, run, sleep }) {
   const files = Object.fromEntries(base.files);
   const state = JSON.parse(files[FILES.STATE]);
-  state.reply.text = JSON.stringify({ ...place.reply, ...(sleep && { asleep: 'yes' }) });
+  state.reply.text = place.reply ? JSON.stringify({ ...place.reply, ...(sleep && { asleep: 'yes' }) }) : `${NAME} smiles.`;
   const choice = JSON.parse(files[FILES.RUN]);
   const more = sleep ? { [FILES.SLEEP]: sleepFile(sleep) } : {};
   return {

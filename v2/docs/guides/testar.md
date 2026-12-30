@@ -47,13 +47,13 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 
 ## Antes de instalar: a bateria de estresse
 
-Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio, a conexão, os avisos ao Kin ou o sono mudarem. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva umas 2 horas com os três navegadores. Deixe a máquina só para ela, porque algumas partes medem a rapidez da tela:
+Roda no computador, com um Kin simulado, e nada é enviado. Vale rodar quando o relógio, a conexão, os avisos ao Kin ou o sono mudarem. Não faz parte do `npm test`, precisa de Linux, do Chromium do Playwright e leva umas 4 horas com os três navegadores. Deixe a máquina só para ela, porque algumas partes medem a rapidez da tela:
 
 ```
 node v2/tests/stress/run.mjs --against <versão do git>
 ```
 
-Em duas metades, com o mesmo `--seed`: `--block 1 --of 2` e depois `--block 2 --of 2`. Juntas têm todas as partes, cada uma uma vez.
+Em duas metades de umas 2 horas, com o mesmo `--seed`: `--block 1 --of 2` e depois `--block 2 --of 2`. Juntas têm todas as partes, cada uma uma vez.
 
 Cada parte termina em "0 wrong" quando está tudo certo. Um erro aparece com o comando que o repete, e a bateria termina com código 1. `--seed 2` sorteia outros dias. Sem `--against`, a comparação com a versão anterior fica de fora. Sem `KIN_CLI`, o caminho do `kin.mjs` oficial, ficam de fora as partes que precisam dele. Sem `ENGINES_PATH`, a pasta em que o Playwright guardou o WebKit e o Firefox, a tela só é testada no Chromium. A bateria diz o que ficou de fora.
 

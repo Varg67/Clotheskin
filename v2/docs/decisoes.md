@@ -73,8 +73,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 29/12/2026 | Um cochilo de menos de 3 horas não apaga o sonho da noite. Ele vale até 12 horas depois daquela noite |
 | 29/12/2026 | O aviso do sonho passa a ser "Earlier, while you slept, you dreamed this: ...", que serve também depois de um cochilo. A tela diz então "From the sleep that ended at about 07:00." |
 | 29/12/2026 | Uma resposta sobre o sonho que não dá para ler não conta: o app pergunta de novo, dentro das 3 vezes |
-| 29/12/2026 | Quando o nome do campo do "no" veio estragado, o texto ao lado não é mais contado como sonho |
-| 29/12/2026 | Um texto com mais de 300 letras termina numa palavra inteira, com "…". Vale também para lugar, ação e roupa |
+| 29/12/2026 | Quando o nome do campo do "no" veio estragado, o texto ao lado não é mais contado como sonho. Vale para sinais ou espaços no nome, não para uma letra a menos ou a mais |
+| 29/12/2026 | Um texto com mais de 300 letras termina numa palavra inteira, com "…". Vale também para lugar, ação e roupa. Sem nenhum espaço, é cortado no meio |
 | 29/12/2026 | Com o app em Stop ou Pause, os cartões não prometem perguntar de novo |
 | 29/12/2026 | A lista de envios guarda de qual Kin foi cada um, e a tela mostra o nome quando não é o escolhido |
 | 29/12/2026 | Aceitos como limite três casos do sonho: "I can't remember it", o Kin de cerca de 40 segundos e o segundo aviso com o Kindroid muito lento |
@@ -113,7 +113,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - No JSON mal escrito, uma `}` logo depois de uma aspa ou de um apóstrofo dentro do texto termina o texto ali: "Isa's room" pode virar "Isa".
 - No JSON mal escrito, se o primeiro nome perdeu a aspa da frente e o Kin responde o campo de novo, vale a segunda resposta.
 - Numa noite com várias interrupções curtas, as três perguntas da hora acabam, e o app segue perguntando o lugar no ritmo até de manhã.
-- Com o app parado, o cartão do sono ainda pode dizer "The next send asks Isa if they are asleep."
+- Com o app parado e nada salvo ainda, os cartões podem dizer "The next send asks Isa if they are asleep.", e o mesmo do lugar e da roupa.
 - Uma retirada de aviso que falha nos últimos segundos de um quarto de hora é tentada mais uma vez no mesmo início, e o aviso antigo pode ficar 15 minutos a mais.
 - Um Kin que sempre leva mais de 65 segundos para responder, com a régua em 15 minutos, não recebe avisos novos. A retirada funciona.
 - Se a hora do servidor do Kindroid estiver errada, um aviso antigo pode ficar com o Kin até o fim do prazo dele. Se ela esteve até 1 hora adiantada, um aviso pode faltar por esse tempo. Mais do que isso, só se o módulo também passar a pedir o mesmo aviso por muito mais horas.
@@ -138,4 +138,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Nada no momento.
+- Quatro casos raros do sonho e da leitura, à espera da decisão do dono:
+  - Um texto com mais de 300 letras cujo único espaço vem logo no começo guarda só esse começo.
+  - Um "no" com uma letra a menos ou a mais no nome do campo (`dreamd`), ao lado de um sonho escrito, conta como sonho.
+  - Um sonho que traz `dreamed:` no texto, numa resposta que esqueceu esse campo: a tela diz que o sonho não é conhecido, e o app não pergunta de novo.
+  - Um texto que abre com aspas curvas e fecha com aspas retas, ou o contrário: quase sempre a resposta não é lida, e o app pergunta de novo no próximo envio.

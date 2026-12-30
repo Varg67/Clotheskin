@@ -14,7 +14,7 @@ App do Kindroid que acompanha o seu Kin: onde está, o que faz, o que veste, qua
 | Roupa | Pronta e aprovada em simulação |
 | Lugar e ação | Pronto e aprovado em simulação |
 | Sono | **Beta** (28/12/2026). Lê também respostas com o JSON mal escrito. A rodada final em simulação passou: as 96 partes, sete delas rodadas à parte, depois de duas correções nos testes ou por falta de tempo. Os dois testes às cegas foram em versões anteriores às últimas correções, e os casos deles foram repetidos na versão final. Os casos pequenos que ficaram estão nos limites conhecidos |
-| Sonho | Pronto e aprovado em simulação (30/12/2026); vira beta com a decisão do dono sobre os casos raros que ficaram. A rodada final teve 112 partes: 106 passaram na primeira vez, e as outras seis passaram depois, com três correções nos testes ou mais tempo para terminar. O teste às cegas foi antes das sete últimas correções, e os casos dele foram repetidos depois delas |
+| Sonho | Pronto e aprovado em simulação (30/12/2026); vira beta com a decisão do dono sobre os casos raros que ficaram. A rodada final teve 112 partes: 106 passaram na primeira vez, e as outras seis passaram depois: três com correções nos testes, três rodadas de novo, uma delas em duas metades. O teste às cegas foi antes das sete últimas correções, e os casos dos 11 pontos que ele achou foram repetidos depois delas |
 
 **Beta** quer dizer: aprovado em tudo o que dá para testar em simulação. Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois de todos os módulos.
 

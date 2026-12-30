@@ -142,4 +142,4 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
   - Um texto com mais de 300 letras cujo único espaço vem logo no começo guarda só esse começo.
   - Um "no" com uma letra a menos ou a mais no nome do campo (`dreamd`), ao lado de um sonho escrito, conta como sonho.
   - Um sonho que traz `dreamed:` no texto, numa resposta que esqueceu esse campo: a tela diz que o sonho não é conhecido, e o app não pergunta de novo.
-  - Um texto que abre com aspas curvas e fecha com aspas retas, ou o contrário: quase sempre a resposta não é lida, e o app pergunta de novo no próximo envio.
+  - Um texto que abre com aspas curvas e fecha com aspas retas, ou o contrário: quase sempre a resposta não é lida, e o app pergunta de novo no próximo envio. Numa mistura exata dos dois tipos, dois campos podem ser salvos como um texto só, até a próxima resposta.

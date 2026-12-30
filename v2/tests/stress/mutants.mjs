@@ -642,6 +642,7 @@ const OF_THE_REPLIES = [
   [JSON_IN, 'valuesOf(fields, name).length < 2 && ', ''],
   [JSON_IN, ' && valuesOf(fields, name).length === timesNamed(said, name)', ''],
   [JSON_IN, "'giu'))].length", "'gu'))].length"],
+  [JSON_IN, '\\\\p{N}_\\\\\\\\])', '\\\\p{N}_])'], // a name right behind a backslash
   [JSON_IN, 'if (!asked.every(({ object }) => isTemplate(Object.entries(object)))) return null;', ''],
   [JSON_IN, 'asked.every(({ object }) => isTemplate(Object.entries(object)))', '!asked.length'],
   [JSON_IN, 'asked.reduce(without, text)', 'text'],

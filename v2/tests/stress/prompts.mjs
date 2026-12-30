@@ -330,10 +330,14 @@ function checkBrokenSlip(name) {
   if (odd) wrong(name, `${odd[0]} is read as ${JSON.stringify(answer[odd[0]])}`, text);
 }
 
+/** Whether second-reading.mjs reads exactly this answer, also when the document does not settle whether it is read. */
+function isAsRead(text, fields, answer) {
+  const { json } = secondReading(text, Object.keys(fields));
+  return Boolean(json) && sameIn(fields, answer, readAnswer(json, fields));
+}
+
 /** Cut at each of its signs: as long as anything of a field is missing nothing is read, and afterwards all that it says. */
-function checkEveryCut(name) {
-  const slips = oneSlip();
-  const { fields, says, row } = newSlip(slips);
+function checkCuts(name, { fields, says, row }) {
   const right = trimmed(says);
   const isWhole = (cut) => /^\s*,?\s*\}*$/.test(row.slice(cut.length));
   for (let end = 0; end < row.length; end += 1) {
@@ -341,14 +345,21 @@ function checkEveryCut(name) {
     const answer = readIn(name, cut, fields);
     if (Object.values(answer).every((value) => value === null) || (isWhole(cut) && sameIn(fields, answer, right))) continue;
     const looksWhole = /(?:["“”]|true|false|null)\s*$/i.test(cut);
-    const byRules = looksWhole && bySecondReading(cut, fields);
     const last = Object.keys(fields).at(-1); // the last field of the question came first: that is what the Kin wrote
     const isRight = Object.keys(fields).every((field) => [null, right[field]].includes(answer[field]));
     const isLastAlone = looksWhole && answer[last] !== null && isRight;
-    if (isLastAlone || (byRules && sameIn(fields, answer, byRules))) more[CUT_AS_WHOLE] += 1; // a known limit
+    if (isLastAlone || (looksWhole && isAsRead(cut, fields, answer))) more[CUT_AS_WHOLE] += 1; // a known limit
     else wrong(name, `it is read as ${JSON.stringify(answer)}, and it is cut off from ${JSON.stringify(row).slice(-60)}`, cut);
   }
 }
+
+const checkEveryCut = (name) => checkCuts(name, newSlip(oneSlip()));
+/** Found with seed 23: cut off behind the first quote in its last text, and a lone brace in another, of which not all is settled. */
+const CUT_BESIDE_A_BRACE = {
+  fields: { place: 'text', mood: 'text', dreamed: ['yes', 'no', 'unknown'], dream: 'text' },
+  says: { place: 'it: is', mood: '{', dreamed: 'yes', dream: '"home"' },
+  row: '"place": "it: is",\n  "mood": "{",\n  "dreamed": "yes, true",\n  "dream": ""home""}',
+};
 
 const SIGNS = ['"', "'", '{', '}', ':', ',', 'x', ' ', '.', '\n', '\\', '“', '”', '-'];
 /** Every text that has one sign less, or this one more. */
@@ -568,6 +579,7 @@ function checkBackslashes() {
   return count;
 }
 
+checkCuts(EVERY_CUT, CUT_BESIDE_A_BRACE);
 const KINDS = Object.keys(totals);
 for (let n = 0; n < part.replies; n += 1) {
   const name = KINDS[n % KINDS.length];

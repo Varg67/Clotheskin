@@ -122,7 +122,7 @@ class Row {
     return behind && (behind.how !== 'line' || isLast) ? { value: JSON.parse(literal[1].toLowerCase()), ...behind } : null;
   }
 
-  /** The fields of the row that begins at a place, as [name, value], or null when anything in it does not fit. */
+  /** The fields of the row that begins at a place, as [name, value], or null when anything in it does not fit. It ends at `this.end`. */
   fieldsAt(from) {
     const fields = [];
     for (let at = from; ;) {
@@ -130,6 +130,7 @@ class Row {
       const said = one && this.valueAt(one.end, one.name === this.last);
       if (!said) return null;
       fields.push([one.name, said.value]);
+      this.end = said.end;
       if (said.how !== 'next') return fields;
       at = said.end;
     }
@@ -224,6 +225,11 @@ const isNamedByFence = (text, at) => /```\w+$/.test(text.slice(0, at)) && /^\s*:
 /** Whether a row was meant here, and not the words of a line. */
 const isRowAt = (text, at) => text[at - 1] === '{' || new Row(text, '').nameAt(at) !== null || /^\s*[\p{L}\p{N}_\\]+\s*:/u.test(text.slice(at));
 
+/** Whether such an object ends inside a text of the row that begins with it: then it is none. */
+function isInText(text, { from, end }, last) {
+  const row = new Row(text, last);
+  return row.fieldsAt(from + 1) !== null && row.end > end;
+}
 const jsonOf = (mixed) => mixed.map(({ json }) => json).join('\n') || null;
 const isIn = (objects, at) => objects.some(({ from, end }) => at > from && at < end);
 
@@ -265,7 +271,7 @@ export function secondReading(reply, names) {
   const isInside = ({ from }, before = text.slice(0, from)) => bracesIn(before, '{') > bracesIn(before, '}') || /\{\s*["'“”]/.test(before);
   const within = objects.filter(({ fields }) => fields.length === 1 && isObject(fields[0][1]))
     .map((object) => ({ fields: entriesOf(object.fields[0][1]), isOpen: isInside(object) }));
-  const mixed = straightenedIn(text);
+  const mixed = straightenedIn(text).filter((object) => !isInText(text, object, names.at(-1)));
   const { rows, isOpen } = rowsIn(text, { last: names.at(-1), objects, mixed });
   const isHalf = names.some((name) => timesHalfNamed(text, name) > 0);
   const timesIn = (name) => timesNamed(text, name) - timesHalfNamed(text, name);

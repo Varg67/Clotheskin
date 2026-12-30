@@ -544,7 +544,9 @@ function checkQuotes() {
     const says = { ...SAID_IN_ROWS[0], place };
     [says, { answer: says }].forEach((reply) => checkOneKind(JSON.stringify(reply), says, false));
   }
-  return SAID_IN_ROWS.reduce((count, says) => count + checkKindsOfQuotes(says), 5);
+  const says = { ...SAID_IN_ROWS[0], place: '“}sofa”' }; // found with seed 20261230: with straight quotes the object would end in this text
+  checkOneKind(JSON.stringify(says).slice(0, -1), says, false);
+  return SAID_IN_ROWS.reduce((count, one) => count + checkKindsOfQuotes(one), 6);
 }
 
 const KINDS = Object.keys(totals);

@@ -1,5 +1,5 @@
-// The stress battery of the clock, its connection, the notes to the Kin, its sleep and its dreams: some four hours, and exit
-// code 1 when any part finds something wrong.
+// The stress battery of the clock, its connection, the notes to the Kin, its sleep and its dreams, its place and its clothes: some four
+// and a half hours, and exit code 1 when any part finds something wrong.
 //   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep|dream|fixes]]
 //     [--seed <number>] [--block 1 --of 2] [--list]
 // `--block 1 --of 2` runs one half of the parts, some two hours on four processors, and `--block 2 --of 2` the other: together they
@@ -26,7 +26,7 @@ const WEEKS = { parts: 2, worlds: 400 }; // of sleep: all at once would take lon
  * `panel` needs the official `kin`.
  */
 const BROKEN = {
-  clock: 2, outfit: 1, connection: 1, notes: 4, prompts: 8, sleep: 12, dream: 12, cards: 2, 'dream-cards': 1,
+  clock: 2, outfit: 1, clothes: 1, connection: 1, notes: 4, prompts: 8, sleep: 12, dream: 12, cards: 2, 'clothes-cards': 3, 'dream-cards': 1,
   regress: 3, 'dream-regress': 1, 'fixes-regress': 1,
 };
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
@@ -44,6 +44,11 @@ const PARTS = [
   ...['usual', 'broken', 'still asleep', 'two halves', 'a nap'].map((night) => ['sleep-night.mjs', '--night', night]),
   ['sleep-zones.mjs'],
   ['chaos.mjs', '--sleep', '--worlds', 1300],
+  ['clothes.mjs', '--worlds', 400],
+  ['clothes.mjs', '--quiet', '--worlds', 14, '--days', 120],
+  ['clothes.mjs', '--kins', 100, '--kind', 'writes very much', '--worlds', 6, '--days', 40],
+  ...['a day', 'an evening'].map((day) => ['clothes-faults.mjs', '--day', day]),
+  ['clothes-chaos.mjs', '--worlds', 1500],
   ['notes.mjs', '--worlds', 200],
   ['notes-chaos.mjs', '--worlds', 1000],
   ['notes-chaos.mjs', '--worlds', 1000, '--clock', 'wrong'],
@@ -60,6 +65,8 @@ const PARTS = [
   ['panel-asleep.mjs'],
   ['panel-play.mjs'],
   ['panel-stories.mjs'],
+  ['panel-clothes.mjs'],
+  ['panel-cards.mjs'],
   ...['right', 'slow', 'fast'].map((phone) => ['panel-clock.mjs', '--phone', phone]),
   ['panel-tests.mjs'],
   ['panel-light.mjs'],
@@ -74,7 +81,10 @@ if (values.against) PARTS.push(['regress.mjs', '--worlds', 300, '--against', val
 
 /** The panel in the engines of other phones. The rest of the parts needs what only Chromium has, or does not touch the panel. */
 const IN_OTHERS = ENGINES.filter((engine) => engine !== 'chromium').flatMap((engine) => (
-  ['browsers.mjs', 'panel-asleep.mjs', 'panel-play.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-tests.mjs', 'panel-light.mjs'].map((script) => [script, '--engine', engine])
+  [
+    'browsers.mjs', 'panel-asleep.mjs', 'panel-play.mjs', 'panel-stories.mjs', 'panel-clothes.mjs', 'panel-cards.mjs', 'panel-clock.mjs', 'panel-tests.mjs',
+    'panel-light.mjs',
+  ].map((script) => [script, '--engine', engine])
 ));
 const canRun = ([, , engine]) => hasEngine(engine);
 PARTS.push(...IN_OTHERS.filter(canRun));
@@ -93,7 +103,7 @@ const ALONE = [['load.mjs'], ...ENGINES.filter(hasEngine).map((engine) => ['pane
 // These take no seed.
 const WITHOUT_CHANCE = [
   'mutants.mjs', 'grid.mjs', 'notes-grid.mjs', 'notes-both.mjs', 'notes-load.mjs', 'faults.mjs', 'light.mjs', 'panel-stories.mjs', 'panel-clock.mjs', 'panel-close.mjs', 'browsers.mjs',
-  'unused.mjs', 'load.mjs', 'sleep-night.mjs',
+  'unused.mjs', 'load.mjs', 'sleep-night.mjs', 'clothes-faults.mjs', 'panel-clothes.mjs', 'panel-cards.mjs',
 ];
 const nameOf = (words) => words.join(' ');
 

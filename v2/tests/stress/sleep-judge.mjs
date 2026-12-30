@@ -2,6 +2,7 @@
 // notes by notes-model.mjs. The calls may have gone wrong in any way. What came of each is seen, and never what the app should have done.
 import { isDeepStrictEqual } from 'node:util';
 import { FILES } from '../../src/core/saved.js';
+import { askedAbout, keptIn, tidied } from './kept-model.mjs';
 import { MINUTE, Model, quarterOf } from './model.mjs';
 import { callsOf, compareCalls, compareScene, toldIn } from './notes-check.mjs';
 import { LATER_MAX, isBeforeQuestion, stepsOf } from './notes-model.mjs';
@@ -43,7 +44,7 @@ export function openStart(app, world, clock) {
   return {
     app, world, t, slot: quarterOf(t), run: clock.run, kin: clock.kin, isDue, missed, wasResting, before,
     tz: isUsable(world.tz) ? world.tz : record.tz, told: toldIn(world),
-    sleepText: files.get(SLEEP_FILE) ?? null, placeText: files.get(FILES.PLACE) ?? null,
+    sleepText: files.get(SLEEP_FILE) ?? null, placeText: files.get(FILES.PLACE) ?? null, outfitText: files.get(FILES.OUTFIT) ?? null,
     asksBefore: world.asks.length, notesBefore: world.notes.length, linesBefore: world.lines.length,
   };
 }
@@ -61,7 +62,7 @@ function traceOf(start, end) {
   };
 }
 
-const didWork = ({ end }) => end === 'ok';
+export const didWork = ({ end }) => end === 'ok';
 const isOver = (moment) => ({ endedAt }) => endedAt <= moment;
 
 // The clock
@@ -88,14 +89,14 @@ function saveBefore(start, trace) {
  * Whether the start found another choice than its own when it read the buttons and the Kin again, `from` one moment `until`
  * another. A file that could not be read says nothing.
  */
-function foundAnother({ run, kin }, trace, { from, until }) {
+export function foundAnother({ run, kin }, trace, { from, until }) {
   const isAgain = (read) => read.at >= from && read.at < until && didWork(read);
   const again = (path) => trace.reads(path).filter(isAgain).map(({ result }) => JSON.parse(result));
   return again(FILES.RUN).some((found) => found.run !== run) || again(FILES.CHOSEN_KIN).some((found) => found.kinId !== kin);
 }
 
 /** After a question the start must look whether the choices are still the same. */
-function compareLooks(trace, from, wrong) {
+export function compareLooks(trace, from, wrong) {
   for (const path of [FILES.RUN, FILES.CHOSEN_KIN]) if (!trace.reads(path).some(({ at }) => at >= from)) wrong(`${path} was not read again after a question`);
 }
 
@@ -146,14 +147,9 @@ function compareMissed(start, state, wrong) {
 
 /** The place that the question names, as it stands in it, or null. */
 function savedPlace({ placeText, kin }, trace) {
-  const saved = JSON.parse(placeText ?? '{"places":{}}').places[kin];
   const isRead = trace.reads(FILES.PLACE).some((read) => didWork(read) && read.endedAt <= trace.asked);
-  if (!isRead || !saved?.place || saved.status === 'changed') return null;
-  return saved.place.replace(/"/g, "'").replace(/[<>[\]{}\s\p{Cc}]+/gu, ' ').replace(/[ .]+$/, '').trim();
+  return isRead ? askedAbout(keptIn(placeText, 'place')?.byKin[kin], 'place') : null;
 }
-
-/** What the end of a saved text with odd signs leaves before the full stop is nobody's rule. */
-const tidied = (question) => question.replace(/ +\./g, '.');
 
 /** The question about the place as it may be: the name, what was saved of the place, and the sleep if sleep.json came in time. */
 function comparePlace(start, trace, { isRead, isLate }, wrong) {
@@ -191,12 +187,12 @@ function compareDelay(trace, first, wrong) {
   if (later > (first.length ? LATER_MAX : 0)) wrong(`the question goes out ${later} ms after the list of Kins, with ${first.length} notes to take back`);
 }
 
-/** The question that asks for something of a sleep, as `write(who, t, tz)` words it for the Kin with this `record`. */
-function compareWording(start, ask, { write, record }, wrong) {
+/** The question that follows a send, as `write(who, t, tz)` words it with what is `known`: the `record` of a sleep, or an outfit. */
+export function compareWording(start, ask, { write, ...known }, wrong) {
   const { world, kin, tz, t } = start;
   const { name } = world.kins.find(({ id }) => id === kin);
-  const rights = minutesIn(t, ask.at).map((minute) => write({ name, record }, minute, tz));
-  if (rights.includes(ask.question)) return;
+  const rights = minutesIn(t, ask.at).map((minute) => write({ name, ...known }, minute, tz));
+  if (rights.map(tidied).includes(tidied(ask.question))) return;
   wrong(`the question about the ${ask.topic} is ${JSON.stringify(ask.question)}, right is ${JSON.stringify(rights[0])}`);
 }
 

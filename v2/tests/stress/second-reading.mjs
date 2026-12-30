@@ -153,9 +153,9 @@ function endOf(text, from) {
   return -1;
 }
 
-/** Whether every text and name ends with the kind of quote with which it begins, in a part of which `straight` has no curly ones. */
-const isOfOneKind = (part, straight) => [...straight.matchAll(/"(?:[^"\\]|\\.)*"/gs)].every(({ 0: { length }, index }) => (
-  (part[index] === '"') === (part[index + length - 1] === '"')));
+/** How many texts and names end with another kind of quote than they begin, in a part of which `straight` has no curly ones. */
+const timesOfTwoKinds = (part, straight) => [...straight.matchAll(/"(?:[^"\\]|\\.)*"/gs)].filter(({ 0: { length }, index }) => (
+  (part[index] === '"') !== (part[index + length - 1] === '"'))).length;
 
 /** The objects in a text that are right JSON and in no other one, as { value, from, end }. Curly quotes do no harm, each with its own. */
 function objectsIn(text) {
@@ -165,12 +165,29 @@ function objectsIn(text) {
     const [plain, curly] = [text, straight].map((one) => endOf(one, from));
     const read = ([one, end]) => {
       const part = one.slice(from, end);
-      return end < 0 || !isOfOneKind(text.slice(from, end), part) ? null : { value: parsed(part), from, end };
+      return end < 0 || timesOfTwoKinds(text.slice(from, end), part) > 0 ? null : { value: parsed(part), from, end };
     };
     const object = [[text, plain], [straight, curly]].map(read).find((one) => one?.value);
     if (object) object.isOpen = object.end !== plain; // a brace in curly quotes: whether that is right JSON is not said
     if (object) found.push(object);
     from = object ? object.end : from + 1;
+  }
+  return found;
+}
+
+/**
+ * The objects with two or more texts or names between two kinds of quotes that are right JSON when every quote is made straight, as
+ * { json, from, end }: by the known limits of the document they may be read as that JSON or not. With one such text nothing is read.
+ */
+function straightenedIn(text) {
+  const found = [];
+  const straight = text.replace(/[“”]/g, '"');
+  for (let from = text.indexOf('{'); from >= 0; from = text.indexOf('{', from)) {
+    const end = endOf(straight, from);
+    const part = straight.slice(from, end);
+    const value = end > 0 && timesOfTwoKinds(text.slice(from, end), part) > 1 ? parsed(part) : null;
+    if (value) found.push({ json: JSON.stringify(value), from, end });
+    from = value ? end : from + 1;
   }
   return found;
 }
@@ -207,17 +224,22 @@ const isNamedByFence = (text, at) => /```\w+$/.test(text.slice(0, at)) && /^\s*:
 /** Whether a row was meant here, and not the words of a line. */
 const isRowAt = (text, at) => text[at - 1] === '{' || new Row(text, '').nameAt(at) !== null || /^\s*[\p{L}\p{N}_\\]+\s*:/u.test(text.slice(at));
 
-/** The rows of a text, outside its right objects, as { fields, isOpen }. One below a part that began as a row and is none is in doubt. */
-function rowsIn(text, { last, objects }) {
+const jsonOf = (mixed) => mixed.map(({ json }) => json).join('\n') || null;
+const isIn = (objects, at) => objects.some(({ from, end }) => at > from && at < end);
+
+/**
+ * The rows of a text, outside its right objects, as { fields, isOpen }. One below a part that began as a row and is none is in doubt.
+ * `mixed`: the objects of straightenedIn(), that hold no row.
+ */
+function rowsIn(text, { last, objects, mixed }) {
   const rows = [];
   let [isOpen, isBroken] = [false, false];
-  for (const { at, braces } of beginningsIn(text)) {
-    if (objects.some(({ from, end }) => at > from && at < end)) continue;
+  for (const { at, braces } of beginningsIn(text).filter((one) => !isIn([...objects, ...mixed], one.at))) {
     const row = new Row(text, last);
     const fields = row.fieldsAt(at);
     const isMeant = isRowAt(text, at);
     isOpen ||= isNamedByFence(text, at) || (isMeant && row.isOpen) || (fields !== null && isOddPlace(text, { at, braces, last }));
-    if (fields && !braces.length) rows.push({ fields, isOpen: isBroken });
+    if (fields && !braces.length) rows.push({ fields, isOpen: isBroken || mixed.some(({ from }) => from < at) });
     isBroken ||= isMeant && !fields;
   }
   return { rows, isOpen };
@@ -226,7 +248,8 @@ function rowsIn(text, { last, objects }) {
 /**
  * What a reply to a question with these names, in the order of the question, stands for: { isFirst: true } when it holds right JSON
  * with one of them, so that there is no second reading. Otherwise { json, isOpen }: the same answer as right JSON, or null when
- * nothing may be read. With `isOpen` the document does not settle it.
+ * nothing may be read. With `isOpen` the document does not settle it. `orElse`: when nothing is read, the right JSON as which it may
+ * be read all the same, or null.
  */
 export function secondReading(reply, names) {
   let text = withoutMarkdown(reply);
@@ -242,7 +265,8 @@ export function secondReading(reply, names) {
   const isInside = ({ from }, before = text.slice(0, from)) => bracesIn(before, '{') > bracesIn(before, '}') || /\{\s*["'“”]/.test(before);
   const within = objects.filter(({ fields }) => fields.length === 1 && isObject(fields[0][1]))
     .map((object) => ({ fields: entriesOf(object.fields[0][1]), isOpen: isInside(object) }));
-  const { rows, isOpen } = rowsIn(text, { last: names.at(-1), objects });
+  const mixed = straightenedIn(text);
+  const { rows, isOpen } = rowsIn(text, { last: names.at(-1), objects, mixed });
   const isHalf = names.some((name) => timesHalfNamed(text, name) > 0);
   const timesIn = (name) => timesNamed(text, name) - timesHalfNamed(text, name);
   const isAlone = (fields) => names.every((name) => timesIn(name) === fields.filter(([one]) => one === name).length)
@@ -252,5 +276,6 @@ export function secondReading(reply, names) {
   const isBelowAnother = rows.length > 0 && !asked(rows[0].fields).length;
   const isDoubtful = Boolean(read && (isHalf || read.isOpen || isBelowAnother));
   const isSwallowed = objects.some((object) => object.isOpen); // it may have ended inside a text of the row, which is then not looked at
-  return { json: read ? JSON.stringify(Object.fromEntries(read.fields)) : null, isOpen: isOpen || isDoubtful || isSwallowed };
+  const json = read ? JSON.stringify(Object.fromEntries(read.fields)) : null;
+  return { json, isOpen: isOpen || isDoubtful || isSwallowed, orElse: json ? null : jsonOf(mixed) };
 }

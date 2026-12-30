@@ -133,8 +133,8 @@ const CUT_AS_WHOLE = 'cuts that look like a whole reply';
 /** Known limits, counted too: one sign exchanged for another or two of them gone, and two texts with nothing between them. */
 const [TWO_SIGNS, TWO_READ_WRONG] = ['replies with two signs wrong', 'of them with a value that was not said so'];
 const [SIDE_BY_SIDE, READ_AS_ONE] = ['replies with two texts side by side', 'of them read as one'];
-/** Counted, as the document does not say it plainly: two words that each stand between two kinds of quotes. */
-const [TWO_MIXED, MIXED_READ] = ['replies with two words between two kinds of quotes', 'of them read'];
+/** A known limit, counted too: words that each stand between two kinds of quotes. */
+const [TWO_MIXED, MIXED_READ] = ['replies with two or more words between two kinds of quotes', 'of them read'];
 const more = {
   [TWO_MIXED]: 0, [MIXED_READ]: 0,
   [SIDE_BY_SIDE]: 0, [READ_AS_ONE]: 0,
@@ -278,10 +278,16 @@ function bySecondReading(text, fields) {
 }
 
 const sameIn = (fields, one, other) => Object.keys(fields).every((name) => one[name] === other[name]);
+/** What may be read in place of nothing by second-reading.mjs, or null. */
+function orElseIn(text, fields) {
+  const { orElse } = secondReading(text, Object.keys(fields));
+  return orElse ? readAnswer(orElse, fields) : null;
+}
 /** Whether second-reading.mjs settles what a broken reply says. Then the `answer` must be that. */
 function checkSettled(name, { text, answer, fields }) {
   const right = bySecondReading(text, fields);
-  if (right && !sameIn(fields, answer, right)) wrong(name, `it is read as ${JSON.stringify(answer)}, right is ${JSON.stringify(right)}`, text);
+  const isRight = right && [right, orElseIn(text, fields)].some((one) => one && sameIn(fields, answer, one));
+  if (right && !isRight) wrong(name, `it is read as ${JSON.stringify(answer)}, right is ${JSON.stringify(right)}`, text);
   return right !== undefined;
 }
 const trimmed = (says) => Object.fromEntries(Object.entries(says).map(([name, value]) => [name, value?.trim() || null]));
@@ -461,9 +467,14 @@ const FOUND = '{"answer":{"place": "RED", "action": "white \\"NASA\\" shirt", "m
 /** Every place of a quoted word: the names of the fields, each with its text behind it. */
 const WORDS = Object.entries(OF_ONE_ROW.says).flat();
 
-/** A row in which only the words at these places have this pair of quotes. */
-function rowWith(pair, quotedAs, places) {
-  const quoted = WORDS.map((word, i) => (places.includes(i) ? pair.join(word) : quotedAs[i % 2] + word + quotedAs[i % 2]));
+/** Every choice of two places or more. */
+const SOME_PLACES = [...WORDS.keys()].reduce((all, i) => [...all, ...all.map((places) => [...places, i])], [[]])
+  .filter((places) => places.length > 1);
+
+/** A row in which only the words at these places have this pair of quotes. `isTurned`: every other one the other way round. */
+function rowWith(pair, quotedAs, places, isTurned = false) {
+  const pairAt = (i) => (isTurned && places.indexOf(i) % 2 ? pair.toReversed() : pair);
+  const quoted = WORDS.map((word, i) => (places.includes(i) ? pairAt(i) : [quotedAs[i % 2], quotedAs[i % 2]]).join(word));
   return quoted.reduce((row, word, i) => `${row}${i % 2 ? ': ' : ', '}${word}`);
 }
 
@@ -472,7 +483,7 @@ function checkNoneIsRead(text, fields) {
   const isNothing = (answer) => answer !== undefined && Object.values(answer).every((value) => value === null);
   const [answer, byRules] = [readIn(EVERY_KIND, text, fields), bySecondReading(text, fields)];
   if (!isNothing(answer)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, and nothing may be read`, text);
-  if (!isNothing(byRules)) wrong(EVERY_KIND, `second-reading.mjs reads ${JSON.stringify(byRules)}, and nothing may be read`, text);
+  if (!isNothing(byRules) || orElseIn(text, fields)) wrong(EVERY_KIND, `second-reading.mjs reads ${JSON.stringify(byRules)}, or more, and nothing may be read`, text);
 }
 
 /** Between two signs of one kind it is read, as second-reading.mjs does. An answer inside another object must be right JSON. */
@@ -483,14 +494,20 @@ function checkOneKind(text, isWithin) {
   if (!isWithin && !sameIn(fields, answer, says)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, right is ${JSON.stringify(says)}`, text);
 }
 
-/** With two such words it is only counted how often the app reads them, as curly quotes that do no harm. A wrong value is an error. */
-function countTwoWords(text) {
+const isRightJson = (text) => { try { return Boolean(JSON.parse(text)); } catch { return false; } };
+/** With two or more such words: nothing, or what it says when every quote made straight gives right JSON. So must second-reading.mjs. */
+function checkSomeWords(text) {
   const { fields, says } = OF_ONE_ROW;
   const answer = readIn(EVERY_KIND, text, fields);
   const isRead = Object.values(answer).some((value) => value !== null);
+  const mayBeRead = isRightJson(text.replace(/[“”]/g, '"'));
   more[TWO_MIXED] += 1;
   more[MIXED_READ] += isRead;
-  if (isRead && !sameIn(fields, answer, says)) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, and it said ${JSON.stringify(says)}`, text);
+  if (isRead && !(mayBeRead && sameIn(fields, answer, says))) wrong(EVERY_KIND, `it is read as ${JSON.stringify(answer)}, and it ${mayBeRead ? 'says' : 'is no JSON of'} ${JSON.stringify(says)}`, text);
+  const [byRules, orElse] = [bySecondReading(text, fields), orElseIn(text, fields)];
+  const isNothing = byRules ? Object.values(byRules).every((value) => value === null) : !mayBeRead; // else it is not settled
+  const isAsRuled = isNothing && (mayBeRead ? orElse && sameIn(fields, orElse, says) : !orElse);
+  if (!isAsRuled) wrong(EVERY_KIND, `second-reading.mjs reads ${JSON.stringify(byRules)} or ${JSON.stringify(orElse)}`, text);
 }
 
 /** Every pair of quotes around each name and text, in every form of a row. How many replies that were. */
@@ -503,8 +520,15 @@ function checkKindsOfQuotes() {
     const [alone, within] = [`{${row}}`, `{"answer":{${row}}}`];
     if (isOne) [alone, within].forEach((text) => checkOneKind(text, text === within));
     else [alone, within, row].forEach((text) => checkNoneIsRead(text, OF_ONE_ROW.fields));
-    if (!isOne) for (let other = 0; other < place; other += 1) countTwoWords(`{${rowWith(pair, quotedAs, [other, place])}}`);
     count += isOne ? 2 : 3;
+  }
+  for (const { pair, quotedAs } of forms.filter(({ isOne }) => !isOne)) for (const places of SOME_PLACES) {
+    const isStraightOrCurly = /^["“”]+$/.test(pair.join('')); // of the others two words are enough
+    if (!isStraightOrCurly && places.length > 2) continue;
+    for (const isTurned of [false, true]) {
+      const row = rowWith(pair, quotedAs, places, isTurned);
+      [`{${row}}`, `{"answer":{${row}}}`].forEach(checkSomeWords);
+    }
   }
   return count;
 }

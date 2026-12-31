@@ -1,8 +1,8 @@
-// The stress battery of the clock, its connection, the notes to the Kin, its sleep and its dreams, its place and its clothes: some four
+// The stress battery of the clock, its connection, the notes to the Kin, its sleep and its dreams, its place and its clothes: some three
 // and a half hours, and exit code 1 when any part finds something wrong.
 //   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep|dream|fixes|review]]
 //     [--seed <number>] [--block 1 --of 2] [--list]
-// `--block 1 --of 2` runs one half of the parts, some two hours on four processors, and `--block 2 --of 2` the other: together they
+// `--block 1 --of 2` runs one half of the parts, less than two hours on four processors, and `--block 2 --of 2` the other: together they
 // have every part once. Give both the same other options. `--list` only names the parts.
 // `--against` compares with an older version too, `--explain` names what was changed on purpose since then. `--seed` gives
 // other days than the usual ones. The parts that need the official `kin` find it with KIN_CLI, and those in WebKit and
@@ -26,7 +26,7 @@ const WEEKS = { parts: 2, worlds: 400 }; // of sleep: all at once would take lon
  * `panel` needs the official `kin`.
  */
 const BROKEN = {
-  clock: 2, outfit: 1, clothes: 1, connection: 1, notes: 4, prompts: 8, sleep: 12, dream: 12, cards: 2, 'clothes-cards': 3, 'dream-cards': 1,
+  clock: 2, outfit: 1, clothes: 2, connection: 1, notes: 4, prompts: 8, sleep: 16, dream: 12, cards: 2, 'clothes-cards': 3, 'dream-cards': 1,
   regress: 3, 'dream-regress': 1, 'fixes-regress': 1, 'review-regress': 1,
 };
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts

@@ -243,7 +243,7 @@ export function outfitQuestion({ name, outfit }, t, tz) {
     '- Cannot tell: unknown.',
     '- If you wear none, write none.',
     '- One piece covering both, like a dress: write it in upper, and write one piece in lower.',
-    ...(outfit ? ['Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no.'] : []),
+    ...(outfit ? ['Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no, and name every item in full, also those that stayed.'] : []),
     `Replace each [...] with ${outfit ? 'one of its options or ' : ''}a short text. Answer only with the JSON on one line.`,
     `{${outfit ? '"same_outfit":"[yes|no|unknown]",' : ''}"upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}`,
   ].join('\n');

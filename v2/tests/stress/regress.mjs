@@ -2,7 +2,8 @@
 // and the end of every start must be the same. The older one had one file for all choices: it gets the same ones in that.
 // A difference is right only when it was made on purpose. Then `--explain` names the change, its differences are counted,
 // and any other is still wrong:
-// All of them explain that each send in the log names its Kin, which no older version does.
+// All of them explain that each send in the log names its Kin, which no version before the fixes of 29 December 2026 does, and that
+// the question about the outfit asks for the full name of every item, which none before 31 December 2026 does.
 //   notes  scene.json is read beside the files of the start, and no longer after the question of the clock: so the question
 //          about the outfit goes out sooner, by that reading
 //   files  that, and one file for each kind of choice. In some worlds one of two phones is wrong then, and of two saved times the
@@ -19,8 +20,8 @@
 //          from 5b8a8d9
 //   fixes  the Kins sleep and dream in both versions. What may differ is the first list in regress-dream.mjs. For the version right
 //          before the fixes of 29 December 2026: --against 694c10e
-//   review the same, for the version right before the outfit could be asked once more in the same sleep: --against 3b7fd7a. Only that
-//          may differ
+//   review the same, for the version right before the outfit could be asked once more in the same sleep: --against 3b7fd7a. Beside the
+//          words of that question only that may differ
 // The older version is given files that it can read: those of this version without what is new in them.
 // A rule is given to the older version, which then makes the same start again, or what it explains is worked out from the
 // rule. All the rest of the start must be the same: a change that comes along with an explained one is wrong.
@@ -176,6 +177,12 @@ async function startOf(world, logged = null) {
 const told = ({ tries, end, asks, state, saves, notes, outfit, also }) => (
   JSON.stringify([tries, end, asks, state, saves, notes, outfit, also]));
 const withoutRetry = (start) => told({ ...start, state: { ...start.state, retrySlot: null } });
+
+const IN_FULL = 'the question about the outfit asks for every item in full';
+const [ONLY_NO, WITH_ALL] = ['', ', and name every item in full, also those that stayed'].map((words) => `Any item added, removed or changed: no${words}.`);
+const inFull = ([kinId, at, timeoutMs, question]) => [kinId, at, timeoutMs, question.replace(ONLY_NO, WITH_ALL)];
+/** A start of the older version as if its question about the outfit had the words of this one. */
+const askedInFull = ({ outfit, ...start }) => ({ ...start, outfit: { ...outfit, asks: outfit.asks.map(inFull) } });
 
 const without = (value, name) => value && Object.fromEntries(Object.entries(value).filter(([key]) => key !== name));
 
@@ -443,7 +450,8 @@ async function startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t
     const sleepGiven = readable.get(SLEEP_FILE);
     Object.assign(then, { t, kins, files: readable, beforeWait: () => { if (hasOneTry && trouble.failed) throw trouble.failed; } });
     then.save(changed);
-    const start = dreams.asWritten(await startOf(then), found);
+    const said = await startOf(then);
+    const start = dreams.asWritten(isExplained ? askedInFull(said) : said, found);
     if (!asked || then.files.get(SLEEP_FILE) !== sleepGiven) return start;
     return { ...start, also: { ...start.also, sleeps: sleepsWithout(files.get(SLEEP_FILE), part.explain) } }; // it was not saved again
   };
@@ -473,6 +481,7 @@ async function startBoth({ now, then }, { trouble, sleep, dreams }, { choices, t
     older = await withDreams(older, then, { ...facts, olderStart: (how) => olderStart(oneFile, how) });
   }
   older = await withTimesAndLock({ now: newer, then: older }, { choices, t, found, settings, names, olderStart });
+  if (isExplained && older.outfit.asks.some(([, , , question]) => question.includes(WITH_ALL))) names.push(IN_FULL);
   return { now: newer, then: older, found, before, settings, t, names, outfitAnswered, isNotFound: trouble.isNotFound };
 }
 
@@ -559,6 +568,7 @@ try {
   if (isSleep) totals['starts in which the sleep was saved'] = awakeSaves;
   const namesOfDreams = isDreamNew ? [TOLD, IN_PLACE] : [NOTE, UNREADABLE];
   const names = [...(isReview ? [] : [NAMED, CUT, ...namesOfDreams]), ONCE_MORE];
+  if (isExplained) totals[`starts in which ${IN_FULL}`] = explained[IN_FULL] ?? 0;
   if (hasDreams) for (const name of names) totals[`starts in which ${name}`] = explained[name] ?? 0;
   const differences = Object.values(explained).reduce((sum, times) => sum + times, 0);
   part.finish({ worlds: part.worlds, ...totals, ...(isExplained && { [`differences that the ${part.explain} explains`]: differences }) }, explained);

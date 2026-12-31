@@ -63,6 +63,7 @@ const DIRECTIVE = 'src/core/communication/directive.js';
 const FIELD = 'src/core/field.js';
 const PLACE_MODEL = 'src/core/place/place.js';
 const OUTFIT_MODEL = 'src/core/outfit/outfit.js';
+const OUTFIT_WORDS = 'src/core/outfit/question.js';
 const PLACE_WORDS = 'src/core/place/question.js';
 const [BRIDGE, CHOICE, DRAW, STORE] = ['bridge', 'choice', 'draw', 'store'].map((name) => `src/screen/${name}.js`);
 
@@ -671,10 +672,13 @@ const OF_THE_REPLIES = [
   [JSON_IN, '(fields) => names.some(', '(fields) => names.every('],
   [JSON_IN, 'names.every(isOnce) ? fields : null', 'names.every(isOnce) && fields.every(([name]) => names.includes(name.toLowerCase())) ? fields : null'],
 ];
+/** The question about the outfit as it was before 31 December 2026. */
+const NOT_IN_FULL = [OUTFIT_WORDS, ', and name every item in full, also those that stayed', ''];
 /** The `io` of a run, in which a save of a file goes another way. */
 const withWrite = (how) => `{ ...io, kin: { ...io.kin, write: async (...save) => { const { write } = io.kin; ${how} } } }`;
 /** What goes wrong only in a start that differs from an older version on purpose: the comparison must not take it for that. */
 const OF_THE_COMPARISON = [
+  NOT_IN_FULL,
   // from before the lock
   [RECORDS, 'return { ...failed, retrySlot',
     "return { ...failed, ...(isLocked(state) && ['connection', 'updating'].includes(problem) && { log: [], tz: null }), retrySlot"],
@@ -704,6 +708,7 @@ const OF_THE_COMPARISON = [
 ];
 /** The same for Kins that sleep and dream: each stands close to a change that is explained. */
 const OF_BOTH_WITH_DREAMS = [
+  NOT_IN_FULL,
   // of the log only the Kin is new
   [SEND, 'ms, result, kinId };', "ms, result, kinId: 'k1' };"],
   [RECORDS, 'result: RESULT.INTERRUPTED, kinId }', 'result: RESULT.INTERRUPTED, kinId: null }'],

@@ -55,7 +55,11 @@ Only the whole text `one piece` counts: a "one-piece swimsuit" is a garment. The
 - A yes with another one-piece garment beside it fills in nothing: one piece says nothing about the part that is missing under a saved shirt.
 - Left out means the same as for the [place](place.md).
 
-- A part that says only `same`, or `same` with words that add nothing (`same as before`, `same shirt`), is the saved part (see [communication](communication.md)), before one piece is read: `same` in `lower` under a saved dress is `one piece`. So are `same dress` and `same one piece` there: under one piece, the words of `lower` are compared with the saved `upper`, and with `one piece` itself. When they name the dress in this way and `upper` names no garment (`none`, unknown, or only `one piece`), it is the saved dress that the Kin means: it stays, one piece. A `same` that names nothing (`same`, `same as before`) under `none` may as well say that nothing is worn, so there `lower` is unknown. With a garment in `upper`, that is the new one piece. So with a no and `same` in `upper`, only what the Kin named is new.
+- A part that says only `same`, or `same` with words that add nothing (`same as before`, `same shirt`), is the saved part (see [communication](communication.md)), before one piece is read: `same` in `lower` under a saved dress is `one piece`. `same` with more words is read there with care, because a dress is one piece for both parts:
+  - When `upper` says `same` or copies the saved dress, `lower` is `one piece`, as with the plain word.
+  - When `upper` names no garment (`none`, unknown, or only `one piece`), only words that name the dress count, compared with the saved `upper` or with `one piece` itself: `same dress`, `same one piece`. Then the dress stays, one piece. A `same` that names nothing may as well say that nothing is worn, so `lower` is unknown.
+  - When `upper` names another garment, only the plain `same` counts: that garment is the new one piece. With more words `lower` stays as written: with a `black jacket` above `same dress` the dress is still worn.
+- So with a no and `same` in `upper`, only what the Kin named is new.
 - An answer holds an outfit when `upper` or `lower` is known. The parts that are unknown are saved as unknown, never filled in from the old outfit.
 - Texts stay as the Kin wrote them.
 - The outfit belongs to a Kin: another Kin has its own, and the first one's is still there when it is chosen again. Pause and Stop keep it. Nothing is told to the Kin.

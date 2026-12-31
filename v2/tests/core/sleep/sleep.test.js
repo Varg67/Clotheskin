@@ -88,6 +88,28 @@ test('awake in the night, and asleep again soon: the same sleep (stories 10 and 
   assert.deepEqual(night.send(at('02:15'), 'yes'), [FOLLOWS.NOTHING, at('07:30')]);
 });
 
+// Stories 84 and 86 are in cenarios-roupa-lugar.md.
+test('asleep again after a no, in the same sleep: the outfit is asked once more, after the hour of waking up (story 84)', () => {
+  const night = kin();
+  night.send(at('23:30'), 'yes', { wakes: '06:00' });
+  assert.deepEqual(night.send(at('00:00'), 'yes'), [FOLLOWS.OUTFIT, at('06:00')]);
+  for (const slot of ['06:00', '06:30']) assert.deepEqual(night.send(at(slot), 'no'), [FOLLOWS.OUTFIT, null], 'awake it is asked every time');
+  assert.deepEqual(night.send(at('07:00'), 'yes', { wakes: '10:00' }), [FOLLOWS.WAKE_TIME, null]);
+  assert.deepEqual([night.entry.since, night.entry.wakeQuestions], [at('23:30'), 2], 'the same sleep');
+  assert.deepEqual(night.send(at('07:30'), 'yes'), [FOLLOWS.OUTFIT, at('10:00')]);
+  assert.deepEqual(night.send(at('08:00'), 'yes'), [FOLLOWS.NOTHING, at('10:00')], 'only once');
+});
+
+test('the outfit is asked once for each time that the Kin falls asleep, and no unclear answer is one (story 86)', () => {
+  const night = kin();
+  night.send(at('23:15'), 'yes', { wakes: '07:30' });
+  const followed = [['00:15', 'yes'], ['01:15', 'no'], ['02:15', 'yes'], ['02:30', 'yes'], ['03:15', 'no'], ['03:30', null], ['04:15', 'yes'], ['04:30', null], ['05:15', 'yes']]
+    .map(([slot, said]) => night.send(at(slot), said)[0]);
+  const { OUTFIT, NOTHING } = FOLLOWS;
+  assert.deepEqual(followed, [OUTFIT, OUTFIT, OUTFIT, NOTHING, OUTFIT, OUTFIT, OUTFIT, NOTHING, NOTHING]);
+  assert.deepEqual([night.entry.since, night.entry.wakeQuestions], [at('23:15'), 1]);
+});
+
 test('90 minutes after its end it is the same sleep, and later another one (story 12)', () => {
   const awake = sleepAfter(sleepAfter(null, 'yes', at('23:15')), 'no', at('00:15'));
   const again = sleepAfter(awake, 'no', at('01:15'));

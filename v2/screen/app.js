@@ -1042,7 +1042,7 @@ const isSleep = hasShape({
   until: orNull(isIso), // null while it goes on
   wakeAt: orNull(isIso), // the hour of waking up, as the Kin gave it
   wakeQuestions: isCount, // the ones about that hour that got a reply in this sleep
-  isOutfitAsked: isYesNo, // in this sleep
+  isOutfitAsked: isYesNo, // since the Kin fell asleep, the last time in this sleep
   dream: orNull((v) => isDream(v) && (v.said === YES) === (v.text !== null)), // of this sleep; null while the Kin gave no reply about it
   dreamQuestions: isCount, // the ones about the dream that went out in this sleep, with a reply or without
   earlierDream: orNull(hasShape({ text: isText, until: isIso })), // that counted when it began, and the end of its own sleep
@@ -1085,12 +1085,15 @@ function endOf({ since, checkedAt, wakeAt }, slot) {
   return end < since ? since : end;
 }
 
-/** What a yes goes on with: the last sleep, or a new one. An hour of waking up that is over was wrong. */
+/**
+ * What a yes goes on with: the last sleep, or a new one. An hour of waking up that is over was wrong. A Kin that was awake in
+ * between may have changed its clothes, so the outfit is asked again.
+ */
 function sleepOf(last, slot, earlierDream) {
   if (last === null || !isSameSleep(last, slot)) {
     return { ...NO_SLEEP, since: slot, earlierDream: earlierDream && { text: earlierDream.text, until: earlierDream.until } };
   }
-  return { ...last, until: null, wakeAt: stillToCome(last.wakeAt, slot) };
+  return { ...last, until: null, wakeAt: stillToCome(last.wakeAt, slot), isOutfitAsked: last.isAsleep && last.isOutfitAsked };
 }
 
 /**
@@ -1246,7 +1249,7 @@ const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of the clock
 // What a day of sending asks
 const DAY_MS = 24 * HOUR_MS;
 const DAY_MIN = DAY_MS / MINUTE_MS;
-const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit or the hour of waking up
+const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit, the hour of waking up or the dream
 
 const LOG_LINES = 6; // of the list of sends
 const MOVED_PX = 8; // a finger that moved less than this is a tap

@@ -2,6 +2,7 @@
 // buttons and Kindroid fails: after every start place.json, outfit.json and the words of both questions must be what the documents say,
 // by answers.mjs and kept-model.mjs, and all else what sleep-judge.mjs says. With --quiet nobody presses and nothing fails, for months.
 // With --kins 100 there are so many, and the person goes from one to the next.
+import { ASK, CALL_MAX_MS } from '../../run/limits.js';
 import { START_DELAY_MS } from '../../src/core/kindroid.js';
 import { FILES } from '../../src/core/saved.js';
 import { ClothesLife, KINDS, KIND_NAMES, unread } from './clothes-life.mjs';
@@ -12,7 +13,7 @@ import { APP, chance, iso, openPart } from './part.mjs';
 import { NOTHING_WRONG } from './sleep-life.mjs';
 import { OUTFIT, PLACE } from './sleep-model.mjs';
 import { Sleeper } from './sleeper.mjs';
-import { KINS, PRIVATE, failure, loadApp } from './world.mjs';
+import { KINS, PRIVATE, PROCESS_MS, failure, loadApp } from './world.mjs';
 
 const part = openPart({ app: APP, seed: 1, worlds: 140, days: 7, kins: 2, quiet: false, kind: ['any', ...KIND_NAMES] });
 const app = await loadApp(part.app);
@@ -42,6 +43,14 @@ const kills = (random) => ({ kill: random.pick(['before', 'after']) });
 
 const TROUBLES = {
   'a question fails': eitherQuestion((random) => ({ ...fails(random), ms: 1000 })),
+  // the choices, a save and the list of Kins come before the question. After it the choices and the record still fit, and no more
+  'the latest reply that counts, and slow calls': (random) => {
+    const [ms, isLost] = [CALL_MAX_MS - 1 - random.below(1200), random.is(0.5)];
+    return {
+      plan: (call, path, n) => ({ ms, ...(isLost && call === 'read' && path === KEPT.place.path && n === 1 && { fails: OFFLINE }) }),
+      onAsk: (topic) => (topic === PLACE ? { ms: ASK.UNTIL_MS - PROCESS_MS - 3 * ms - random.below(1000) } : {}),
+    };
+  },
   'a reply comes late': eitherQuestion((random) => ({ ms: between(random, LATE) })),
   'nothing in a reply can be read': eitherQuestion(unread),
   'a reply is empty': eitherQuestion(() => ({ text: '', how: 'unreadable' })),
@@ -83,7 +92,7 @@ const FATES = ['saved', 'no answer counts', 'the run ended', 'it could not be sa
 const OF_THE_OUTFIT = ['one piece', 'a part filled in', 'last question read', 'last question unreadable', 'last question failed'];
 const happened = Object.fromEntries([
   ...['place', 'outfit'].flatMap((topic) => [...MADE, ...FATES].map((name) => `${topic}: ${name}`)), ...OF_THE_OUTFIT, ...Object.keys(TROUBLES), DAMAGED, NO_COPY,
-  'a choice during a question about the place', 'a choice during a question about the outfit',
+  'place: the reply came late', 'a choice during a question about the place', 'a choice during a question about the outfit',
 ].map((name) => [name, 0]));
 const count = (what, times = 1) => { happened[what] = (happened[what] ?? 0) + Number(times); };
 

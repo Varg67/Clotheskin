@@ -72,6 +72,8 @@ const OF_THE_FILES = [
   [SAVED_BY_KIN, '.filter(([, value]) => value !== null)', ''],
   [FILES, 'return read(io, path);\n', 'return read(io, path).catch(() => null);\n'], // it cannot be read: saved over
   [FILES, 'return read(io, path);\n', "throw new Error('late');\n"],
+  [SAVED_BY_KIN, 'io.elapsed() > LAST_SAVE_MS', 'false'], // the watchdog ends the run
+  [FILES, 'io.elapsed() > LAST_READ_MS', 'false'],
   [CHECK, 'read(io, FILES.OUTFIT, LAST_ASK_MS)', 'read(io, FILES.OUTFIT, LAST_ASK_MS).catch(() => null)'],
   [SEND, 'await save(after);\n', 'if (isKept) await place.keep(text);\n  await save(after);\n'],
   [SEND, 'if (isKept) {', 'if (replied) {'], // after Pause, Stop or another Kin

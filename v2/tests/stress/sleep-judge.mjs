@@ -1,6 +1,7 @@
 // One start of the app, judged by what came of its calls: the sends by model.mjs, the sleep and its dream by sleep-model.mjs and the
 // notes by notes-model.mjs. The calls may have gone wrong in any way. What came of each is seen, and never what the app should have done.
 import { isDeepStrictEqual } from 'node:util';
+import { LAST_SAVE_MS } from '../../run/limits.js';
 import { FILES } from '../../src/core/saved.js';
 import { askedAbout, keptIn, tidied } from './kept-model.mjs';
 import { MINUTE, Model, quarterOf } from './model.mjs';
@@ -12,7 +13,7 @@ import {
   followsAfter, followsUnread, followsUnsaved, notesAt, placeQuestion, recordOf, restAfter, sleepSentence, sleepsIn, topicOf,
   wakingQuestion, wrongRecord,
 } from './sleep-model.mjs';
-import { PRIVATE, isUsable } from './world.mjs';
+import { PRIVATE, PROCESS_MS, isUsable } from './world.mjs';
 
 /** A reply that is there so long after the start leaves time for all that follows it, whatever each file takes. */
 const IN_TIME = 45000;
@@ -235,8 +236,16 @@ function compareCopy(start, trace, { isRead, isDamaged }, wrong) {
 /** Whether an answer leaves something to save: not when it says once more, in the same quarter hour, what is there. */
 const isNews = (right, before) => right !== null && !isDeepStrictEqual(right, before);
 
-/** Whether the run went on to its save. A damaged file that could not be copied is not saved over. */
-const canSave = (trace) => !trace.isCut && (!trace.saves(SLEEP_COPY).length || trace.saves(SLEEP_COPY).some(didWork));
+const endOf = (calls) => Math.max(0, ...calls.map(({ endedAt }) => endedAt));
+/** Whether a save still fits after these calls: the whole run ends in time (clock.md, "Time"), so one that does not is never begun. */
+export const isTimeToSave = (start, calls) => endOf(calls) - start.t + PROCESS_MS <= LAST_SAVE_MS;
+
+/** Whether the run went on to its save, and had the time. A damaged file that could not be copied is not saved over. */
+function canSave(start, trace) {
+  const copies = trace.saves(SLEEP_COPY);
+  if (trace.isCut || (copies.length && !copies.some(didWork))) return false;
+  return isTimeToSave(start, [...trace.saves(FILES.STATE), ...trace.reads(SLEEP_FILE), ...copies]);
+}
 
 /** What a save of the answer may hold. What follows counts as asked when there is time to ask it. */
 function rightsAt(took, { right, follow }) {
@@ -252,7 +261,7 @@ function compareAnswer(start, trace, { known, right, follow }, wrong) {
   const saves = all.filter(({ at }) => at < next);
   for (const save of saves) compareSave(start, save, rightsAt(save.at - start.t, { right, follow }), wrong);
   const isNeeded = isNews(right, known.before);
-  if (!saves.length && isNeeded && canSave(trace)) wrong(`the answer is not saved in ${SLEEP_FILE}`);
+  if (!saves.length && isNeeded && canSave(start, trace)) wrong(`the answer is not saved in ${SLEEP_FILE}`);
   return saves.length ? didWork(saves.at(-1)) : !isNeeded;
 }
 

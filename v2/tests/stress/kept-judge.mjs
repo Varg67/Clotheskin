@@ -1,12 +1,12 @@
 // What one start of the app does with place.json and outfit.json, judged by what came of its calls. A save that did not work leaves the
 // file as it was, and there must be a reason why an answer is not in it. What an answer means is in answers.mjs, what the files and the
 // questions hold in kept-model.mjs.
+import { LAST_READ_MS, WATCHDOG_MS } from '../../run/limits.js';
+import { FILES } from '../../src/core/saved.js';
 import { FAILED, KEPT, askedAbout, keptIn } from './kept-model.mjs';
-import { compareLooks, compareWording, didWork, foundAnother } from './sleep-judge.mjs';
+import { compareLooks, compareWording, didWork, foundAnother, isTimeToSave } from './sleep-judge.mjs';
 import { OUTFIT, outfitQuestion } from './sleep-model.mjs';
-
-/** An answer that counts so long after the start has time for its two reads and its save, however long each takes. Later ones may not. */
-const HAS_TIME = 75000;
+import { PROCESS_MS } from './world.mjs';
 
 const copyOf = (byKin) => Object.fromEntries(Object.entries(byKin).map(([kin, record]) => [kin, { ...record }]));
 const inOrder = (all) => JSON.stringify(Object.entries(all).sort());
@@ -40,8 +40,13 @@ export function compareOutfitQuestion(start, { trace }, wrong) {
   if (!trace.reads(KEPT.outfit.path).some((read) => didWork(read) && read.endedAt <= ask.at)) wrong('the outfit was asked without outfit.json');
 }
 
-/** A send with a reply that is in the record worked, for `kin end` too, whatever becomes of the two files and of the outfit's question. */
-export function compareEnd({ how, goesOn, trace }, wrong) {
+/**
+ * Whatever becomes of the two files and of the outfit's question, a send with a reply that is in the record worked, for `kin end` too, and
+ * the run is over before the watchdog ends it.
+ */
+export function compareEnd(start, { how, goesOn, trace }, wrong) {
+  const ms = trace.endedAt - start.t + PROCESS_MS;
+  if (ms > WATCHDOG_MS) wrong(`the run took ${ms} ms`);
   if (how === 'reply' && goesOn && trace.end?.ok === false) wrong(`the run ends as failed after a reply: ${trace.end.message}`);
 }
 
@@ -53,12 +58,19 @@ function compareCopy({ copy, path }, trace, { text, isDamaged }, wrong) {
   if (isDamaged && saves.some(({ at }) => !(at >= copied))) wrong(`a damaged ${path} was saved over without a copy`);
 }
 
-/** Why an answer that is not in its file may be missing, or null. The reads and saves of a very late reply have no time any more. */
-function excuseOf({ copy, path }, trace, { start, from }) {
+/** A question that went without place.json has it read again for its answer, when a read still fits. */
+function compareReadAgain({ path }, trace, { start, answer: { isUnread, from } }, wrong) {
+  if (!isUnread || trace.isCut || from - start.t + PROCESS_MS > LAST_READ_MS) return;
+  if (!trace.reads(path).some(({ at }) => at >= from)) wrong(`${path} was not read again for the answer`);
+}
+
+/** Why an answer that is not in its file may be missing, or null. After a very late reply there may be no time for the save. */
+function excuseOf({ copy, path }, trace, start) {
   if (trace.isCut) return 'the run ended';
   if (trace.saves(path).length) return 'it could not be saved';
   if (trace.saves(copy).length && !trace.saves(copy).some(didWork)) return 'the damaged file could not be copied';
-  return from - start.t > HAS_TIME ? 'the reply came late' : null;
+  const before = [...trace.saves(FILES.STATE), ...[FILES.RUN, FILES.CHOSEN_KIN, path].flatMap(trace.reads), ...trace.saves(copy)];
+  return isTimeToSave(start, before) ? null : 'the reply came late';
 }
 
 /** Without an answer that counts nothing is saved, and without a save the file is as the start found it, also when it is damaged. */
@@ -108,6 +120,7 @@ export function judgeKept(answers, { start, facts, said, how }, wrong) {
   const answer = answerOf(answers.topic, { start, facts });
   const { isUnread, from, to, ask } = answer;
   compareUnsaved(start, trace, { path, text, isLost: answer.isLost }, wrong);
+  if (from) compareReadAgain(about, trace, { start, answer }, wrong);
   if (answer.isLost) return 'no answer counts';
   const [old, notes] = [copyOf(answers.byKin), before === null ? {} : before.lastQuestion];
   answers.byKin = copyOf(old);
@@ -117,5 +130,5 @@ export function judgeKept(answers, { start, facts, said, how }, wrong) {
   const missing = before === null ? 'it is damaged' : answers.wrongIn(new Map([[path, text]]), { from, to });
   const isNew = missing !== null || inOrder(rightNotes) !== inOrder(notes);
   answers.byKin = old;
-  return isNew ? checkedExcuse(excuseOf(about, trace, { start, from }), `${path} does not hold the answer: ${missing ?? inOrder(rightNotes)}`, wrong) : 'nothing new';
+  return isNew ? checkedExcuse(excuseOf(about, trace, start), `${path} does not hold the answer: ${missing ?? inOrder(rightNotes)}`, wrong) : 'nothing new';
 }

@@ -99,7 +99,7 @@ export class ClothesLife extends SleepLife {
     const facts = await super.start({ ...how, onAsk: (topic) => ({ ...(isOfThem(topic) && byHabit()), ...onAsk(topic) }) });
     const { start } = facts;
     compareOutfitQuestion(start, facts, this.wrong);
-    compareEnd(facts, this.wrong);
+    compareEnd(start, facts, this.wrong);
     this.outfitIs = judgeKept(this.clothes, { start, facts, said: this.worn, how: this.how }, this.wrong);
     return facts;
   }

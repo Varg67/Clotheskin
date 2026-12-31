@@ -12,7 +12,7 @@ import { Drawers } from './drawers.mjs';
 
 const REPLY_MS = 4000;
 const CALL_MS = 300;
-const PROCESS_MS = 500; // from the start of the process to the first line of the app
+export const PROCESS_MS = 500; // from the start of the process to the first line of the app
 /** In what the Kin is called and says, and in raw errors: it may never appear in a log line or in `kin end`. */
 export const PRIVATE = 'PRIVATE';
 export const KINS = [{ id: 'k1', name: `${PRIVATE} Isa` }, { id: 'k2', name: `${PRIVATE} Bo` }];

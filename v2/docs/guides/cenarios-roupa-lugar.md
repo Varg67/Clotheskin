@@ -154,11 +154,17 @@ A resposta é a das 10:15, com "no" em `same_outfit` ou `same_place`. O que não
 | 89 | "same blue shirt" ou "same shirt, now wet" em cima | Como ele escreveu |
 | 90 | Salvo "black jacket over white shirt". "same white shirt" em cima | Como ele escreveu: a jaqueta pode ter saído |
 | 91 | Salvos "ring, watch" nos acessórios. "same ring" | Como ele escreveu |
-| 92 | Salvo um vestido, "red dress". "same dress" nos dois, ou só embaixo, com "none" ou "unknown" em cima | O vestido salvo, uma peça só |
+| 92 | Salvo um vestido, "red dress". "same dress" nos dois, ou "same dress" ou "same one piece" só embaixo, com "none" ou "unknown" em cima | O vestido salvo, uma peça só |
 | 93 | "same as before" no primeiro envio, sem nada salvo | Desconhecido, e nunca salvo como roupa |
 | 94 | "same place", "same kitchen" ou "same room as before" no lugar | "kitchen", a contar das 10:15 |
-| 95 | Salvo "kitchen in Ana's house", ou "bench outside Ana's house". "same house" no lugar | Como ele escreveu: pode ser outro cômodo |
+| 95 | Salvo "Ana's house", "kitchen in Ana's house" ou "balcony overlooking the beach". "same house" ou "same beach" no lugar | Como ele escreveu: pode ser outro cômodo, ou outro lugar |
 | 96 | "same as before" na ação | Como ele escreveu: a ação não tem "same" |
 | 97 | "yes, still", com "same shirt" e o resto copiado | É um "sim" |
+| 98 | "blue pajamas" em cima, e "same as above", "same one" ou "same outfit" embaixo | Como ele escreveu. O jeans não volta |
+| 99 | "same as before" em cima, "same as above" embaixo e nos acessórios, "none" nos sapatos | A roupa salva, sem os sapatos |
+| 100 | Tirou tudo: "none" em cima, "same as above" no resto | Como ele escreveu. Nada do que estava salvo volta |
+| 101 | Salvo "red dress", uma peça. "none" em cima e nos sapatos, só "same" ou "same as before" embaixo | O vestido não fica: em cima "none", embaixo desconhecido |
+| 102 | Salvo "cardigan atop white shirt". "same white shirt" em cima | Como ele escreveu |
+| 103 | "blue shirt" em cima, "same as before" embaixo, "same ones" nos sapatos | A camisa nova, com "jeans" e "sneakers" |
 
 Nestes outros casos o guia não diz o que é certo, e os testes não julgam: uma lista dentro de um campo, a cópia de um texto com aspas, o cartão da roupa quando `outfit.json` não pôde ser salvo, e a frase "The app asks again after the next reply." quando a pergunta seguinte é a do sonho. São limites que o dono aceitou em 31/12/2026.

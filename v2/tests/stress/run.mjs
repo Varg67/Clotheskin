@@ -1,6 +1,6 @@
 // The stress battery of the clock, its connection, the notes to the Kin, its sleep and its dreams, its place and its clothes: some four
 // and a half hours, and exit code 1 when any part finds something wrong.
-//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep|dream|fixes]]
+//   node v2/tests/stress/run.mjs [--against <git revision> [--explain notes|files|lock|sleep|dream|fixes|review]]
 //     [--seed <number>] [--block 1 --of 2] [--list]
 // `--block 1 --of 2` runs one half of the parts, some two hours on four processors, and `--block 2 --of 2` the other: together they
 // have every part once. Give both the same other options. `--list` only names the parts.

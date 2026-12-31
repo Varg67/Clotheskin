@@ -495,15 +495,6 @@ const plain = (text) => text.toLowerCase().replace(/[\s.]+/g, ' ').trim();
 const isSameText = (one, other) => one !== null && other !== null && plain(one) === plain(other);
 
 /**
- * What the Kin wrote in a field, with the saved text in place of the word `same`. That is unknown when nothing is saved
- * there (null), or when the question went without what is saved: then nobody asked whether it is still so (`asked` undefined).
- */
-function inFull(text, saved, asked) {
-  if (!isSameText(text, 'same')) return text;
-  return asked === undefined ? null : saved;
-}
-
-/**
  * An answer to whether something is still as saved, once a yes that the Kin explained is checked by what it wrote beside
  * it, for the app does not read the explanation: a yes when no field differs from the saved one, otherwise no clear
  * answer (null). A field that is unknown on either side does not differ. Any other answer stays.
@@ -530,6 +521,57 @@ const confirmedNow = (at) => ({ since: at, checkedAt: at, status: ANSWER_STATUS.
 function checkedAgain({ since, checkedAt }, same, at) {
   if (same === YES) return { since, checkedAt: at, status: ANSWER_STATUS.CONFIRMED };
   return { since, checkedAt, status: same === NO ? ANSWER_STATUS.CHANGED : ANSWER_STATUS.UNCONFIRMED };
+}
+
+// --- core/same.js
+// The word `same` in an answer about something that is saved: when it stands for the saved text. Any other text stays as the Kin
+// wrote it, for a rule that is too wide erases what it said. So it is read only when the words beside it add nothing.
+
+/** Words that only point back to what was said before. */
+const POINTS_BACK = new Set(['as', 'the', 'before', 'earlier', 'above', 'previously', 'saved', 'last', 'time', 'still', 'one', 'ones']);
+
+/** In a saved text, one of these means that it names more than one thing. */
+const SIGNS_BETWEEN_THINGS = /[,;+&/]/;
+const WORDS_BETWEEN_THINGS = new Set(['and', 'with', 'over', 'under', 'in', 'on', 'at', 'of', 'by', 'near']);
+
+/** The words of a text without capitals and without the signs between them. */
+const plainWords = (text) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+const withoutPointing = (words) => words.filter((word) => !POINTS_BACK.has(word));
+
+/** What a text that begins with `same`, or `the same`, says beside it, as words. Null for any other text. */
+function besideSame(text) {
+  const words = plainWords(text);
+  const at = words[0] === 'the' ? 1 : 0;
+  return words[at] === 'same' ? withoutPointing(words.slice(at + 1)) : null;
+}
+
+const namesOneThing = (text) => !SIGNS_BETWEEN_THINGS.test(text) && !plainWords(text).some((word) => WORDS_BETWEEN_THINGS.has(word));
+
+/**
+ * Whether some words are the whole of a text or, when that names one thing, its last words. Of a black jacket over a white
+ * shirt the white shirt may be all that is left.
+ */
+function areOf(text, words) {
+  const all = withoutPointing(plainWords(text));
+  const before = all.length - words.length;
+  return (before === 0 || (before > 0 && namesOneThing(text))) && words.every((word, i) => word === all[before + i]);
+}
+
+/**
+ * What the Kin wrote in a field, with the saved text in place of `same`. That is unknown when nothing is saved there (null),
+ * or when the question went without what is saved: then nobody asked whether it is still so (`asked` undefined).
+ * @param {string|null} text
+ * @param {string|null} saved
+ * @param {any} asked what the Kin answered to whether it is still so
+ * @param {{ names: string[], comparedWith?: string|null }} field `names`: the words that name the field and no thing.
+ *   `comparedWith`: the text that its words are compared with, when that is not the saved one
+ */
+function inFull(text, saved, asked, { names, comparedWith = saved }) {
+  const words = text === null ? null : besideSame(text);
+  if (words === null) return text;
+  const known = asked === undefined ? null : saved;
+  if (words.length === 0 || (words.length === 1 && names.includes(words[0]))) return known;
+  return known !== null && comparedWith !== null && areOf(comparedWith, words) ? known : text;
 }
 
 // --- core/communication/config.js
@@ -875,6 +917,9 @@ const isReadable = (reply, fields) => Object.values(saidIn(reply, fields)).some(
 // --- core/place/place.js
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
 
+/** The words that name the field and no place. */
+const PLACE_NAMES = ['place', 'spot', 'location', 'room'];
+
 const NO_PLACE = { place: null, since: null, checkedAt: null, status: ANSWER_STATUS.UNCONFIRMED };
 
 const isPlace = hasShape({
@@ -902,7 +947,7 @@ function samePlace(saved, same, place) {
  */
 function placeAfter(last, { same_place: said, place: written, action }, at) {
   const saved = isCurrent(last) ? last.place : null;
-  const place = inFull(written, saved, said);
+  const place = inFull(written, saved, said, { names: PLACE_NAMES });
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
   const same = samePlace(saved, said, place);
@@ -942,7 +987,13 @@ const LAST_QUESTION = {
 // --- core/outfit/outfit.js
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
 
-const PARTS = ['upper', 'lower', 'shoes', 'accessories'];
+/** The parts, each with the words that name it and nothing that is worn. */
+const PARTS = Object.entries({
+  upper: ['outfit', 'clothes', 'top'],
+  lower: ['outfit', 'clothes', 'bottom', 'bottoms'],
+  shoes: ['outfit', 'clothes', 'shoes'],
+  accessories: ['outfit', 'clothes', 'accessory', 'accessories'],
+});
 const hasClothes = ({ upper, lower }) => upper !== null || lower !== null;
 
 const isInShape = hasShape({
@@ -984,6 +1035,14 @@ function clothesKept({ upper, lower }, said) {
   return isOther ? { upper, lower } : clothesOf({ upper: upper ?? said.upper, lower: lower ?? said.lower });
 }
 
+/** What the Kin wrote in every part, in the order of PARTS, with the saved text in place of `same`. */
+function writtenInFull(saved, asked, written) {
+  return PARTS.map(([part, names]) => {
+    const isUnderOnePiece = part === 'lower' && saved !== null && saved.lower === ONE_PIECE; // then `same dress` is the one in `upper`
+    return inFull(written[part], saved && saved[part], asked, { names, ...(isUnderOnePiece && { comparedWith: saved.upper }) });
+  });
+}
+
 /** Whether the Kin still wears the saved outfit: its own yes or no or, when it left that out, by the parts that it named. */
 function sameOutfit(saved, same, worn) {
   if (same !== LEFT_OUT || !hasClothes(worn)) return checkedYes(same, saved, worn);
@@ -994,7 +1053,7 @@ function sameOutfit(saved, same, worn) {
 /** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
 function outfitAfter(last, { same_outfit: said, ...written }, at) {
   const saved = isCurrent(last) ? last : null;
-  const [upper, lower, shoes, accessories] = PARTS.map((part) => inFull(written[part], saved && saved[part], said));
+  const [upper, lower, shoes, accessories] = writtenInFull(saved, said, written);
   const clothes = clothesOf({ upper, lower });
   const worn = { ...clothes, shoes, accessories };
   const same = isCurrent(last) ? sameOutfit(last, said, worn) : NO; // without one that can be the same, any other is new

@@ -82,9 +82,10 @@ if (values.against) PARTS.push(['regress.mjs', '--worlds', 300, '--against', val
 /** The panel in the engines of other phones. The rest of the parts needs what only Chromium has, or does not touch the panel. */
 const IN_OTHERS = ENGINES.filter((engine) => engine !== 'chromium').flatMap((engine) => (
   [
-    'browsers.mjs', 'panel-asleep.mjs', 'panel-play.mjs', 'panel-stories.mjs', 'panel-clothes.mjs', 'panel-cards.mjs', 'panel-clock.mjs', 'panel-tests.mjs',
-    'panel-light.mjs',
-  ].map((script) => [script, '--engine', engine])
+    ['browsers.mjs'], ['panel-asleep.mjs'], ['panel-play.mjs'], ['panel-stories.mjs'], ['panel-clothes.mjs'],
+    ...[1, 2, 3].map((share) => ['panel-cards.mjs', '--share', share, '--of', 3]), // the slowest: whole it could take longer than a part may
+    ['panel-clock.mjs'], ['panel-tests.mjs'], ['panel-light.mjs'],
+  ].map(([script, ...args]) => [script, '--engine', engine, ...args])
 ));
 const canRun = ([, , engine]) => hasEngine(engine);
 PARTS.push(...IN_OTHERS.filter(canRun));

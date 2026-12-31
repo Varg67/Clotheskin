@@ -81,6 +81,10 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 30/12/2026 | Aceitos como limite quatro casos raros: texto longo quase sem espaços, "no" com uma letra errada no nome do campo, `dreamed:` dentro do sonho e aspas retas e curvas misturadas. O sonho vira beta quando a última conferência da bateria terminar bem |
 | 30/12/2026 | Aceitos como limite mais dois casos raros da leitura: a barra antes do nome do campo, e a citação com barra dentro de outra resposta |
 | 30/12/2026 | A última conferência da bateria terminou bem, sem defeito novo no app. O sonho é beta |
+| 31/12/2026 | Quando o Kin acorda e volta a dormir no mesmo sono, a roupa é perguntada mais uma vez. Completa a decisão de 26/12 |
+| 31/12/2026 | "same" com palavras que não dizem nada novo, como "same as before" ou "same shirt", quer dizer o que estava salvo |
+| 31/12/2026 | As mensagens de instalação servem também para atualizar e ficam mais curtas. O guia do dia do teste passa a cobrir o sono, o sonho e os avisos |
+| 31/12/2026 | Aceitos como limite os outros pontos da revisão geral. Estão na lista abaixo |
 
 ## Limites conhecidos, deixados como estão
 
@@ -141,6 +145,15 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Um Kin que sempre explica o "yes" e descreve o mesmo lugar com outras palavras aparece como "not confirmed".
 - Num sono de umas 12 horas e meia ou mais, o app pode não parar: as três perguntas da hora acabam cedo demais. Com a régua em 15 minutos, são umas 50 perguntas do lugar na noite.
 - Numa viagem que muda o fuso durante o sono, o app volta na hora do fuso de antes.
+- Se a única pergunta da roupa da noite falhar, a roupa do dia fica até de manhã, com "Outfit not confirmed". Tentar de novo pediria mais um envio de madrugada, antes do descanso.
+- Se a roupa não puder ser salva, o cartão mostra a última confirmação, com a hora dela, e a resposta seguinte corrige.
+- "same pants", com "jeans" salvo, fica escrito assim: o app não tem uma lista de roupas.
+- Um lugar ou uma roupa com aspas no texto, copiado ao lado de um "yes" explicado ou sem o "yes", conta como diferente.
+- Depois de uma noite sem resposta clara sobre a roupa, o cartão promete a pergunta cedo demais: a do sonho vem antes.
+- O cartão do sono pode dizer "from about 1 Dec, 23:15 to about 07:30", com o dia só na primeira hora.
+- O app pergunta só na conversa individual com o Kin. Uma cena num chat de grupo provavelmente não é vista.
+- Se os créditos acabarem, a tela pode dizer só "The question failed".
+- Num celular muito pequeno, com letra a 200%, um nome comprido pode quebrar em duas linhas. Um texto que termina com um sinal como `]` deixa um espaço antes do ponto na pergunta.
 - O lugar e a roupa salvos não vencem. Depois de dias parado, a pergunta ainda leva o que estava salvo, sem dizer de quando é.
 - Duas frases da tela ficam imprecisas por pouco tempo: depois do primeiro "yes", o estado ainda diz "then every 30 minutes"; e, com um Kin novo que já dorme, o cartão da roupa promete a pergunta "Right after a reply".
 - Se `state.json` estragar durante a trava, a contagem de falhas se perde. O app recomeça e trava de novo pelas mesmas regras.

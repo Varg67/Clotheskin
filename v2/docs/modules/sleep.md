@@ -57,7 +57,7 @@ A sleep belongs to a Kin. What is saved of it still **counts** until 12 hours af
 | no | awake, confirmed | awake. The sleep lasted until the hour of waking up when that lies after the last yes and not after `T`, otherwise until `T`. It never ends before it began |
 | unknown, no clear answer, or the field left out | as it was, not confirmed; nothing when nothing is saved | as it was, not confirmed |
 
-- **The same sleep goes on** when a yes comes 90 minutes or less after its end, `until`: it keeps its beginning, its count of questions and whether the outfit was asked. An hour of waking up that is still to come stays.
+- **The same sleep goes on** when a yes comes 90 minutes or less after its end, `until`: it keeps its beginning and its count of questions. The outfit is asked once more, for the Kin was up and may have changed (the owner's decision, 31 December 2026). An hour of waking up that is still to come stays.
 - An hour that is over when the Kin says yes was wrong, and is forgotten.
 - "No" when nothing counts: awake, and no sleep is known. Nothing is told.
 - A nap follows the same rules.
@@ -69,13 +69,14 @@ One question at most, after a send with a reply that counts:
 | What that reply said | What follows |
 |---|---|
 | yes, no usable hour of waking up, fewer than 3 questions for it in this sleep, time zone known | the hour of waking up |
-| yes, and the outfit was not asked in this sleep | the outfit, this once |
+| yes, and the outfit was not asked since the Kin fell asleep, the last time in this sleep | the outfit, this once |
 | yes, otherwise | nothing |
 | no clear answer, and the Kin is saved as asleep | nothing |
 | no, and the dream of the last sleep is due | the [dream](dream.md), which says when that is |
 | everything else | the outfit, as always |
 
 - A question about the hour counts when it got a reply, whatever that says, also an empty one. One that is thrown away (Pause, Stop or another Kin) does not count.
+- A yes that brings the Kin back to the same sleep after a no asks the outfit again, in the place that this table gives it. A sleep that is broken often costs one question more each time.
 - The outfit counts as asked when it is about to be asked, also when it then fails, when `outfit.json` cannot be read, or when the time of the start runs out just before it (a first reply that took more than about a minute).
 - When `sleep.json` could not be read or saved, a yes is followed by nothing. When it could not be read, any other reply is followed by the outfit; when only the save failed, the table holds for it, but in place of the dream the outfit follows: a dream is saved with its sleep.
 
@@ -112,7 +113,7 @@ Why not at the first yes: one yes by mistake must not silence the app for a nigh
 
 - `status`: `confirmed` or `unconfirmed`. `checkedAt`: the `T` of the last clear answer, never the moment of the reply.
 - `since`, `until`: the last sleep; `until` null while it goes on, both null when none is known.
-- `wakeAt`: the hour of waking up, or null. `wakeQuestions`, `isOutfitAsked`: of this sleep. `dream`, `dreamQuestions`, `earlierDream`: what the Kin told of its dream, how often it was asked, and the dream from before this sleep, see [dream](dream.md).
+- `wakeAt`: the hour of waking up, or null. `wakeQuestions`: of this sleep. `isOutfitAsked`: since the Kin fell asleep, the last time in this sleep. `dream`, `dreamQuestions`, `earlierDream`: what the Kin told of its dream, how often it was asked, and the dream from before this sleep, see [dream](dream.md).
 
 ## In the run
 
@@ -149,7 +150,7 @@ A card "Sleep" between place and outfit, and the status while the app rests. The
 | Reply not saved, something older is | **Sleep not confirmed**. "The 07:30 reply could not be saved. This is from 00:15: asleep. Since about 23:15. Was to wake up at 07:30." |
 | Reply not saved, nothing older | **Sleep not known**. "The 07:30 reply could not be saved. The app asks again at the next send." |
 
-- While the Kin is saved as asleep and its outfit was asked in this sleep, the card of the outfit promises no question after the next reply: wherever it would say "The app asks again after the next reply." it says "The app asks again when Isa is awake." With a damaged file: "The app starts over, and asks again when Isa is awake."
+- While the Kin is saved as asleep and its outfit was asked since it fell asleep, the card of the outfit promises no question after the next reply: wherever it would say "The app asks again after the next reply." it says "The app asks again when Isa is awake." With a damaged file: "The app starts over, and asks again when Isa is awake."
 - After Stop and in Pause no card says that the app asks again: see [the clock](clock.md).
 
 ## Only the real Kin can show

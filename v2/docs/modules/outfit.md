@@ -52,9 +52,10 @@ Only the whole text `one piece` counts: a "one-piece swimsuit" is a garment. The
 | `same_outfit` left out altogether, with an outfit (the owner's decision, 24 Dec 2026) | what the Kin wrote counts: when every part that it names is the saved one, apart from capitals, spaces and full stops, it is a yes, and otherwise a no |
 | unknown, or no clear answer | the saved one stays, marked as not confirmed |
 
+- A yes with another one-piece garment beside it fills in nothing: one piece says nothing about the part that is missing under a saved shirt.
 - Left out means the same as for the [place](place.md).
 
-- A part that says only `same` is the saved part (see [communication](communication.md)), before one piece is read: `same` in `lower` under a saved dress is `one piece`. So with a no and `same` in `upper`, only what the Kin named is new.
+- A part that says only `same`, or `same` with words that add nothing (`same as before`, `same shirt`), is the saved part (see [communication](communication.md)), before one piece is read: `same` in `lower` under a saved dress is `one piece`. So is `same dress` there: under one piece, the words of `lower` are compared with the saved `upper`. So with a no and `same` in `upper`, only what the Kin named is new.
 - An answer holds an outfit when `upper` or `lower` is known. The parts that are unknown are saved as unknown, never filled in from the old outfit.
 - Texts stay as the Kin wrote them.
 - The outfit belongs to a Kin: another Kin has its own, and the first one's is still there when it is chosen again. Pause and Stop keep it. Nothing is told to the Kin.
@@ -74,7 +75,7 @@ An answer that is thrown away after Pause, Stop or another Kin notes nothing.
 ## In the run
 
 1. The clock's question comes first, after at most a note that is taken back, and its result is saved. The outfit never changes its result, its failures or its rhythm.
-2. Then the notes, then the outfit, when that send had a reply and there is time for a question. Otherwise the next send asks. While the Kin sleeps the outfit is asked once in a sleep, and the hour of waking up may take its place: [sleep](sleep.md) says which one question follows a send.
+2. Then the notes, then the outfit, when that send had a reply and there is time for a question. Otherwise the next send asks. While the Kin sleeps the outfit is asked once each time that it falls asleep, and the hour of waking up may take its place: [sleep](sleep.md) says which one question follows a send.
 3. The settings are read again before the outfit is saved: after Pause, Stop or another Kin the answer is thrown away, as the clock does.
 4. The outfit's own failures are not tried again in the same run, and never fail the run.
 5. Logs and `kin end` never carry an outfit.
@@ -85,7 +86,7 @@ A send costs two questions at most: place, action and sleep, then the outfit, th
 
 The card tells a question that failed from an answer that says nothing (the owner's decision):
 
-- It did not get through: "The last outfit question did not get through." with "Last confirmed at 09:15." when there is an outfit, and "The app asks again after the next reply." While the Kin [sleeps](sleep.md) and was already asked in this sleep, that last sentence is "The app asks again when Isa is awake.", here and wherever else this card says it. After Stop and in Pause it is left out, as in every card ([clock](clock.md)).
+- It did not get through: "The last outfit question did not get through." with "Last confirmed at 09:15." when there is an outfit, and "The app asks again after the next reply." While the Kin [sleeps](sleep.md) and was already asked since it fell asleep, that last sentence is "The app asks again when Isa is awake.", here and wherever else this card says it. After Stop and in Pause it is left out, as in every card ([clock](clock.md)).
 - Nothing was ever saved, and the answer could not be read: "Isa answered about the outfit, but not in a form the app can read. The app asks again after the next reply."
 - The outfit never changes the traffic light, which is about the clock's sends.
 

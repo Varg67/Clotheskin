@@ -13,7 +13,7 @@ The owner's decision (22 Dec 2026): go back to the base and rebuild the app one 
 
 A separate Workshop app in `v2/`: name "Clotheskin 2", version 2.0.0. No runtime dependency, Node 22 ESM. It does not import from the old app, is installed from the contents of `v2/` alone, bundles the core it needs into `screen/` (the Workshop uploads only that folder for the panel), and does not interpret what the Kin says. The clock itself knows nothing of sleep, clothes, notes or dreams.
 
-One send = one `kin ask` to the selected Kin: the message about [place, action and sleep](place.md), and after a reply at most one more, about the [outfit](outfit.md) or the [hour of waking up](sleep.md). Any reply is a send that worked; what it says is not the clock's subject.
+One send = one `kin ask` to the selected Kin: the message about [place, action and sleep](place.md), and after a reply at most one more, about the [outfit](outfit.md), the [hour of waking up](sleep.md) or the [dream](dream.md). Any reply is a send that worked; what it says is not the clock's subject.
 
 Manifest: schedule `*/15 * * * *`, `tz: user`; run `node main.js`, timeout `2m`; panel; grants `kin:read`, `chat:read:2`; one action, `test_kin`, for the [test with the Kin](connection.md). The clock tells the Kin nothing; notes belong to the communication module. The guide says that the Kin may still see recent app activity, including its latest answer.
 

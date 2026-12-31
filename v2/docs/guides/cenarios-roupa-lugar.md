@@ -135,13 +135,30 @@ A tela mostra o que está salvo do Kin escolhido, depois da resposta das 10:15.
 | 82 | Os textos mais longos, num celular de 320 pontos e com letra a 200% | Nada fica cortado nem mais largo que a tela |
 | 83 | Troca de Kin | Os cartões são do Kin escolhido, e nada do outro aparece |
 
-## Esperando a decisão do dono
+## Na mesma noite
 
-Assim é hoje, pelo que está em [sleep.md](../modules/sleep.md). O dono ainda não decidiu se fica assim. Os testes cobram o que está escrito, para que uma mudança apareça aqui.
-
-| | O que acontece | O que acontece hoje |
+| | O que acontece | O que tem que acontecer |
 |---|---|---|
-| 84 | Régua em 30 minutos. Dorme às 23:30, acorda às 06:00, às 06:30 conta que está de capa de chuva, e às 07:00 dorme de novo, até as 10:00 | É o mesmo sono, porque passaram menos de 90 minutos: a roupa não é perguntada de novo. A capa de chuva fica confirmada às 06:30 até a pergunta das 10:30 |
-| 85 | Play às 21:02. Dorme às 23:15, e a única pergunta da roupa desse sono, às 00:15, falha | A roupa do dia fica a noite toda, não confirmada. O app pergunta de novo às 08:30, depois do sonho das 07:30 |
+| 84 | Régua em 30 minutos. Dorme às 23:30, acorda às 06:00, às 06:30 conta que está de capa de chuva, e às 07:00 dorme de novo, até as 10:00 | É o mesmo sono, porque passaram menos de 90 minutos. Às 07:00 o app pergunta a hora de acordar, e às 07:30 a roupa, mais uma vez. Depois descansa até as 10:00, com a roupa de dormir salva |
+| 85 | Play às 21:02. Dorme às 23:15, e a única pergunta da roupa desse sono, às 00:15, falha | A roupa do dia fica a noite toda, não confirmada (limite aceito). O app pergunta de novo às 08:30, depois do sonho das 07:30 |
+| 86 | Dorme às 23:15. Às 00:15 a roupa é perguntada. À 01:15 diz que não dorme, às 02:15 dorme, e de novo diz que não às 03:15 e dorme às 04:15 | Uma pergunta da roupa depois de cada volta a dormir, e só uma. Acordado, à 01:15 e às 03:15, a roupa é perguntada como sempre |
 
-Nestes outros casos o guia não diz o que é certo, e os testes não julgam: "same shirt" ou "same as before" em vez de só "same", uma lista dentro de um campo, a cópia de um texto com aspas, o cartão da roupa quando `outfit.json` não pôde ser salvo, e a frase "The app asks again after the next reply." quando a pergunta seguinte é a do sonho.
+## "Same" com outras palavras
+
+A resposta é a das 10:15, com "no" em `same_outfit` ou `same_place`. O que não é dito aqui vem como "none" ou igual.
+
+| | O que ele escreve | O que tem que acontecer |
+|---|---|---|
+| 87 | "same as before", "the same as last time" ou "same outfit" em cima, e "none" nos sapatos | Fica "white shirt", e só os sapatos mudam |
+| 88 | "same shirt" em cima, "same jeans as before" embaixo | "white shirt" e "jeans" |
+| 89 | "same blue shirt" ou "same shirt, now wet" em cima | Como ele escreveu |
+| 90 | Salvo "black jacket over white shirt". "same white shirt" em cima | Como ele escreveu: a jaqueta pode ter saído |
+| 91 | Salvos "ring, watch" nos acessórios. "same ring" | Como ele escreveu |
+| 92 | Salvo um vestido, "red dress". "same dress" nos dois | O vestido salvo, uma peça só |
+| 93 | "same as before" no primeiro envio, sem nada salvo | Desconhecido, e nunca salvo como roupa |
+| 94 | "same place", "same kitchen" ou "same room as before" no lugar | "kitchen", a contar das 10:15 |
+| 95 | Salvo "kitchen in Ana's house". "same house" no lugar | Como ele escreveu: pode ser outro cômodo |
+| 96 | "same as before" na ação | Como ele escreveu: a ação não tem "same" |
+| 97 | "yes, still", com "same shirt" e o resto copiado | É um "sim" |
+
+Nestes outros casos o guia não diz o que é certo, e os testes não julgam: uma lista dentro de um campo, a cópia de um texto com aspas, o cartão da roupa quando `outfit.json` não pôde ser salvo, e a frase "The app asks again after the next reply." quando a pergunta seguinte é a do sonho. São limites que o dono aceitou em 31/12/2026.

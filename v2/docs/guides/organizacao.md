@@ -14,7 +14,7 @@ Para o app não virar um bloco só, e para nenhum valor ficar escrito em dois lu
 | Tempos da tela | `src/screen/config.js` |
 | Tipos de campo das perguntas (texto, sim ou não) | `src/core/field.js` |
 | Pergunta ao Kin | `question.js` na pasta do módulo |
-| Frases da tela | `src/screen/texts.js` |
+| Frases da tela | Junto do que as mostra, em `src/screen/`: o relógio em `texts.js`, lugar e roupa em `cards.js`, sono e sonho em `sleep-card.js` e `dream-text.js`, semáforo em `connection-texts.js`, lista de envios em `draw.js` |
 | Cores e medidas da tela | variáveis no começo de `screen/clock.css` |
 
 Um valor usado uma vez só, que não decide nada, fica onde é usado.

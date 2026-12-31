@@ -267,7 +267,6 @@ test('whether the last reply was saved: the panel comes to the same place as the
     '{"same_place":"no","place":"office"}', '{"same_place":"unknown","place":"office"}', '{"same_place":"[yes|no|unknown]","place":"office"}',
     '{"same place":"yes","place":"office"}', '{"samePlace":"no","place":"office","action":"reading"}',
     '{"place":"same"}', '{"place":"Same.","action":"reading"}', '{"same_place":"yes","place":"same"}', '{"same_place":"no","place":"[same]."}', '{"same_place":"unknown","place":"same"}',
-    '{"place":"same place as before","action":"reading"}', '{"same_place":"no","place":"same kitchen"}', '{"same_place":"no","place":"same bedroom"}', '{"same_place":"yes, still","place":"The same room"}',
     '{"same_place":"yes, just moved","place":"office"}', '{"same_place":"yes, just moved","place":"office","action":"reading"}', '{"same_place":"yes, still here"}',
     '{"same_place":"yes, still here","place":"kitchen"}', '{"same_place":"yes"} {"same_place":"yes (now)","place":"office"}', '{"same_place":"yes, false","place":"office"}',
     "{'same_place':'no','place':'office','action':'reading'}", "{'same_place':'yes','action':'the boys' game'}", '{"place":"the "big" office","asleep":"no"}', '{"answer":{"same_place":"no","place":"office"}}', '{same_place:"yes",asleep:FALSE',
@@ -328,7 +327,7 @@ test('a question that went without the saved place, because place.json could not
 });
 
 test('and when such an answer names the saved place with same, which that question did not hold', async () => {
-  for (const old of KITCHENS) for (const text of ['{"place":"same"}', '{"place":"Same.","action":"reading"}', '{"Place":"[same].","action":"unknown"}', '{"place":"same place as before"}', '{"SAME_PLACE":"yes, still","Place":"kitchen"}']) {
+  for (const old of KITCHENS) for (const text of ['{"place":"same"}', '{"place":"Same.","action":"reading"}', '{"Place":"[same].","action":"unknown"}', '{"SAME_PLACE":"yes, still","Place":"kitchen"}']) {
     const { places, unsaved } = await askedWithout(old, text);
     assert.equal(places.k1.place, 'kitchen');
     assert.equal(unsaved, null, `${old.status}, ${text}`);

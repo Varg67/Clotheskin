@@ -495,6 +495,15 @@ const plain = (text) => text.toLowerCase().replace(/[\s.]+/g, ' ').trim();
 const isSameText = (one, other) => one !== null && other !== null && plain(one) === plain(other);
 
 /**
+ * What the Kin wrote in a field, with the saved text in place of the word `same`. That is unknown when nothing is saved
+ * there (null), or when the question went without what is saved: then nobody asked whether it is still so (`asked` undefined).
+ */
+function inFull(text, saved, asked) {
+  if (!isSameText(text, 'same')) return text;
+  return asked === undefined ? null : saved;
+}
+
+/**
  * An answer to whether something is still as saved, once a yes that the Kin explained is checked by what it wrote beside
  * it, for the app does not read the explanation: a yes when no field differs from the saved one, otherwise no clear
  * answer (null). A field that is unknown on either side does not differ. Any other answer stays.
@@ -522,58 +531,6 @@ function checkedAgain({ since, checkedAt }, same, at) {
   if (same === YES) return { since, checkedAt: at, status: ANSWER_STATUS.CONFIRMED };
   return { since, checkedAt, status: same === NO ? ANSWER_STATUS.CHANGED : ANSWER_STATUS.UNCONFIRMED };
 }
-
-// --- core/same.js
-// The word `same` in an answer about something that is saved: whether the words beside it add nothing. Any other text stays as the
-// Kin wrote it, for a clumsy text that is true is better than an old one that is shown as confirmed.
-
-/** The only words that may stand before `same`. */
-const BEFORE_SAME = new Set(['the', 'still', 'exactly']);
-/** Words that only point back to what was said before. */
-const POINTS_BACK = new Set([...BEFORE_SAME, 'as', 'before', 'earlier', 'previously', 'saved', 'last', 'time', 'ones']);
-
-/** A saved text names one thing in at most so many words, */
-const THING_WORDS_MAX = 4;
-/** and without one of these, which set two things beside each other. A dash is one only with a space beside it. */
-const SIGNS_BETWEEN_THINGS = /[,;+&/]|\s\p{Pd}|\p{Pd}\s/u;
-const WORDS_BETWEEN_THINGS = new Set((
-  'and or plus with without over under underneath above below beneath atop across against along around at behind beside between by covered covering '
-  + 'facing for from in inside into layered near next of on onto opposite outside overlooking through tied to tucked upon worn').split(' '));
-
-/** The words of a text without capitals and without the signs between them. */
-const plainWords = (text) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-const withoutPointing = (words) => words.filter((word) => !POINTS_BACK.has(word));
-
-/** What a text that begins with `same`, or `still the same`, says beside it, as words. Null for any other text. */
-function besideSame(text) {
-  const words = text === null ? [] : plainWords(text);
-  const at = words.findIndex((word) => !BEFORE_SAME.has(word));
-  return words[at] === 'same' ? withoutPointing(words.slice(at + 1)) : null;
-}
-
-/** Whether a text is `same` with nothing beside it, or with one of these words, which name no thing. */
-function pointsBack(text, names) {
-  const words = besideSame(text);
-  return words !== null && (words.length === 0 || (words.length === 1 && names.includes(words[0])));
-}
-
-/** How many words of a saved text stand before the words beside `same`, when it ends with them. Otherwise null. */
-function wordsBefore(text, saved) {
-  const words = besideSame(text) ?? [];
-  if (words.length === 0 || saved === null) return null;
-  const all = withoutPointing(plainWords(saved));
-  const before = all.length - words.length;
-  return words.every((word, i) => word === all[before + i]) ? before : null;
-}
-
-const namesOneThing = (text) => text.trim().split(/\s+/).length <= THING_WORDS_MAX
-  && !SIGNS_BETWEEN_THINGS.test(text) && !plainWords(text).some((word) => WORDS_BETWEEN_THINGS.has(word));
-
-/** Whether a text is `same` with the whole saved text (null: none). */
-const namesAgain = (text, saved) => wordsBefore(text, saved) === 0;
-
-/** The same, or with its last words when it names one thing: of a jacket over a white shirt, the shirt may be all that is left. */
-const namesAgainInShort = (text, saved) => namesAgain(text, saved) || (wordsBefore(text, saved) !== null && namesOneThing(saved));
 
 // --- core/communication/config.js
 // The settings of the communication: what the Kin may be told, and how much is read of what it answers.
@@ -918,9 +875,6 @@ const isReadable = (reply, fields) => Object.values(saidIn(reply, fields)).some(
 // --- core/place/place.js
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
 
-/** The words that say no place beside `same`: they name the field, or point to what was said. */
-const PLACE_NAMES = ['place', 'spot', 'location', 'room', 'above', 'one'];
-
 const NO_PLACE = { place: null, since: null, checkedAt: null, status: ANSWER_STATUS.UNCONFIRMED };
 
 const isPlace = hasShape({
@@ -935,18 +889,6 @@ const isPlace = hasShape({
 /** place.json as text (null: no file yet), as { v, places }: a place by the id of its Kin. Throws DamagedFile. */
 const readPlaces = (text) => readByKin(text, { places: isPlace });
 
-/**
- * What the Kin wrote, with the saved place in place of `same`. That is unknown when nothing is saved (null), or when the question
- * went without it: then nobody asked whether it is still so (`asked` undefined). Beside a yes that the Kin explained only the
- * word alone counts. A house is not the kitchen in it, so the last words of a place never name it again.
- */
-function placeInFull(saved, asked, written) {
-  const known = asked === undefined ? null : saved;
-  const isExplained = asked === YES_EXPLAINED && saved !== null;
-  const addsNothing = !isExplained && (pointsBack(written, PLACE_NAMES) || namesAgain(written, known));
-  return addsNothing || isSameText(written, 'same') ? known : written;
-}
-
 /** Whether the Kin is still in the saved place: its own yes or no or, when it left that out, by the place that it wrote. */
 function samePlace(saved, same, place) {
   if (same !== LEFT_OUT || place === null) return checkedYes(same, { place: saved }, { place });
@@ -960,7 +902,7 @@ function samePlace(saved, same, place) {
  */
 function placeAfter(last, { same_place: said, place: written, action }, at) {
   const saved = isCurrent(last) ? last.place : null;
-  const place = placeInFull(saved, said, written);
+  const place = inFull(written, saved, said);
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
   const same = samePlace(saved, said, place);
@@ -1000,12 +942,7 @@ const LAST_QUESTION = {
 // --- core/outfit/outfit.js
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
 
-/** The words that name nothing worn beside `same`: they point to the whole outfit, or name a part. */
-const WHOLE = ['outfit', 'clothes'];
-const PARTS = {
-  upper: ['top', 'above', 'one', ...WHOLE], lower: ['bottom', 'bottoms'], shoes: ['shoes'], accessories: ['accessory', 'accessories'],
-};
-const NOTHING_KNOWN = { upper: null, lower: null, shoes: null, accessories: null };
+const PARTS = ['upper', 'lower', 'shoes', 'accessories'];
 const hasClothes = ({ upper, lower }) => upper !== null || lower !== null;
 
 const isInShape = hasShape({
@@ -1047,33 +984,6 @@ function clothesKept({ upper, lower }, said) {
   return isOther ? { upper, lower } : clothesOf({ upper: upper ?? said.upper, lower: lower ?? said.lower });
 }
 
-/** An outfit with the saved text in the parts for which `isSaved` holds, and what the Kin wrote in the others. */
-const withSaved = (known, written, isSaved) => (
-  Object.fromEntries(Object.keys(PARTS).map((part) => [part, isSaved(part) ? known[part] : written[part]])));
-
-/**
- * What the Kin wrote in every part, with the saved text in place of `same`, which is unknown where nothing is saved. Beside a yes
- * that it explained only the word alone counts. A saved dress stays when it is named below `upper`, if that names no garment.
- */
-function partsInFull(saved, asked, written) {
-  const known = saved ?? NOTHING_KNOWN;
-  const { upper, lower } = written;
-  const alone = withSaved(known, written, (part) => isSameText(written[part], 'same'));
-  if (asked === YES_EXPLAINED) return alone;
-  const addsNothing = (part, words) => {
-    const isNone = known[part] !== null && !isGarment(known[part]); // `same shoes` says that there are some
-    return pointsBack(written[part], [...(isNone ? [] : PARTS[part]), ...words]) || namesAgainInShort(written[part], known[part]);
-  };
-  const isUpper = addsNothing('upper', []);
-  const isBare = !isGarment(upper) || saysOnePiece(upper);
-  const isSameAbove = isUpper || (!isBare && isSameText(upper, known.upper));
-  const full = withSaved(known, written, (part) => addsNothing(part, isSameAbove ? WHOLE : []));
-  if (known.lower !== ONE_PIECE) return full;
-  if (!isBare && !isSameAbove) return { ...full, lower: alone.lower }; // the dress may still be worn below a jacket
-  const isNamed = [known.upper, ONE_PIECE].some((name) => namesAgainInShort(lower, name));
-  return isNamed ? { ...full, lower: ONE_PIECE, upper: isBare ? known.upper : full.upper } : full;
-}
-
 /** Whether the Kin still wears the saved outfit: its own yes or no or, when it left that out, by the parts that it named. */
 function sameOutfit(saved, same, worn) {
   if (same !== LEFT_OUT || !hasClothes(worn)) return checkedYes(same, saved, worn);
@@ -1084,7 +994,7 @@ function sameOutfit(saved, same, worn) {
 /** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
 function outfitAfter(last, { same_outfit: said, ...written }, at) {
   const saved = isCurrent(last) ? last : null;
-  const { upper, lower, shoes, accessories } = partsInFull(saved, said, written);
+  const [upper, lower, shoes, accessories] = PARTS.map((part) => inFull(written[part], saved && saved[part], said));
   const clothes = clothesOf({ upper, lower });
   const worn = { ...clothes, shoes, accessories };
   const same = isCurrent(last) ? sameOutfit(last, said, worn) : NO; // without one that can be the same, any other is new

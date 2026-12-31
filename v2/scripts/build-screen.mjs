@@ -2,7 +2,7 @@
 // order inside one function, so their top-level names must differ and their imports are only for the editor and tests.
 //   node v2/scripts/build-screen.mjs          writes the file
 //   node v2/scripts/build-screen.mjs --check  fails if it is out of date
-// Both fail when the script cannot be read, as with two names that are the same.
+// Both fail when two sources declare the same name: of two functions the script would silently keep the last one.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 
@@ -21,11 +21,16 @@ const SOURCES = [
 ];
 const OUT = new URL('../screen/app.js', import.meta.url);
 
+const homes = new Map(); // of the top-level names
 const parts = SOURCES.map((path) => {
   const code = readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
     .replace(/^import\s[^;]*;\n|^\/\* global .*\n/gm, '')
     .replace(/^export (?=(async |function|const|class))/gm, '');
   if (/^\s*(import|export)\b/m.test(code)) throw new Error(`${path}: only "import { a } from" and "export function/const/class" are joined`);
+  for (const [, name] of code.matchAll(/^(?:async )?(?:function\*?|const|let|var|class) ([\w$]+)/gm)) {
+    if (homes.has(name)) throw new Error(`${path}: '${name}' has already been declared, in ${homes.get(name)}`);
+    homes.set(name, path);
+  }
   return `// --- ${path}\n${code.trim()}`;
 });
 const built = `// GENERATED from v2/src by v2/scripts/build-screen.mjs: do not edit.\n/* eslint-disable */\n(() => {\n'use strict';\n\n${parts.join('\n\n')}\n\nstart();\n})();\n`;

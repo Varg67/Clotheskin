@@ -331,6 +331,17 @@ function looksJoined(text, fields, said) {
 }
 
 /**
+ * What a field says when the whole reply is right JSON with its curly quotes made straight, or null. Then a name with a colon in one of
+ * its texts is only a part of that text (docs/modules/communication.md, "Known limits").
+ */
+function inRightJson(text, field) {
+  try {
+    const value = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1).replace(/[“”]/g, '"'))[field];
+    return typeof value === 'string' ? value.trim() : null;
+  } catch { return null; }
+}
+
+/**
  * The field that is read wrong in a reply that the document does not settle, or undefined: what it is read as does not stand there, or
  * looks like two fields. Only the second is excused, and counted, when second-reading.mjs reads the whole reply so too: it goes through
  * the app's own reading of right JSON, where a text that the app spoils looks the same.
@@ -339,7 +350,8 @@ function oddField(text, fields, answer) {
   const said = Object.entries(fields).filter(([field]) => answer[field] !== null);
   const [absent] = said.find((one) => !isThere(text, one, answer[one[0]])) ?? [];
   if (absent) return absent;
-  const [joined] = said.find(([field, kind]) => kind === 'text' && looksJoined(text, fields, answer[field])) ?? [];
+  const isJoined = (field) => looksJoined(text, fields, answer[field]) && inRightJson(text, field) !== answer[field];
+  const [joined] = said.find(([field, kind]) => kind === 'text' && isJoined(field)) ?? [];
   if (!joined || !isAsRead(text, fields, answer)) return joined;
   more[EXCUSED] += 1;
   return undefined;

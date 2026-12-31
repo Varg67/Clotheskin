@@ -167,6 +167,6 @@ A resposta é a das 10:15, com "no" em `same_outfit` ou `same_place`. O que não
 | 102 | Salvo "cardigan atop white shirt". "same white shirt" em cima | Como ele escreveu |
 | 103 | "blue shirt" em cima, "same as before" embaixo, "same ones" nos sapatos | A camisa nova, com "jeans" e "sneakers" |
 | 104 | Salvo "red dress", uma peça. "black jacket" em cima, "same dress" ou "same as before" embaixo | Duas partes, como ele escreveu |
-| 105 | Nenhum sapato: "none" salvo. "same shoes" | Como ele escreveu |
+| 105 | Nenhum sapato, ou nada vestido: "none" salvo. "same shoes", ou "same clothes" em cima | Como ele escreveu |
 
 Nestes outros casos o guia não diz o que é certo, e os testes não julgam: uma lista dentro de um campo, a cópia de um texto com aspas, o cartão da roupa quando `outfit.json` não pôde ser salvo, e a frase "The app asks again after the next reply." quando a pergunta seguinte é a do sonho. São limites que o dono aceitou em 31/12/2026.

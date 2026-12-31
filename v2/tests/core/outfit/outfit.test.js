@@ -164,13 +164,32 @@ test('same with words that add nothing is the saved part too (stories 87 to 91, 
 test('same dress in both is the saved dress, still one piece (story 92)', () => {
   const dress = { ...WORN, upper: 'red dress', lower: ONE_PIECE };
   const after = (...said) => outfitAfter(dress, answer(...said), NOW);
-  for (const lower of ['same dress', 'same red dress', 'same as before', 'same outfit', 'same bottoms', 'one piece']) {
+  for (const lower of ['same dress', 'same red dress', 'same as before', 'same outfit', 'same bottoms', 'same one piece', 'one piece']) {
     assert.deepEqual(after('no', 'same dress', lower, 'heels'), { ...parts('red dress', ONE_PIECE, 'heels'), ...NEW }, lower);
     assert.deepEqual(after(YES_EXPLAINED, 'same dress', lower), { ...dress, checkedAt: NOW }, lower);
   }
   const heels = outfitAfter({ ...dress, shoes: 'black heels' }, answer('no', 'red dress', ONE_PIECE, 'same heels', 'same dress'), NOW);
   assert.deepEqual(heels, { ...parts('red dress', ONE_PIECE, 'black heels', 'same dress'), ...NEW }, 'only lower is compared with upper');
   assert.deepEqual(after('no', 'black jacket', 'same skirt'), { ...parts('black jacket', 'same skirt'), ...NEW });
+});
+
+test('same only in lower, under a saved dress, is that dress when upper names no garment (story 92)', () => {
+  const dress = { ...WORN, upper: 'red dress', lower: ONE_PIECE };
+  const after = (from, ...said) => outfitAfter(from, answer(...said), NOW);
+  for (const upper of [null, 'none', 'None.', 'one piece']) {
+    for (const lower of ['same', 'Same dress.', 'still the same red dress', 'same one piece']) {
+      assert.deepEqual(after(dress, 'no', upper, lower, 'heels'), { ...parts('red dress', ONE_PIECE, 'heels'), ...NEW }, `${upper}, ${lower}`);
+      for (const same of [YES_EXPLAINED, LEFT_OUT]) assert.deepEqual(after(dress, same, upper, lower), { ...dress, checkedAt: NOW }, `${same}, ${upper}, ${lower}`);
+      assert.deepEqual(after({ ...dress, status: CHANGED }, 'no', upper, 'same'), after({ ...dress, status: CHANGED }, 'no', upper, null), 'nothing is saved');
+    }
+  }
+  for (const lower of ['same', 'same dress', 'same one piece']) { // a garment in upper is the new one piece
+    assert.deepEqual(after(dress, 'no', 'blue dress', lower), { ...parts('blue dress', ONE_PIECE), ...NEW }, lower);
+  }
+  assert.deepEqual(after(dress, 'no', 'none', 'one piece'), { ...parts('none', null), ...NEW }, 'one piece alone does not say which');
+  assert.deepEqual(after(dress, 'no', 'none', 'same skirt'), { ...parts('none', 'same skirt'), ...NEW });
+  assert.deepEqual(after(WORN, 'no', 'none', 'same'), { ...parts('none', 'jeans'), ...NEW }, 'only under one piece');
+  assert.equal(after(dress, undefined, 'none', 'same dress').upper, 'red dress');
 });
 
 test('same with nothing saved, or when the question went without it, is unknown', () => {

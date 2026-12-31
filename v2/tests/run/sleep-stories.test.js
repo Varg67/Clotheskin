@@ -427,10 +427,12 @@ test('same for the place is the saved place, and without one it is not known (st
 test('same with words that add nothing is what is saved, in the outfit and in the place (stories 87 to 97)', async () => {
   const wears = ([upper, lower, shoes, accessories = 'none'], same = 'no') => JSON.stringify({ same_outfit: same, upper, lower, shoes, accessories });
   const outfits = [
-    [['white shirt', 'jeans', 'sneakers'], ['the same as last time', 'same jeans as before', 'none'], ['white shirt', 'jeans', 'none', 'none']],
+    [['white shirt', 'jeans', 'sneakers'], ['still the same', 'same jeans as before', 'none'], ['white shirt', 'jeans', 'none', 'none']],
     [['white shirt', 'jeans', 'sneakers'], ['same shirt, now wet', 'same outfit', 'same shoes'], ['same shirt, now wet', 'jeans', 'sneakers', 'none']],
     [['black jacket over white shirt', 'jeans', 'none', 'ring, watch'], ['same white shirt', 'jeans', 'none', 'same ring'], ['same white shirt', 'jeans', 'none', 'same ring']],
     [['red dress', 'one piece', 'sneakers'], ['same dress', 'same dress', 'none'], ['red dress', 'one piece', 'none', 'none']],
+    [['red dress', 'one piece', 'sneakers'], ['none', 'same dress', 'none'], ['red dress', 'one piece', 'none', 'none']],
+    [['red dress', 'one piece', 'sneakers'], ['unknown', 'same', 'none'], ['red dress', 'one piece', 'none', 'none']],
     [['white shirt', 'jeans', 'sneakers'], ['same shirt', 'jeans', 'sneakers'], ['white shirt', 'jeans', 'sneakers', 'none'], 'yes, still'],
   ];
   for (const [before, says, saved, same] of outfits) {
@@ -441,7 +443,7 @@ test('same with words that add nothing is what is saved, in the outfit and in th
     assert.deepEqual([upper, lower, shoes, accessories, status], [...saved, 'confirmed'], says.join());
   }
   const isIn = (place, action = 'reading') => JSON.stringify({ same_place: 'no', place, action, asleep: 'no' });
-  for (const [before, says, saved] of [['kitchen', 'same room as before', 'kitchen'], ["kitchen in Ana's house", 'same house', 'same house']]) {
+  for (const [before, says, saved] of [['kitchen', 'same room as before', 'kitchen'], ["bench outside Ana's house", 'same house', 'same house']]) {
     const world = await living([isIn(says, 'same as before')], { place: isIn(before) });
     const { place, action, since, checkedAt } = world.place();
     assert.deepEqual([place, action, since === checkedAt, since > at('23:15')], [saved, 'same as before', true, true]);

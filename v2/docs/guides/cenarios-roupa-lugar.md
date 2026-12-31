@@ -161,7 +161,7 @@ A resposta é a das 10:15, com "no" em `same_outfit` ou `same_place`. O que não
 | 96 | "same as before" na ação | Como ele escreveu: a ação não tem "same" |
 | 97 | "yes, still", com "same shirt" e o resto copiado. O mesmo no lugar: "yes, but in the garden now", com "same place" | Fica o salvo, não confirmado: a explicação pode desmentir o "yes" |
 | 98 | "blue pajamas" em cima, e "same as above", "same one" ou "same outfit" embaixo | Como ele escreveu. O jeans não volta |
-| 99 | "same outfit" em cima, embaixo e nos acessórios, "none" nos sapatos | A roupa salva, sem os sapatos |
+| 99 | "same outfit" em cima, embaixo e nos acessórios, "none" nos sapatos | A roupa salva, sem os sapatos. Os acessórios continuam "none" |
 | 100 | "same as above" embaixo, nos sapatos ou nos acessórios, com qualquer coisa em cima, como "none" ou "same shirt" | Como ele escreveu. Nada do que estava salvo volta |
 | 101 | Salvo "red dress", uma peça. "none" em cima e nos sapatos, só "same" ou "same as before" embaixo | O vestido não fica: em cima "none", embaixo desconhecido |
 | 102 | Salvo "cardigan atop white shirt". "same white shirt" em cima | Como ele escreveu |

@@ -178,15 +178,17 @@ const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/\\
 /** Whether a text that was read stands in a reply, as it is or as JSON writes it. */
 const isIn = (text, said) => [said, JSON.stringify(said)].some((one) => plain(text).includes(plain(one)));
 
+/** Before a name no letter, digit or `_` may stand: `place"` is also the end of `same_place"`. */
+const ALONE = '(?<![\\p{L}\\p{N}_])';
 /**
  * Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. A reply
  * that is cut off may end right behind `true` or `false` without quotes.
  */
 function saysOption(text, field, option) {
   const word = { yes: 'true', no: 'false' }[option];
-  if (word && new RegExp(`${field}["”]\\s*:\\s*${word}\\s*$`, 'i').test(namesOf(text))) return true;
+  if (word && new RegExp(`${ALONE}${field}["”]\\s*:\\s*${word}\\s*$`, 'iu').test(namesOf(text))) return true;
   const words = { yes: 'yes|true', no: 'no|false' }[option] ?? option;
-  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(namesOf(text));
+  return new RegExp(`${ALONE}${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'iu').test(namesOf(text));
 }
 
 /** Every field filled in once: what is written, and what it says. */
@@ -318,7 +320,7 @@ function checkSlip(name) {
 
 /** Whether what a field of a broken reply is read as stands there. */
 function isThere(text, [field, kind], said) {
-  if (kind !== 'text') return new RegExp(`${field}["'”]?\\s*:\\s*["'“]?[\\s[]*(?:${{ yes: 'yes|true', no: 'no|false' }[said] ?? said})(?![\\p{L}\\p{N}])`, 'iu').test(namesOf(text));
+  if (kind !== 'text') return new RegExp(`${ALONE}${field}["'”]?\\s*:\\s*["'“]?[\\s[]*(?:${{ yes: 'yes|true', no: 'no|false' }[said] ?? said})(?![\\p{L}\\p{N}])`, 'iu').test(namesOf(text));
   return isIn(text, withoutRest(said));
 }
 

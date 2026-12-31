@@ -1,6 +1,6 @@
 # Outfit
 
-What the Kin wears, in one message: whether it is still the saved outfit, and what it is now. The message is the owner's (approved 23 December 2026), word for word. It replaces the two questions of the same day.
+What the Kin wears, in one message: whether it is still the saved outfit, and what it is now. The message is the owner's (approved 23 December 2026, with "and name every item in full, also those that stayed" since 31 December 2026), word for word. It replaces the two questions of the same day.
 
 ## The message, `src/core/outfit/question.js`
 
@@ -16,7 +16,7 @@ What are you wearing now?
 - Cannot tell: unknown.
 - If you wear none, write none.
 - One piece covering both, like a dress: write it in upper, and write one piece in lower.
-Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no.
+Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no, and name every item in full, also those that stayed.
 Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.
 {"same_outfit":"[yes|no|unknown]","upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}
 ```

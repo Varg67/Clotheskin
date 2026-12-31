@@ -370,7 +370,8 @@ function withoutKins(newer, { found, settings, names }) {
 /**
  * The older start with all that is new since the dreams, one after the other: long texts are cut in another way, the outfit may be
  * asked once more in a sleep, the note tells of the dream that counts, the dream is asked in place of the outfit, and a reply that cannot
- * be read counts as none. `asked`: sleep.json for asking once more, or null. `forgets`: the Kin of that reply.
+ * be read counts as none. `asked`: sleep.json for asking once more, or null: when it is due it must be asked, so a start that is the same
+ * without it is wrong. `forgets`: the Kin of that reply.
  */
 async function withDreams(older, then, { newer, sleepBefore, asked, isDue, before, forgets, names, olderStart }) {
   let start = older;
@@ -381,7 +382,7 @@ async function withDreams(older, then, { newer, sleepBefore, asked, isDue, befor
   const how = {};
   const steps = [...(isReview ? [] : [[CUT, { isShort: true }]]), ...(asked ? [[ONCE_MORE, { asked }]] : [])];
   for (const [name, more] of steps) {
-    if (told(newer) === told(start)) return start;
+    if (!asked && told(newer) === told(start)) return start;
     nowAs(name, await olderStart(Object.assign(how, more)));
   }
   if (isReview || told(newer) === told(start)) return start;

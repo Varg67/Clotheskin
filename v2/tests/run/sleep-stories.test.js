@@ -68,6 +68,34 @@ test('awake in the night, and asleep again soon: the same sleep, and the note is
   assert.equal(world.restUntil(), '07:30');
 });
 
+// Of cenarios-roupa-lugar.md
+test('up in a raincoat, and asleep again within 90 minutes: the outfit is asked once more, and the raincoat goes (story 84)', async () => {
+  const world = sleeper({
+    intervalMin: 30, from: at('21:47'), says: [[at('23:30'), 'yes'], [at('06:00'), 'no'], [at('07:00'), 'yes'], [at('10:00'), 'no']], wakes: '06:00',
+  });
+  const wears = (upper) => { world.replies.outfit = () => JSON.stringify({ same_outfit: 'no', upper, lower: 'none', shoes: 'none', accessories: 'none' }); };
+  const worn = () => JSON.parse(world.files.get('outfit.json')).outfits.k1.upper;
+  wears('nightgown');
+  assert.deepEqual((await until(world, at('05:50'))).slice(-2), ['23:30 place hour', '00:00 place outfit']);
+  wears('raincoat');
+  world.wakes = '10:00';
+  assert.deepEqual(await until(world, at('06:35')), ['06:00 place dream', '06:30 place outfit']);
+  assert.equal(worn(), 'raincoat');
+  wears('nightgown');
+  assert.deepEqual(await until(world, at('09:50')), ['07:00 place hour', '07:30 place outfit']);
+  assert.deepEqual([worn(), world.slept(), world.restUntil()], ['nightgown', ['23:30', null], '10:00']);
+});
+
+test('a night in pieces: one question about the outfit after each time that the Kin falls asleep (story 86)', async () => {
+  const says = [['23:15', 'yes'], ['01:15', 'no'], ['02:15', 'yes'], ['03:15', 'no'], ['04:15', 'yes']].map(([time, said]) => [at(time), said]);
+  const world = await resting({ says });
+  world.jumpTo(at('01:02'));
+  world.play({ intervalMin: 60 }); // without it the app rests until 07:30
+  const sends = await until(world, at('07:20'));
+  assert.deepEqual(sends, ['01:15 place outfit', '02:15 place outfit', '03:15 place dream', '04:15 place outfit', '05:15 place']);
+  assert.equal(world.restUntil(), '07:30');
+});
+
 test('asleep again two hours later: another sleep (story 12)', async () => {
   const world = sleeper({ says: [[at('23:15'), 'yes'], [at('00:15'), 'no'], [at('02:15'), 'yes']] });
   await world.runUntil(at('02:20'));
@@ -393,6 +421,35 @@ test('same for the place is the saved place, and without one it is not known (st
   none.newSends();
   await none.runUntil(at('23:20'));
   assert.doesNotMatch(none.asks.find(({ at: time }) => time > at('23:15')).question, /same_place|Your saved place/);
+});
+
+// Of cenarios-roupa-lugar.md
+test('same with words that add nothing is what is saved, in the outfit and in the place (stories 87 to 97)', async () => {
+  const wears = ([upper, lower, shoes, accessories = 'none'], same = 'no') => JSON.stringify({ same_outfit: same, upper, lower, shoes, accessories });
+  const outfits = [
+    [['white shirt', 'jeans', 'sneakers'], ['still the same', 'same jeans as before', 'none'], ['white shirt', 'jeans', 'none', 'none']],
+    [['white shirt', 'jeans', 'sneakers'], ['same shirt, now wet', 'same outfit', 'same shoes'], ['same shirt, now wet', 'jeans', 'sneakers', 'none']],
+    [['black jacket over white shirt', 'jeans', 'none', 'ring, watch'], ['same white shirt', 'jeans', 'none', 'same ring'], ['same white shirt', 'jeans', 'none', 'same ring']],
+    [['red dress', 'one piece', 'sneakers'], ['same dress', 'same dress', 'none'], ['red dress', 'one piece', 'none', 'none']],
+    [['red dress', 'one piece', 'sneakers'], ['none', 'same dress', 'none'], ['red dress', 'one piece', 'none', 'none']],
+    [['red dress', 'one piece', 'sneakers'], ['unknown', 'same', 'none'], ['red dress', 'one piece', 'none', 'none']],
+    [['white shirt', 'jeans', 'sneakers'], ['same shirt', 'jeans', 'sneakers'], ['white shirt', 'jeans', 'sneakers', 'none'], 'yes, still'],
+  ];
+  for (const [before, says, saved, same] of outfits) {
+    const world = await living([], { outfit: wears(before) });
+    world.replies.outfit = () => wears(says, same);
+    await world.runUntil(at('23:20'));
+    const { upper, lower, shoes, accessories, status } = JSON.parse(world.files.get('outfit.json')).outfits.k1;
+    assert.deepEqual([upper, lower, shoes, accessories, status], [...saved, 'confirmed'], says.join());
+  }
+  const isIn = (place, action = 'reading') => JSON.stringify({ same_place: 'no', place, action, asleep: 'no' });
+  for (const [before, says, saved] of [['kitchen', 'same room as before', 'kitchen'], ["bench outside Ana's house", 'same house', 'same house']]) {
+    const world = await living([isIn(says, 'same as before')], { place: isIn(before) });
+    const { place, action, since, checkedAt } = world.place();
+    assert.deepEqual([place, action, since === checkedAt, since > at('23:15')], [saved, 'same as before', true, true]);
+  }
+  const first = await living([], { place: isIn('same as before', 'unknown'), outfit: wears(['same as before', 'same outfit', 'same as before']) });
+  assert.deepEqual([first.files.get('place.json'), JSON.parse(first.files.get('outfit.json')).outfits], [undefined, {}], 'nothing is saved');
 });
 
 test('field names with a backslash or in other capitals, and a full stop after the brackets (stories 69 and 70)', async () => {

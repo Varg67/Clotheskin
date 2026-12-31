@@ -1,6 +1,10 @@
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
-import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, checkedYes, confirmedNow, inFull, isCurrent, isSameText } from '../field.js';
+import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, checkedYes, confirmedNow, isCurrent, isSameText } from '../field.js';
+import { inFull } from '../same.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
+
+/** The words that name the field and no place. */
+const PLACE_NAMES = ['place', 'spot', 'location', 'room'];
 
 const NO_PLACE = { place: null, since: null, checkedAt: null, status: ANSWER_STATUS.UNCONFIRMED };
 
@@ -29,7 +33,7 @@ function samePlace(saved, same, place) {
  */
 export function placeAfter(last, { same_place: said, place: written, action }, at) {
   const saved = isCurrent(last) ? last.place : null;
-  const place = inFull(written, saved, said);
+  const place = inFull(written, saved, said, { names: PLACE_NAMES });
   if (last === null && place === null && action === null) return null;
   const now = { action, actionAt: action === null ? null : at };
   const same = samePlace(saved, said, place);

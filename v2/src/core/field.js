@@ -22,15 +22,6 @@ const plain = (text) => text.toLowerCase().replace(/[\s.]+/g, ' ').trim();
 export const isSameText = (one, other) => one !== null && other !== null && plain(one) === plain(other);
 
 /**
- * What the Kin wrote in a field, with the saved text in place of the word `same`. That is unknown when nothing is saved
- * there (null), or when the question went without what is saved: then nobody asked whether it is still so (`asked` undefined).
- */
-export function inFull(text, saved, asked) {
-  if (!isSameText(text, 'same')) return text;
-  return asked === undefined ? null : saved;
-}
-
-/**
  * An answer to whether something is still as saved, once a yes that the Kin explained is checked by what it wrote beside
  * it, for the app does not read the explanation: a yes when no field differs from the saved one, otherwise no clear
  * answer (null). A field that is unknown on either side does not differ. Any other answer stays.

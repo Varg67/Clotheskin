@@ -1,9 +1,16 @@
 // The outfit of each Kin, and what an answer does to it. Texts stay as the Kin wrote them.
-import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, checkedYes, confirmedNow, inFull, isCurrent, isSameText } from '../field.js';
+import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, checkedYes, confirmedNow, isCurrent, isSameText } from '../field.js';
+import { inFull } from '../same.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
 import { LAST_QUESTION, ONE_PIECE } from './config.js';
 
-const PARTS = ['upper', 'lower', 'shoes', 'accessories'];
+/** The parts, each with the words that name it and nothing that is worn. */
+const PARTS = Object.entries({
+  upper: ['outfit', 'clothes', 'top'],
+  lower: ['outfit', 'clothes', 'bottom', 'bottoms'],
+  shoes: ['outfit', 'clothes', 'shoes'],
+  accessories: ['outfit', 'clothes', 'accessory', 'accessories'],
+});
 const hasClothes = ({ upper, lower }) => upper !== null || lower !== null;
 
 const isInShape = hasShape({
@@ -45,6 +52,22 @@ function clothesKept({ upper, lower }, said) {
   return isOther ? { upper, lower } : clothesOf({ upper: upper ?? said.upper, lower: lower ?? said.lower });
 }
 
+/**
+ * What the Kin wrote in every part, with the saved text in place of `same`. Under a saved dress, `same dress` and `same one
+ * piece` in `lower` are that dress. It stays when `upper` names no garment; one that `upper` names is the new one piece.
+ */
+function writtenInFull(saved, asked, written) {
+  const isOnePiece = saved !== null && saved.lower === ONE_PIECE;
+  const full = /** @type {Record<string, string|null>} */ (Object.fromEntries(PARTS.map(([part, names]) => {
+    const field = { names, ...(isOnePiece && part === 'lower' && { comparedWith: [saved.upper, ONE_PIECE] }) };
+    return [part, inFull(written[part], saved && saved[part], asked, field)];
+  })));
+  const isSavedDress = isOnePiece && full.lower !== written.lower;
+  const isNewPiece = isGarment(full.upper) && !saysOnePiece(full.upper);
+  if (isSavedDress && !isNewPiece) full.upper = saved.upper;
+  return full;
+}
+
 /** Whether the Kin still wears the saved outfit: its own yes or no or, when it left that out, by the parts that it named. */
 function sameOutfit(saved, same, worn) {
   if (same !== LEFT_OUT || !hasClothes(worn)) return checkedYes(same, saved, worn);
@@ -55,7 +78,7 @@ function sameOutfit(saved, same, worn) {
 /** What is known after an answer (`last` null: nothing before it), or null when nothing is. */
 export function outfitAfter(last, { same_outfit: said, ...written }, at) {
   const saved = isCurrent(last) ? last : null;
-  const [upper, lower, shoes, accessories] = PARTS.map((part) => inFull(written[part], saved && saved[part], said));
+  const { upper, lower, shoes, accessories } = writtenInFull(saved, said, written);
   const clothes = clothesOf({ upper, lower });
   const worn = { ...clothes, shoes, accessories };
   const same = isCurrent(last) ? sameOutfit(last, said, worn) : NO; // without one that can be the same, any other is new

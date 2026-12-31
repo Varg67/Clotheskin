@@ -97,8 +97,25 @@ test('same as the whole text is the saved place, before anything is decided (sto
     assert.equal(placeAfter(null, answer('no', word, null), NOW), null, 'nothing is known');
   }
   assert.deepEqual(placeAfter(HOME, answer('no', 'same'), NOW), { place: HOME.place, since: NOW, checkedAt: NOW, status: CONFIRMED, ...READS });
-  assert.equal(placeAfter(HOME, answer('no', 'same room'), NOW).place, 'same room', 'more than the word is a text');
+  assert.equal(placeAfter(HOME, answer('no', 'same sofa'), NOW).place, 'same sofa', 'words that add something are a text');
   assert.equal(placeAfter(HOME, answer('yes', 'same', 'same'), NOW).action, 'same', 'an action is not asked about again');
+});
+
+test('same with words that add nothing is the saved place too, and an action has no same (stories 93 to 96)', () => {
+  const last = { ...HOME, place: 'kitchen' };
+  const since = { since: NOW, checkedAt: NOW, status: CONFIRMED };
+  const after = (from, same, ...said) => placeAfter(from, answer(same, ...said), NOW);
+  for (const place of ['same place', 'same kitchen', 'same room as before', 'the same spot', 'same location']) {
+    for (const same of ['yes', 'no', null, LEFT_OUT, YES_EXPLAINED]) assert.deepEqual(after(last, same, place), after(last, same, 'kitchen'), `${same}, ${place}`);
+    assert.deepEqual(after(last, 'no', place), { place: 'kitchen', ...since, ...READS });
+  }
+  for (const place of ['same outfit', 'same bedroom', 'same kitchen table']) assert.deepEqual(after(last, 'no', place), { place, ...since, ...READS });
+  assert.equal(after({ ...last, place: "kitchen in Ana's house" }, 'no', 'same house').place, 'same house');
+  assert.equal(after(last, 'no', 'same place', 'same as before').action, 'same as before');
+  for (const place of ['same as before', 'same place', 'same room']) {
+    assert.equal(after(null, 'no', place, null), null, 'nothing is known');
+    assert.deepEqual(after(last, undefined, place), after(last, undefined, null), 'the question went without it');
+  }
 });
 
 test('a yes with an explanation is a yes only without another place beside it (stories 72 and 73)', () => {
@@ -106,7 +123,7 @@ test('a yes with an explanation is a yes only without another place beside it (s
     const last = { ...HOME, status };
     const after = (same, place) => placeAfter(last, answer(same, place, action), NOW);
     for (const place of [HOME.place, ' Cozinha  “AZUL”. ', 'same', null]) assert.deepEqual(after(YES_EXPLAINED, place), after('yes', null), String(place));
-    for (const place of ['garden', 'cozinha', 'same room']) assert.deepEqual(after(YES_EXPLAINED, place), after(null, null), place);
+    for (const place of ['garden', 'cozinha', 'same garden']) assert.deepEqual(after(YES_EXPLAINED, place), after(null, null), place);
     assert.deepEqual(after('yes', 'garden'), { ...last, ...after('yes', null) }, 'a yes alone always counts (story 74)');
   }
   const none = { place: null, since: null, checkedAt: null, status: UNCONFIRMED, action: 'cooking', actionAt: BEFORE };

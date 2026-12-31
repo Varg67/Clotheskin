@@ -23,8 +23,8 @@ const FULL = 60; // worlds: among so many there is everything
 const ZONES = ['America/Sao_Paulo', 'UTC', 'Asia/Kathmandu', undefined];
 const LONGEST_GAP = 40; // quarter hours in which Kindroid does not start the app
 const CALLS_OF_A_START = 20;
-/** How the Kins sleep: most as they should, some never, and some are hard to understand. */
-const SLEEPS = ['honest', 'honest', 'often honest', 'never sleeps', 'never sleeps', 'forgetful', 'says yes too easily'];
+/** How the Kins sleep: most as they should, some in many pieces, some never, and some are hard to understand. */
+const SLEEPS = ['honest', 'honest', 'up again and again', 'often honest', 'never sleeps', 'never sleeps', 'forgetful', 'says yes too easily'];
 
 const OFFLINE = failure({ offline: true });
 const FAILURES = [OFFLINE, failure({ timedOut: true }), ...[403, 404, 429, 500, 503].map((status) => failure({ status }))];

@@ -35,8 +35,19 @@ const IN_WORDS = [
 /** Moments in ms around `minutes` after `t`. */
 const about = (random, t, [least, most]) => t + (least + random.below(most - least + 1)) * MINUTE;
 
+/** A night in up to six pieces, up between them for a while: most often it is the same sleep that goes on, and sometimes just not. */
+function piecesOf(random, start, end) {
+  const pieces = [];
+  for (let from = start; from < end && pieces.length < 6;) {
+    const to = Math.min(about(random, from, [20, 150]), end);
+    pieces.push({ from, to });
+    from = about(random, to, [15, 120]);
+  }
+  return pieces;
+}
+
 /** The sleeps of a life that begins at `from`, as { from, to, wakes }, with the hour in mind at which the Kin wakes up. */
-function sleepsOf(random, { from, days, evening }) {
+function sleepsOf(random, { from, days, evening, isBroken }) {
   const sleeps = [];
   const sleep = (start, wakes, to) => { if (to > start) sleeps.push({ from: start, to, wakes }); };
   for (let day = -1; day < days; day += 1) {
@@ -50,7 +61,8 @@ function sleepsOf(random, { from, days, evening }) {
     const start = about(random, night, [0, 5 * 60]);
     const wakes = about(random, start, random.is(0.05) ? [15 * 60, 22 * 60] : [5 * 60, 10 * 60]); // now and then a very long one
     const end = about(random, wakes, ENDS[random.pick(['on time', 'on time', 'early', 'late'])]);
-    if (random.is(0.3)) { // up in the middle of it, for a while
+    if (isBroken) for (const piece of piecesOf(random, start, end)) sleep(piece.from, wakes, piece.to);
+    else if (random.is(0.3)) { // up in the middle of it, for a while
       const middle = about(random, start, [30, 4 * 60]);
       sleep(start, wakes, middle);
       sleep(about(random, middle, [15, 170]), wakes, end);
@@ -61,7 +73,7 @@ function sleepsOf(random, { from, days, evening }) {
 
 /**
  * How the Kin answers. `wrong`, `unclear`: the share of such answers about the sleep. `hours`: what it says of the hour. `habit`: one of
- * HABITS.
+ * HABITS. `isBroken`: every night is.
  */
 const STYLES = {
   honest: {}, 'often honest': { wrong: 0.02, unclear: 0.05 }, mistaken: { wrong: 0.15 }, forgetful: { unclear: 0.4 }, 'says yes too easily': { wrong: 0.5, isYes: true },
@@ -71,7 +83,7 @@ const STYLES = {
   'brackets with a full stop': { habit: HABITS.stops, hours: 'stopped' }, 'says same': { habit: HABITS.same },
   'other names for the fields': { habit: HABITS.renames },
   ...Object.fromEntries([...SLIP_NAMES, SOME_SLIPS].map((slip) => [slip, { habit: HABITS[slip] }])),
-  'never sleeps': { isAwake: true },
+  'never sleeps': { isAwake: true }, 'up again and again': { isBroken: true },
 };
 export const STYLE_NAMES = Object.keys(STYLES);
 
@@ -80,7 +92,7 @@ export class Sleeper {
   constructor(random, { from, days, tz, style = random.pick(STYLE_NAMES) }) {
     Object.assign(this, { random, tz, style, ...{ wrong: 0, unclear: 0, hours: 'good', habit: HABITS.usual, ...STYLES[style] } });
     const evening = random.below(DAY / QUARTER) * QUARTER; // at any hour of the wall: each life has its own
-    this.sleeps = this.isAwake ? [] : sleepsOf(random, { from, days: days + 1, evening });
+    this.sleeps = this.isAwake ? [] : sleepsOf(random, { from, days: days + 1, evening, isBroken: this.isBroken });
     this.sameHour = `${String(random.below(24)).padStart(2, '0')}:${random.pick(['00', '15', '20', '30'])}`;
   }
 

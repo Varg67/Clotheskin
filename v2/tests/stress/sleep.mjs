@@ -206,8 +206,8 @@ function countDream({ before, after, follow, start: { slot } }, now) {
 
 /** Whether the outfit was marked as asked in this start, and there was no time left to ask. */
 function isOutfitLost({ before, trace, start: { kin } }) {
-  if (before?.isOutfitAsked || trace.follows.length || trace.reads(FILES.OUTFIT).length || trace.isCut) return false;
-  return trace.saves(SLEEP_FILE).some(({ text }) => sleepsIn(text)[kin]?.isOutfitAsked);
+  if ((before?.isAsleep && before.isOutfitAsked) || trace.follows.length || trace.reads(FILES.OUTFIT).length || trace.isCut) return false;
+  return trace.saves(SLEEP_FILE).some(({ text }) => { const now = sleepsIn(text)[kin]; return now?.isAsleep && now.isOutfitAsked; });
 }
 
 /** What the reply that counts did, with the zone of the start. */

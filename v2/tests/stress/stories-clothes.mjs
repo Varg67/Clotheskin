@@ -587,25 +587,30 @@ const TEXTS = {
   },
 };
 
-/** As sleep.md has it today. The owner has not decided yet whether it stays so. */
-const WAITING = {
+/** How many questions about this topic began between two times. */
+function countOf(story, topic, from, to) {
+  const isIn = (t) => t >= story.at(from) && t < story.at(to);
+  return story.asks().filter(({ question, startedAt }) => topicOf(question) === topic && isIn(startedAt)).length;
+}
+/** A sleep that is broken goes on, and the outfit is asked once more each time that the Kin falls asleep again. */
+const SAME_NIGHT = {
   async 84(story) {
-    const raincoat = { ...IN_NOTHING, upper: 'raincoat' };
+    const [raincoat, pyjamas] = ['raincoat', 'pyjamas'].map((upper) => ({ ...IN_NOTHING, upper }));
     const [asleep, awake] = ['yes', 'no'].map((said) => ({ ...SAME[PLACE], asleep: said }));
     const day = dayOf(story, {
       play: '22:02', every: 30, hours: { '23:30': '06:00', '31:00': '10:00' }, place: { '22:15': FIRST[PLACE], '22:30': awake, '23:30': asleep, '30:00': awake, '31:00': asleep, '34:00': awake },
-      outfit: { '22:15': IN_SHIRT, '22:30': SAME[OUTFIT], '30:30': { same_outfit: 'no', ...raincoat }, '34:30': { same_outfit: 'yes', ...raincoat } },
+      outfit: { '22:15': IN_SHIRT, '22:30': SAME[OUTFIT], '30:30': { same_outfit: 'no', ...raincoat }, '31:30': { same_outfit: 'no', ...pyjamas }, '34:00': { same_outfit: 'yes', ...pyjamas } },
     });
     await story.until('33:45');
     day.topics('30:00', PLACE, DREAMING);
     day.topics('30:30', PLACE, OUTFIT);
     day.topics('31:00', PLACE, WAKING);
-    day.topics('31:30', PLACE);
-    story.same('questions about the outfit from 07:00 to 09:45', story.asks().filter(({ question, startedAt }) => startedAt >= story.at('31:00') && topicOf(question) === OUTFIT).length, 0);
-    day.outfit({ ...raincoat, ...SURE('30:30') });
-    await story.until('34:30');
-    day.topics('34:30', PLACE, OUTFIT);
-    day.outfit({ ...raincoat, status: 'confirmed', checkedAt: '34:30' });
+    day.topics('31:30', PLACE, OUTFIT);
+    story.same('questions from 07:45 to 09:45', countOf(story, PLACE, '31:45', '34:00'), 0);
+    day.outfit({ ...pyjamas, ...SURE('31:30') });
+    await story.until('34:00');
+    day.topics('34:00', PLACE, OUTFIT);
+    day.outfit({ ...pyjamas, status: 'confirmed', since: '31:30', checkedAt: '34:00' });
   },
   async 85(story) {
     const [asleep, awake] = ['yes', 'no'].map((said) => ({ ...SAME[PLACE], asleep: said }));
@@ -621,8 +626,24 @@ const WAITING = {
     await story.until('32:30');
     day.outfit({ ...IN_SHIRT, status: 'confirmed', since: '21:15', checkedAt: '32:30' });
   },
+  // By sleep.md and dream.md, where the guide leaves two things out: after 00:15 the app rests until 07:30, so without a Play there is no
+  // send at 01:15. And at 03:15 the sleep has lasted 4 hours, so the dream is asked in place of the outfit.
+  async 86(story) {
+    const [asleep, awake] = ['yes', 'no'].map((said) => ({ ...SAME[PLACE], asleep: said }));
+    const day = dayOf(story, {
+      play: '21:02', place: { '21:15': FIRST[PLACE], '22:15': awake, '23:15': asleep, '25:15': awake, '26:15': asleep, '27:15': awake, '28:15': asleep },
+      outfit: { '21:15': IN_SHIRT, '22:15': SAME[OUTFIT] },
+    });
+    await story.until('24:45');
+    story.press('25:02', 'play');
+    await story.until('30:45');
+    day.topics('23:15', PLACE, WAKING);
+    for (const time of ['24:15', '25:15', '26:15', '28:15']) day.topics(time, PLACE, OUTFIT);
+    day.topics('27:15', PLACE, DREAMING);
+    story.same('questions about the outfit from 23:15 to 06:45', countOf(story, OUTFIT, '23:15', '30:45'), 4);
+  },
 };
 
 export const CLOTHES_STORIES = {
-  ...ORDINARY, ...OF_THE_PLACE, ...OF_THE_OUTFIT, ...ONE_PIECE, ...PEOPLE, ...TROUBLE, ...TEXTS, ...WAITING,
+  ...ORDINARY, ...OF_THE_PLACE, ...OF_THE_OUTFIT, ...ONE_PIECE, ...PEOPLE, ...TROUBLE, ...TEXTS, ...SAME_NIGHT,
 };

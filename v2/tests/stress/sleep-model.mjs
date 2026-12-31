@@ -127,7 +127,7 @@ function fellAsleep(last, slot) {
   const now = { isAsleep: true, status: 'confirmed', checkedAt: slot };
   const goesOn = Boolean(last?.since) && slot - last.until <= SAME_SLEEP;
   if (!goesOn) return { ...now, ...NEVER_SLEPT, since: slot, earlierDream: countingDream(last, slot) };
-  return { ...last, ...now, until: null, wakeAt: stillToCome(last.wakeAt, slot) };
+  return { ...last, ...now, until: null, wakeAt: stillToCome(last.wakeAt, slot), isOutfitAsked: false }; // it was up, and may have changed
 }
 
 function wokeUp(last, slot) {

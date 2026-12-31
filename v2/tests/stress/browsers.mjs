@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { FILES } from '../../src/core/saved.js';
 import { ENGINES, openPanel, readChoice, readTexts, savedIn } from './browser.mjs';
 import { appAt } from './day.mjs';
+import { BIG_TEXT, checkPage, checkTexts, enlarge } from './fit.mjs';
 import { TITLES } from './light-model.mjs';
 import { MINUTE, QUARTER } from './model.mjs';
 import { inParallel } from './parallel.mjs';
@@ -16,9 +17,6 @@ const app = await loadApp(part.app);
 const AT = Date.parse('2026-08-07T11:20:00Z');
 const HOUR = 60 * MINUTE;
 const TOGETHER = 4;
-const TOUCH = 44; // the smallest side of what a finger must hit, in points
-const BIG_TEXT = '200%';
-const WORD = 12; // letters: a longer word may go over two lines
 
 const LOOKS = {
   usual: {},
@@ -99,71 +97,13 @@ async function open(state, { screen, look, text } = {}, onError = wrong) {
   const world = await appAt(app, AT, { kins: KINS, ...saved });
   const files = change(Object.fromEntries([...world.files].filter(([name]) => !without.includes(name))));
   const panel = await openPanel(part.app, { t: AT, files, kins, current, engine: part.engine, screen, look, onError });
-  if (text) await panel.frame.evaluate((size) => { globalThis.document.documentElement.style.fontSize = size; }, text);
+  if (text) await enlarge(panel, text);
   await panel.pass(3000);
   await panel.setTrouble(later);
   await act(panel);
   await panel.pass(20000); // it saves, and gives up where it must
   return panel;
 }
-
-/** The texts on the page that are cut off or on top of each other, as { count, found }. */
-const checkTexts = ({ frame }, word) => frame.evaluate((longest) => {
-  const { document, innerWidth, NodeFilter } = globalThis;
-  const found = [];
-  const boxes = [];
-  const areOver = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom && a.bottom > b.top;
-  /** The first short word of a text that is broken over two lines. */
-  const brokenWord = (node, range) => [...node.textContent.matchAll(/\S+/g)].find(({ 0: text, index }) => {
-    range.setStart(node, index);
-    range.setEnd(node, index + text.length);
-    return text.length <= longest && new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
-  });
-  const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const element = node.parentElement;
-    if (!node.textContent.trim() || element.closest('[hidden], .dial, select')) continue;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const { left, right } = range.getBoundingClientRect();
-    if (left < -1 || right > innerWidth + 1) found.push(`"${node.textContent}" goes over the edge`);
-    const { left: from, right: to } = element.getBoundingClientRect();
-    if (left < from - 1 || right > to + 1) found.push(`"${node.textContent}" does not fit its box`);
-    const broken = brokenWord(node, range);
-    if (broken) found.push(`"${broken[0]}" is broken over two lines`);
-    range.selectNodeContents(node);
-    // Line by line, because the next text may begin where this one ends. Letters are lower than their line.
-    const lines = [...range.getClientRects()].map((line) => (
-      { left: line.left, right: line.right, top: line.y + line.height * 0.2, bottom: line.y + line.height * 0.8 }));
-    const below = boxes.filter((box) => box.lines.some((other) => lines.some((line) => areOver(line, other))));
-    found.push(...below.map(({ text }) => `"${node.textContent}" is on top of "${text}"`));
-    boxes.push({ text: node.textContent, lines });
-  }
-  return { count: boxes.length, found };
-}, word);
-
-/** What else is wrong with the page, and its colour: too wide, too small to hit, or moving. */
-const checkPage = ({ frame }, touch) => frame.evaluate((smallest) => {
-  const { document, innerWidth } = globalThis;
-  const found = [];
-  if (document.documentElement.scrollWidth > innerWidth) found.push('the page scrolls sideways');
-  for (const element of document.querySelectorAll('button, select, input')) {
-    const { width, height } = element.getBoundingClientRect();
-    if (!element.closest('[hidden]') && Math.min(width, height) < smallest) found.push(`#${element.id} is ${width} by ${height}`);
-  }
-  for (const list of document.querySelectorAll('select:not([hidden])')) {
-    if (list.value) continue; // a name may be cut off, a sentence may not
-    const alone = list.cloneNode();
-    alone.append(new globalThis.Option(list.selectedOptions[0].text));
-    Object.assign(alone.style, { position: 'absolute', width: 'max-content', maxWidth: 'none' });
-    list.after(alone); // as wide as the sentence needs
-    const missing = alone.getBoundingClientRect().width - list.getBoundingClientRect().width;
-    alone.remove();
-    if (missing > 0.5) found.push(`"${list.selectedOptions[0].text}" does not fit its list by ${missing.toFixed(1)}`);
-  }
-  if (document.getAnimations().length) found.push('something moves');
-  return { found, colour: globalThis.getComputedStyle(document.body).backgroundColor };
-}, touch);
 
 const faults = new Map(); // what does not fit in a look, and in which states
 const usual = {}; // what the first look shows, by the state
@@ -174,8 +114,8 @@ async function checkLook(state, look) {
   const panel = await open(STATES[state], LOOKS[look], (message) => wrong(`${where}: an error in the page: ${message}`));
   const texts = { ...await readTexts(panel), ping: '', 'line Panel to Kindroid': '' }; // the ping hangs on how fast this computer is
   if (texts.light !== light || (title && !title.includes(texts['light-title']))) wrong(`${where}: it shows ${texts.light}, ${texts['light-title']}`);
-  const { count, found } = await checkTexts(panel, WORD);
-  const { colour, found: more } = await checkPage(panel, TOUCH);
+  const { count, found } = await checkTexts(panel);
+  const { colour, found: more } = await checkPage(panel);
   for (const what of [...found, ...more]) faults.set(`${look}: ${what}`, new Set(faults.get(`${look}: ${what}`)).add(state));
   usual[state] ??= { texts, colour };
   const other = Object.keys(texts).filter((id) => texts[id] !== usual[state].texts[id]);

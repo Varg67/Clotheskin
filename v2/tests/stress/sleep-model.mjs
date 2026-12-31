@@ -1,5 +1,6 @@
-// The rules of the sleep, written a second time from docs/modules/sleep.md, with the messages of sleep.md, place.md and dream.md word
-// for word. What the Kin dreamed has its rules in dream-model.mjs. It imports nothing of the app, not even a name of a file or a limit.
+// The rules of the sleep, written a second time from docs/modules/sleep.md, with the messages of sleep.md, place.md, outfit.md and
+// dream.md word for word. What the Kin dreamed has its rules in dream-model.mjs. It imports nothing of the app, not even a name of a
+// file or a limit.
 //
 // A record here is what sleep.json holds of one Kin, with its times in ms. `slot` is the quarter hour of a send: by it, and not by
 // the moment of the reply, goes everything that is "now" or "still to come".
@@ -228,6 +229,23 @@ export function placeQuestion({ name, place, sentence }, t, tz) {
     ...(place ? ['Still in the saved place: answer yes in same_place and copy it.'] : []),
     'Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.',
     `{${place ? '"same_place":"[yes|no|unknown]",' : ''}"place":"[...]","action":"[...]","asleep":"[yes|no|unknown]"}`,
+  ].join('\n');
+}
+
+/** `outfit` is the saved one in words, or null. */
+export function outfitQuestion({ name, outfit }, t, tz) {
+  const known = [timeIs(t, tz), outfit && `Your saved outfit: ${outfit}.`].filter(Boolean).join(' ');
+  return [
+    DIRECTIVE, whoIs(name), ...(known ? [known] : []),
+    'What are you wearing now?',
+    '- In a scene: what you are wearing in it now.',
+    '- No scene: you decide, as your routine and the hour make likely.',
+    '- Cannot tell: unknown.',
+    '- If you wear none, write none.',
+    '- One piece covering both, like a dress: write it in upper, and write one piece in lower.',
+    ...(outfit ? ['Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no.'] : []),
+    `Replace each [...] with ${outfit ? 'one of its options or ' : ''}a short text. Answer only with the JSON on one line.`,
+    `{${outfit ? '"same_outfit":"[yes|no|unknown]",' : ''}"upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}`,
   ].join('\n');
 }
 

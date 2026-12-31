@@ -1308,7 +1308,7 @@ const KIN_TEST_MS = 3.5 * MINUTE_MS; // it may first wait for a run of the clock
 // What a day of sending asks
 const DAY_MS = 24 * HOUR_MS;
 const DAY_MIN = DAY_MS / MINUTE_MS;
-const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit or the hour of waking up
+const SEND_QUESTIONS = 2; // at most: place, action and sleep, then the outfit, the hour of waking up or the dream
 
 const LOG_LINES = 6; // of the list of sends
 const MOVED_PX = 8; // a finger that moved less than this is a tap

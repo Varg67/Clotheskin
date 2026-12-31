@@ -20,7 +20,7 @@ const DAY = Date.parse('2026-06-01T00:00:00Z');
 const REFUSED = 12000; // characters: more than the app reads of a reply
 
 const SLIPPED = 'of these in badly written JSON';
-const totals = { sends: 0, 'replies in good form': 0, 'hours in good form': 0, 'dreams in good form': 0, [SLIPPED]: 0, 'damaged replies': 0, 'damaged names': 0, 'dreams told twice': 0, 'of them understood': 0, 'of them not': 0 };
+const totals = { sends: 0, 'hours of the list, each once': 0, 'replies in good form': 0, 'hours in good form': 0, 'dreams in good form': 0, [SLIPPED]: 0, 'damaged replies': 0, 'damaged names': 0, 'dreams told twice': 0, 'of them understood': 0, 'of them not': 0 };
 
 const inCurly = (value) => JSON.stringify(value).replaceAll('"', (quote, at) => (at % 2 ? '“' : '”'));
 /** The JSON as text, in one of the ways that all mean the same. */
@@ -194,14 +194,36 @@ function sleptBefore(random, slot) {
   return sleepFile({ [KIN]: { ...about, since: until - 3 * HOUR - random.below(20) * QUARTER, until } });
 }
 
-async function live(seed) {
-  const random = chance(seed);
+function lifeOf(seed, random) {
   const wrong = (what) => part.note(seed, `${what}; replies: ${JSON.stringify(life.world.asks.map(({ text }) => text?.slice(0, 200)))}`);
   const life = new SleepLife(app, { t: DAY, tz: 'Europe/Berlin', every: 15, random, sleepers: { [KIN]: scripted({}) }, seed, wrong, hasPlace: false });
+  return life;
+}
+
+/** The next quarter hour begins, with a Play before it when it needs one, so that every start sends. */
+function goTo(life, slot) {
+  life.world.t = Math.max(life.world.t, slot - MINUTE);
+  if (life.clock.isResting(slot) || !life.clock.isOn()) life.press('play');
+  life.world.t = slot;
+}
+
+/** Every hour that is none, and every one around twelve, once in a plain reply: by chance alone a few worlds may miss one. */
+async function readEveryHour() {
+  const life = lifeOf(part.seed, chance(part.seed));
+  for (const [i, hour] of [...NO_HOURS, ...AROUND_TWELVE].entries()) {
+    goTo(life, DAY + i * 24 * HOUR + QUARTER); // always in the night, so that the hour is not too far
+    life.world.files.delete(SLEEP_FILE);
+    const replies = { [PLACE]: { text: '{"asleep":"yes"}', means: YES }, [WAKING]: { text: JSON.stringify({ wake_at: hour }), hours: [hour] } };
+    await life.start({ ...NOTHING_WRONG, onAsk: (topic) => replies[topic] });
+    totals['hours of the list, each once'] += 1;
+  }
+}
+
+async function live(seed) {
+  const random = chance(seed);
+  const life = lifeOf(seed, random);
   for (let slot = DAY + QUARTER; slot < DAY + part.days * 24 * HOUR; slot += QUARTER) {
-    life.world.t = Math.max(life.world.t, slot - MINUTE);
-    if (life.clock.isResting(slot) || !life.clock.isOn()) life.press('play'); // so that every start sends
-    life.world.t = slot;
+    goTo(life, slot);
     if (random.is(0.6)) life.world.files.delete(SLEEP_FILE); // so that the hour is asked often
     const isOver = random.is(0.3);
     if (isOver) life.world.files.set(SLEEP_FILE, sleptBefore(random, slot));
@@ -214,5 +236,6 @@ async function live(seed) {
   }
 }
 
+await readEveryHour().catch((error) => part.note(part.seed, `it threw ${error.stack}`));
 for (let seed = part.seed; seed < part.seed + part.worlds; seed += 1) await live(seed).catch((error) => part.note(seed, `it threw ${error.stack}`));
 part.finish(totals);

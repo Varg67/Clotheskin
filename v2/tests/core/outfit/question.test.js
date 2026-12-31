@@ -33,7 +33,7 @@ What are you wearing now?
 - Cannot tell: unknown.
 - If you wear none, write none.
 - One piece covering both, like a dress: write it in upper, and write one piece in lower.
-Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no.
+Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no, and name every item in full, also those that stayed.
 Replace each [...] with one of its options or a short text. Answer only with the JSON on one line.
 {"same_outfit":"[yes|no|unknown]","upper":"[...]","lower":"[...]","shoes":"[...]","accessories":"[...]"}`);
 });

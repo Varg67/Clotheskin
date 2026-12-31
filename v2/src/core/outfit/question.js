@@ -19,6 +19,6 @@ export const outfitQuestion = (last) => ({
     '- If you wear none, write none.',
     '- One piece covering both, like a dress: write it in upper, and write one piece in lower.',
   ],
-  still: 'Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no.',
+  still: 'Still exactly the saved outfit: answer yes and copy it. Any item added, removed or changed: no, and name every item in full, also those that stayed.',
   fields: { upper: TEXT, lower: TEXT, shoes: TEXT, accessories: TEXT },
 });

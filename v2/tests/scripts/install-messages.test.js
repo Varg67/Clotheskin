@@ -102,6 +102,8 @@ test('the first installation is a new app, after Stop in the old one, and a copy
   assert.match(first.before, /Clotheskin antigo e aperte Stop/);
   assert.match(place.answer, /kin\.json com o nome Clotheskin 2, uma cópia parou no meio\. Siga para a mensagem 2/);
   assert.match(submit.message, /as a new, separate app named Clotheskin 2, under a new short name such as clotheskin-2\./);
+  assert.match(submit.message, /If that short name already belongs to one of my apps, stop, submit nothing and tell me\./);
+  assert.match(submit.message, /If I already have another app named Clotheskin 2, stop/, 'another: this project has the name too');
   assert.match(submit.answer, /aperte Allow[^]*em Kins, marque o seu Kin/);
   assert.doesNotMatch(copy.message, /delete/i);
 });
@@ -113,7 +115,9 @@ test('an update goes in the same chat, only over Clotheskin 2, and never makes a
   assert.match(place.answer, /se não tem kin\.json, pare/);
   assert.match(copy.message, /no kin\.json, or one with any other name than Clotheskin 2, stop/);
   assert.match(submit.message, /as a change to my existing app Clotheskin 2, under the short name it already has/);
+  assert.match(submit.message, /check that the app now in use under that short name is named Clotheskin 2\. If it is not, stop, submit nothing and tell me\./);
   assert.match(submit.message, /Never submit it as a new app or under a new short name/);
+  assert.match(submit.answer, /already live\), não há Allow para apertar: siga para o passo 3\.\n3\. /);
 });
 
 test('only what is committed is sent, and never under the short name of the old app', () => {

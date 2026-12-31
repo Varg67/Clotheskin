@@ -38,7 +38,7 @@ Antes da mensagem 1:
 - Se o projeto já tem um kin.json com o nome ${app}, uma cópia parou no meio. Siga para a mensagem 2: ela copia tudo de novo.
 - Se tem um kin.json com outro nome, é o chat errado. Não mande mais nada nele: abra um chat novo e recomece. Se acontecer de novo no chat novo, pare e me mostre.`,
   copy: `Copy ${app}, a new and separate app, into this Workshop project. If the project has a kin.json with any other name than ${app}, stop, change nothing and tell me.`,
-  submit: `Then submit that commit for my approval as a new, separate app named ${app}, under a new short name such as ${SHORT_NAME}. It must not be the short name of any app I already have. If I already have an app named ${app}, stop and tell me.`,
+  submit: `Then submit that commit for my approval as a new, separate app named ${app}, under a new short name such as ${SHORT_NAME}. It must not be the short name of any app I already have. If that short name already belongs to one of my apps, stop, submit nothing and tell me. If I already have another app named ${app}, stop and tell me.`,
   shortName: `Tem que ser um nome novo, como ${SHORT_NAME}.`,
   after: `2. Em Apps, abra "Waiting for you", confira que o nome é ${app} e aperte Allow.
 3. Nas configurações do app, em Kins, marque o seu Kin.`,
@@ -53,9 +53,9 @@ Antes da mensagem 1: abra o MESMO chat do Workshop em que você instalou o ${app
   found: `e o projeto tem um kin.json com o nome ${app}.
 - Se tem outro nome, ou se não tem kin.json, pare: este não é o chat do ${app}. Não mande a mensagem 2.`,
   copy: `Update ${app} in this Workshop project. If the project has no kin.json, or one with any other name than ${app}, stop, change nothing and tell me.`,
-  submit: `Then submit that commit as a change to my existing app ${app}, under the short name it already has and based on the version in use. Never submit it as a new app or under a new short name. If you cannot find that app, stop and tell me. Its saved data must stay.`,
+  submit: `Then submit that commit as a change to my existing app ${app}, under the short name it already has and based on the version in use. Before you submit, check that the app now in use under that short name is named ${app}. If it is not, stop, submit nothing and tell me. Never submit it as a new app or under a new short name. If you cannot find that app, stop and tell me. Its saved data must stay.`,
   shortName: 'Tem que ser o mesmo que você guardou na instalação.',
-  after: `2. Se ele disser que espera a sua aprovação: em Apps, abra "Waiting for you", confira que o nome é ${app} e aperte Allow.
+  after: `2. Se ele disser que espera a sua aprovação: em Apps, abra "Waiting for you", confira que o nome é ${app} e aperte Allow. Se ele disser que já está no ar (already live), não há Allow para apertar: siga para o passo 3.
 3. Nas configurações do app, em Kins, confira que o seu Kin continua marcado.`,
 };
 const text = update ? UPDATE : FIRST;

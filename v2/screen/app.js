@@ -1002,7 +1002,9 @@ const LAST_QUESTION = {
 
 /** The words that name nothing worn beside `same`: they point to the whole outfit, or name a part. */
 const WHOLE = ['outfit', 'clothes'];
-const PARTS = { upper: ['top'], lower: ['bottom', 'bottoms'], shoes: ['shoes'], accessories: ['accessory', 'accessories'] };
+const PARTS = {
+  upper: ['top', 'above', 'one', ...WHOLE], lower: ['bottom', 'bottoms'], shoes: ['shoes'], accessories: ['accessory', 'accessories'],
+};
 const NOTHING_KNOWN = { upper: null, lower: null, shoes: null, accessories: null };
 const hasClothes = ({ upper, lower }) => upper !== null || lower !== null;
 
@@ -1059,13 +1061,13 @@ function partsInFull(saved, asked, written) {
   const alone = withSaved(known, written, (part) => isSameText(written[part], 'same'));
   if (asked === YES_EXPLAINED) return alone;
   const addsNothing = (part, words) => {
-    const isNone = known[part] !== null && !isGarment(known[part]); // `same shoes` and `same clothes` say that there are some
-    return pointsBack(written[part], isNone ? [] : [...PARTS[part], ...words]) || namesAgainInShort(written[part], known[part]);
+    const isNone = known[part] !== null && !isGarment(known[part]); // `same shoes` says that there are some
+    return pointsBack(written[part], [...(isNone ? [] : PARTS[part]), ...words]) || namesAgainInShort(written[part], known[part]);
   };
-  const isUpper = addsNothing('upper', ['above', 'one', ...WHOLE]);
+  const isUpper = addsNothing('upper', []);
   const isBare = !isGarment(upper) || saysOnePiece(upper);
   const isSameAbove = isUpper || (!isBare && isSameText(upper, known.upper));
-  const full = withSaved(known, written, (part) => (part === 'upper' ? isUpper : addsNothing(part, isSameAbove ? WHOLE : [])));
+  const full = withSaved(known, written, (part) => addsNothing(part, isSameAbove ? WHOLE : []));
   if (known.lower !== ONE_PIECE) return full;
   if (!isBare && !isSameAbove) return { ...full, lower: alone.lower }; // the dress may still be worn below a jacket
   const isNamed = [known.upper, ONE_PIECE].some((name) => namesAgainInShort(lower, name));

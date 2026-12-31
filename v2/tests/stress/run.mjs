@@ -27,7 +27,7 @@ const WEEKS = { parts: 2, worlds: 400 }; // of sleep: all at once would take lon
  */
 const BROKEN = {
   clock: 2, outfit: 1, clothes: 1, connection: 1, notes: 4, prompts: 8, sleep: 12, dream: 12, cards: 2, 'clothes-cards': 3, 'dream-cards': 1,
-  regress: 3, 'dream-regress': 1, 'fixes-regress': 1,
+  regress: 3, 'dream-regress': 1, 'fixes-regress': 1, 'review-regress': 1,
 };
 const LONGEST_MUTANTS_MS = 30 * MINUTE; // each broken copy is judged by whole parts
 const mutantsOf = (group, shares = 1) => Array.from({ length: shares }, (_, i) => (

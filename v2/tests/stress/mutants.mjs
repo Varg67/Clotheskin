@@ -11,7 +11,7 @@ import { APP, openPart } from './part.mjs';
 
 const GROUPS = [
   'clock', 'outfit', 'clothes', 'connection', 'notes', 'prompts', 'sleep', 'dream', 'cards', 'clothes-cards', 'dream-cards', 'regress', 'dream-regress', 'fixes-regress',
-  'panel',
+  'review-regress', 'panel',
 ];
 const part = openPart({ app: APP, group: ['all', ...GROUPS], share: 1, of: 1 }, { shown: 48 });
 if (part.share > part.of) throw new Error(`--share ${part.share}: there are only ${part.of}`);
@@ -304,7 +304,22 @@ const OF_THE_NOTES = [
   [PROGRAM, 'finally { await notes.over(); }', 'finally { notes.over(); }'],
 ];
 /** The sleep: what an answer saves, how long the app rests, what follows, and what the Kin is told. */
+const ASKED = 'isOutfitAsked: last.isAsleep && last.isOutfitAsked';
+/** What a yes goes on with after a no: the same sleep as it was, and the outfit is asked once more. */
+const OF_THE_SAME_SLEEP = [
+  [SLEEP, `, ${ASKED}`, ''], // once in a sleep, as before 31 December 2026
+  [SLEEP, ASKED, 'isOutfitAsked: false'], // after every yes
+  [SLEEP, ASKED, 'isOutfitAsked: last.isAsleep'], // as if the second yes had asked for it
+  [SLEEP, ASKED, 'isOutfitAsked: (last.isAsleep || last.wakeAt > slot) && last.isOutfitAsked'], // not with an hour still to come
+  [SLEEP, ASKED, 'isOutfitAsked: (last.isAsleep || last.wakeQuestions >= WAKE_QUESTIONS_MAX) && last.isOutfitAsked'],
+  [SLEEP, ASKED, `${ASKED}, ...(!last.isAsleep && { wakeAt: null })`],
+  [SLEEP, ASKED, `${ASKED}, ...(!last.isAsleep && { wakeQuestions: 0 })`],
+  [SLEEP, ASKED, `${ASKED}, ...(!last.isAsleep && { since: slot })`],
+  [SLEEP, ASKED, `${ASKED}, ...(!last.isAsleep && { dreamQuestions: 0 })`],
+  [SLEEP, 'isAsleep: false, ...checked }', 'isAsleep: false, isOutfitAsked: false, ...checked }'], // at the no already
+];
 const OF_THE_SLEEP = [
+  ...OF_THE_SAME_SLEEP,
   // the rest
   [SEND, 'withRest(withoutFailures(withEntry(sent, entry)), sleep.rest(asleep))', 'withoutFailures(withEntry(sent, entry))'],
   [SLEEP, 'said === YES && last?.isAsleep ? stillToCome', 'said === YES && last ? stillToCome'],
@@ -331,7 +346,7 @@ const OF_THE_SLEEP = [
   [SLEEP, ' && wakeAt <= slot', ''],
   [SLEEP, 'end < since ? since : end', 'end'],
   [SLEEP, 'const end = last?.isAsleep ?', 'const end = last?.since ?'],
-  [SLEEP, 'wakeAt: stillToCome(last.wakeAt, slot) }', 'wakeAt: last.wakeAt }'],
+  [SLEEP, 'wakeAt: stillToCome(last.wakeAt, slot),', 'wakeAt: last.wakeAt,'],
   [SLEEP, 'wakeAt > slot ? wakeAt : null', 'wakeAt >= slot ? wakeAt : null'],
   [SLEEP, 'last && { ...last, status', 'last && { ...last, isAsleep: false, status'],
   [SLEEP, 'status: ANSWER_STATUS.UNCONFIRMED };', 'status: last.status };'],
@@ -712,6 +727,8 @@ const OF_THE_FIXES = [
   ...OF_BOTH_WITH_DREAMS,
   [DREAM_CHECK, ' || !isReadable(reply, question.fields)', ''],
 ];
+/** For the version right before the outfit was asked once more: that alone is explained. */
+const OF_THE_REVIEW = [...OF_THE_SAME_SLEEP, ...OF_THE_FIXES];
 /** The send waits until place.json is read, or cannot be. */
 const WAITING = `let reading;
   const read = (path) => { reading = io.kin.read(path); return reading; };
@@ -735,12 +752,14 @@ const BEFORE_THE_LOCK = '31035ca';
 const BEFORE_THE_SLEEP = 'af24983';
 const BEFORE_THE_DREAM = '5b8a8d9';
 const BEFORE_THE_FIXES = '694c10e';
+const BEFORE_THE_REVIEW = '3b7fd7a';
 const judge = (script, ...args) => ({ name: script, notices: async (folder) => !(await runPart(script, [...args, '--app', folder])).ok });
 const ownTests = (...names) => ({
   name: "the app's own tests",
   notices: async (folder) => !(await runNode(['--test', ...names.map((name) => join(folder, `tests/${name}.test.js`))])).ok,
 });
 const ANSWERS = judge('sleep-answers.mjs', '--worlds', 30);
+const NIGHTS = judge('sleep.mjs', '--worlds', 60, '--seed', 40); // from the first ones on, the rarest case comes only after some 80
 /** The first one that notices is enough. */
 const JUDGES = {
   clock: [
@@ -760,11 +779,11 @@ const JUDGES = {
     ownTests('run/sync-notes'), // what goes wrong only when a call begins in the very ms in which the time is over
   ],
   sleep: [
-    judge('stories.mjs', '--guide', 'sleep'), judge('sleep.mjs', '--worlds', 60), ANSWERS,
+    judge('stories.mjs', '--guide', 'sleep'), NIGHTS, ANSWERS,
     judge('sleep-zones.mjs'), judge('grid.mjs'), judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-night.mjs', '--night', 'broken'),
   ],
   dream: [
-    judge('stories.mjs', '--guide', 'dream'), judge('sleep.mjs', '--worlds', 60), ANSWERS,
+    judge('stories.mjs', '--guide', 'dream'), NIGHTS, ANSWERS,
     judge('sleep-night.mjs', '--night', 'usual'), judge('sleep-zones.mjs'), judge('fuzz.mjs', '--files', 2000, '--sleeps', 3000),
   ],
   'dream-cards': ['38', '39', '40', '41', '42', '43', '44', '45', 'dream-52', 'dream-53', 'dream-54', 'dream-55'].map((story) => judge('panel-stories.mjs', '--story', story)),
@@ -779,11 +798,12 @@ const JUDGES = {
   ],
   'dream-regress': [judge('regress.mjs', '--against', BEFORE_THE_DREAM, '--explain', 'dream', '--worlds', 40)],
   'fixes-regress': [judge('regress.mjs', '--against', BEFORE_THE_FIXES, '--explain', 'fixes', '--worlds', 40)],
+  'review-regress': [judge('regress.mjs', '--against', BEFORE_THE_REVIEW, '--explain', 'review', '--worlds', 40)],
 };
 const BROKEN = {
   clock: OF_THE_CLOCK, outfit: OF_THE_ANSWERS, clothes: OF_THE_CLOTHES, 'clothes-cards': OF_THE_CLOTHES_CARDS, connection: OF_THE_CONNECTION, notes: OF_THE_NOTES, prompts: OF_THE_REPLIES,
   sleep: OF_THE_SLEEP, dream: OF_THE_DREAM, cards: OF_THE_CARDS, 'dream-cards': OF_THE_DREAM_CARDS, regress: OF_THE_COMPARISON,
-  'dream-regress': OF_BOTH_WITH_DREAMS, 'fixes-regress': OF_THE_FIXES, panel: OF_THE_PANEL,
+  'dream-regress': OF_BOTH_WITH_DREAMS, 'fixes-regress': OF_THE_FIXES, 'review-regress': OF_THE_REVIEW, panel: OF_THE_PANEL,
 };
 const groups = part.group === 'all' ? GROUPS.filter((group) => group !== 'panel' || process.env.KIN_CLI) : [part.group];
 /** Every nth one: those that take the longest stand together, so each share gets some of them. */

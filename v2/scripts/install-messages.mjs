@@ -5,16 +5,21 @@
 // The Workshop agent reads English; what stands behind --> and around the messages is for the person, in Portuguese.
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { FILES as SAVED } from '../src/core/saved.js';
 import { addressOf, filesOf, onGitHub } from './install-files.mjs';
 
 const { values: { update }, positionals: [name = 'HEAD'] } = parseArgs({ options: { update: { type: 'string' } }, allowPositionals: true });
 const commit = onGitHub(name);
 const files = filesOf(commit);
 const paths = [...files.keys()];
-const gone = update ? [...filesOf(onGitHub(update)).keys()].filter((path) => !files.has(path)) : [];
+const installed = update && onGitHub(update);
+const gone = installed ? [...filesOf(installed).keys()].filter((path) => !files.has(path)) : [];
 const json = (path) => JSON.parse(files.get(path).toString());
 const { name: app, run, triggers: [{ cron }] } = json('kin.json');
+// Kindroid changes the app whose short name it is given, so the new one must never have that of the old Clotheskin.
+const SHORT_NAME = 'clotheskin-2';
+const OLD_SHORT_NAME = 'clotheskin';
+
+const EXAMPLE = 'run/kin.js'; // for the address of a path
 
 // The checksums of these are asked and not given, so "all equal" cannot be made up. The person compares their beginnings.
 const ASKED = ['main.js', 'screen/app.js'];
@@ -31,27 +36,32 @@ Antes da mensagem 1:
 2. Abra um chat NOVO no Workshop.`,
   found: `e o projeto ainda não tem kin.json.
 - Se o projeto já tem um kin.json com o nome ${app}, uma cópia parou no meio. Siga para a mensagem 2: ela copia tudo de novo.
-- Se tem um kin.json com outro nome, é o chat errado. Não mande mais nada nele: abra um chat novo e recomece.`,
+- Se tem um kin.json com outro nome, é o chat errado. Não mande mais nada nele: abra um chat novo e recomece. Se acontecer de novo no chat novo, pare e me mostre.`,
   copy: `Copy ${app}, a new and separate app, into this Workshop project. If the project has a kin.json with any other name than ${app}, stop, change nothing and tell me.`,
-  submit: `Submit this project for my approval as a new, separate app named ${app}. If I already have an app with that name, stop and tell me.`,
-  after: `1. Em Apps, abra "Waiting for you", confira que o nome é ${app} e aperte Allow.
-2. Nas configurações do app, em Kins, marque o seu Kin.`,
+  submit: `Then submit that commit for my approval as a new, separate app named ${app}, under a new short name such as ${SHORT_NAME}. It must not be the short name of any app I already have. If I already have an app named ${app}, stop and tell me.`,
+  shortName: `Tem que ser um nome novo, como ${SHORT_NAME}.`,
+  after: `2. Em Apps, abra "Waiting for you", confira que o nome é ${app} e aperte Allow.
+3. Nas configurações do app, em Kins, marque o seu Kin.`,
 };
 const UPDATE = {
   before: `Atualização do ${app} que já está instalado. O que ele salvou continua lá.
+Ela parte da versão instalada agora, a deste número:
+${installed}
+É o número que você guardou no fim da última instalação. Se o seu for outro, pare e me mostre.
 
 Antes da mensagem 1: abra o MESMO chat do Workshop em que você instalou o ${app}.`,
   found: `e o projeto tem um kin.json com o nome ${app}.
 - Se tem outro nome, ou se não tem kin.json, pare: este não é o chat do ${app}. Não mande a mensagem 2.`,
   copy: `Update ${app} in this Workshop project. If the project has no kin.json, or one with any other name than ${app}, stop, change nothing and tell me.`,
-  submit: `Submit this project as an update of my existing app ${app}, never as a new app. If you cannot find that app, stop and tell me. Its saved data must stay.`,
-  after: `1. Se ele disser que espera a sua aprovação: em Apps, abra "Waiting for you", confira que o nome é ${app} e aperte Allow.
-2. Nas configurações do app, em Kins, confira que o seu Kin continua marcado.`,
+  submit: `Then submit that commit as a change to my existing app ${app}, under the short name it already has and based on the version in use. Never submit it as a new app or under a new short name. If you cannot find that app, stop and tell me. Its saved data must stay.`,
+  shortName: 'Tem que ser o mesmo que você guardou na instalação.',
+  after: `2. Se ele disser que espera a sua aprovação: em Apps, abra "Waiting for you", confira que o nome é ${app} e aperte Allow.
+3. Nas configurações do app, em Kins, confira que o seu Kin continua marcado.`,
 };
 const text = update ? UPDATE : FIRST;
 
 const removal = gone.length ? `Then delete the files in this second list, if they are there. The new version no longer has them:\n\n${gone.join('\n')}\n\n` : '';
-const keeping = update ? `Leave every other file as it is, and keep all the saved data of the app: ${Object.values(SAVED).join(', ')}.\n\n` : '';
+const keeping = update ? "Leave every other file as it is. The app's saved data is not in this project. Do not touch it.\n\n" : '';
 
 console.log(`${app}, versão ${json('package.json').version}, commit ${commit}
 ${text.before}
@@ -71,7 +81,7 @@ Only read for now, and change nothing.
 
 ${text.copy} Do not change any other app of mine.
 
-Copy the ${paths.length} files in this list. The address of each is ${addressOf(commit, '<path>')}, with its path in place of <path>. Save it in the project at that same path, without the v2 folder: kin.json goes in the project root. Copy every file exactly as downloaded, also one that is already there: do not rewrite, shorten or improve anything.
+Copy the ${paths.length} files in this list. The address of each is ${addressOf(commit, '')} followed by its path. For example, ${EXAMPLE} is at ${addressOf(commit, EXAMPLE)}. Save each in the project at that same path, without the v2 folder: kin.json goes in the project root. Copy every file exactly as downloaded, also one that is already there: do not rewrite, shorten or improve anything.
 
 ${paths.join('\n')}
 
@@ -81,9 +91,9 @@ ${removal}${keeping}Do not start a run and do not ask my Kin anything. When you 
 
 ===== Mensagem 3: conferir a cópia
 
-Check the files in this Workshop project, not the ones on GitHub. Change nothing now. Run the command sha256sum on each file: do not get a checksum in any other way, and never guess one.
+Check the files in this Workshop project, not the ones on GitHub. Change nothing now. Run sha256sum on each file or, if it is missing, calculate the SHA-256 with Node. Never guess one.
 
-Compare these ${given.length} files with the checksums below. Each file is equal, different, missing or not calculated. Tell me how many there are of each kind, and name every file that is not equal. If you cannot run sha256sum, say so: then they are all not calculated.
+Compare these ${given.length} files with the checksums below. Each file is equal, different, missing or not calculated. Tell me how many there are of each kind, and name every file that is not equal. If you can do neither, say so: then they are all not calculated.
 
 Also tell me the full checksum that you calculated for ${ASKED.join(' and for ')}. I left them out of the list on purpose.
 
@@ -96,7 +106,10 @@ ${ASKED.map((path) => `- ${path}: ${sumOf(path).slice(0, BEGINNING)}`).join('\n'
 
 ===== Mensagem 4: enviar para a sua aprovação (só se a resposta da mensagem 3 estiver certa)
 
-${text.submit} Ask for exactly the permissions in kin.json. Do not change any other app or any file, do not start a run and do not ask my Kin anything. Tell me whether it is waiting for my approval or already live.
+Commit all the files of this project first: only what is committed is sent. Check that nothing is left uncommitted. ${text.submit} Ask for exactly the permissions in kin.json. You may make the report that submitting needs, but do not change any of the copied files or any other app. Do not start a run and do not ask my Kin anything. Tell me the short name, and whether it is waiting for my approval or already live.
 
 --> Depois:
-${text.after}`);
+1. Veja o nome curto (short name) que ele respondeu. ${text.shortName} Se for só ${OLD_SHORT_NAME}, é o do app antigo, que seria trocado por este: não aperte Allow e me mostre.
+${text.after}
+4. Guarde o nome curto e este número, que diz qual versão ficou instalada. A próxima atualização precisa dos dois:
+${commit}`);

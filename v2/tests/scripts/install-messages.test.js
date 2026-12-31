@@ -7,7 +7,6 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FILES } from '../../src/core/saved.js';
 
 const v2 = fileURLToPath(new URL('../..', import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), 'install-test-'));
@@ -76,7 +75,10 @@ test('and nothing more: each file of the run is imported by another', () => {
 
 test('one pattern of the address, with the v2 folder that no path in the project has', () => {
   for (const { messages: [, { message }] } of [first, update]) {
-    assert.deepEqual(message.match(/https:\S+/g), [`https://raw.githubusercontent.com/Varg67/Clotheskin/${commit}/v2/<path>,`]);
+    const address = `https://raw.githubusercontent.com/Varg67/Clotheskin/${commit}/v2/`;
+    assert.deepEqual(message.match(/https:\S+/g), [address, `${address}run/kin.js.`], 'the pattern and one example');
+    assert.ok(list.includes('run/kin.js'));
+    assert.doesNotMatch(message, /[<>]/, 'Kindroid may take these out');
     assert.ok(pathsIn(message).every((path) => !path.startsWith('v2/')));
   }
 });
@@ -99,7 +101,7 @@ test('the first installation is a new app, after Stop in the old one, and a copy
   const [place, copy, , submit] = first.messages;
   assert.match(first.before, /Clotheskin antigo e aperte Stop/);
   assert.match(place.answer, /kin\.json com o nome Clotheskin 2, uma cópia parou no meio\. Siga para a mensagem 2/);
-  assert.match(submit.message, /as a new, separate app named Clotheskin 2/);
+  assert.match(submit.message, /as a new, separate app named Clotheskin 2, under a new short name such as clotheskin-2\./);
   assert.match(submit.answer, /aperte Allow[^]*em Kins, marque o seu Kin/);
   assert.doesNotMatch(copy.message, /delete/i);
 });
@@ -110,14 +112,33 @@ test('an update goes in the same chat, only over Clotheskin 2, and never makes a
   assert.doesNotMatch(update.before, /Stop/);
   assert.match(place.answer, /se não tem kin\.json, pare/);
   assert.match(copy.message, /no kin\.json, or one with any other name than Clotheskin 2, stop/);
-  assert.match(submit.message, /as an update of my existing app Clotheskin 2, never as a new app/);
+  assert.match(submit.message, /as a change to my existing app Clotheskin 2, under the short name it already has/);
+  assert.match(submit.message, /Never submit it as a new app or under a new short name/);
+});
+
+test('only what is committed is sent, and never under the short name of the old app', () => {
+  for (const { messages: [, , , { message, answer }] } of [first, update]) {
+    assert.match(message, /^\s*Commit all the files of this project first: [^]*nothing is left uncommitted\. Then submit that commit/);
+    assert.match(answer, /Se for só clotheskin, [^]*não aperte Allow e me mostre/);
+  }
+  const { name } = JSON.parse(readFileSync(at('package.json'), 'utf8'));
+  assert.ok(first.messages[3].message.includes(`such as ${name}.`), 'the name in package.json says the same');
+});
+
+test('the person keeps the commit at the end, and an update says which one it starts from', () => {
+  const ownLine = (text) => text.split('\n').filter((line) => /^[0-9a-f]{40}$/.test(line));
+  for (const { messages: [, , , { answer }] } of [first, update]) {
+    assert.deepEqual(ownLine(answer), [commit]);
+    assert.match(answer, /Guarde o nome curto e este número/, 'an update compares both');
+  }
+  assert.deepEqual([ownLine(first.before), ownLine(update.before)], [[], [installed]]);
 });
 
 test('an update deletes what the new version no longer has, and keeps what the app saved', () => {
   const { message } = update.messages[1];
   const [copied, deleted] = message.split('Then delete').map(pathsIn);
   assert.deepEqual([copied, deleted], [list, ['run/old.js', 'src/core/older.js']]);
-  assert.ok(message.includes(`keep all the saved data of the app: ${Object.values(FILES).join(', ')}.`));
+  assert.match(message, /The app's saved data is not in this project\. Do not touch it\./);
   assert.doesNotMatch(printed('--update', commit).messages[1].message, /delete/i);
 });
 

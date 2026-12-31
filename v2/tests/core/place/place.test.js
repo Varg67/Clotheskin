@@ -106,7 +106,8 @@ test('same with words that add nothing is the saved place too, and an action has
   const since = { since: NOW, checkedAt: NOW, status: CONFIRMED };
   const after = (from, same, ...said) => placeAfter(from, answer(same, ...said), NOW);
   for (const place of ['same place', 'same kitchen', 'same room as before', 'the same spot', 'same location', 'same one', 'same as above']) {
-    for (const same of ['yes', 'no', null, LEFT_OUT, YES_EXPLAINED]) assert.deepEqual(after(last, same, place), after(last, same, 'kitchen'), `${same}, ${place}`);
+    for (const same of ['yes', 'no', null, LEFT_OUT]) assert.deepEqual(after(last, same, place), after(last, same, 'kitchen'), `${same}, ${place}`);
+    assert.deepEqual(after(last, YES_EXPLAINED, place), after(last, null, 'kitchen'), 'the explanation may take the yes back (story 97)');
     assert.deepEqual(after(last, 'no', place), { place: 'kitchen', ...since, ...READS });
   }
   for (const place of ['same outfit', 'same bedroom', 'same kitchen table']) assert.deepEqual(after(last, 'no', place), { place, ...since, ...READS });

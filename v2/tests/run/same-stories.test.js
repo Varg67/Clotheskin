@@ -1,4 +1,4 @@
-// What a Kin may write with `same`, in whole replies through whole starts of the app: stories 87 to 103 of
+// What a Kin may write with `same`, in whole replies through whole starts of the app: stories 87 to 105 of
 // v2/docs/guides/cenarios-roupa-lugar.md, and the replies with which an old text once came back as confirmed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,22 +40,23 @@ test('same with words that add nothing is what was saved (stories 87, 88, 92, 99
   ...['same as before', 'still the same', 'the same as last time', 'same outfit', 'same as above', 'same one', 'same clothes', 'same top', 'same shirt'].map((upper) => (
     [DAY, [upper, 'jeans', 'none', 'none'], ['white shirt', 'jeans', 'none', 'none']])),
   [DAY, ['same shirt', 'same jeans as before', 'none', 'ring'], ['white shirt', 'jeans', 'none', 'ring']],
-  [DAY, ['same as before', 'same as above', 'none', 'same as above'], ['white shirt', 'jeans', 'none', 'ring, watch']],
-  [DAY, ['White shirt.', 'same as above', 'same one', 'none'], ['White shirt.', 'jeans', 'sneakers', 'none']],
+  [DAY, ['same outfit', 'same outfit', 'none', 'same outfit'], ['white shirt', 'jeans', 'none', 'ring, watch']],
+  [DAY, ['White shirt.', 'same outfit', 'same clothes', 'none'], ['White shirt.', 'jeans', 'sneakers', 'none']],
   [DAY, ['same shirt', 'same outfit', 'same clothes', 'none'], ['white shirt', 'jeans', 'sneakers', 'none']],
   [DAY, ['blue shirt', 'same as before', 'same ones', 'none'], ['blue shirt', 'jeans', 'sneakers', 'none']],
   [DAY, ['blue shirt', 'same bottoms', 'same shoes', 'same accessories'], ['blue shirt', 'jeans', 'sneakers', 'ring, watch']],
   [DAY, ['blue shirt', 'same bottom', 'none', 'same accessory'], ['blue shirt', 'jeans', 'none', 'ring, watch']],
   [DAY, ['none', 'same jeans', 'none', 'none'], ['none', 'jeans', 'none', 'none']],
   [DRESS, ['same dress', 'same dress', 'none', 'none'], ['red dress', 'one piece', 'none', 'none']],
-  [DRESS, ['same dress', 'same as above', 'none', 'none'], ['red dress', 'one piece', 'none', 'none']],
+  ...['same as before', 'same outfit', 'same bottoms', 'same one piece'].map((lower) => [DRESS, ['same dress', lower, 'none', 'none'], ['red dress', 'one piece', 'none', 'none']]),
+  [DRESS, ['Red dress', 'same dress', 'none', 'none'], ['Red dress', 'one piece', 'none', 'none']],
   [DRESS, ['none', 'same dress', 'none', 'none'], ['red dress', 'one piece', 'none', 'none']],
   [DRESS, ['unknown', 'same one piece', 'none', 'none'], ['red dress', 'one piece', 'none', 'none']],
   [DRESS, ['one piece', 'the same red dress', 'none', 'none'], ['red dress', 'one piece', 'none', 'none']],
   [DRESS, ['blue dress', 'same', 'none', 'none'], ['blue dress', 'one piece', 'none', 'none']],
 ]));
 
-test('in doubt it is what the Kin wrote: what was taken off never comes back (stories 89 to 91, 98, 100 and 102)', () => check([
+test('in doubt it is what the Kin wrote: what was taken off never comes back (stories 89 to 91, 98, 100, 102, 104 and 105)', () => check([
   [DAY, ['same blue shirt', 'jeans'], 'as written'],
   [DAY, ['same shirt, now wet', 'same as above', 'same one'], 'as written'],
   [DAY, ['blue pajamas', 'same as above'], 'as written'],
@@ -65,9 +66,17 @@ test('in doubt it is what the Kin wrote: what was taken off never comes back (st
   [DAY, ['swimsuit', 'same as above', 'same as above'], 'as written'],
   [DAY, ['none', 'same as above', 'same as above', 'same as above'], 'as written'],
   [DAY, ['none', 'same one', 'same outfit', 'same clothes'], 'as written'],
+  [DAY, ['unknown', 'same outfit', 'same clothes', 'same outfit'], [null, 'same outfit', 'same clothes', 'same outfit']],
+  [DAY, ['same shirt', 'none', 'same as above', 'same as above'], ['white shirt', 'none', 'same as above', 'same as above']],
+  [DAY, ['same shirt', 'pajama pants', 'same as above', 'none'], ['white shirt', 'pajama pants', 'same as above', 'none']],
+  [DAY, ['white shirt', 'same as above', 'same one', 'same one'], 'as written'],
   [['none', 'jeans', 'sneakers', 'ring'], ['none', 'same as above', 'same as above', 'same as above'], 'as written'],
   [DRESS, ['none', 'same as above', 'none', 'none'], 'as written'],
   [DRESS, ['green dress', 'same as above', 'heels', 'ring'], 'as written'],
+  ...['same dress', 'same as before', 'same outfit', 'the same', 'same one piece'].map((lower) => [DRESS, ['black jacket', lower, 'heels', 'ring'], 'as written']),
+  [DRESS, ['blue shirt', 'same bottoms', 'heels', 'ring'], 'as written'],
+  [['nightgown', 'none'], ['white shirt', 'jeans', 'same shoes', 'same accessories'], 'as written'],
+  [['none', 'none'], ['same top', 'same bottoms', 'same shoes', 'none'], 'as written'],
   [['black jacket over white shirt', 'jeans'], ['same white shirt', 'jeans'], 'as written'],
   [['cardigan atop white shirt', 'jeans'], ['same white shirt', 'jeans'], 'as written'],
   [['black jacket covering white shirt', 'jeans'], ['same white shirt', 'jeans'], 'as written'],
@@ -83,12 +92,19 @@ test('a dress that was taken off stays off when same names nothing below it (sto
   ...['same', 'same as before', 'same bottoms', 'still the same'].map((lower) => [DRESS, ['none', lower, 'none', 'none'], ['none', null, 'none', 'none']]),
 ]));
 
-test('a yes with an explanation holds only when the words beside it add nothing (story 97)', async () => {
-  const [same, before] = ['yes, still', wears(DAY)];
-  const { outfit } = await afterBoth({ outfit: before }, { outfit: wears(['same shirt', 'jeans', 'sneakers', 'ring, watch'], same) });
-  assert.deepEqual([...partsOf(outfit), outfit.status, outfit.since < at('10:15')], [...DAY, 'confirmed', true]);
-  const off = await afterBoth({ outfit: before }, { outfit: wears(['same shirt', 'same jeans', 'same shoes', 'same ring'], 'yes, but I took off the watch') });
-  assert.equal(off.outfit.status, 'unconfirmed');
+test('beside a yes with an explanation only the plain same counts: the explanation may take it back (story 97)', async () => {
+  const outfits = [
+    ['yes, still', ['same shirt', 'jeans', 'sneakers', 'ring, watch'], 'unconfirmed'], ['yes, but barefoot now', ['same shirt', 'same jeans', 'same', 'same'], 'unconfirmed'],
+    ['yes, but barefoot now', ['same outfit', 'same outfit', 'same outfit', 'same outfit'], 'unconfirmed'], ['yes, still', ['same', 'jeans', 'Same.', 'ring, watch'], 'confirmed'],
+  ];
+  for (const [same, says, status] of outfits) {
+    const { outfit } = await afterBoth({ outfit: wears(DAY) }, { outfit: wears(says, same) });
+    assert.deepEqual([...partsOf(outfit), outfit.status, outfit.since < at('10:15')], [...DAY, status, true], `${same}: ${says.join(' | ')}`);
+  }
+  for (const [says, status] of [['same place', 'unconfirmed'], ['same as before', 'unconfirmed'], ['same kitchen', 'unconfirmed'], ['same', 'confirmed']]) {
+    const { place } = await afterBoth({ place: isIn('kitchen') }, { place: isIn(says, 'yes, but in the garden now') });
+    assert.deepEqual([place.place, place.status], ['kitchen', status], says);
+  }
   const undressed = await afterBoth({ outfit: wears(DRESS) }, { outfit: { upper: 'none', lower: 'same as above', shoes: 'none', accessories: 'none' } });
   assert.equal(undressed.outfit.upper, 'none', 'and one that leaves out same_outfit is a no');
 });
@@ -98,8 +114,8 @@ test('with nothing saved, same is unknown and never saved as clothes or as a pla
     const after = await afterBoth({}, { outfit, place });
     return [partsOf(after.outfit), after.place && after.place.place];
   };
-  assert.deepEqual(await first(wears(['same as before', 'same as above', 'same one', 'same outfit']), isIn('same as before')), [null, null]);
-  assert.deepEqual(await first(wears(['unknown', 'same as above', 'same shoes', 'same outfit']), isIn('same one')), [null, null]);
+  assert.deepEqual(await first(wears(['same as before', 'same as before', 'same clothes', 'same outfit']), isIn('same as before')), [null, null]);
+  assert.deepEqual(await first(wears(['same as above', 'same bottoms', 'same shoes', 'same accessories']), isIn('same one')), [null, null]);
   assert.deepEqual(await first(wears(['blue pajamas', 'same as above', 'same as before', 'same one']), isIn('same house')), [['blue pajamas', 'same as above', null, 'same one'], 'same house']);
 });
 

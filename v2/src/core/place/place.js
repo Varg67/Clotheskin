@@ -1,5 +1,5 @@
 // Where each Kin is and what it is doing, and what an answer does to it. Texts stay as the Kin wrote them.
-import { ANSWER_STATUS, LEFT_OUT, NO, YES, checkedAgain, checkedYes, confirmedNow, isCurrent, isSameText } from '../field.js';
+import { ANSWER_STATUS, LEFT_OUT, NO, YES, YES_EXPLAINED, checkedAgain, checkedYes, confirmedNow, isCurrent, isSameText } from '../field.js';
 import { namesAgain, pointsBack } from '../same.js';
 import { hasShape, isIso, isOneOf, isText, orNull, readByKin } from '../saved.js';
 
@@ -22,12 +22,14 @@ export const readPlaces = (text) => readByKin(text, { places: isPlace });
 
 /**
  * What the Kin wrote, with the saved place in place of `same`. That is unknown when nothing is saved (null), or when the question
- * went without it: then nobody asked whether it is still so (`asked` undefined). A house is not the kitchen in it, so the last
- * words alone never name a place again.
+ * went without it: then nobody asked whether it is still so (`asked` undefined). Beside a yes that the Kin explained only the
+ * word alone counts. A house is not the kitchen in it, so the last words of a place never name it again.
  */
 function placeInFull(saved, asked, written) {
   const known = asked === undefined ? null : saved;
-  return pointsBack(written, PLACE_NAMES) || namesAgain(written, known) ? known : written;
+  const isExplained = asked === YES_EXPLAINED && saved !== null;
+  const addsNothing = !isExplained && (pointsBack(written, PLACE_NAMES) || namesAgain(written, known));
+  return addsNothing || isSameText(written, 'same') ? known : written;
 }
 
 /** Whether the Kin is still in the saved place: its own yes or no or, when it left that out, by the place that it wrote. */

@@ -9,8 +9,8 @@ import { OUTFIT, PLACE } from './sleep-model.mjs';
 import { SOME_SLIPS } from './slips.mjs';
 import { PRIVATE } from './world.mjs';
 
-// Not judged here until the owner has decided: a text that begins with "same", like "same shirt", a list in a field, and a copy of a
-// text with double quotes as the question shows it, with single ones. So no Kin of these writes one.
+// Not judged here: a list in a field, a copy of a text with double quotes as the question shows it, with single ones, and a reply that
+// leaves out whether it is the same and has "same place" or "same outfit" in another field. So no Kin of these writes one.
 const named = (names) => names.map((name) => `${PRIVATE} ${name}`);
 const both = (names) => ({ upper: named(names), lower: named(names) });
 /** Texts with signs that a question may not hold, or that look like something else. */
@@ -31,6 +31,14 @@ const LONG = {
     shoes: [long('boots', 60), long('heels', 55)], accessories: [long('ring', 80), `${PRIVATE}${'chain'.repeat(80)}`],
   },
 };
+/** More than the word `same` alone: that is no saved text, and stays as the Kin wrote it (the owner's decision, 31 December 2026). */
+const SAME_AND_MORE = {
+  place: { place: ['same as before', 'same kitchen', 'the same room', `same ${PRIVATE} garden`] },
+  outfit: {
+    upper: ['same as before', 'same shirt', 'the same', `same ${PRIVATE} jacket, now wet`], lower: ['same as before', 'same jeans as earlier', 'Same skirt'],
+    shoes: ['same as before', 'same boots', 'none'], accessories: ['same as before', 'same ring', 'none'],
+  },
+};
 const MIXED = both(['shirt and jeans', 'jacket', 'red dress', 'skirt']);
 const [YES, NO, UNCLEAR] = ['yes', 'no', 'unclear'];
 
@@ -47,7 +55,8 @@ const KINDS_OF_KIN = {
   'writes bad JSON': { ...HABITS[SOME_SLIPS], cut: 0.3 },
   slow: { ...HABITS.usual, slow: 80000 },
   'mixes the parts': { ...HABITS.mixed, parts: { outfit: { ...MIXED, shoes: named(['boots', 'shirt and jeans']), accessories: ['none', ...named(['red dress'])] } } },
-  'says same': HABITS.same, 'explains and strays': HABITS['explains and strays'], 'explains and copies': HABITS['explains and copies'],
+  'says same': HABITS.same, 'says same and more': { ...HABITS.mixed, parts: SAME_AND_MORE },
+  'explains and strays': HABITS['explains and strays'], 'explains and copies': HABITS['explains and copies'],
   'writes odd texts': { ...HABITS.usual, parts: ODD }, 'writes very much': { ...HABITS.usual, parts: LONG, copies: 0.6 },
 };
 const PLAIN = { outfit: {

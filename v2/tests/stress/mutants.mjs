@@ -773,7 +773,7 @@ const JUDGES = {
   ],
   outfit: [judge('rules.mjs', '--outfit', '--worlds', 100, '--days', 4)],
   clothes: [
-    judge('stories.mjs', '--guide', 'clothes'), judge('clothes.mjs', '--worlds', 28), judge('clothes-faults.mjs', '--day', 'a day', '--start', '10:15'),
+    judge('stories.mjs', '--guide', 'clothes'), judge('clothes.mjs', '--worlds', 30), judge('clothes-faults.mjs', '--day', 'a day', '--start', '10:15'),
     judge('clothes-chaos.mjs', '--worlds', 60),
   ],
   'clothes-cards': [judge('panel-clothes.mjs'), judge('panel-cards.mjs')],

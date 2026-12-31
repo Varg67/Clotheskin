@@ -42,6 +42,7 @@ const OF_WHAT_IS_KEPT = [
   [OUTFIT_MODEL, '{ ...worn, ...confirmedNow(at) }', '{ ...worn, ...confirmedNow(at), since: last?.since ?? at }'],
   [OUTFIT_MODEL, 'upper !== null || lower !== null', 'upper !== null && lower !== null'],
   [OUTFIT_MODEL, 'if (same !== YES) return checked;', ''],
+  [FIELD, "!isSameText(text, 'same')", "!isSameText(text, 'same') && !isSameText(text, 'same as before')"], // that stays as written
   [FIELD, 'saved !== null && saved.status !== ANSWER_STATUS.CHANGED', 'saved !== null'],
   [PLACE_MODEL, 'actionAt: action === null ? null : at', 'actionAt: at'],
   [PLACE_MODEL, 'const now = { action,', 'const now = { action: action ?? last?.action ?? null,'],

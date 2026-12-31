@@ -45,7 +45,7 @@ const PARTS = [
   ['sleep-zones.mjs'],
   ['chaos.mjs', '--sleep', '--worlds', 1300],
   ['clothes.mjs', '--worlds', 400],
-  ['clothes.mjs', '--quiet', '--worlds', 14, '--days', 120],
+  ['clothes.mjs', '--quiet', '--worlds', 15, '--days', 120],
   ['clothes.mjs', '--kins', 100, '--kind', 'writes very much', '--worlds', 6, '--days', 40],
   ...['a day', 'an evening'].map((day) => ['clothes-faults.mjs', '--day', day]),
   ['clothes-chaos.mjs', '--worlds', 1500],

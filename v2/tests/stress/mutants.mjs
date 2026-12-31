@@ -823,7 +823,8 @@ async function noticedBy(mutant, judges) {
 
 const counts = {};
 const objecting = [];
-for (const judges of groups.map((group) => JUDGES[group])) {
+const isFirstShare = part.share === 1; // the same for every share, and it takes some minutes: once in a group is enough
+for (const judges of isFirstShare ? groups.map((group) => JUDGES[group]) : []) {
   const objection = await noticedBy(NONE, judges);
   if (!objection) continue;
   objecting.push(judges);

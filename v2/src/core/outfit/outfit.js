@@ -63,8 +63,8 @@ function partsInFull(saved, asked, written) {
   const alone = withSaved(known, written, (part) => isSameText(written[part], 'same'));
   if (asked === YES_EXPLAINED) return alone;
   const addsNothing = (part, words) => {
-    const names = known[part] === null || isGarment(known[part]) ? PARTS[part] : []; // `same shoes` says that there are some
-    return pointsBack(written[part], [...names, ...words]) || namesAgainInShort(written[part], known[part]);
+    const isNone = known[part] !== null && !isGarment(known[part]); // `same shoes` and `same clothes` say that there are some
+    return pointsBack(written[part], isNone ? [] : [...PARTS[part], ...words]) || namesAgainInShort(written[part], known[part]);
   };
   const isUpper = addsNothing('upper', ['above', 'one', ...WHOLE]);
   const isBare = !isGarment(upper) || saysOnePiece(upper);

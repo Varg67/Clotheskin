@@ -82,7 +82,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 30/12/2026 | Aceitos como limite mais dois casos raros da leitura: a barra antes do nome do campo, e a citação com barra dentro de outra resposta |
 | 30/12/2026 | A última conferência da bateria terminou bem, sem defeito novo no app. O sonho é beta |
 | 31/12/2026 | Quando o Kin acorda e volta a dormir no mesmo sono, a roupa é perguntada mais uma vez. Completa a decisão de 26/12 |
-| 31/12/2026 | Tratar "same as before" e "same shirt" como o que estava salvo. **Desfeita no mesmo dia:** duas versões da regra mostravam como certa uma roupa ou um lugar que o Kin já tinha deixado. O caminho volta ao dono |
+| 31/12/2026 | Tratar "same as before" e "same shirt" como o que estava salvo. **Desfeita no mesmo dia:** duas versões da regra mostravam como certa uma roupa ou um lugar que o Kin já tinha deixado |
 | 31/12/2026 | No lugar disso, a pergunta da roupa pede o nome completo de cada peça quando algo mudou: "no, and name every item in full, also those that stayed." O app não adivinha |
 | 31/12/2026 | As mensagens de instalação servem também para atualizar e ficam mais curtas. O guia do dia do teste passa a cobrir o sono, o sonho e os avisos |
 | 31/12/2026 | Aceitos como limite os outros pontos da revisão geral. Estão na lista abaixo |

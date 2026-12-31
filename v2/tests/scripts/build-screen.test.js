@@ -34,12 +34,12 @@ test('without a repeated name it builds the file of the app', () => {
 
 test('a name that two sources declare stops the build, and is named with both files', () => {
   const pairs = [
-    ['function inFull() {}\n', 'function inFull() {}\n'], ['export function inFull() {}\n', 'async function inFull() {}\n'], ['const inFull = 1;\n', 'export function inFull() {}\n'],
-    ['export const inFull = 1;\n', 'const inFull = 2;\n'],
+    ['function namedTwice() {}\n', 'function namedTwice() {}\n'], ['export function namedTwice() {}\n', 'async function namedTwice() {}\n'], ['const namedTwice = 1;\n', 'export function namedTwice() {}\n'],
+    ['export const namedTwice = 1;\n', 'const namedTwice = 2;\n'],
   ];
   for (const pair of pairs) {
     const { status, stderr } = build(...pair);
     assert.notEqual(status, 0, pair.join());
-    assert.match(stderr, /core\/outfit\/outfit\.js: 'inFull' has already been declared, in core\/place\/place\.js/);
+    assert.match(stderr, /core\/outfit\/outfit\.js: 'namedTwice' has already been declared, in core\/place\/place\.js/);
   }
 });

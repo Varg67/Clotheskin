@@ -143,30 +143,4 @@ A tela mostra o que está salvo do Kin escolhido, depois da resposta das 10:15.
 | 85 | Play às 21:02. Dorme às 23:15, e a única pergunta da roupa desse sono, às 00:15, falha | A roupa do dia fica a noite toda, não confirmada (limite aceito). O app pergunta de novo às 08:30, depois do sonho das 07:30 |
 | 86 | Dorme às 23:15. Às 00:15 a roupa é perguntada. À 01:15 diz que não dorme, às 02:15 dorme, e de novo diz que não às 03:15 e dorme às 04:15 | Uma pergunta da roupa depois de cada volta a dormir, e só uma. Acordado, à 01:15 e às 03:15, a roupa é perguntada como sempre |
 
-## "Same" com outras palavras
-
-A resposta é a das 10:15, com "no" em `same_outfit` ou `same_place`. O que não é dito aqui vem como "none" ou igual.
-
-| | O que ele escreve | O que tem que acontecer |
-|---|---|---|
-| 87 | "same as before", "still the same", "the same as last time" ou "same outfit" em cima, e "none" nos sapatos | Fica "white shirt", e só os sapatos mudam |
-| 88 | "same shirt" em cima, "same jeans as before" embaixo | "white shirt" e "jeans" |
-| 89 | "same blue shirt" ou "same shirt, now wet" em cima | Como ele escreveu |
-| 90 | Salvo "black jacket over white shirt". "same white shirt" em cima | Como ele escreveu: a jaqueta pode ter saído |
-| 91 | Salvos "ring, watch" nos acessórios. "same ring" | Como ele escreveu |
-| 92 | Salvo um vestido, "red dress". "same dress" nos dois, ou "same dress" ou "same one piece" só embaixo, com "none" ou "unknown" em cima | O vestido salvo, uma peça só |
-| 93 | "same as before" no primeiro envio, sem nada salvo | Desconhecido, e nunca salvo como roupa |
-| 94 | "same place", "same kitchen" ou "same room as before" no lugar | "kitchen", a contar das 10:15 |
-| 95 | Salvo "Ana's house", "kitchen in Ana's house" ou "balcony overlooking the beach". "same house" ou "same beach" no lugar | Como ele escreveu: pode ser outro cômodo, ou outro lugar |
-| 96 | "same as before" na ação | Como ele escreveu: a ação não tem "same" |
-| 97 | "yes, still", com "same shirt" e o resto copiado. O mesmo no lugar: "yes, but in the garden now", com "same place" | Fica o salvo, não confirmado: a explicação pode desmentir o "yes" |
-| 98 | "blue pajamas" em cima, e "same as above", "same one" ou "same outfit" embaixo | Como ele escreveu. O jeans não volta |
-| 99 | "same outfit" em cima, embaixo e nos acessórios, "none" nos sapatos | A roupa salva, sem os sapatos. Os acessórios continuam "none" |
-| 100 | "same as above" embaixo, nos sapatos ou nos acessórios, com qualquer coisa em cima, como "none" ou "same shirt" | Como ele escreveu. Nada do que estava salvo volta |
-| 101 | Salvo "red dress", uma peça. "none" em cima e nos sapatos, só "same" ou "same as before" embaixo | O vestido não fica: em cima "none", embaixo desconhecido |
-| 102 | Salvo "cardigan atop white shirt". "same white shirt" em cima | Como ele escreveu |
-| 103 | "blue shirt" em cima, "same as before" embaixo, "same ones" nos sapatos | A camisa nova, com "jeans" e "sneakers" |
-| 104 | Salvo "red dress", uma peça. "black jacket" em cima, "same dress" ou "same as before" embaixo | Duas partes, como ele escreveu |
-| 105 | Nenhum sapato, ou nada vestido: "none" salvo. "same shoes", ou "same clothes" em cima | Como ele escreveu |
-
-Nestes outros casos o guia não diz o que é certo, e os testes não julgam: uma lista dentro de um campo, a cópia de um texto com aspas, o cartão da roupa quando `outfit.json` não pôde ser salvo, e a frase "The app asks again after the next reply." quando a pergunta seguinte é a do sonho. São limites que o dono aceitou em 31/12/2026.
+Nestes outros casos o guia não diz o que é certo, e os testes não julgam: "same shirt" ou "same as before" em vez de só "same", que esperam a decisão do dono, uma lista dentro de um campo, a cópia de um texto com aspas, o cartão da roupa quando `outfit.json` não pôde ser salvo, e a frase "The app asks again after the next reply." quando a pergunta seguinte é a do sonho. Os outros são limites que o dono aceitou em 31/12/2026.

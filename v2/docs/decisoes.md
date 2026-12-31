@@ -82,7 +82,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 30/12/2026 | Aceitos como limite mais dois casos raros da leitura: a barra antes do nome do campo, e a citação com barra dentro de outra resposta |
 | 30/12/2026 | A última conferência da bateria terminou bem, sem defeito novo no app. O sonho é beta |
 | 31/12/2026 | Quando o Kin acorda e volta a dormir no mesmo sono, a roupa é perguntada mais uma vez. Completa a decisão de 26/12 |
-| 31/12/2026 | "same" com palavras que não dizem nada novo, como "same as before" ou "same shirt", quer dizer o que estava salvo |
+| 31/12/2026 | Tratar "same as before" e "same shirt" como o que estava salvo. **Desfeita no mesmo dia:** duas versões da regra mostravam como certa uma roupa ou um lugar que o Kin já tinha deixado. O caminho volta ao dono |
 | 31/12/2026 | As mensagens de instalação servem também para atualizar e ficam mais curtas. O guia do dia do teste passa a cobrir o sono, o sonho e os avisos |
 | 31/12/2026 | Aceitos como limite os outros pontos da revisão geral. Estão na lista abaixo |
 
@@ -147,7 +147,6 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Numa viagem que muda o fuso durante o sono, o app volta na hora do fuso de antes.
 - Se a única pergunta da roupa da noite falhar, a roupa do dia fica até de manhã, com "Outfit not confirmed". Tentar de novo pediria mais um envio de madrugada, antes do descanso.
 - Se a roupa não puder ser salva, o cartão mostra a última confirmação, com a hora dela, e a resposta seguinte corrige.
-- "same pants", com "jeans" salvo, fica escrito assim: o app não tem uma lista de roupas.
 - Um lugar ou uma roupa com aspas no texto, copiado ao lado de um "yes" explicado ou sem o "yes", conta como diferente.
 - Depois de uma noite sem resposta clara sobre a roupa, o cartão promete a pergunta cedo demais: a do sonho vem antes.
 - O cartão do sono pode dizer "from about 1 Dec, 23:15 to about 07:30", com o dia só na primeira hora.

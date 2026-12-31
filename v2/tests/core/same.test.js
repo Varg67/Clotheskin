@@ -1,81 +1,72 @@
-// The rule is in v2/docs/modules/communication.md, "`same` with more words"; the stories are in cenarios-roupa-lugar.md.
+// The rule is in v2/docs/modules/communication.md, "`same` with more words"; whole replies are in run/same-stories.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEFT_OUT, YES_EXPLAINED } from '../../src/core/field.js';
-import { inFull } from '../../src/core/same.js';
+import { namesAgain, namesAgainInShort, pointsBack } from '../../src/core/same.js';
 
-const NAMES = ['top', 'outfit'];
 const SHIRT = 'white shirt';
-/** What a field stands for, when `saved` is what was saved in it and the Kin answered a no. */
-const read = (text, saved = SHIRT, asked = 'no') => inFull(text, saved, asked, { names: NAMES });
-const staysAsWritten = (texts, saved = SHIRT) => { for (const text of texts) assert.equal(read(text, saved), text, `${text}, saved: ${saved}`); };
-const isTheSaved = (texts, saved = SHIRT) => { for (const text of texts) assert.equal(read(text, saved), saved, `${text}, saved: ${saved}`); };
+const NAMES = ['top', 'outfit'];
 
-test('a text that does not begin with same is what the Kin wrote', () => {
-  staysAsWritten(['white shirt', 'none', 'shirt, same as before', 'not the same', 'samey shirt', 'sameshirt', 'my same shirt', 'the shirt', 'the', '...', ' White Shirt. ',
-    'as before', 'exactly as before', 'almost the same', 'still not the same', 'still wearing the same shirt', 'exactly', 'still']);
-  assert.equal(read(null), null);
-});
-
-test('words that only point back add nothing (story 87)', () => {
-  isTheSaved(['same', ' SAME. ', 'the same', 'same as before', 'the same as last time', 'Same as the one above.', 'same as previously', 'same as earlier', 'same as saved',
-    'same, still', 'same ones', '"same"', 'same!', 'same – as before…', 'same-as-before', 'same\nas  before',
-    'still the same', 'Still same.', 'exactly the same', 'still exactly the same as before', 'the exactly same one', 'same exactly']);
-});
-
-test('one word that names the field, and no thing, adds nothing either', () => {
-  isTheSaved(['same top', 'the same outfit', 'same outfit as before', 'Same TOP!'], 'red cardigan');
-  staysAsWritten(['same shoes', 'same place', 'same tops', 'same top outfit', 'same red top'], 'red cardigan');
-});
-
-test('the saved text again is the saved one, whatever the capitals and the signs between its words (story 88)', () => {
-  isTheSaved(['same white shirt', 'the same White-Shirt.', 'same (white shirt)', 'same white shirt as last time']);
-  isTheSaved(['same ring, watch', 'same Ring / Watch as before'], 'ring, watch');
-  isTheSaved(['same black jacket over white shirt'], 'black jacket over white shirt');
-  isTheSaved(['same black jacket over the white shirt', 'the same black jacket over white shirt'], 'The black jacket over the white shirt');
-  isTheSaved(['still the same shirt', 'exactly the same white shirt']);
-  isTheSaved(['same last one', 'same shirt', 'same white shirt'], 'the last white shirt');
-  isTheSaved(['same saia lápis', 'same lápis'], 'saia lápis');
-  isTheSaved(['same none'], 'none');
-});
-
-test('the last words of a saved text that names one thing are the saved one (story 88)', () => {
-  isTheSaved(['same shirt', 'the same shirt as before', 'same linen shirt', 'same Shirt, still'], 'white linen shirt');
-  isTheSaved(["same Ana's house", 'same house'], 'Ana’s house');
-  isTheSaved(['same T-shirt'], 'old t-shirt');
-});
-
-test('any other word beside it stays as written (stories 89 and 95)', () => {
-  staysAsWritten(['same blue shirt', 'same shirt, now wet', 'same style as Ana', 'same white', 'same hirt', 'same very white shirt', 'same one piece', 'same white shirt and a hat',
-    'Same-day shirt', 'same, but wet', 'same? no', 'same shirt or not', 'same same']);
-  staysAsWritten(['same pants'], 'jeans');
-});
-
-test('the last words of a saved text that names more than one thing stay as written (stories 90, 91 and 95)', () => {
-  staysAsWritten(['same white shirt', 'same shirt'], 'black jacket over white shirt');
-  staysAsWritten(['same ring', 'same watch'], 'ring, watch');
-  staysAsWritten(['same house'], "kitchen in Ana's house");
-  for (const sign of [',', ';', '+', '&', '/']) staysAsWritten(['same watch'], `ring ${sign}watch`);
-  for (const dash of [' - ', ' – ', '— ', ' -']) staysAsWritten(['same watch'], `ring${dash}watch`);
-  const between = ['and', 'or', 'plus', 'with', 'without', 'over', 'under', 'above', 'below', 'beneath', 'in', 'inside', 'outside', 'on', 'at', 'of', 'by', 'near',
-    'beside', 'behind', 'between', 'next', 'to', 'from', 'for', 'AND'];
-  for (const word of between) staysAsWritten(['same watch'], `ring ${word} watch`);
-  staysAsWritten(['same house'], "bench outside Ana's house");
-  for (const saved of ['inland watch', 'ring-watch', 'gold–black watch']) isTheSaved(['same watch'], saved);
-});
-
-test('with nothing saved, or a question that went without it, only same is unknown (story 93)', () => {
-  for (const [saved, asked] of [[null, 'no'], [null, LEFT_OUT], [null, undefined], ['white shirt', undefined]]) {
-    const after = (text) => inFull(text, saved, asked, { names: NAMES });
-    for (const text of ['same', 'the same as before', 'same outfit', 'same top as before']) assert.equal(after(text), null, text);
-    for (const text of ['same shirt', 'same white shirt', 'same shoes', 'shirt']) assert.equal(after(text), text);
+test('a text that does not begin with same is never read as same', () => {
+  const texts = ['white shirt', 'none', 'shirt, same as before', 'not the same', 'samey shirt', 'sameshirt', 'my same shirt', 'the shirt', 'the',
+    '...', ' White Shirt. ', 'as before', 'exactly as before', 'almost the same', 'still not the same', 'still wearing the same shirt', 'exactly', 'still', 'top', null];
+  for (const text of texts) {
+    const read = [pointsBack(text, NAMES), namesAgain(text, SHIRT), namesAgainInShort(text, SHIRT)];
+    assert.deepEqual(read, [false, false, false], String(text));
   }
-  for (const asked of ['yes', 'no', null, LEFT_OUT, YES_EXPLAINED]) assert.equal(read('same shirt', 'white shirt', asked), 'white shirt', String(asked));
 });
 
-test('the words can be compared with other texts than the one that they stand for', () => {
-  const after = (text) => inFull(text, 'one piece', 'no', { names: NAMES, comparedWith: ['red dress', 'one piece'] });
-  for (const text of ['same', 'same dress', 'the same red dress', 'same outfit', 'same one piece', 'same One-Piece as before']) assert.equal(after(text), 'one piece', text);
-  for (const text of ['same blue dress', 'same red', 'same red one piece', 'one piece', 'One-piece']) assert.equal(after(text), text);
-  assert.equal(inFull('same dress', 'one piece', 'no', { names: NAMES, comparedWith: [null] }), 'same dress');
+test('words that only point back leave nothing (story 87)', () => {
+  const texts = ['same', ' SAME. ', 'the same', 'same as before', 'the same as last time', 'same as previously', 'same as earlier', 'same as saved', 'same, still', 'same ones', '"same"',
+    'same!', 'same – as before…', 'same-as-before', 'same\nas  before', 'still the same', 'Still same.', 'exactly the same', 'still exactly the same as before', 'same exactly'];
+  for (const text of texts) assert.ok(pointsBack(text, []), text);
+  for (const text of ['same one', 'same as above', 'same as yesterday', 'same outfit', 'same, but wet', 'same? no', 'same same']) assert.ok(!pointsBack(text, []), text);
+});
+
+test('one word that names the field leaves nothing either', () => {
+  for (const text of ['same top', 'the same outfit', 'same outfit as before', 'Same TOP!']) assert.ok(pointsBack(text, NAMES), text);
+  for (const text of ['same shoes', 'same tops', 'same top outfit', 'same red top']) assert.ok(!pointsBack(text, NAMES), text);
+});
+
+test('the whole saved text again, whatever the capitals and the signs between its words (story 88)', () => {
+  const again = [
+    [SHIRT, ['same white shirt', 'the same White-Shirt.', 'same (white shirt)', 'same white shirt as last time', 'exactly the same white shirt']],
+    ['ring, watch', ['same ring, watch', 'same Ring / Watch as before']],
+    ['The black jacket over the white shirt', ['same black jacket over white shirt', 'same black jacket over the white shirt']],
+    ['saia lápis', ['same saia lápis']],
+    ["Ana's house", ['same Ana’s house']],
+    ['none', ['same none']],
+  ];
+  for (const [saved, texts] of again) for (const text of texts) {
+    assert.deepEqual([namesAgain(text, saved), namesAgainInShort(text, saved)], [true, true], text);
+  }
+  for (const text of ['same shirt', 'same blue shirt', 'same white', 'same very white shirt', 'same white shirt, now wet', 'same', 'same as before']) assert.ok(!namesAgain(text, SHIRT), text);
+  for (const text of ['same shirt', 'same none']) assert.deepEqual([namesAgain(text, null), namesAgainInShort(text, null)], [false, false], 'nothing is saved');
+});
+
+test('in short, the last words of one thing of at most four words (story 88)', () => {
+  const again = [[SHIRT, 'same shirt'], [SHIRT, 'the same shirt as before'], ['old white linen shirt', 'same linen shirt'], ['Old T-shirt', 'same t-shirt'], ["Ana's ring", 'same ring'], ['ring-watch', 'same watch']];
+  for (const [saved, text] of again) assert.ok(namesAgainInShort(text, saved), `${text}, saved: ${saved}`);
+  const others = [
+    [SHIRT, 'same blue shirt'], [SHIRT, 'same shirt, now wet'], [SHIRT, 'same style as Ana'], [SHIRT, 'same white'], [SHIRT, 'same hirt'], [SHIRT, 'Same-day shirt'], [SHIRT, 'same one piece'],
+    ['jeans', 'same pants'], ['very old white linen shirt', 'same shirt'], ['very old white linen shirt', 'same linen shirt'],
+  ];
+  for (const [saved, text] of others) assert.ok(!namesAgainInShort(text, saved), `${text}, saved: ${saved}`);
+});
+
+test('the last words of a saved text that names more than one thing may be all that is left (stories 90, 91 and 102)', () => {
+  const two = [
+    ['ring, watch', 'same watch'], ['cardigan; white shirt', 'same white shirt'], ['cardigan + white shirt', 'same shirt'], ['ring & watch', 'same watch'], ['cardigan/white shirt', 'same shirt'],
+    ['cardigan - white shirt', 'same white shirt'], ['ring – watch', 'same watch'], ['cardigan— white shirt', 'same white shirt'], ['cardigan —white shirt', 'same white shirt'],
+    ['cardigan and white shirt', 'same white shirt'], ['Cardigan AND white shirt', 'same white shirt'], ['shorts or jeans', 'same jeans'], ['shirt plus tie', 'same tie'], ['jacket with white shirt', 'same white shirt'],
+    ['boots without socks', 'same socks'], ['jacket over white shirt', 'same white shirt'], ['shirt under black jacket', 'same black jacket'], ['shirt underneath black jacket', 'same black jacket'],
+    ['skirt above leggings', 'same leggings'], ['jeans below long shirt', 'same shirt'], ['tights beneath jeans', 'same jeans'], ['cardigan atop white shirt', 'same white shirt'],
+    ['bag across blue shirt', 'same shirt'], ['scarf against white shirt', 'same shirt'], ['chain along black belt', 'same belt'], ['sweater around waist', 'same waist'], ['badge at collar', 'same collar'],
+    ['flower behind left ear', 'same ear'], ['ring beside gold ring', 'same gold ring'], ['pendant between gold chains', 'same gold chains'], ['robe by Ana', 'same Ana'], ['shirt covered by jacket', 'same jacket'],
+    ['shirt covered apron', 'same apron'], ['jacket covering white shirt', 'same white shirt'], ['watch facing palm', 'same palm'], ['shorts for pajamas', 'same pajamas'], ['shirt from old pajamas', 'same pajamas'],
+    ['feet in wool socks', 'same socks'], ['socks inside black boots', 'same black boots'], ['jeans into black boots', 'same black boots'], ['cardigan layered white shirt', 'same white shirt'],
+    ['pendant near silver necklace', 'same necklace'], ['ring next gold ring', 'same gold ring'], ['pair of black boots', 'same black boots'], ['cardigan on white shirt', 'same white shirt'],
+    ['brooch onto wool coat', 'same coat'], ['ring opposite gold watch', 'same watch'], ['collar outside black sweater', 'same sweater'], ['neckline overlooking lace bra', 'same bra'], ['belt through black jeans', 'same jeans'],
+    ['sweater tied waist', 'same waist'], ['strap to white bag', 'same bag'], ['shirt tucked black jeans', 'same black jeans'], ['shawl upon grey dress', 'same grey dress'], ['jacket worn white shirt', 'same shirt'],
+  ];
+  for (const [saved, text] of two) assert.ok(!namesAgainInShort(text, saved), `${text}, saved: ${saved}`);
 });

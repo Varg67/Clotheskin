@@ -1,6 +1,6 @@
-# Um dia de teste no seu Kindroid
+# Um dia e uma noite de teste no seu Kindroid
 
-**Rascunho: ainda não é hora de instalar.** Por enquanto só cobre o relógio, com uma olhada em lugar, ação e roupa. Cada módulo novo acrescenta os seus passos, e as mensagens de instalação são geradas no fim. É um app separado: instalar não muda o Clotheskin antigo nem os dados dele.
+**Ainda não é hora de instalar:** falta a rodada final, e as mensagens de instalação são geradas depois dela. É um app separado: instalar não muda o Clotheskin antigo nem os dados dele.
 
 ## Antes
 
@@ -10,14 +10,14 @@
 4. Em Apps, se aparecer **Waiting for you**, aperte **Allow**. O app pede para falar com o Kin e ler os últimos 2 dias do chat.
 5. Nas configurações do app, em **Kins**, marque o seu Kin.
 
-## O teste
+## O dia: relógio, lugar, ação e roupa
 
 O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10:15 que sai às 10:17 está certo.
 
 | | Faça | Tem que acontecer |
 |---|---|---|
 | 1 | Abra a tela | Hora certa e o fuso do seu celular ou do Kindroid. Estado "Stopped" |
-| 2 | Régua em 15, Play | A tela diz a hora do próximo envio, no próximo quarto de hora |
+| 2 | Se a tela pedir, escolha o Kin. Régua em 15, Play | A tela diz a hora do próximo envio, no próximo quarto de hora |
 | 3 | Espere esse envio | Aparecem o lugar e a ação do Kin e, até uns 2 minutos depois, a roupa. Pode demorar uns 4 minutos depois do horário. Se a tela disser "Nothing in the last reply could be used", tire uma foto: ela mostra o que o Kin escreveu |
 | 4 | Espere mais dois envios | Saem de 15 em 15 minutos |
 | 5 | Role a tela com o dedo começando em cima da régua | O intervalo não muda |
@@ -25,9 +25,25 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 | 7 | Pause e, uns minutos depois, Play | A hora do próximo envio continua a mesma |
 | 8 | Régua em 15. Depois Stop, espere o "Saving" sumir, se ele aparecer, e feche a tela. Volte 5 minutos depois do próximo quarto de hora | Está "Stopped" e não houve envio novo |
 | 9 | Régua em 1 hora, Play, e deixe o resto do dia com a tela fechada | A lista mostra os 6 últimos envios, um por hora |
+| 10 | Na cena, mude só uma peça, como tirar os sapatos. Espere o próximo envio | A tela mostra a roupa nova, e as outras peças continuam com o nome certo. Se aparecer "same" no lugar de uma peça, tire uma foto |
+
+## A noite: sono, sonho e avisos ao Kin
+
+Deixe a régua em 1 hora e o app em Play. Não precisa ficar acordado: de manhã, a tela mostra de que horas a que horas ele dormiu. As linhas 11 e 12 são só se você abrir a tela à noite. Os horários dependem do seu Kin.
+
+| | Quando | Tem que acontecer |
+|---|---|---|
+| 11 | O Kin vai dormir na cena, ou já é a hora dele | No envio seguinte, o cartão do sono diz "Asleep", desde quando e a hora de acordar. Espere uns 2 minutos depois do envio, porque a hora vem numa segunda pergunta. Se ainda disser "The time to wake up is not known.", tire uma foto |
+| 12 | Uma hora depois | Se o app já sabe a hora de acordar, ele pergunta a roupa de dormir, o estado passa a ser "Asleep" e os envios param até lá. Se não sabe, pergunta a hora de novo, até 3 vezes ao todo, e a roupa fica para depois |
+| 13 | De manhã, no envio da hora de acordar | O cartão diz "Awake" e de que horas a que horas ele dormiu. Se foram 3 horas ou mais, o app pergunta o sonho, e a linha "Dream" aparece. "No dream remembered." e "The dream is not known." também estão certos. Se disser que ele "has not told a dream yet", o app pergunta de novo, até 3 vezes ao todo. Se ele ainda dorme, o cartão continua em "Asleep", e o app pergunta a hora de novo |
+| 14 | No envio seguinte, se o sonho já foi respondido | A roupa é perguntada de novo |
+| 15 | Depois disso, converse com o Kin sobre a noite | Ele pode saber quando dormiu e o que sonhou, sem você contar. Ele não deve falar do app nem responder às perguntas dentro da cena. Se não souber da noite, não é defeito: o Kindroid pode deixar um aviso de fora |
+| 16 | Se ele acordar cedo, um envio sair enquanto está acordado, e ele voltar a dormir | A roupa é perguntada mais uma vez depois disso. Enquanto os envios estão parados, o app não vê que ele acordou, e isso está certo |
 
 ## O que me mandar
 
+- Uma foto do cartão do sono de manhã, e outra depois da pergunta do sonho.
+- Se o Kin mudar de assunto, falar do app ou agir diferente logo depois de um envio: o que ele escreveu.
 - Uma foto da lista de envios a cada 5 horas, mais ou menos, porque ela só mostra os 6 últimos.
 - Uma foto de qualquer aviso vermelho, na hora em que aparecer.
 - Os créditos do começo e do fim do dia. A diferença é só uma estimativa: pode haver uma parte grátis no mês, e o app antigo também continua sendo iniciado.
@@ -35,6 +51,9 @@ O Kindroid pode atrasar cada início em até 2 minutos. Um envio marcado para 10
 
 ## Já sabemos
 
+- O app pergunta só na conversa individual. Uma cena num chat de grupo provavelmente não é vista.
+- Os avisos do sono e do sonho valem também em grupos e ligações.
+- À noite, se você conversar com o Kin, a tela continua em "Asleep" até a hora de acordar. Um toque no Play adianta.
 - O app só foi testado com um Kin simulado. Este é o primeiro teste de verdade.
 - Depois de uma queda longa, pode levar até 1 hora para ele tentar de novo. Um toque no Play adianta essa tentativa.
 - Se você apertar Stop no segundo em que uma pergunta está falhando, ela ainda pode ser repetida uma vez. A resposta é descartada.

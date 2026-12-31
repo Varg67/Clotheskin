@@ -149,15 +149,15 @@ A resposta é a das 10:15, com "no" em `same_outfit` ou `same_place`. O que não
 
 | | O que ele escreve | O que tem que acontecer |
 |---|---|---|
-| 87 | "same as before", "the same as last time" ou "same outfit" em cima, e "none" nos sapatos | Fica "white shirt", e só os sapatos mudam |
+| 87 | "same as before", "still the same", "the same as last time" ou "same outfit" em cima, e "none" nos sapatos | Fica "white shirt", e só os sapatos mudam |
 | 88 | "same shirt" em cima, "same jeans as before" embaixo | "white shirt" e "jeans" |
 | 89 | "same blue shirt" ou "same shirt, now wet" em cima | Como ele escreveu |
 | 90 | Salvo "black jacket over white shirt". "same white shirt" em cima | Como ele escreveu: a jaqueta pode ter saído |
 | 91 | Salvos "ring, watch" nos acessórios. "same ring" | Como ele escreveu |
-| 92 | Salvo um vestido, "red dress". "same dress" nos dois | O vestido salvo, uma peça só |
+| 92 | Salvo um vestido, "red dress". "same dress" nos dois, ou só embaixo, com "none" ou "unknown" em cima | O vestido salvo, uma peça só |
 | 93 | "same as before" no primeiro envio, sem nada salvo | Desconhecido, e nunca salvo como roupa |
 | 94 | "same place", "same kitchen" ou "same room as before" no lugar | "kitchen", a contar das 10:15 |
-| 95 | Salvo "kitchen in Ana's house". "same house" no lugar | Como ele escreveu: pode ser outro cômodo |
+| 95 | Salvo "kitchen in Ana's house", ou "bench outside Ana's house". "same house" no lugar | Como ele escreveu: pode ser outro cômodo |
 | 96 | "same as before" na ação | Como ele escreveu: a ação não tem "same" |
 | 97 | "yes, still", com "same shirt" e o resto copiado | É um "sim" |
 

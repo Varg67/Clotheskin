@@ -34,7 +34,7 @@ Deixe a régua em 1 hora e o app em Play. Não precisa ficar acordado: de manhã
 | | Quando | Tem que acontecer |
 |---|---|---|
 | 11 | O Kin vai dormir na cena, ou já é a hora dele | No envio seguinte, o cartão do sono diz "Asleep", desde quando e a hora de acordar. Espere uns 2 minutos depois do envio, porque a hora vem numa segunda pergunta. Se ainda disser "The time to wake up is not known.", tire uma foto |
-| 12 | Uma hora depois | Se o app já sabe a hora de acordar, ele pergunta a roupa de dormir, o estado passa a ser "Asleep" e os envios param até lá. Se não sabe, pergunta a hora de novo, até 3 vezes, e a roupa fica para depois |
+| 12 | Uma hora depois | Se o app já sabe a hora de acordar, ele pergunta a roupa de dormir, o estado passa a ser "Asleep" e os envios param até lá. Se não sabe, pergunta a hora de novo, até 3 vezes ao todo, e a roupa fica para depois |
 | 13 | De manhã, no envio da hora de acordar | O cartão diz "Awake" e de que horas a que horas ele dormiu. Se foram 3 horas ou mais, o app pergunta o sonho, e a linha "Dream" aparece. "No dream remembered." e "The dream is not known." também estão certos. Se disser que ele "has not told a dream yet", o app pergunta de novo, até 3 vezes ao todo. Se ele ainda dorme, o cartão continua em "Asleep", e o app pergunta a hora de novo |
 | 14 | No envio seguinte, se o sonho já foi respondido | A roupa é perguntada de novo |
 | 15 | Depois disso, converse com o Kin sobre a noite | Ele pode saber quando dormiu e o que sonhou, sem você contar. Ele não deve falar do app nem responder às perguntas dentro da cena. Se não souber da noite, não é defeito: o Kindroid pode deixar um aviso de fora |

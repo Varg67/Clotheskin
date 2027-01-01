@@ -87,6 +87,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 31/12/2026 | As mensagens de instalação servem também para atualizar e ficam mais curtas. O guia do dia do teste passa a cobrir o sono, o sonho e os avisos |
 | 31/12/2026 | Aceitos como limite os outros pontos da revisão geral. Os que aparecem no uso estão na lista abaixo |
 | 01/01/2027 | A rodada final da revisão geral não achou defeito no app. Roupa e lugar e ação são beta |
+| 01/01/2027 | O dono aprovou a instalação. A versão 2.0.0 está no Kindroid dele, no commit `fff4a5648108cef495b841e988b9623fcd04be8d`. Os primeiros envios funcionaram |
 
 ## Limites conhecidos, deixados como estão
 
@@ -165,4 +166,4 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 ## Em aberto
 
 - Você usa o Kin em chats de grupo? Até a resposta, isso fica como limite conhecido.
-- A instalação espera a aprovação do dono.
+- O nome curto (short name) com que o app foi instalado ainda não foi anotado. A próxima atualização precisa dele.

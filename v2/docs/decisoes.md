@@ -85,8 +85,8 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 31/12/2026 | Tratar "same as before" e "same shirt" como o que estava salvo. **Desfeita no mesmo dia:** duas versões da regra mostravam como certa uma roupa ou um lugar que o Kin já tinha deixado |
 | 31/12/2026 | No lugar disso, a pergunta da roupa pede o nome completo de cada peça quando algo mudou: "no, and name every item in full, also those that stayed." O app não adivinha |
 | 31/12/2026 | As mensagens de instalação servem também para atualizar e ficam mais curtas. O guia do dia do teste passa a cobrir o sono, o sonho e os avisos |
-| 31/12/2026 | Aceitos como limite os outros pontos da revisão geral. Estão na lista abaixo |
-| 01/01/2027 | A rodada final da revisão geral terminou sem defeito no app. Roupa e lugar e ação são beta |
+| 31/12/2026 | Aceitos como limite os outros pontos da revisão geral. Os que aparecem no uso estão na lista abaixo |
+| 01/01/2027 | A rodada final da revisão geral não achou defeito no app. Roupa e lugar e ação são beta |
 
 ## Limites conhecidos, deixados como estão
 
@@ -154,7 +154,9 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 - Depois de uma noite sem resposta clara sobre a roupa, o cartão promete a pergunta cedo demais: a do sonho vem antes.
 - O cartão do sono pode dizer "from about 1 Dec, 23:15 to about 07:30", com o dia só na primeira hora.
 - O app pergunta só na conversa individual com o Kin. Uma cena num chat de grupo provavelmente não é vista.
-- Se os créditos acabarem, a tela pode dizer só "The question failed".
+- Se os créditos acabarem, a tela provavelmente diz só "The send failed", sem falar em créditos.
+- Se o Kin contar o sonho em texto comum, e não no formato pedido, o app pergunta até 3 vezes, e a roupa espera. Com a régua em 1 hora, são umas 3 horas.
+- Uma lista dentro de um campo, como `["ring","watch"]`, conta como não sabido.
 - Num celular muito pequeno, com letra a 200%, um nome comprido pode quebrar em duas linhas. Um texto que termina com um sinal como `]` deixa um espaço antes do ponto na pergunta.
 - O lugar e a roupa salvos não vencem. Depois de dias parado, a pergunta ainda leva o que estava salvo, sem dizer de quando é.
 - Duas frases da tela ficam imprecisas por pouco tempo: depois do primeiro "yes", o estado ainda diz "then every 30 minutes"; e, com um Kin novo que já dorme, o cartão da roupa promete a pergunta "Right after a reply".
@@ -162,4 +164,5 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 
 ## Em aberto
 
-- Nada no momento.
+- Você usa o Kin em chats de grupo? Até a resposta, isso fica como limite conhecido.
+- A instalação espera a aprovação do dono.

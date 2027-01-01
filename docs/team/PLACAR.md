@@ -68,8 +68,25 @@ O corretor da 0.6.6 foi a sessão principal, antes de a equipe existir.
 | Verificador de fatos | +3 | Achou a noite aberta de dia ao apertar Start de manhã, que o guarda e o orquestrador não tinham visto. |
 | Orquestrador | −1 | Cinco frases falsas ou amplas demais no rascunho da 0.6.8. |
 
+## Caso 4 · revisão geral da versão 2
+
+Os módulos da versão 2 foram feitos sem placar. Este caso volta a contar.
+
+| Papel | Pontos | Motivo |
+| --- | --- | --- |
+| Testador cego | +3 | Roupa velha "confirmada" quando o Kin levanta cedo e dorme de novo, repetida pelo orquestrador. |
+| Guarda de regressão | +3 | Barrou duas vezes a regra do "same", que mostrava como certa uma roupa já tirada. |
+| Especialista em Workshop | +3 | Barrou as mensagens de instalação: podiam enviar a versão antiga, e o nome era o do app antigo. |
+| Programador | +3 | Pergunta da roupa ao voltar a dormir aprovada na primeira revisão (+2), e parou várias vezes para avisar de furos na regra do "same" (+1). Essa regra foi desfeita e não pontua. |
+| Back-end | +1 | Avisou dos próprios pontos fracos na bateria nova. As mensagens de instalação foram barradas na primeira revisão e não pontuam. |
+| Verificador de fatos | +1 | Nove frases falsas ou amplas demais nos textos da entrega. |
+| Orquestrador | −1 | Essas nove frases, pela mesma conta do caso 3, e uma regra do "same" que precisou ser desfeita. |
+
 ## Lições
 
 - **Programador:** listas de palavras largas demais apagam o que o Kin disse. "Suit" pegou "bodysuit", e "nome antes de -ing" pegou "Christmas shopping". Teste frases inventadas, não só as do pedido.
 - **Orquestrador:** nas notas, "outras formas" e "não acontece mais" viraram promessas falsas. Escreva o que foi testado e o limite conhecido. Aconteceu de novo na 0.6.7: antes de escrever, peça a prova de cada frase.
 - Duas partes aprovadas em separado podem criar um erro juntas. Teste a combinação, começando pelo primeiro passo que o dono vai fazer.
+- **Orquestrador:** não escreva regras que adivinham o sentido das palavras do Kin. O dono já tinha decidido isso. Quando o app precisa de algo, peça na pergunta.
+- **Orquestrador:** ao aceitar um limite, escreva-o na lista no mesmo dia. Dois dos aceitos em 31/12 ficaram de fora.
+- **Bateria:** uma espera fixa falha com a máquina cheia, e uma parte que cresce precisa de folga no tempo. Meça com a carga de uma rodada inteira.

@@ -42,6 +42,7 @@ const OF_WHAT_IS_KEPT = [
   [OUTFIT_MODEL, '{ ...worn, ...confirmedNow(at) }', '{ ...worn, ...confirmedNow(at), since: last?.since ?? at }'],
   [OUTFIT_MODEL, 'upper !== null || lower !== null', 'upper !== null && lower !== null'],
   [OUTFIT_MODEL, 'if (same !== YES) return checked;', ''],
+  [FIELD, "!isSameText(text, 'same')", "!isSameText(text, 'same') && !isSameText(text, 'same as before')"], // that stays as written
   [FIELD, 'saved !== null && saved.status !== ANSWER_STATUS.CHANGED', 'saved !== null'],
   [PLACE_MODEL, 'actionAt: action === null ? null : at', 'actionAt: at'],
   [PLACE_MODEL, 'const now = { action,', 'const now = { action: action ?? last?.action ?? null,'],
@@ -57,7 +58,8 @@ const OF_THE_QUESTIONS = [
   [OUTFIT_WORDS, "    '- If you wear none, write none.',\n", ''],
   [OUTFIT_WORDS, "    '- One piece covering both, like a dress: write it in upper, and write one piece in lower.',\n", ''],
   [OUTFIT_WORDS, "    '- Cannot tell: unknown.',\n", ''],
-  [OUTFIT_WORDS, ' Any item added, removed or changed: no.', ''],
+  [OUTFIT_WORDS, ' Any item added, removed or changed: no, and name every item in full, also those that stayed.', ''],
+  [OUTFIT_WORDS, ', and name every item in full, also those that stayed', ''],
   [PLACE_WORDS, "    '- Cannot tell: unknown.',\n", ''],
   [PLACE_WORDS, ' No if you are only resting.', ''],
   [PLACE_WORDS, 'answer yes in same_place and copy it', 'answer yes and copy it'],

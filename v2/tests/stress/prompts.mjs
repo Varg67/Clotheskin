@@ -178,15 +178,17 @@ const plain = (json) => json.replace(/\n/g, 'n').replace(/\t/g, 't').replace(/\\
 /** Whether a text that was read stands in a reply, as it is or as JSON writes it. */
 const isIn = (text, said) => [said, JSON.stringify(said)].some((one) => plain(text).includes(plain(one)));
 
+/** Before a name no letter, digit or `_` may stand: `place"` is also the end of `same_place"`. */
+const ALONE = '(?<![\\p{L}\\p{N}_])';
 /**
  * Whether a reply says this option for a field, word for word: a piece that is gone may join a name to the answer of another. A reply
  * that is cut off may end right behind `true` or `false` without quotes.
  */
 function saysOption(text, field, option) {
   const word = { yes: 'true', no: 'false' }[option];
-  if (word && new RegExp(`${field}["”]\\s*:\\s*${word}\\s*$`, 'i').test(namesOf(text))) return true;
+  if (word && new RegExp(`${ALONE}${field}["”]\\s*:\\s*${word}\\s*$`, 'iu').test(namesOf(text))) return true;
   const words = { yes: 'yes|true', no: 'no|false' }[option] ?? option;
-  return new RegExp(`${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'i').test(namesOf(text));
+  return new RegExp(`${ALONE}${field}["”]\\s*:\\s*["“]?[\\s[]*(?:${words})(?:[\\s.\\]]*["”,}\\n]|\\s*[,(–—-])`, 'iu').test(namesOf(text));
 }
 
 /** Every field filled in once: what is written, and what it says. */
@@ -318,7 +320,7 @@ function checkSlip(name) {
 
 /** Whether what a field of a broken reply is read as stands there. */
 function isThere(text, [field, kind], said) {
-  if (kind !== 'text') return new RegExp(`${field}["'”]?\\s*:\\s*["'“]?[\\s[]*(?:${{ yes: 'yes|true', no: 'no|false' }[said] ?? said})(?![\\p{L}\\p{N}])`, 'iu').test(namesOf(text));
+  if (kind !== 'text') return new RegExp(`${ALONE}${field}["'”]?\\s*:\\s*["'“]?[\\s[]*(?:${{ yes: 'yes|true', no: 'no|false' }[said] ?? said})(?![\\p{L}\\p{N}])`, 'iu').test(namesOf(text));
   return isIn(text, withoutRest(said));
 }
 
@@ -326,6 +328,17 @@ function isThere(text, [field, kind], said) {
 function looksJoined(text, fields, said) {
   const isEscaped = text.includes(JSON.stringify(withoutRest(said)).slice(1, -1)); // then its quotes are no signs
   return Object.keys(fields).some((name) => timesNamed(said, name)) || (!isEscaped && /["”]\s*:/.test(said));
+}
+
+/**
+ * What a field says when the whole reply is right JSON with its curly quotes made straight, or null. Then a name with a colon in one of
+ * its texts is only a part of that text (docs/modules/communication.md, "Known limits").
+ */
+function inRightJson(text, field) {
+  try {
+    const value = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1).replace(/[“”]/g, '"'))[field];
+    return typeof value === 'string' ? value.trim() : null;
+  } catch { return null; }
 }
 
 /**
@@ -337,7 +350,8 @@ function oddField(text, fields, answer) {
   const said = Object.entries(fields).filter(([field]) => answer[field] !== null);
   const [absent] = said.find((one) => !isThere(text, one, answer[one[0]])) ?? [];
   if (absent) return absent;
-  const [joined] = said.find(([field, kind]) => kind === 'text' && looksJoined(text, fields, answer[field])) ?? [];
+  const isJoined = (field) => looksJoined(text, fields, answer[field]) && inRightJson(text, field) !== answer[field];
+  const [joined] = said.find(([field, kind]) => kind === 'text' && isJoined(field)) ?? [];
   if (!joined || !isAsRead(text, fields, answer)) return joined;
   more[EXCUSED] += 1;
   return undefined;

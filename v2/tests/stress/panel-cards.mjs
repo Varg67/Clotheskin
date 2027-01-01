@@ -1,6 +1,7 @@
 // The cards of place and outfit on the real panel, in everything that their files can hold: each status, how each last question went, one
 // piece, parts that nobody knows, a Kin that sleeps, a file that is damaged and a reply that could not be saved, while the app runs, is
 // paused or stopped. Each must say what card-model.mjs says. Then the longest texts on the smallest phone, with letters twice as large.
+// `--share 2 --of 3` is the second third: in a slow browser all of it takes longer than a part may.
 import { FILES } from '../../src/core/saved.js';
 import { BIG_TEXT, checkPage, checkTexts, enlarge } from './fit.mjs';
 import { ENGINES, openPanel, promisesIn, readTexts } from './browser.mjs';
@@ -12,7 +13,8 @@ import { inParallel } from './parallel.mjs';
 import { APP, iso, openPart } from './part.mjs';
 import { KINS, loadApp } from './world.mjs';
 
-const part = openPart({ app: APP, engine: ENGINES }, { shown: 30 });
+const part = openPart({ app: APP, engine: ENGINES, share: 1, of: 1 }, { shown: 30 });
+if (part.share > part.of) throw new Error(`--share ${part.share}: there are only ${part.of}`);
 const app = await loadApp(part.app);
 const NOW = Date.parse('2026-08-07T11:20:00Z');
 const HOUR = 60 * MINUTE;
@@ -177,7 +179,9 @@ async function checkLook([name, texts], [look, { text, screen }]) {
   await panel.close();
 }
 
-await inParallel(STATES, checkState, TOGETHER);
+/** A run of neighbours, so that each share has every run of the app and every sleep. */
+const shareOf = (list) => list.slice(...[part.share - 1, part.share].map((n) => Math.round((n * list.length) / part.of)));
+await inParallel(shareOf(STATES), checkState, TOGETHER);
 const HARD_LOOKS = Object.entries(HARD).flatMap((hard) => Object.entries(LOOKS).map((look) => [hard, look]));
-await inParallel(HARD_LOOKS, ([hard, look]) => checkLook(hard, look), TOGETHER);
+await inParallel(shareOf(HARD_LOOKS), ([hard, look]) => checkLook(hard, look), TOGETHER);
 part.finish(checked, { titles: seen.size });

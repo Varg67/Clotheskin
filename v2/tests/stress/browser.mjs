@@ -184,7 +184,15 @@ export async function openPanel(app, { t, files, kins = KINS, current, trouble =
   await page.goto(`http://localhost:${server.address().port}/`);
   const handles = handlesOf(page);
   for (const frame of handles.frames) await frame.waitForSelector('#play');
-  const settled = () => page.waitForTimeout(SETTLE_MS);
+  /** Until no message has come for a moment: on a busy computer one moment alone is too short for an answer. */
+  const settled = async () => {
+    let [before, count] = [null, await page.evaluate(() => window.host.count)];
+    while (count !== before) {
+      before = count;
+      await page.waitForTimeout(SETTLE_MS);
+      count = await page.evaluate(() => window.host.count);
+    }
+  };
   return {
     ...handles,
     pass: async (ms) => { await settled(); await page.clock.runFor(ms); await settled(); },

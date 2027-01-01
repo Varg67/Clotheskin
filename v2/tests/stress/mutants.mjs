@@ -829,12 +829,12 @@ async function noticedBy(mutant, judges) {
 const counts = {};
 const objecting = [];
 const isFirstShare = part.share === 1; // the same for every share, and it takes some minutes: once in a group is enough
-for (const judges of isFirstShare ? groups.map((group) => JUDGES[group]) : []) {
-  const objection = await noticedBy(NONE, judges);
-  if (!objection) continue;
+const unbroken = isFirstShare ? groups.flatMap((group) => JUDGES[group].map((one) => [one, JUDGES[group]])) : [];
+await inParallel(unbroken, async ([one, judges]) => {
+  if (!await noticedBy(NONE, [one])) return;
   objecting.push(judges);
-  part.note(null, `${objection} objects to a copy in which nothing is broken`);
-}
+  part.note(null, `${one.name} objects to a copy in which nothing is broken`);
+});
 await inParallel(MUTANTS.filter(([, judges]) => !objecting.includes(judges)), async ([mutant, judges]) => {
   try {
     const name = await noticedBy(mutant, judges);

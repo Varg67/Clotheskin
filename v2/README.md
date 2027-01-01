@@ -11,12 +11,14 @@ App do Kindroid que acompanha o seu Kin: onde está, o que faz, o que veste, qua
 | Relógio | **Beta** (25/12/2026), com a trava de segurança. Passou nos 15 tipos de teste em simulação; o teste às cegas foi numa versão anterior às últimas correções |
 | Comunicação | **Beta** (26/12/2026). As perguntas já passam por ela. O sono e o sonho já usam os avisos ao Kin. O teste às cegas foi na versão anterior às últimas correções. Os casos dos três defeitos corrigidos foram repetidos na versão de 26/12 e passaram; outros pontos que ele achou ficaram como limites conhecidos |
 | Conexão (o semáforo) | **Beta** (25/12/2026). Passou nos mesmos 15 tipos de teste, com a mesma ressalva |
-| Roupa | Pronta e aprovada em simulação |
-| Lugar e ação | Pronto e aprovado em simulação |
+| Roupa | **Beta** (01/01/2027). Passou em simulação na rodada final da revisão geral. O teste às cegas foi antes das correções de 31/12: o caso corrigido foi repetido depois, e os outros pontos que ele achou ficaram como limites conhecidos |
+| Lugar e ação | **Beta** (01/01/2027). Passou em simulação na rodada final da revisão geral. O teste às cegas foi antes das correções de 31/12: os pontos que ele achou ficaram como limites conhecidos |
 | Sono | **Beta** (28/12/2026). Lê também respostas com o JSON mal escrito. A rodada final em simulação passou: as 96 partes, sete delas rodadas à parte, depois de duas correções nos testes ou por falta de tempo. Os dois testes às cegas foram em versões anteriores às últimas correções, e os casos deles foram repetidos na versão final. Os casos pequenos que ficaram estão nos limites conhecidos |
 | Sonho | **Beta** (30/12/2026). A rodada final teve 112 partes: 106 passaram na primeira vez, e as outras seis passaram depois: três com correções nos testes, três rodadas de novo, uma delas em duas metades. O teste às cegas foi antes das sete últimas correções, e os casos dos 11 pontos que ele achou foram repetidos depois delas. A leitura das respostas foi repetida no fim, com 5,4 milhões de respostas sorteadas, depois de mais correções só nos testes. Os casos raros que ficaram estão nos limites conhecidos |
 
-**Beta** quer dizer: aprovado em tudo o que dá para testar em simulação. Nada da versão 2 foi testado ainda no Kindroid real. A instalação vem depois de todos os módulos.
+**Beta** quer dizer: aprovado em tudo o que dá para testar em simulação. Nada da versão 2 foi testado ainda no Kindroid real. Os módulos estão todos prontos, e a instalação espera a aprovação do dono.
+
+**Rodada final da revisão geral** (01/01/2027), com o app inteiro e um Kin simulado: 158 partes em umas 3 horas e meia. 155 passaram na primeira vez. As outras três passaram depois de correções só nos testes: uma olhava a tela cedo demais com a máquina muito cheia, e duas passavam do tempo. As 715 cópias do app com uma regra quebrada foram todas percebidas.
 
 ## Pastas
 

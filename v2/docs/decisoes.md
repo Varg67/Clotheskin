@@ -86,6 +86,7 @@ Decisões do dono do projeto, da mais antiga para a mais nova. Uma decisão nova
 | 31/12/2026 | No lugar disso, a pergunta da roupa pede o nome completo de cada peça quando algo mudou: "no, and name every item in full, also those that stayed." O app não adivinha |
 | 31/12/2026 | As mensagens de instalação servem também para atualizar e ficam mais curtas. O guia do dia do teste passa a cobrir o sono, o sonho e os avisos |
 | 31/12/2026 | Aceitos como limite os outros pontos da revisão geral. Estão na lista abaixo |
+| 01/01/2027 | A rodada final da revisão geral terminou sem defeito no app. Roupa e lugar e ação são beta |
 
 ## Limites conhecidos, deixados como estão
 

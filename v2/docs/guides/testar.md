@@ -1,6 +1,6 @@
 # Um dia e uma noite de teste no seu Kindroid
 
-**Ainda não é hora de instalar:** falta a rodada final, e as mensagens de instalação são geradas depois dela. É um app separado: instalar não muda o Clotheskin antigo nem os dados dele.
+**Instale só com as mensagens geradas para a instalação,** depois que você aprovar. É um app separado: instalar não muda o Clotheskin antigo nem os dados dele.
 
 ## Antes
 

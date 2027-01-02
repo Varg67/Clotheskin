@@ -42,4 +42,5 @@ App do Kindroid que acompanha o seu Kin: onde está, o que faz, o que veste, qua
 - [docs/guides/organizacao.md](docs/guides/organizacao.md): onde fica cada valor e as regras do código.
 - [docs/guides/testar.md](docs/guides/testar.md): o dia de teste no Kindroid.
 - [docs/guides/commits.md](docs/guides/commits.md): como se salva o trabalho no GitHub.
+- [docs/guides/aprendizados.md](docs/guides/aprendizados.md): o que aprendemos, para o próximo app.
 - O guia de instalação é gerado no fim, com os endereços da versão aprovada.
